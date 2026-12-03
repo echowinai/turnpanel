@@ -42,24 +42,28 @@ export XDG_CONFIG_HOME="$profile/config"
 export XDG_DATA_HOME="$profile/data"
 export XDG_CACHE_HOME="$profile/cache"
 export APPIMAGE_EXTRACT_AND_RUN=1
+export TURNPANEL_APPIMAGE_SMOKE=1
 setsid xvfb-run --auto-servernum "$appimage" >"$profile/app.log" 2>&1 &
 app_pid=$!
 runtime="$XDG_DATA_HOME/com.turnpanel.desktop/appimage-runtime/$build_id"
 for ((attempt = 0; attempt < 90; attempt++)); do
-  if curl -fsS --max-time 2 "$health" >/dev/null 2>&1; then
+  kill -0 "$app_pid" 2>/dev/null || break
+  # Reaching the workspace requires the startup page to run JavaScript and invoke the
+  # desktop bridge. Server health alone can pass while WebKit has already aborted.
+  if grep -Fxsq "TurnPanel AppImage workspace loaded" "$profile/app.log" &&
+     curl -fsS --max-time 2 "$health" >/dev/null 2>&1; then
     for exe in /proc/[0-9]*/exe; do
       if [[ "$(readlink "$exe" 2>/dev/null)" == "$runtime/node/bin/node" ]]; then
         test -x "$runtime/bin/gvproxy"
         test -x "$runtime/bin/llama-server"
         "$runtime/bin/turnpanel-vmm" --version
-        echo "The AppImage started its bundled server from persistent storage."
+        echo "The AppImage loaded the workspace and ran its bundled server from persistent storage."
         exit 0
       fi
     done
     echo "The bundled server is healthy but is not running from $runtime." >&2
     break
   fi
-  kill -0 "$app_pid" 2>/dev/null || break
   sleep 1
 done
 cat "$profile/app.log" >&2
@@ -67,5 +71,6 @@ server_log="$XDG_DATA_HOME/com.turnpanel.desktop/logs/server.log"
 if [[ -f "$server_log" ]]; then
   cat "$server_log" >&2
 fi
-echo "The AppImage did not start a healthy server from persistent storage." >&2
+echo "The AppImage did not load the workspace with a healthy server on persistent storage." >&2
+sha256sum "$appimage" >&2
 exit 1
