@@ -10,6 +10,7 @@ import {
 import { PhotoIcon } from "@heroicons/react/24/solid";
 import { type UploadProgress, uploadProgressText } from "@turnpanel/api";
 import { useId, useState } from "react";
+import { PendingAttachmentPreview } from "./AttachmentPreview";
 import { COMPOSER_COARSE_TARGET } from "./faces";
 import { type ComposerPaste, pasteBlockLabel, pastePreview, pasteSizeLabel } from "./pastes";
 
@@ -101,19 +102,46 @@ const ImageThumb = ({ src, dimmed }: { src?: string | undefined; dimmed: boolean
   return <img src={src} alt="" className={`${box} bg-well object-cover ${dimmed ? "opacity-50" : ""}`} />;
 };
 
-/** Pending composer attachments: large image previews and document chips, each with its own state. */
+/**
+ * Pending composer attachments: large image previews and document chips, each with its own state. A thumbnail or
+ * a chip's name opens a preview of the person's own copy of the file (ticket #222); Remove beside it only removes.
+ */
 export const PendingAttachmentsBar = ({
   attachments,
   onRemove,
   onRetry,
+  onPreviewClosed,
 }: {
   attachments: PendingAttachment[];
   onRemove: (id: string) => void;
   onRetry?: (id: string) => void;
+  /** Takes focus once a preview closes (the composer's field); without it focus returns to the chip. */
+  onPreviewClosed?: () => void;
 }) => {
+  const [previewId, setPreviewId] = useState<string | null>(null);
   if (attachments.length === 0) return null;
   const images = attachments.filter((a) => isImageFile(a.file));
   const docs = attachments.filter((a) => !isImageFile(a.file));
+  // The preview moves between files in the order they are shown.
+  const shown = [...images, ...docs];
+  const previewIndex = shown.findIndex((a) => a.id === previewId);
+  const preview =
+    previewIndex >= 0 ? (
+      <PendingAttachmentPreview
+        files={shown.map((a) => a.file)}
+        index={previewIndex}
+        onIndexChange={(i) => setPreviewId(shown[i]?.id ?? null)}
+        onClose={() => setPreviewId(null)}
+        onCloseAutoFocus={
+          onPreviewClosed
+            ? (event) => {
+                event.preventDefault();
+                onPreviewClosed();
+              }
+            : undefined
+        }
+      />
+    ) : null;
   return (
     // Phone form: `contents` lets every chip join the region's one horizontally scrolling row.
     <div className="flex flex-col gap-2 max-sm:contents pointer-coarse:gap-6">
@@ -133,7 +161,14 @@ export const PendingAttachmentsBar = ({
               >
                 <span className="contents max-sm:pointer-coarse:flex max-sm:pointer-coarse:w-full max-sm:pointer-coarse:rounded-sm max-sm:pointer-coarse:bg-well">
                   <span className="relative block">
-                    <ImageThumb src={a.previewUrl} dimmed={working || failed} />
+                    <button
+                      type="button"
+                      aria-label={`Preview ${a.file.name}`}
+                      onClick={() => setPreviewId(a.id)}
+                      className="block rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                      <ImageThumb src={a.previewUrl} dimmed={working || failed} />
+                    </button>
                     {failed && onRetry && (
                       <button
                         type="button"
@@ -230,7 +265,15 @@ export const PendingAttachmentsBar = ({
                 </button>
                 <span className="flex items-center gap-2">
                   <PaperClipIcon className="size-3 shrink-0 text-ink-muted pointer-coarse:hidden" />
-                  <span className="max-w-[160px] flex-1 truncate">{a.file.name}</span>
+                  <button
+                    type="button"
+                    aria-label={`Preview ${a.file.name}`}
+                    onClick={() => setPreviewId(a.id)}
+                    // The name is the chip's preview button; on touch it reaches the full chip height.
+                    className="max-w-[160px] flex-1 truncate rounded-xs text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary pointer-coarse:min-h-11"
+                  >
+                    {a.file.name}
+                  </button>
                   {!failed && (
                     <button
                       type="button"
@@ -261,6 +304,7 @@ export const PendingAttachmentsBar = ({
           })}
         </ul>
       )}
+      {preview}
     </div>
   );
 };

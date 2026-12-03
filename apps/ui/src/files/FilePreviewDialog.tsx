@@ -1,6 +1,6 @@
 import { ArrowDownTrayIcon, ArrowTopRightOnSquareIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { Dialog } from "radix-ui";
-import { useEffect, useRef } from "react";
+import { type HTMLAttributes, type ReactNode, useEffect, useRef } from "react";
 import { useTool } from "../api/hooks";
 import { formatBytes } from "../design/format";
 import { Loaded } from "../design/kit";
@@ -69,7 +69,19 @@ export function PreviewBody({ spaceId, path }: { spaceId: string; path: string }
   );
 }
 
-export function FileMediaPreview({ src, path }: { src: string; path: string }) {
+export function FileMediaPreview({
+  src,
+  path,
+  typedBlob = false,
+}: {
+  src: string;
+  path: string;
+  /**
+   * The src is a blob: URL whose type the page set from the file's kind (a PDF as `application/pdf`), so it can only
+   * be shown as that kind and a PDF needs no sandbox. Other blob: URLs open a PDF sandboxed.
+   */
+  typedBlob?: boolean;
+}) {
   const kind = previewableKind(path);
   const media = "block max-h-[calc(92dvh-4.5rem)] min-h-0 max-w-full bg-well object-contain";
   if (kind === "image") return <img src={src} alt={baseName(path)} className={media} />;
@@ -88,7 +100,7 @@ export function FileMediaPreview({ src, path }: { src: string; path: string }) {
       <iframe
         title={`Preview ${baseName(path)}`}
         src={src}
-        sandbox={src.startsWith("blob:") ? "" : undefined}
+        sandbox={src.startsWith("blob:") && !typedBlob ? "" : undefined}
         className="h-[75dvh] w-[min(56rem,92vw)] bg-well"
       />
     );
@@ -122,40 +134,89 @@ export function FilePreviewDialog({
     record({ items: [{ type: "file", id: path, spaceId }] });
   }, [path, record, spaceId]);
   return (
+    <PreviewDialogFrame
+      name={name}
+      title={path}
+      onClose={onClose}
+      body={<PreviewBody spaceId={spaceId} path={path} />}
+      actions={
+        <>
+          {onOpenInApp ? (
+            <button
+              type="button"
+              onClick={onOpenInApp}
+              title="Open with this computer's app"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-sm bg-well px-3 text-ui text-ink hover:bg-wash coarse:h-11"
+            >
+              <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-3.5" />
+              <span className="max-sm:sr-only">Open in app</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => downloadSpaceFile(spaceId, path, name)}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-sm bg-primary px-4 text-ui font-semibold text-primary-content hover:bg-[color-mix(in_oklab,var(--color-primary)_88%,black)] active:scale-[.97] coarse:h-11"
+          >
+            <ArrowDownTrayIcon aria-hidden="true" className="size-3.5" />
+            Download
+          </button>
+        </>
+      }
+    />
+  );
+}
+
+/**
+ * The preview dialog itself, shared by files opened from a chat and attachments still in the composer (ticket #222):
+ * the body over a footer with the name, the caller's actions and Close. Escape and the backdrop close it too. On a
+ * phone it fills the screen inside the safe areas.
+ */
+export function PreviewDialogFrame({
+  name,
+  title = name,
+  body,
+  actions,
+  onClose,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
+  contentProps,
+  bodyKey,
+}: {
+  name: string;
+  /** The footer name's tooltip, such as the file's full path. */
+  title?: string;
+  body: ReactNode;
+  actions?: ReactNode;
+  onClose: () => void;
+  /** Where focus goes as the dialog opens; by default the first thing in it that takes focus. */
+  onOpenAutoFocus?: (event: Event) => void;
+  /** Where focus goes once the dialog has closed; by default back to what opened it. */
+  onCloseAutoFocus?: (event: Event) => void;
+  /** Pointer handlers on the dialog itself, such as swipes that move between files. */
+  contentProps?: Pick<HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onPointerUp" | "onPointerCancel">;
+  /** Changes when the body shows a different file, so its scroll starts at the top again. */
+  bodyKey?: string;
+}) {
+  return (
     <Dialog.Root open onOpenChange={(open) => (open ? undefined : onClose())}>
       <Dialog.Portal>
         <Dialog.Overlay className="fade-in fixed inset-0 z-[100] bg-scrim" />
         <Dialog.Content
           aria-describedby={undefined}
+          onOpenAutoFocus={onOpenAutoFocus}
+          onCloseAutoFocus={onCloseAutoFocus}
+          {...contentProps}
           className="pop-in fixed top-1/2 left-1/2 z-[100] flex max-h-[92dvh] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-md bg-sheet shadow-float max-sm:inset-0 max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:pt-[var(--safe-top)] max-sm:pb-[var(--safe-bottom)]"
         >
           <Dialog.Title className="sr-only">{`Preview ${name}`}</Dialog.Title>
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
-            <PreviewBody spaceId={spaceId} path={path} />
+          <div key={bodyKey} className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
+            {body}
           </div>
           <div className="flex shrink-0 items-center gap-2 px-4 py-3">
-            <span className="min-w-0 flex-1 truncate font-mono text-ui text-ink-muted" title={path}>
+            <span className="min-w-0 flex-1 truncate font-mono text-ui text-ink-muted" title={title}>
               {name}
             </span>
-            {onOpenInApp ? (
-              <button
-                type="button"
-                onClick={onOpenInApp}
-                title="Open with this computer's app"
-                className="inline-flex h-9 shrink-0 items-center gap-2 rounded-sm bg-well px-3 text-ui text-ink hover:bg-wash coarse:h-11"
-              >
-                <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-3.5" />
-                <span className="max-sm:sr-only">Open in app</span>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => downloadSpaceFile(spaceId, path, name)}
-              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-sm bg-primary px-4 text-ui font-semibold text-primary-content hover:bg-[color-mix(in_oklab,var(--color-primary)_88%,black)] active:scale-[.97] coarse:h-11"
-            >
-              <ArrowDownTrayIcon aria-hidden="true" className="size-3.5" />
-              Download
-            </button>
+            {actions}
             <Dialog.Close
               aria-label="Close preview"
               className="inline-flex size-9 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink coarse:size-11"
