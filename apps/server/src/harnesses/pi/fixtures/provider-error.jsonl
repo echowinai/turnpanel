@@ -1,0 +1,18 @@
+{"id":"1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_start","message":{"role":"system","content":"","sections":{"preamble":"You are a coding assistant. Project secret: do-not-forward"},"toolsAdded":["bash"]}}
+{"type":"message_end","message":{"role":"system","content":"","sections":{"preamble":"You are a coding assistant. Project secret: do-not-forward"},"toolsAdded":["bash"]}}
+{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"FAIL"}]}}
+{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"FAIL"}]}}
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"demo","model":"demo-1","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"stopReason":"error","errorMessage":"500: upstream exploded"}}
+{"type":"turn_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"demo","model":"demo-1","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"stopReason":"error","errorMessage":"500: upstream exploded"},"toolResults":[]}
+{"type":"agent_end","messages":[],"willRetry":true}
+{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"500: upstream exploded"}
+{"type":"entry_appended","entry":{"type":"context_edit","id":"c1"}}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"demo","model":"demo-1","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"stopReason":"error","errorMessage":"500: upstream exploded"}}
+{"type":"agent_end","messages":[],"willRetry":false}
+{"type":"auto_retry_end","success":false,"attempt":3,"finalError":"500: upstream exploded"}
+{"type":"agent_settled","aborted":false}

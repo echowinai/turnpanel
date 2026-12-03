@@ -1,0 +1,183 @@
+{
+  "id": "trip-notes",
+  "title": "Plan a weekend in Porto",
+  "createdAt": "2026-03-07T10:00:00.000Z",
+  "updatedAt": "2026-03-07T10:06:00.000Z",
+  "agentId": "root",
+  "kind": "conversation",
+  "modelSelection": {
+    "mode": "openai",
+    "source": "turnpanel",
+    "model": "turnpanel-free"
+  },
+  "messages": [
+    {
+      "id": "p1",
+      "role": "user",
+      "content": "Plan a weekend in Porto from my trip notes.",
+      "createdAt": "2026-03-07T10:00:00.000Z"
+    },
+    {
+      "id": "p2",
+      "role": "assistant",
+      "content": "<think>Sam wants a two day plan. I should check the notes first.</think><think>The notes mention trains, so look up the timetable next.</think>Here is the route: Lisbon to Porto by train on Friday, then the Douro valley on Saturday.",
+      "createdAt": "2026-03-07T10:02:00.000Z",
+      "trace": [
+        {
+          "id": "r0",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-01.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r1",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-02.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r2",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-03.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r3",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-04.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r4",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-05.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r5",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-06.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r6",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-07.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r7",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-08.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r8",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-09.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r9",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-10.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r10",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-11.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "r11",
+          "tool": "file",
+          "args": {
+            "action": "read",
+            "path": "trips/note-12.md"
+          },
+          "status": "done",
+          "resultSummary": "Read 8 lines",
+          "at": 72
+        },
+        {
+          "id": "w1",
+          "tool": "web_search",
+          "args": {
+            "query": "Lisbon Porto train timetable"
+          },
+          "status": "done",
+          "resultSummary": "5 results",
+          "at": 143
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "role": "user",
+      "content": "Which train should I take?",
+      "createdAt": "2026-03-07T10:05:00.000Z"
+    },
+    {
+      "id": "p4",
+      "role": "assistant",
+      "content": "<think>The 09:00 is the fastest.</think>Take the 09:00 Alfa Pendular; it is under three hours.",
+      "createdAt": "2026-03-07T10:06:00.000Z"
+    }
+  ]
+}

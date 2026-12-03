@@ -1,0 +1,12 @@
+.model-picker-sheet {
+  left: var(--picker-viewport-left, 0px);
+  bottom: var(--picker-viewport-bottom, 0px);
+  width: var(--picker-viewport-width, 100%);
+  --picker-available-height: var(--picker-viewport-height, 100dvh);
+  max-height: calc(
+    var(--picker-available-height) -
+    max(8px, calc(var(--picker-available-height) * 0.05), env(safe-area-inset-top))
+  );
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  padding-bottom: var(--picker-safe-bottom, env(safe-area-inset-bottom));
+}

@@ -1,0 +1,44 @@
+From 11a03ce3c4a62d84c10ccdfe47f8075006498568 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] ipv4: free inet_opt and ireq_opt after an RCU grace period
+
+Backport of the Linux stable fix for CVE-2026-98432 (6.12.y: commit
+11a03ce3c4a62d84c10ccdfe47f8075006498568), carried by TurnPanel on top of
+libkrunfw until libkrunfw ships a kernel that has it. See
+packaging/libkrunfw/README.md.
+
+tcp_v4_syn_recv_sock() hands ireq->ireq_opt to the child socket without
+copying it, while another CPU can still be building a SYNACK from it under
+rcu_read_lock() only. inet_sock_destruct() and tcp_v4_reqsk_destructor()
+freed the options with a plain kfree(), a use-after-free in
+ip_options_build(). Free them with kfree_rcu() like every other path that
+replaces inet_opt.
+
+CVE: CVE-2026-98432
+Fixed-in: 5.10.272 5.15.223 6.1.190 6.6.159 6.12.113 6.18.56 7.2.10 7.3
+---
+diff --git a/net/ipv4/af_inet.c b/net/ipv4/af_inet.c
+index 8095e82..c310a60 100644
+--- a/net/ipv4/af_inet.c
++++ b/net/ipv4/af_inet.c
+@@ -155,7 +155,7 @@ void inet_sock_destruct(struct sock *sk)
+ 	WARN_ON_ONCE(sk->sk_wmem_queued);
+ 	WARN_ON_ONCE(sk_forward_alloc_get(sk));
+ 
+-	kfree(rcu_dereference_protected(inet->inet_opt, 1));
++	kfree_rcu(rcu_dereference_protected(inet->inet_opt, 1), rcu);
+ 	dst_release(rcu_dereference_protected(sk->sk_dst_cache, 1));
+ 	dst_release(rcu_dereference_protected(sk->sk_rx_dst, 1));
+ }
+diff --git a/net/ipv4/tcp_ipv4.c b/net/ipv4/tcp_ipv4.c
+index 6beb3f0..48af4b0 100644
+--- a/net/ipv4/tcp_ipv4.c
++++ b/net/ipv4/tcp_ipv4.c
+@@ -1219,7 +1219,7 @@ static int tcp_v4_send_synack(const struct sock *sk, struct dst_entry *dst,
+  */
+ static void tcp_v4_reqsk_destructor(struct request_sock *req)
+ {
+-	kfree(rcu_dereference_protected(inet_rsk(req)->ireq_opt, 1));
++	kfree_rcu(rcu_dereference_protected(inet_rsk(req)->ireq_opt, 1), rcu);
+ }
+ 
+ #ifdef CONFIG_TCP_MD5SIG

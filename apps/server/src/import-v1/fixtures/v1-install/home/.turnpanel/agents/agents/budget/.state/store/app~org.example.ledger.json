@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "entries": {
+    "entries": [
+      {
+        "item": "rent",
+        "cents": 120000
+      }
+    ],
+    "currency": "USD"
+  }
+}

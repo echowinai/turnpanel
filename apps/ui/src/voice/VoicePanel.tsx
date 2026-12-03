@@ -1,0 +1,132 @@
+import { XMarkIcon } from "@heroicons/react/24/outline";
+import type { VoiceState } from "@turnpanel/api/voice-live";
+import { useState } from "react";
+import { useTool } from "../api/hooks";
+import { Button, IconButton } from "../design/button";
+import { ConsentSheet } from "./ConsentSheet";
+import type { VoiceClient, VoiceSnapshot } from "./client";
+import { hasConsent, rememberConsent, useVoiceClient } from "./hooks";
+
+const STATE_LABEL: Record<VoiceState, string> = {
+  starting: "Connecting",
+  listening: "Listening",
+  thinking: "Thinking",
+  speaking: "Speaking",
+  ended: "Ended",
+};
+
+/** The orb: a dot that swells while it speaks and breathes while it thinks. Real state only, no decoration. */
+function Orb({ state }: { state: VoiceState }) {
+  const tone =
+    state === "speaking"
+      ? "bg-splash scale-110"
+      : state === "thinking"
+        ? "bg-primary thinking-dot"
+        : state === "listening"
+          ? "bg-splash/70"
+          : "bg-well";
+  return (
+    <span
+      aria-hidden
+      className={`size-8 shrink-0 rounded-full transition-[transform,background-color] duration-[240ms] ${tone}`}
+    />
+  );
+}
+
+/**
+ * A voice conversation with one job. The hook holds the single client; the page puts `start` where it likes
+ * (a header button) and `live` above the composer while a session runs. `provider` is the person's choice in
+ * their voice settings: local models or the Gemini voice agent.
+ */
+export function useVoiceSession(spaceId: string, jobId: string) {
+  const { client, snapshot } = useVoiceClient();
+  const settings = useTool("voice.settings.get", { spaceId }, { staleTime: 30_000 });
+  const [asking, setAsking] = useState(false);
+
+  const mode = "agent" as const;
+  const gate = settings.data?.effective[mode];
+  const blocked = gate && !gate.available ? gate.reason : null;
+  const active = snapshot.phase === "live" || snapshot.phase === "starting";
+
+  const begin = () => void client.start({ mode, spaceId, jobId });
+  const press = () => {
+    if (!hasConsent(mode)) setAsking(true);
+    else begin();
+  };
+
+  return {
+    active,
+    blocked,
+    label: "Talk to the voice agent",
+    start: press,
+    error: active ? null : snapshot.error,
+    consent: (
+      <ConsentSheet
+        kind={mode}
+        open={asking}
+        onOpenChange={setAsking}
+        onAccept={() => {
+          rememberConsent(mode);
+          setAsking(false);
+          begin();
+        }}
+      />
+    ),
+    live: active ? <VoiceLive client={client} snapshot={snapshot} /> : null,
+  };
+}
+
+function VoiceLive({ client, snapshot }: { client: VoiceClient; snapshot: VoiceSnapshot }) {
+  const shown = snapshot.lines.slice(-4);
+  return (
+    <section aria-label="Voice session" className="flex flex-col gap-2 rounded-lg bg-well px-4 py-3">
+      <div className="flex items-center gap-3">
+        <Orb state={snapshot.state} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="text-ui font-medium text-ink">{STATE_LABEL[snapshot.state]}</span>
+          <span className="flex items-center gap-1.5 text-micro text-ink-muted">
+            {snapshot.recording ? (
+              <>
+                <span
+                  role="status"
+                  aria-label="Recording"
+                  className="size-2 rounded-full bg-error thinking-dot"
+                />
+                {snapshot.muted ? "Microphone muted" : "Microphone on"}
+              </>
+            ) : (
+              "Microphone off"
+            )}
+          </span>
+        </div>
+        <Button
+          variant="neutral"
+          size="sm"
+          onClick={() => client.setMuted(!snapshot.muted)}
+          aria-pressed={snapshot.muted}
+        >
+          {snapshot.muted ? "Unmute" : "Mute"}
+        </Button>
+        <IconButton label="End the voice session" onClick={() => void client.stop()}>
+          <XMarkIcon className="size-5" />
+        </IconButton>
+      </div>
+      <ol className="flex flex-col gap-1 text-body" aria-live="polite">
+        {shown.map((line, i) => (
+          <li
+            key={`${i}-${line.text.slice(0, 12)}`}
+            className={line.role === "user" ? "text-ink" : "text-ink-muted"}
+          >
+            {line.text}
+          </li>
+        ))}
+        {snapshot.partial ? <li className="text-ink-subtle">{snapshot.partial.text}</li> : null}
+      </ol>
+      {snapshot.error ? (
+        <p role="alert" className="text-ui text-error-ink">
+          {snapshot.error}
+        </p>
+      ) : null}
+    </section>
+  );
+}

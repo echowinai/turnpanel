@@ -1,0 +1,13 @@
+# Installed by install.sh --system; started by turnpanel.service's OnFailure= once its start limit is reached. Runs as
+# root, outside TurnPanel's cgroup, so it can clear what keeps systemd from starting the server there: the cgroup
+# controllers a container space left on, and as a last resort the old run's processes (space-runtime.md section 9).
+[Unit]
+Description=TurnPanel recovery
+# A server that fails for some other reason (a broken install) is tried a few times, then left for an admin.
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+ExecStart=/opt/turnpanel/bin/turnpanel-restart
+TimeoutStartSec=5min

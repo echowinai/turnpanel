@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "users": [
+    {
+      "id": "acct_priya01",
+      "email": "priya@example.org",
+      "name": "Priya Shah",
+      "role": "member",
+      "spaces": ["garden"],
+      "status": "active",
+      "addedAt": "2026-03-02T09:00:00.000Z"
+    },
+    {
+      "id": "invite_ab12cd",
+      "email": "quinn@example.org",
+      "name": null,
+      "role": "member",
+      "spaces": ["budget"],
+      "status": "invited",
+      "addedAt": "2026-03-02T09:00:00.000Z"
+    }
+  ]
+}

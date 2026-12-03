@@ -1,0 +1,1 @@
+- [Side project goal](side-goal.md): why it exists

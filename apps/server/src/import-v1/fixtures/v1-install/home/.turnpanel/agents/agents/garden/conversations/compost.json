@@ -1,0 +1,22 @@
+{
+  "id": "compost",
+  "title": "Compost bin ideas",
+  "createdAt": "2026-03-05T12:00:00.000Z",
+  "updatedAt": "2026-03-05T12:10:00.000Z",
+  "agentId": "garden",
+  "kind": "conversation",
+  "archivedAt": "2026-03-06T00:00:00.000Z",
+  "messages": [
+    {
+      "role": "user",
+      "content": "How hot should a compost pile get?",
+      "createdAt": "2026-03-05T12:00:00.000Z",
+      "senderUserId": "acct_priya01"
+    },
+    {
+      "role": "assistant",
+      "content": "Between 55 and 65 degrees Celsius for fast composting.",
+      "createdAt": "2026-03-05T12:10:00.000Z"
+    }
+  ]
+}

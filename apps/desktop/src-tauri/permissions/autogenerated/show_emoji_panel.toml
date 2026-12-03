@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-emoji-panel"
+description = "Enables the show_emoji_panel command without any pre-configured scope."
+commands.allow = ["show_emoji_panel"]
+
+[[permission]]
+identifier = "deny-show-emoji-panel"
+description = "Denies the show_emoji_panel command without any pre-configured scope."
+commands.deny = ["show_emoji_panel"]

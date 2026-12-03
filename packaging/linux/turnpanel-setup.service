@@ -1,0 +1,14 @@
+# Comes with the system extension (packaging/scripts/build-sysext.sh): before turnpanel.service first starts in a boot
+# it does what install.sh --system does on another Linux apart from copying programs, which the extension already holds
+# read-only (distribution.md section 1). Once a boot (RemainAfterExit), so what it writes under /etc reaches a machine
+# that updated at its next reboot; what an update must change at once goes in the extension's own drop-in
+# (10-setup.conf). Safe to run again: each step leaves what is already there.
+[Unit]
+Description=TurnPanel machine setup
+Before=turnpanel.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/turnpanel/install.sh --sysext --no-start

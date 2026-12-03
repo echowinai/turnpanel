@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "revisions": [
+    {
+      "revisionId": "r1",
+      "skillId": "seed-starting",
+      "skillName": "seed-starting",
+      "workspaceId": "garden",
+      "action": "learn",
+      "before": "---\nname: seed-starting\ndescription: Start seeds indoors.\n---\n\nSow in trays.\n",
+      "beforeHash": "x",
+      "afterHash": "y",
+      "createdAt": "2026-03-10T10:00:00.000Z"
+    },
+    {
+      "revisionId": "r2",
+      "skillId": "seed-starting",
+      "skillName": "seed-starting",
+      "workspaceId": "garden",
+      "action": "curate",
+      "before": "---\nname: seed-starting\ndescription: Start seeds indoors.\n---\n\nSow in trays.\nKeep trays warm.\n",
+      "beforeHash": "x",
+      "afterHash": "y",
+      "createdAt": "2026-03-20T10:00:00.000Z"
+    }
+  ]
+}

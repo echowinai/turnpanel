@@ -1,0 +1,64 @@
+# Alpine packages in the base image (base-image.md section 1). One per line; # starts a comment.
+# TurnPanel's own pieces (tp-guest, the CLI, pi) are copied in by the build, not installed from here.
+
+# The system itself
+alpine-baselayout
+alpine-keys
+apk-tools
+busybox
+musl-utils
+ca-certificates
+tzdata
+
+# Runtimes
+nodejs
+npm
+python3
+py3-pip
+uv
+
+# Tools
+git
+# gh is copied from the checksum-pinned upstream release by build.sh.
+openssh-client
+curl
+bash
+coreutils
+ripgrep
+jq
+less
+nftables
+e2fsprogs
+e2fsprogs-extra
+
+# C++ and GCC runtimes for Alpine's own programs. glibc-built programs (some harnesses ship them) run on Debian's
+# glibc, which build.sh adds beside these (base-image.md section 1); gcompat is left out because it couldn't run them.
+libstdc++
+libgcc
+
+# NSS's certutil: Chromium trusts the NSS database, so the space's egress CA is imported there (vm-networking.md section 4).
+nss-tools
+
+# The agent browser (browser.md): Chromium on a virtual display. The live view is encoded by voxl (built in
+# guest/build-inside.sh), which needs x264, Opus and libyuv at run time; GStreamer with the x264 encoder
+# stays as the fallback the guest agent uses when voxl is missing. ximagesrc (gst-plugins-good) reads only the
+# display regions that changed. gst-plugins-bad (h264parse) is left out on purpose: x264enc already writes the
+# stream the guest agent needs, and bad pulls in a lot.
+x264-libs
+opus
+libyuv
+chromium
+xvfb
+gstreamer
+gstreamer-tools
+gst-plugins-base
+gst-plugins-good
+gst-plugins-ugly
+ttf-dejavu
+font-liberation
+
+# The GPU a workspace admin can give a space (space-runtime.md section 4): Mesa's virtio Vulkan driver (Venus),
+# which talks to the host's GPU through libkrun's virtio-gpu device, and the Vulkan loader programs link.
+mesa-vulkan-virtio
+vulkan-loader
+vulkan-tools

@@ -1,0 +1,38 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/api"
+    },
+    {
+      "path": "packages/config"
+    },
+    {
+      "path": "packages/edition"
+    },
+    {
+      "path": "packages/extension-contract"
+    },
+    {
+      "path": "packages/tokens"
+    },
+    {
+      "path": "packages/ui-schema"
+    },
+    {
+      "path": "packages/app-sdk"
+    },
+    {
+      "path": "packages/pi-extension"
+    },
+    {
+      "path": "apps/server"
+    },
+    {
+      "path": "apps/ui"
+    },
+    {
+      "path": "apps/cli"
+    }
+  ]
+}

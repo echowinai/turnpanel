@@ -1,0 +1,1 @@
+- [Prefers short replies](prefers-short-replies.md): how Sam likes answers

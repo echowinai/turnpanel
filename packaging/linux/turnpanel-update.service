@@ -1,0 +1,13 @@
+# Installed by install.sh --system; started by turnpanel-update.path. Runs as root because an update replaces
+# /opt/turnpanel and the units, which the turnpanel account can't. It takes only the channel and version from the
+# request; where to download from comes from this build, and the tarball's size and SHA-256 must match the channel's
+# manifest before its install.sh runs (distribution.md section 4.2).
+[Unit]
+Description=TurnPanel update
+
+[Service]
+Type=oneshot
+ExecStart=/opt/turnpanel/bin/node /opt/turnpanel/server/dist/updates/apply-main.js --system
+Environment=TURNPANEL_DATA_DIR=/var/lib/turnpanel
+Environment=TURNPANEL_CONFIG=/etc/turnpanel/turnpanel.toml
+TimeoutStartSec=45min

@@ -1,0 +1,18 @@
+{
+  "name": "@turnpanel/desktop",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "The TurnPanel desktop shell (Tauri 2): the server's web UI in the system web view",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build:personal": "tauri build",
+    "check": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "prepare-release": "node scripts/prepare-release-config.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4"
+  }
+}

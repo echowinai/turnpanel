@@ -1,0 +1,24 @@
+{
+  "name": "@turnpanel/config",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "description": "Every TurnPanel setting and outside endpoint, defined once, with its default and off switch",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1",
+    "zod": "4.6.7"
+  }
+}

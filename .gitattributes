@@ -1,0 +1,7 @@
+# Every text file is checked out with LF on every platform, so Biome's formatter (LF) passes on Windows too.
+* text=auto eol=lf
+
+# PowerShell and batch files are run by Windows tools that expect CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf

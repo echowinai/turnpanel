@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Restarts the TurnPanel system service (space-runtime.md section 9, "Limits"), as root. install.sh runs it to start
+# the version it installed, and turnpanel-recover.service runs it when turnpanel.service has failed to start.
+#
+# Space VMs and containers keep running across a restart (KillMode=process). A container's cgroup hands on the cpu,
+# memory and pids controllers, and while one outlives the server systemd can't start the service ("Device or
+# resource busy"). The server turns them off as it exits; this does it again for a server that was killed (out of
+# memory, or SIGKILL at the stop timeout), leaving every process where it is. If the start still fails, what is left
+# of the old run is ended and the server started clean: it starts its spaces again itself.
+set -euo pipefail
+
+unit=turnpanel.service
+# Where cgroupfs is mounted; only a test points it elsewhere.
+fs=${TURNPANEL_CGROUP_FS:-/sys/fs/cgroup}
+cg=$fs/system.slice/$unit
+# Where systemd put the service, when it says; the unit install.sh writes runs in system.slice.
+placed=$(systemctl show -P ControlGroup "$unit" 2>/dev/null || true)
+[ -z "$placed" ] || cg="$fs$placed"
+
+systemctl stop "$unit" 2>/dev/null || true
+# Children before parents: a controller `spaces` still hands on can't be turned off above it.
+for file in "$cg/spaces/cgroup.subtree_control" "$cg/cgroup.subtree_control"; do
+  [ -f "$file" ] || continue
+  on=$(cat "$file" 2>/dev/null) || continue
+  off=""
+  for c in $on; do off="$off -$c"; done
+  [ -z "$off" ] || echo "$off" 2>/dev/null > "$file" || true
+done
+systemctl reset-failed "$unit" 2>/dev/null || true
+systemctl start "$unit" && exit 0
+
+echo "TurnPanel didn't start beside the spaces still running from before; ending those and starting it again."
+[ -f "$cg/cgroup.kill" ] && { echo 1 2>/dev/null > "$cg/cgroup.kill" || true; }
+# cgroup.events says "populated 0" once no process is left anywhere below the service.
+for _ in $(seq 1 20); do grep -q '^populated 1' "$cg/cgroup.events" 2>/dev/null || break; sleep 0.5; done
+systemctl reset-failed "$unit" 2>/dev/null || true
+systemctl start "$unit"

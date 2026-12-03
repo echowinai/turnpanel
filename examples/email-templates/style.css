@@ -1,0 +1,225 @@
+.studio {
+  max-width: 76rem;
+}
+.studio-header,
+.studio-title,
+.detail-heading,
+.toolbar,
+.envelope {
+  display: flex;
+  align-items: center;
+  gap: var(--tp-space-3);
+}
+.studio-header {
+  justify-content: space-between;
+  margin-bottom: var(--tp-space-6);
+  flex-wrap: wrap;
+}
+.studio-title h1,
+.detail-heading h2 {
+  margin: 0;
+}
+.studio-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--tp-space-6);
+  align-items: start;
+}
+.catalog {
+  display: none;
+}
+.catalog[data-open="true"] {
+  display: block;
+}
+.catalog-search {
+  display: flex;
+  align-items: center;
+  gap: var(--tp-space-2);
+  padding: 0 var(--tp-space-3);
+  background: var(--tp-color-well);
+  border-radius: var(--tp-radius-sm);
+  color: var(--tp-color-ink-muted);
+}
+.catalog-search input {
+  width: 100%;
+  min-width: 0;
+  padding-inline: var(--tp-space-1);
+}
+.catalog-group {
+  margin-top: var(--tp-space-4);
+}
+.catalog-group h2 {
+  margin: 0 0 var(--tp-space-2);
+  padding-inline: var(--tp-space-3);
+}
+.catalog ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.catalog li + li {
+  margin-top: 0;
+}
+button.template {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 40px;
+  padding-inline: var(--tp-space-3);
+}
+.template span {
+  flex: 1;
+}
+.template[aria-current="true"] {
+  background: color-mix(in oklab, var(--tp-color-primary) 10%, var(--tp-color-sheet));
+  color: var(--tp-color-primary-ink);
+  font-weight: 650;
+}
+.detail {
+  min-width: 0;
+}
+.detail-heading {
+  justify-content: space-between;
+  margin-bottom: var(--tp-space-4);
+}
+.detail-category {
+  margin-bottom: var(--tp-space-1);
+}
+.navigator {
+  flex-wrap: nowrap;
+}
+.toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: var(--tp-space-3);
+}
+.variant {
+  margin-bottom: var(--tp-space-4);
+}
+.variant label {
+  margin: 0;
+}
+.variant select {
+  min-width: 0;
+  flex: 0 1 16rem;
+}
+.envelope {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: var(--tp-space-3) var(--tp-space-4);
+  background: var(--tp-color-well);
+  border-radius: var(--tp-radius-md) var(--tp-radius-md) 0 0;
+}
+.envelope dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tp-space-2);
+  margin: 0;
+}
+.envelope dt {
+  color: var(--tp-color-ink-muted);
+  font-size: var(--tp-text-ui);
+}
+.envelope dd {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.stage {
+  background: var(--tp-color-frame);
+  border-radius: 0 0 var(--tp-radius-md) var(--tp-radius-md);
+  overflow: hidden;
+  padding: var(--tp-space-2);
+}
+.email-render {
+  max-width: 100%;
+  margin-inline: auto;
+  color-scheme: light;
+}
+.email-render[data-narrow="true"] {
+  max-width: 390px;
+}
+.email-render table {
+  border-collapse: separate;
+  width: auto;
+  margin: 0;
+}
+.email-render table[width="100%"] {
+  width: 100%;
+}
+.email-render td,
+.email-render tbody tr:nth-child(odd) td {
+  background: revert;
+  border-radius: 0;
+  padding: 0;
+}
+.email-render td[align="center"] {
+  text-align: center;
+}
+.email-render h2,
+.email-render h3 {
+  max-width: none;
+}
+.source {
+  margin: 0;
+  padding: var(--tp-space-4);
+  max-height: 36rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 0 0 var(--tp-radius-md) var(--tp-radius-md);
+}
+@media (max-width: 440px) {
+  .widths {
+    display: none;
+  }
+  .stage {
+    padding: 0;
+  }
+}
+@media (min-width: 800px) {
+  .studio-layout {
+    grid-template-columns: 16rem minmax(0, 1fr);
+    gap: var(--tp-space-8);
+  }
+  .catalog {
+    display: block;
+  }
+  button.mobile-browse {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  button.template {
+    min-height: 44px;
+  }
+}
+.email-render table[align="center"] {
+  margin-inline: auto;
+}
+@media (max-width: 440px) {
+  .studio-header {
+    margin-bottom: var(--tp-space-4);
+  }
+  .variant {
+    display: grid;
+  }
+  .variant select {
+    width: 100%;
+  }
+  .envelope {
+    gap: var(--tp-space-2);
+  }
+  .envelope dl {
+    display: grid;
+    gap: var(--tp-space-1);
+  }
+}
+
+.studio fieldset {
+  margin: 0;
+  min-width: 0;
+  border: 0;
+}
+.studio fieldset.navigator {
+  padding: 0;
+}

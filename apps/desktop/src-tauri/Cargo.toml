@@ -1,0 +1,49 @@
+[package]
+name = "turnpanel-desktop"
+version = "0.1.0"
+edition = "2024"
+description = "The TurnPanel desktop shell: the server's web UI in the system web view, plus a dictation shortcut, folder picker, notifications, links and updates; it runs only while open (docs/specs/distribution.md section 2)"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "turnpanel_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-opener = "2"
+# Port forwards shared on the local network: one listener for IPv6 and IPv4, and this computer's addresses.
+socket2 = "0.6"
+if-addrs = "0.15"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tempfile = "3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder"] }
+
+[target.'cfg(windows)'.dependencies]
+# IpHelper and WinSock: the TCP table, to tell which process listens on the local port (src/server.rs).
+windows-sys = { version = "0.59", features = [
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

@@ -1,0 +1,22 @@
+import { PlusIcon } from "@heroicons/react/24/outline";
+import { useNavigate } from "react-router";
+import { useCan } from "../api/capabilities";
+import { useSpace } from "../spaces/SpaceLayout";
+
+export function AddHarness() {
+  const space = useSpace();
+  const can = useCan(space);
+  const navigate = useNavigate();
+  if (!can("harnesses.login") && !can("harnesses.install") && !can("providers.set")) return null;
+  return (
+    <button
+      type="button"
+      aria-label="Add a harness"
+      title="Add a harness"
+      onClick={() => navigate(`/spaces/${space.id}/settings/tools`)}
+      className="flex min-h-11 min-w-11 items-center justify-center rounded-md bg-well p-3 text-ink-muted transition-colors hover:bg-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
+    >
+      <PlusIcon className="size-6" aria-hidden="true" />
+    </button>
+  );
+}

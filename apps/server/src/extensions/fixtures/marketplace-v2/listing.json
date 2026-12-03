@@ -1,0 +1,35 @@
+{
+  "items": [
+    {
+      "manifest": {
+        "schemaVersion": 2,
+        "extensionId": "com.example.tide-notes",
+        "version": "1.2.0",
+        "name": "Tide notes",
+        "description": "A fictional skill and program for checking tide tables.",
+        "license": "MIT",
+        "compatibility": {
+          "registry": "^0.1.0"
+        },
+        "resources": [
+          {
+            "id": "tide-skill",
+            "kind": "skill",
+            "path": "skills/tide-notes/",
+            "hash": "053d6176fba5a5328ca5010e5db8f2bdc615cfb648ce0da25a122706aab002e3"
+          },
+          {
+            "id": "tides",
+            "kind": "program",
+            "path": "bin/tides",
+            "hash": "a5be2d63839802eabaca184fab79630d69f3fca290b87c0d15d99c12fc6a5343",
+            "requires": ["tide-skill"]
+          }
+        ]
+      },
+      "publisher": "Example Tides",
+      "installCount": 0,
+      "packagePath": "extensions/com.example.tide-notes/1.2.0/package"
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "name": "@turnpanel/api",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "description": "The TurnPanel API contract: zod schemas, the tool registry definitions, job events and the stream protocol",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./upload": {
+      "types": "./dist/upload.d.ts",
+      "default": "./dist/upload.js"
+    },
+    "./harnesses": {
+      "types": "./dist/harnesses.d.ts",
+      "default": "./dist/harnesses.js"
+    },
+    "./tools/*": {
+      "types": "./dist/tools/*.d.ts",
+      "default": "./dist/tools/*.js"
+    },
+    "./admin": {
+      "types": "./dist/admin.d.ts",
+      "default": "./dist/admin.js"
+    },
+    "./enterprise": {
+      "types": "./dist/enterprise.d.ts",
+      "default": "./dist/enterprise.js"
+    },
+    "./browser-live": {
+      "types": "./dist/browser-live.d.ts",
+      "default": "./dist/browser-live.js"
+    },
+    "./voice-live": {
+      "types": "./dist/voice-live.d.ts",
+      "default": "./dist/voice-live.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@turnpanel/edition": "workspace:*",
+    "ulid": "3.0.2",
+    "zod": "4.6.7"
+  }
+}

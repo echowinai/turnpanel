@@ -1,0 +1,16 @@
+#!/bin/sh
+# Run by the guest agent as root after a vendor install script, with the harness's folder (guest-agent.md section 3).
+# Programs built for glibc run on the image's glibc as they are (base-image.md section 1), but a Node add-on loader
+# picks its musl or glibc build by reading /usr/bin/ldd, which is musl's here, and then asks for a musl build the
+# harness doesn't ship. In each folder that holds a glibc program, that check reads a glibc ldd instead, so the
+# harness's own Node (which runs on glibc) loads the glibc builds it came with.
+set -eu
+[ -d "${1:-}" ] || exit 0
+GLIBC_LDD=/usr/lib/turnpanel/glibc-ldd
+grep -rlaF -e /lib/ld-linux- -e /lib64/ld-linux- "$1" 2>/dev/null | while IFS= read -r f; do dirname "$f"; done | sort -u |
+  while IFS= read -r dir; do
+    for js in "$dir"/*.js; do
+      [ -f "$js" ] || continue
+      if grep -qF /usr/bin/ldd "$js"; then sed -i "s#/usr/bin/ldd#$GLIBC_LDD#g" "$js"; fi
+    done
+  done

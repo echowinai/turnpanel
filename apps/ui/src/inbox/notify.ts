@@ -1,0 +1,49 @@
+import type { notificationTools } from "@turnpanel/api";
+import { localUsageNotice } from "../jobs/status";
+
+export type Notification = notificationTools.NotificationView;
+export type Priority = notificationTools.NotificationPriority;
+
+/** The route a notification opens, kept to in-app paths so a stored link can't send the person elsewhere. */
+export const safeRoute = (route: string | undefined): string | null =>
+  route?.startsWith("/") && !route.startsWith("//") ? route : null;
+
+/**
+ * Where a pop-up for a new notification should take the person, or null for no pop-up: only `needs_you`
+ * (it already goes only to people who may answer, notifications.md §4), only with pop-ups on, and not
+ * when the person is already looking at that job.
+ */
+export function popupRoute(
+  n: { type: string; link?: { route: string } | null },
+  pathname: string,
+  popups: boolean,
+): string | null {
+  if (!popups || n.type !== "needs_you") return null;
+  const route = safeRoute(n.link?.route);
+  if (!route) return null;
+  return route.split("?")[0] === pathname ? null : route;
+}
+
+/** The body as the person should read it: a usage pause's resume time in their own clock. */
+export const notificationBody = (n: Pick<Notification, "title" | "body">): string =>
+  n.title === "Paused: usage limit" ? localUsageNotice(n.body ?? "") : (n.body ?? "");
+
+export const PRIORITY_WORDS: Record<Priority, string> = {
+  info: "Info",
+  important: "Important",
+  urgent: "Urgent",
+};
+
+/** A badge's figure: the count, capped so it fits on a tile. */
+export const badgeCount = (n: number): string => (n > 99 ? "99+" : String(n));
+
+/** Which heading a notification sits under: today, yesterday, a weekday in the last week, then earlier. */
+export function dayGroup(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((start(now) - start(at)) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return at.toLocaleDateString(undefined, { weekday: "long" });
+  return "Earlier";
+}

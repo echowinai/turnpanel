@@ -1,0 +1,11 @@
+# Installed by install.sh --system. Starts turnpanel-update.service when the server asks for an update from
+# Settings > Updates by leaving request.json in its data folder (distribution.md section 4.2).
+[Unit]
+Description=TurnPanel update request
+
+[Path]
+PathExists=/var/lib/turnpanel/update/request.json
+Unit=turnpanel-update.service
+
+[Install]
+WantedBy=multi-user.target

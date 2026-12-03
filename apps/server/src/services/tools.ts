@@ -1,0 +1,154 @@
+import { ApiError, type Principal, serviceTools } from "@turnpanel/api";
+import type { CallContext, ToolRegistry } from "../registry/registry.js";
+import type { ServiceSupervisor } from "./supervisor.js";
+
+type ServiceActor = serviceTools.ServiceActor;
+
+export interface ServiceToolsDeps {
+  /** The services of a space on this node. */
+  space(spaceId: string): ServiceSupervisor;
+  /** A person's short id, which names their Linux user in a space. */
+  shortIdOf(personId: string): string | undefined;
+}
+
+/** Who a call is, as a service records its creator and its last editor. */
+export function actorOf(p: Principal): Omit<ServiceActor, "name"> {
+  const personId = p.personId ?? null;
+  switch (p.caller) {
+    case "job":
+      return { type: "job", id: p.jobId ?? "unknown", personId };
+    case "run":
+      return { type: "run", id: p.runId ?? "unknown", personId };
+    case "key":
+      return { type: "key", id: p.keyId ?? "unknown", personId };
+    case "app":
+      return { type: "app", id: p.appId ?? "unknown", personId };
+    case "session":
+      return { type: "person", id: personId ?? "unknown", personId };
+    default:
+      return { type: "system", id: "system", personId: null };
+  }
+}
+
+/**
+ * Who a service runs as (services.md §3): the space's service user, or the person behind the call, who is the same
+ * Linux user their jobs already run as. Nobody can make a service run as someone else, so no one's login is put
+ * to work without them.
+ */
+function runAsFor(principal: Principal, asked: string | undefined, deps: ServiceToolsDeps): string {
+  const mine = principal.personId ? deps.shortIdOf(principal.personId) : undefined;
+  if (asked === undefined) return mine ?? "space";
+  if (asked === "space" || asked === mine) return asked;
+  throw new ApiError(
+    "forbidden",
+    mine
+      ? `A service runs as the space ("space") or as you ("${mine}"), never as someone else.`
+      : 'With no person behind this call, a service can only run as the space ("space").',
+  );
+}
+
+/** services.* (services.md §6). People and agents change the same rows, so the UI and the API always agree. */
+export function registerServiceTools(registry: ToolRegistry, deps: ServiceToolsDeps): void {
+  const svc = (ctx: CallContext) => deps.space(ctx.spaceId as string);
+  const audit = (
+    ctx: CallContext,
+    action: "service.created" | "service.changed" | "service.started" | "service.stopped" | "service.deleted",
+    view: { id: string; name: string },
+    details: Record<string, unknown> = {},
+  ) =>
+    ctx.audit({
+      action,
+      outcome: "success",
+      target: { type: "service", id: view.id, name: view.name },
+      context: { service: view.id },
+      details,
+    });
+
+  registry.implement(serviceTools.servicesList, (_input, ctx) => ({ items: svc(ctx).list() }));
+
+  registry.implement(serviceTools.servicesGet, (input, ctx) => {
+    const s = svc(ctx);
+    const service = s.get(input.id);
+    return { service, logs: input.lines > 0 ? s.tail(service.id, input.lines).lines : [] };
+  });
+
+  registry.implement(serviceTools.servicesCreate, async (input, ctx) => {
+    const definition = { ...input.definition, runAs: runAsFor(ctx.principal, input.definition.runAs, deps) };
+    let service = await svc(ctx).create(definition, actorOf(ctx.principal), {
+      start: input.start,
+      needsConsent: definition.runAs !== "space",
+    });
+    audit(ctx, "service.created", service, { started: input.start });
+    let forward: { ok: boolean; message: string | null } | null = null;
+    if (definition.forward && definition.port !== undefined) {
+      // The same forward the caller would get from ports.forward, so a person confirms an agent's as usual.
+      try {
+        const answer = (await ctx.call("ports.forward", { port: definition.port }, ctx.spaceId)) as {
+          needsConfirmation?: boolean;
+        };
+        forward = {
+          ok: true,
+          message: answer.needsConfirmation
+            ? "The person has to allow the forward on the Ports page first."
+            : null,
+        };
+      } catch (e) {
+        forward = { ok: false, message: e instanceof Error ? e.message : String(e) };
+      }
+      service = svc(ctx).get(service.id);
+    }
+    return { service, forward };
+  });
+
+  registry.implement(serviceTools.servicesUpdate, async (input, ctx) => {
+    const changes = { ...input.changes };
+    if ("runAs" in changes && changes.runAs !== null)
+      changes.runAs = runAsFor(ctx.principal, String(changes.runAs), deps);
+    const result = await svc(ctx).update(input.id, changes, actorOf(ctx.principal));
+    audit(ctx, "service.changed", result.service, {
+      keys: Object.keys(input.changes).slice(0, 20),
+      restarted: result.restarted,
+    });
+    return result;
+  });
+
+  registry.implement(serviceTools.servicesConsent, async (input, ctx) => {
+    const personId = ctx.principal.personId;
+    const shortId = personId && deps.shortIdOf(personId);
+    if (ctx.principal.caller !== "session" || !personId || !shortId)
+      throw new ApiError("forbidden", "Sign in to authorize a service.");
+    const service = await svc(ctx).consent(input.id, personId, shortId, input.grant, input.revision);
+    audit(ctx, "service.changed", service, { authorization: input.grant ? "granted" : "withdrawn" });
+    return { service };
+  });
+
+  registry.implement(serviceTools.servicesStart, async (input, ctx) => {
+    const service = await svc(ctx).start(input.id);
+    audit(ctx, "service.started", service);
+    return { service };
+  });
+
+  registry.implement(serviceTools.servicesStop, async (input, ctx) => {
+    const service = await svc(ctx).stop(input.id);
+    audit(ctx, "service.stopped", service);
+    return { service };
+  });
+
+  registry.implement(serviceTools.servicesRestart, async (input, ctx) => {
+    const service = await svc(ctx).restart(input.id);
+    audit(ctx, "service.started", service, { restart: true });
+    return { service };
+  });
+
+  registry.implement(serviceTools.servicesLogs, (input, ctx) =>
+    svc(ctx).tail(input.id, input.lines, input.grep),
+  );
+
+  registry.implement(serviceTools.servicesDelete, async (input, ctx) => {
+    const s = svc(ctx);
+    const row = s.require(input.id);
+    await s.delete(row.id);
+    audit(ctx, "service.deleted", row);
+    return { ok: true as const };
+  });
+}

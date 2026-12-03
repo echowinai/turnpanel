@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "sdk": "1.12.0",
+  "id": "org.example.ledger",
+  "name": "Ledger",
+  "shortName": "Ledger",
+  "version": "1.2.0",
+  "description": "A small household ledger.",
+  "runtime": "web",
+  "entry": "main.jsx",
+  "views": [],
+  "permissions": []
+}

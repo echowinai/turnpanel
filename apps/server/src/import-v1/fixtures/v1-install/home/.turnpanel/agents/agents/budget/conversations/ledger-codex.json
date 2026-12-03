@@ -1,0 +1,37 @@
+{
+  "id": "ledger-codex",
+  "title": "Fix the ledger totals",
+  "createdAt": "2026-03-07T15:00:00.000Z",
+  "updatedAt": "2026-03-07T15:30:00.000Z",
+  "agentId": "budget",
+  "kind": "conversation",
+  "engine": {
+    "engine": "codex",
+    "model": "gpt-example",
+    "permissionMode": "default"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "The ledger totals are off by one cent. Please fix it.",
+      "createdAt": "2026-03-07T15:00:00.000Z"
+    },
+    {
+      "role": "assistant",
+      "content": "Rounding was applied twice; I fixed it.",
+      "createdAt": "2026-03-07T15:30:00.000Z",
+      "trace": [
+        {
+          "id": "c1",
+          "tool": "engine_tool",
+          "args": {
+            "engine": "codex",
+            "toolName": "apply_patch",
+            "title": "Edit totals.js"
+          },
+          "status": "done"
+        }
+      ]
+    }
+  ]
+}

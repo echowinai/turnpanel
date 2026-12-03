@@ -1,0 +1,21 @@
+{
+  "paths": [
+    "images/base/",
+    "apps/guest-agent/",
+    "apps/cli/",
+    "packages/pi-extension/",
+    "packages/api/",
+    "packages/config/",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "package.json",
+    "config/base-image.json",
+    "packages/edition/",
+    "tsconfig.base.json",
+    "tsconfig.json",
+    "packaging/github-cli.lock.json",
+    "scripts/bundle-github-cli.mjs"
+  ],
+  "architectures": ["aarch64", "x86_64"],
+  "keepPrevious": 5
+}

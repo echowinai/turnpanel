@@ -1,0 +1,780 @@
+/* TurnPanel's Daylight tokens (docs/design.md). Every value is oklch; each theme-dependent token is one
+   light-dark() pair, so light and dark are defined side by side and can't drift apart. The theme follows
+   the OS unless <html data-theme="light|dark"> pins it. */
+@import "tailwindcss";
+
+/* static: the splash swatches are only read through var() in style props, which Tailwind would otherwise drop as unused. */
+@theme static {
+  /* Nothing from Tailwind's stock palette, radii or shadows: only the tokens below exist. */
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --text-*: initial;
+
+  --font-display: "Bricolage Grotesque", "Instrument Sans", sans-serif;
+  --font-sans: "Instrument Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Type scale: 1.25 ratio, 16px root, each size carries its line height. 12px is the floor. */
+  --text-display: 2.44rem;
+  --text-display--line-height: 1.25;
+  --text-h1: 1.95rem;
+  --text-h1--line-height: 1.25;
+  --text-h2: 1.56rem;
+  --text-h2--line-height: 1.25;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.25;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.6;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.4;
+  --text-micro: 0.75rem;
+  --text-micro--line-height: 1.4;
+
+  /* Surfaces: tone, not lines. */
+  --color-sheet: light-dark(oklch(100% 0 0), oklch(20.5% 0.016 270));
+  --color-frame: light-dark(oklch(97% 0.009 270), oklch(16.5% 0.014 270));
+  --color-well: light-dark(oklch(97.2% 0.007 270), oklch(24% 0.018 270));
+  --color-wash: light-dark(oklch(23% 0.03 268 / 0.045), oklch(94% 0.008 268 / 0.06));
+  --color-rail: light-dark(oklch(95% 0.013 270), oklch(13.5% 0.013 270));
+  --color-line: light-dark(oklch(92.5% 0.008 270), oklch(29% 0.02 270));
+  --color-scrim: light-dark(oklch(23% 0.03 268 / 0.28), oklch(8% 0.01 270 / 0.55));
+
+  /* Ink. */
+  --color-ink: light-dark(oklch(23% 0.03 268), oklch(94% 0.008 268));
+  --color-ink-muted: light-dark(oklch(45% 0.022 268), oklch(76% 0.014 268));
+  --color-ink-subtle: light-dark(oklch(53.5% 0.018 268), oklch(66% 0.014 268));
+  --color-title-ink: light-dark(oklch(23% 0.03 268), oklch(85% 0.014 250));
+
+  /* Spectrum v4: each hue keeps one job (docs/design.md, Color). */
+  --color-primary: light-dark(oklch(53% 0.21 268), oklch(67% 0.17 266));
+  --color-primary-content: light-dark(oklch(98% 0.01 255), oklch(16% 0.03 268));
+  --color-rail-active: light-dark(oklch(44% 0.2 266), oklch(78% 0.13 262));
+  --color-indigo: light-dark(oklch(48% 0.2 290), oklch(66% 0.15 290));
+  --color-sky: light-dark(oklch(65% 0.12 215), oklch(72% 0.1 212));
+  --color-accent: light-dark(oklch(72% 0.13 172), oklch(74% 0.12 172));
+  --color-accent-deep: light-dark(oklch(43% 0.1 172), oklch(76% 0.11 172));
+  --color-nova: light-dark(oklch(58% 0.21 340), oklch(70% 0.17 340));
+  --color-highlight: light-dark(oklch(77% 0.12 90), oklch(76% 0.1 90));
+  --color-warning: light-dark(oklch(72% 0.14 65), oklch(76% 0.12 65));
+  --color-warning-ink: light-dark(oklch(45% 0.11 60), oklch(80% 0.1 65));
+  --color-error: light-dark(oklch(60% 0.2 18), oklch(66% 0.16 18));
+  --color-error-ink: light-dark(oklch(48% 0.19 18), oklch(78% 0.12 18));
+
+  /* The splash colours a space can own. -ink is the same hue moved in L until it carries text. */
+  --color-swatch-azure: light-dark(oklch(58% 0.18 255), oklch(70% 0.14 255));
+  --color-swatch-azure-ink: light-dark(oklch(45% 0.18 255), oklch(80% 0.1 255));
+  --color-swatch-mint: light-dark(oklch(62% 0.13 165), oklch(74% 0.11 165));
+  --color-swatch-mint-ink: light-dark(oklch(42% 0.1 165), oklch(80% 0.09 165));
+  --color-swatch-amber: light-dark(oklch(70% 0.14 85), oklch(76% 0.12 85));
+  --color-swatch-amber-ink: light-dark(oklch(46% 0.1 80), oklch(82% 0.1 85));
+  --color-swatch-coral: light-dark(oklch(62% 0.17 25), oklch(70% 0.14 25));
+  --color-swatch-coral-ink: light-dark(oklch(48% 0.17 25), oklch(80% 0.1 25));
+  --color-swatch-violet: light-dark(oklch(55% 0.16 305), oklch(68% 0.13 305));
+  --color-swatch-violet-ink: light-dark(oklch(44% 0.16 305), oklch(80% 0.09 305));
+  --color-swatch-slate: light-dark(oklch(50% 0.03 260), oklch(70% 0.025 260));
+  --color-swatch-slate-ink: light-dark(oklch(40% 0.03 260), oklch(80% 0.02 260));
+
+  /* The active space's colour. The shell overrides both for the space it shows. */
+  --color-splash: var(--color-primary);
+  --color-splash-ink: var(--color-rail-active);
+
+  /* Radius, ranked: rounder is bigger and further out. */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+
+  /* Elevation: none. A floating layer gets exactly one hairline. */
+  --shadow-float: 0 0 0 1px var(--color-line);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --breakpoint-sm: 40rem; /* 640px: phone composer and sheets */
+  --breakpoint-md: 48rem; /* 768px: docked rail and sidebars, matching frame-layout.ts */
+  --breakpoint-lg: 64rem; /* 1024px: large content layouts */
+}
+
+@custom-variant coarse (@media (pointer: coarse));
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    /* How far below the window's top edge the UI starts: the status bar or notch inset, on every platform. */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+  }
+  /* The soft keyboard is up (useKeyboardOpen): bottom bars give back the home-indicator pad. */
+  html.keyboard-open {
+    --safe-bottom: 0px;
+  }
+  /* iOS: no rubber-band on the installed app or its scrollers, and no text-size jumps on rotate. */
+  html {
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    background-color: var(--color-frame);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+  /* The shell fills the visible viewport; nothing ever scrolls sideways. */
+  body {
+    margin: 0;
+    overflow-x: hidden;
+    background-color: var(--color-frame);
+    overscroll-behavior: none;
+  }
+  button:not(:disabled),
+  [role="button"],
+  [role="menuitem"]:not([data-disabled]),
+  [role="menuitemradio"]:not([data-disabled]),
+  [role="menuitemcheckbox"]:not([data-disabled]),
+  [role="option"]:not([data-disabled]),
+  summary {
+    cursor: pointer;
+  }
+  /* Focus is always visible, in the space's own colour. */
+  :focus-visible {
+    outline: 2px solid var(--color-splash);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-splash) 28%, transparent);
+  }
+}
+
+@layer components {
+  /* The sidebar's widget frame and its compact building blocks (the App SDK's, the same in the base stylesheet). */
+  .tp-widget {
+    @apply rounded-md bg-sheet p-3;
+  }
+  .tp-widget-header {
+    @apply flex min-h-6 min-w-0 items-center justify-between gap-2;
+  }
+  .tp-widget-header h3 {
+    @apply min-w-0 truncate text-micro font-semibold text-ink-muted;
+  }
+  .tp-widget-actions {
+    @apply -my-1 -mr-1 flex shrink-0 items-center gap-0.5;
+  }
+  .tp-widget-toggle {
+    @apply flex size-7 items-center justify-center rounded-sm text-ink-subtle hover:bg-wash hover:text-ink coarse:size-11;
+  }
+  .tp-widget-toggle svg {
+    @apply size-3.5 transition-transform duration-150 motion-reduce:transition-none;
+  }
+  .tp-widget-body {
+    @apply mt-2 space-y-2;
+  }
+  .tp-widget-body:empty {
+    @apply hidden;
+  }
+  .tp-widget-details {
+    @apply mt-2 space-y-2 border-t border-line pt-2 text-micro text-ink-muted;
+  }
+  .tp-wrow {
+    @apply flex min-h-6 min-w-0 items-center gap-1.5 text-micro;
+  }
+  .tp-wbar {
+    @apply flex min-w-0 flex-col gap-1 text-micro;
+  }
+  .tp-wbar-head {
+    @apply flex min-h-4 min-w-0 items-center gap-1.5;
+  }
+  .tp-wbar-icon,
+  .tp-wicon,
+  .tp-wicon-glyph {
+    @apply inline-flex size-3.5 shrink-0 items-center justify-center text-ink-subtle;
+  }
+  .tp-wbar-icon svg,
+  .tp-wicon svg,
+  .tp-wicon-glyph svg {
+    @apply size-3.5;
+  }
+  .tp-wbar-caption {
+    @apply min-w-0 flex-1 truncate text-micro font-medium text-ink-muted;
+  }
+  .tp-wbar-aside {
+    @apply inline-flex min-w-0 shrink items-center gap-0.5 truncate font-mono text-micro tabular-nums text-ink-subtle;
+  }
+  .tp-wbar-track {
+    @apply h-1.5 w-full overflow-hidden rounded-full bg-line;
+  }
+  .tp-wbar-fill {
+    @apply h-full rounded-full bg-primary transition-[width,background-color] duration-500 ease-out motion-reduce:transition-none;
+  }
+  .tp-wnum {
+    @apply min-w-[4ch] shrink-0 text-right font-mono text-micro tabular-nums text-ink;
+  }
+  [data-tone="success"] > .tp-wbar-track > .tp-wbar-fill {
+    @apply bg-accent;
+  }
+  [data-tone="warning"] > .tp-wbar-track > .tp-wbar-fill {
+    @apply bg-warning;
+  }
+  [data-tone="error"] > .tp-wbar-track > .tp-wbar-fill {
+    @apply bg-error;
+  }
+  [data-tone="neutral"] > .tp-wbar-track > .tp-wbar-fill {
+    @apply bg-ink-subtle;
+  }
+  .tp-wrings {
+    @apply grid grid-cols-[repeat(auto-fit,minmax(2.25rem,1fr))] justify-items-center gap-1;
+  }
+  .tp-wring {
+    @apply inline-flex flex-col items-center gap-0.5;
+  }
+  .tp-wring-dial {
+    @apply relative inline-flex items-center justify-center;
+  }
+  .tp-wring-dial svg {
+    @apply absolute inset-0 size-full -rotate-90;
+  }
+  .tp-wring-track,
+  .tp-wring-arc {
+    fill: none;
+    stroke-width: 3.5;
+  }
+  .tp-wring-track {
+    stroke: var(--color-line);
+  }
+  .tp-wring-arc {
+    stroke: var(--color-primary);
+    stroke-linecap: round;
+    @apply transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none;
+  }
+  .tp-wring[data-tone="success"] .tp-wring-arc {
+    stroke: var(--color-accent);
+  }
+  .tp-wring[data-tone="warning"] .tp-wring-arc {
+    stroke: var(--color-warning);
+  }
+  .tp-wring[data-tone="error"] .tp-wring-arc {
+    stroke: var(--color-error);
+  }
+  .tp-wring[data-tone="neutral"] .tp-wring-arc {
+    stroke: var(--color-ink-subtle);
+  }
+  .tp-wring-num {
+    @apply relative font-mono text-[0.6875rem] leading-none font-medium tabular-nums text-ink;
+  }
+  .tp-wring-caption {
+    @apply font-mono text-[0.6875rem] leading-tight text-ink-subtle;
+  }
+  .tp-wstat,
+  .tp-wage {
+    @apply inline-flex shrink-0 items-center gap-1 font-mono text-micro tabular-nums text-ink-subtle;
+  }
+  .tp-wbadge .tp-wicon-glyph,
+  .tp-wbadge .tp-wicon-glyph svg {
+    @apply size-3 text-current;
+  }
+  .tp-wstat[data-tone="warning"],
+  .tp-wage[data-tone="warning"],
+  .tp-wicon[data-tone="warning"],
+  .tp-wstat[data-tone="warning"] .tp-wicon-glyph,
+  .tp-wage[data-tone="warning"] .tp-wicon-glyph {
+    @apply text-warning-ink;
+  }
+  .tp-wstat[data-tone="error"],
+  .tp-wicon[data-tone="error"] {
+    @apply text-error-ink;
+  }
+  .tp-wbadge {
+    @apply inline-flex h-[1.125rem] shrink-0 items-center gap-1 rounded-full bg-well px-1.5 text-micro leading-none font-medium text-ink-muted;
+  }
+  .tp-wbadge[data-tone="success"] {
+    background: color-mix(in oklab, var(--color-accent) 14%, var(--color-sheet));
+    @apply text-accent-deep;
+  }
+  .tp-wbadge[data-tone="warning"] {
+    background: color-mix(in oklab, var(--color-warning) 14%, var(--color-sheet));
+    @apply text-warning-ink;
+  }
+  .tp-wbadge[data-tone="error"] {
+    background: color-mix(in oklab, var(--color-error) 11%, var(--color-sheet));
+    @apply text-error-ink;
+  }
+  .tp-wavatar {
+    @apply relative inline-flex size-[1.125rem] shrink-0 items-center justify-center rounded-full bg-well font-mono text-[0.5625rem] leading-none font-semibold text-ink-muted;
+  }
+  .tp-wavatar[data-active]::after {
+    content: "";
+    @apply absolute -right-0.5 -bottom-0.5 size-2 rounded-full border-2 border-sheet bg-accent;
+  }
+  .tp-wspark {
+    @apply block h-4 w-full;
+  }
+  .tp-wspark polyline {
+    fill: none;
+    stroke: var(--color-primary);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  .tp-wspark[data-tone="warning"] polyline {
+    stroke: var(--color-warning);
+  }
+  .tp-wspark[data-tone="error"] polyline {
+    stroke: var(--color-error);
+  }
+  .tp-widget-toggle[aria-expanded="true"] svg {
+    @apply rotate-180;
+  }
+
+  /* Work happening on its own is the quietest signal: dim, and quicker than the 1.2s heartbeat. */
+  .working-ring {
+    animation: working 0.85s ease-in-out infinite alternate;
+  }
+  /* A space with work running on the rail: a filled accent dot whose glow breathes on the compositor thread. */
+  .working-glow {
+    position: relative;
+    background: var(--color-accent);
+  }
+  .working-glow::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+      0 0 0 4px color-mix(in oklab, var(--color-accent) 30%, transparent),
+      0 0 12px var(--color-accent);
+    pointer-events: none;
+    animation: working-glow 1.6s ease-in-out infinite alternate;
+  }
+  @keyframes working-glow {
+    from {
+      opacity: 0.45;
+      transform: scale(0.85);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes working {
+    from {
+      opacity: 0.26;
+    }
+    to {
+      opacity: 0.58;
+    }
+  }
+  .skeleton {
+    background: var(--color-wash);
+    border-radius: var(--radius-xs);
+    animation: skeleton 1.4s ease-in-out infinite alternate;
+  }
+  @keyframes skeleton {
+    from {
+      opacity: 0.6;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  /* A page-sized skeleton waits 150ms before it fades in, so a quick page change never flashes it. */
+  .skeleton-late {
+    animation: fade-in 200ms linear 150ms both;
+  }
+  /* Drawers and sheets slide 24px and fade; they never bounce. */
+  .drawer-in {
+    animation: drawer-in 420ms var(--ease-out);
+  }
+  @keyframes drawer-in {
+    from {
+      opacity: 0;
+      transform: translateX(-24px);
+    }
+  }
+  .drawer-in-right {
+    animation: drawer-in-right 420ms var(--ease-out);
+  }
+  @keyframes drawer-in-right {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+  }
+  .fade-in {
+    animation: fade-in 240ms var(--ease-out);
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .pop-in {
+    animation: pop-in 240ms var(--ease-out);
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+}
+
+/* Forced-colors mode removes the box shadows used for focus on shared controls. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+}
+
+/* Reduced motion: transforms stop, fades stay short, and ambient pulses hold still at their bright end. */
+@media (prefers-reduced-motion: reduce) {
+  .working-ring {
+    animation: none;
+    opacity: 0.58;
+  }
+  .working-glow::after {
+    animation: none;
+    opacity: 0.85;
+    transform: none;
+  }
+  .skeleton {
+    animation: none;
+  }
+  .drawer-in,
+  .drawer-in-right,
+  .pop-in {
+    animation: fade-in 140ms linear;
+  }
+}
+
+/* A harness's thinking indicator: an aqua dot on a 1.2s breathing curve (design.md, signature moments). */
+.thinking-dot {
+  animation: breathe 1.2s ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  from {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking-dot {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* Waiting in the background (jobs.md section 3): a hollow aqua ring that sends out a slow ripple, so a job that
+   waits on background work reads apart from a working one (the filled, breathing dot) and a done one (no dot).
+   It is a component, so a placing utility on the same element wins: the sidebar's dot is `absolute` at the row's
+   centre right, and an unlayered `position: relative` here once dropped it into the row's flow, at the bottom
+   left with the title pushed over (ticket #142). The ripple only needs a positioned box, which either gives. */
+@layer components {
+  .background-wait-ring {
+    position: relative;
+    border: 2px solid var(--color-accent);
+    background: transparent;
+  }
+}
+.background-wait-ring::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid var(--color-accent);
+  animation: background-wait-ripple 2.4s ease-out infinite;
+}
+@keyframes background-wait-ripple {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .background-wait-ring::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* Find in the transcript (jobs/find.ts). Painted with the Custom Highlight API so the transcript DOM is never
+   rewritten. Every match wears a warning tint; the current one the full warning colour. */
+::highlight(transcript-find) {
+  background-color: color-mix(in oklab, var(--color-warning) 30%, transparent);
+  color: inherit;
+}
+::highlight(transcript-find-current) {
+  background-color: var(--color-warning);
+  color: var(--color-ink);
+}
+
+/* Syntax colours for code blocks (highlight.js classes, jobs/highlight.ts). Each token keeps one job in the
+   Daylight palette, so light and dark follow the theme tokens and no second palette is kept. */
+.hljs {
+  color: var(--color-ink);
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--color-ink-subtle);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-built_in,
+.hljs-doctag {
+  color: var(--color-indigo);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-template-variable {
+  color: var(--color-accent-deep);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-meta {
+  color: var(--color-warning-ink);
+}
+.hljs-title,
+.hljs-section,
+.hljs-function .hljs-title,
+.hljs-class .hljs-title {
+  color: var(--color-rail-active);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-name,
+.hljs-tag,
+.hljs-variable,
+.hljs-type,
+.hljs-params {
+  color: var(--color-ink);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-type {
+  color: var(--color-swatch-azure-ink);
+}
+.hljs-deletion {
+  color: var(--color-error-ink);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 600;
+}
+
+/* KaTeX output sits in the message text: same colour, a little larger display maths. */
+.katex {
+  color: inherit;
+}
+.katex-display {
+  margin: 0.5rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* The onboarding brand panel (setup and sign-in): a soft wash of the brand colours over the well, with a faint
+   dot grid. Built from tokens only, so light and dark both read. */
+.onboarding-art {
+  background-color: var(--color-well);
+  background-image:
+    radial-gradient(
+      60rem 36rem at 0% 0%,
+      color-mix(in oklab, var(--color-primary) 16%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      44rem 30rem at 100% 100%,
+      color-mix(in oklab, var(--color-accent) 18%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(color-mix(in oklab, var(--color-ink) 9%, transparent) 1px, transparent 1.5px);
+  background-size:
+    auto,
+    auto,
+    22px 22px;
+}
+
+/*
+ * iOS Safari zooms the page in when a text box under 16px is focused, and stays zoomed: after that every scroll
+ * drifts sideways and the whole app (title bar included) moves with it. On touch screens every field is at least
+ * 16px. Outside the layers on purpose, so it wins over each field's own text size.
+ */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+  textarea,
+  select,
+  [contenteditable="true"] {
+    font-size: max(16px, 1em);
+  }
+}
+
+/* Organization identity is the one optional gradient in Daylight. Only the bar owns these overrides. */
+.title-bar[data-title-bar-colour]:not([data-title-bar-colour="default"]),
+.title-bar-preview[data-title-bar-colour]:not([data-title-bar-colour="default"]) {
+  background: var(--title-bar-background);
+  --color-ink: var(--title-bar-ink);
+  --color-title-ink: var(--title-bar-ink);
+  --color-ink-muted: var(--title-bar-muted);
+  --color-ink-subtle: var(--title-bar-muted);
+  --color-wash: var(--title-bar-well);
+  --color-accent-deep: var(--title-bar-ink);
+  --color-accent: var(--title-bar-online);
+  --color-warning: var(--title-bar-warning);
+  --color-warning-ink: var(--title-bar-warning);
+  --color-error-ink: var(--title-bar-error);
+  --color-error: var(--title-bar-close);
+  --color-error-content: var(--title-bar-closeInk);
+  color: var(--title-bar-ink);
+}
+.title-bar:not([data-title-bar-colour="default"]) :is(button, a):hover,
+.title-bar-preview:not([data-title-bar-colour="default"]) :is(button, a):hover {
+  background-color: var(--title-bar-hover);
+  color: var(--title-bar-ink);
+}
+.title-bar:not([data-title-bar-colour="default"]) button[aria-label="Close"]:hover {
+  background-color: var(--title-bar-close);
+  color: var(--title-bar-closeInk);
+}
+.title-bar:not([data-title-bar-colour="default"]) :focus-visible,
+.title-bar-preview:not([data-title-bar-colour="default"]) :focus-visible {
+  outline: 2px solid var(--title-bar-focus);
+  outline-offset: -3px;
+}
+.title-bar:not([data-title-bar-colour="default"]) [data-title-status="waiting"],
+.title-bar-preview:not([data-title-bar-colour="default"]) [data-title-status="waiting"] {
+  color: var(--title-bar-warning);
+  background: var(--title-bar-warningSurface);
+}
+.title-bar:not([data-title-bar-colour="default"]) [data-title-status="failed"] {
+  color: var(--title-bar-error);
+  background: var(--title-bar-errorSurface);
+}
+
+/*
+ * Coloured chrome sits flush on the frame. The gradient runs on into a quarter circle at each of the frame's top
+ * corners, so everything under the bar reads as one rounded body at the sheet's radius. The gradient runs left to
+ * right, so a strip as wide as the bar paints the same colours. Above the rail and its inner corner, under floating
+ * layers.
+ */
+.title-bar:not([data-title-bar-colour="default"])::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: var(--radius-lg);
+  background: var(--title-bar-background);
+  --corner: transparent calc(var(--radius-lg) - 0.5px), #000 var(--radius-lg);
+  -webkit-mask:
+    radial-gradient(circle at 100% 100%, var(--corner)) left top / var(--radius-lg) 100% no-repeat,
+    radial-gradient(circle at 0 100%, var(--corner)) right top / var(--radius-lg) 100% no-repeat;
+  mask:
+    radial-gradient(circle at 100% 100%, var(--corner)) left top / var(--radius-lg) 100% no-repeat,
+    radial-gradient(circle at 0 100%, var(--corner)) right top / var(--radius-lg) 100% no-repeat;
+  pointer-events: none;
+}
+
+/* Diagram colors follow the same tokens as the surrounding Markdown, including live theme changes. */
+.diagram {
+  --pele-bg: var(--color-well);
+  --pele-fg: var(--color-ink);
+  --pele-muted: var(--color-ink-muted);
+  --pele-line: var(--color-ink-subtle);
+  --pele-surface: var(--color-sheet);
+  --pele-surface-alt: var(--color-wash);
+  --pele-border: var(--color-line);
+  --pele-accent: var(--color-splash);
+  --pele-font: var(--font-sans);
+}
+
+/* Keep the frame off landscape notches, independently of its docked/drawer form. */
+.responsive-frame {
+  padding-left: var(--safe-left, 0px);
+  padding-right: var(--safe-right, 0px);
+}
+
+/* A reported vertical hinge becomes the gutter between navigation and work. The first segment holds
+   navigation, the second the sheet and right sidebar. Browsers without segments ignore these rules. */
+@media (horizontal-viewport-segments: 2) {
+  .signed-in-shell > .title-bar {
+    width: env(viewport-segment-width 0 0);
+  }
+  .frame-left-drawer {
+    max-width: env(viewport-segment-width 0 0);
+  }
+  .frame-right-drawer {
+    max-width: env(viewport-segment-width 1 0);
+  }
+  @media (max-width: 767.98px) {
+    .signed-in-shell {
+      right: auto;
+      width: env(viewport-segment-width 0 0);
+    }
+  }
+  @media (min-width: 768px) {
+    .responsive-frame > .frame-navigation {
+      width: calc(env(viewport-segment-width 0 0) - var(--safe-left, 0px));
+      margin-right: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+    }
+  }
+}
+/* Pause infinite ambient animations while the tab is hidden so background tabs cause zero compositor wakeups. */
+html.page-hidden .working-ring,
+html.page-hidden .working-glow::after,
+html.page-hidden .skeleton,
+html.page-hidden .thinking-dot,
+html.page-hidden .background-wait-ring::after,
+html.page-hidden .sidebar-working-dot,
+html.page-hidden .composer-breathe,
+html.page-hidden .composer-bone,
+html.page-hidden .composer-sound,
+html.page-hidden .agent-orb-dot,
+html.page-hidden .agent-orb-turn,
+html.page-hidden .typing-dot {
+  animation-play-state: paused;
+}
+
+/* Isolate layout/style per transcript row, and let off-screen settled rows skip paint/layout on low-spec devices. */
+.transcript-row {
+  contain: layout style;
+}
+.transcript-row-settled {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+
+/* With a horizontal hinge, keep the whole app in the upper segment rather than placing controls in the gap. */
+@media (vertical-viewport-segments: 2) {
+  .signed-in-shell {
+    bottom: auto;
+    height: env(viewport-segment-height 0 0);
+    overflow: hidden;
+  }
+  .frame-left-drawer,
+  .frame-right-drawer {
+    bottom: calc(100dvh - env(viewport-segment-bottom 0 0));
+  }
+}

@@ -1,0 +1,329 @@
+/*
+ * The sidebar's own CSS, ported from v1's index.css (rail tiles, the raised selection pill, job rows, the
+ * space picker). Plain CSS over v2's tokens: v1's base-100 is sheet, base-200 frame, base-300 line,
+ * base-content ink, and v1's radius-lg (14px) is v2's radius-md.
+ */
+
+/* The selected space on the rail: one blue for every space, whatever its own colour. */
+:root {
+  --color-rail-selected: light-dark(oklch(58% 0.19 258), oklch(71% 0.15 255));
+}
+
+/* Rail tiles: icon over a 12px label on a 14px tile. The tile is the hit area and the hover ground; the
+   selection is the tile's own ::before, which the travelling indicator moves from tile to tile. */
+.sidebar-nav-rail {
+  color: var(--color-ink-muted);
+  border-radius: var(--radius-md);
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sidebar-nav-rail:active {
+  transform: scale(0.97);
+}
+.sidebar-nav-rail[data-rail-selected] {
+  isolation: isolate;
+}
+.sidebar-nav-rail[data-rail-selected]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--color-splash) 12%, transparent);
+  pointer-events: none;
+}
+:root[data-theme="dark"] .sidebar-nav-rail[data-rail-selected]::before {
+  background: color-mix(in oklab, var(--color-splash) 19%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sidebar-nav-rail[data-rail-selected]::before {
+    background: color-mix(in oklab, var(--color-splash) 19%, transparent);
+  }
+}
+.sidebar-nav-rail .sidebar-nav-icon,
+.sidebar-nav-rail .sidebar-nav-label {
+  color: var(--color-ink-subtle);
+  transition: color 240ms ease;
+}
+.sidebar-nav-rail:hover {
+  background: var(--color-wash);
+  color: var(--color-ink);
+}
+.sidebar-nav-rail:hover .sidebar-nav-icon,
+.sidebar-nav-rail:hover .sidebar-nav-label {
+  color: var(--color-ink);
+}
+.sidebar-nav-rail.is-active:hover {
+  background: transparent;
+}
+.sidebar-nav-rail.is-active .sidebar-nav-icon,
+.sidebar-nav-rail.is-active .sidebar-nav-label {
+  color: var(--color-splash-ink);
+}
+.sidebar-nav-rail.is-active .sidebar-nav-label {
+  font-weight: 600;
+}
+.sidebar-nav-rail:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--color-splash) 45%, transparent);
+  outline-offset: -2px;
+}
+.sidebar-nav-rail.is-editing {
+  cursor: grab;
+}
+.sidebar-nav-rail.is-dragging {
+  opacity: 0.4;
+}
+.sidebar-nav-rail.is-drop-target {
+  background: color-mix(in oklab, var(--color-splash) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-splash) 35%, transparent);
+}
+/* A space's tile is its icon alone, a circle: hover and selection belong to the icon, and the selection is a
+   circular halo around it (still the tile's own ::before, so the travelling indicator moves it as before). The
+   doubled :root outranks the selection fill's dark-mode rules above. */
+:root:root .sidebar-nav-rail.rail-space:hover {
+  background: transparent;
+}
+:root:root .sidebar-nav-rail.rail-space[data-rail-selected]::before {
+  inset: auto;
+  top: calc(50% - 26px);
+  left: calc(50% - 26px);
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--color-rail-selected) 16%, transparent);
+  box-shadow: 0 0 0 2px var(--color-rail-selected);
+}
+@media (min-width: 640px) {
+  :root:root .sidebar-nav-rail.rail-space[data-rail-selected]::before {
+    top: calc(50% - 28px);
+    left: calc(50% - 28px);
+    width: 56px;
+    height: 56px;
+  }
+}
+.rail-space-icon {
+  transition: filter 140ms ease;
+}
+.sidebar-nav-rail.rail-space:hover .rail-space-icon {
+  filter: brightness(0.96) saturate(1.1);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-rail-selected) 35%, transparent);
+}
+.sidebar-nav-rail.rail-space:focus-visible {
+  outline: none;
+}
+.sidebar-nav-rail.rail-space:focus-visible .rail-space-icon {
+  box-shadow:
+    0 0 0 2px var(--color-rail),
+    0 0 0 4px color-mix(in oklab, var(--color-rail-selected) 60%, transparent);
+}
+.sidebar-nav-rail.rail-space[data-rail-selected]:hover .rail-space-icon {
+  box-shadow: none;
+}
+.rail-scroll {
+  scrollbar-width: none;
+}
+
+.rail-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.rail-scroll-frame::before,
+.rail-scroll-frame::after {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  height: 12px;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse at center var(--rail-scroll-edge),
+      color-mix(in oklab, var(--color-primary) 26%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(to var(--rail-scroll-edge), transparent, var(--color-rail));
+}
+
+.rail-scroll-frame[data-scroll-above]::before {
+  content: "";
+  top: 0;
+  --rail-scroll-edge: top;
+}
+
+.rail-scroll-frame[data-scroll-below]::after {
+  content: "";
+  bottom: 0;
+  --rail-scroll-edge: bottom;
+}
+
+@media (max-height: 400px) {
+  .space-rail .rail-tool-row {
+    height: 2rem;
+  }
+
+  .space-rail .rail-tools {
+    gap: 0;
+    padding-bottom: 0.25rem;
+  }
+
+  .space-rail [data-rail-inbox],
+  .space-rail [data-rail-new-space],
+  .space-rail .rail-search {
+    height: 2.75rem;
+  }
+
+  .space-rail [data-rail-new-space] > span {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+/* The panel's selection: a raised pill drawn as the selected row's own ::before, so it is always exactly the
+   row's box. Its fill belongs to the surface the list sits on: raised white on the frame, the well on the
+   sheet, a splash tint inside a floating menu. */
+:root {
+  --panel-pill: var(--color-sheet);
+}
+:root[data-theme="dark"] {
+  --panel-pill: var(--color-well);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --panel-pill: var(--color-well);
+  }
+}
+[data-surface="sheet"] {
+  --panel-pill: var(--color-well);
+}
+[data-surface="menu"] {
+  --panel-pill: color-mix(in oklab, var(--color-splash) 10%, transparent);
+}
+.panel-row-active {
+  position: relative;
+  isolation: isolate;
+}
+.panel-row-active::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: var(--panel-pill);
+  pointer-events: none;
+}
+
+/* A job row's title fades into the hover actions so they never cover text. */
+.chat-row-title {
+  -webkit-mask-image: linear-gradient(#000 0 0);
+  mask-image: linear-gradient(#000 0 0);
+}
+.group:hover .chat-row-title,
+.group:has(:focus-visible) .chat-row-title {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0%,
+    #000 calc(100% - 4.15rem),
+    transparent calc(100% - 2.85rem)
+  );
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 4.15rem), transparent calc(100% - 2.85rem));
+}
+
+.sidebar-chat-list {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  contain: layout paint style;
+}
+.sidebar-chat-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
+  contain: layout style;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y;
+}
+.sidebar-chat-row.sidebar-job-row {
+  contain-intrinsic-size: auto 44px;
+}
+
+.sidebar-working-dot {
+  --working-dim: 0.26;
+  --working-bright: 0.58;
+  animation: sidebarWorkingPulse 0.85s ease-in-out infinite;
+}
+@keyframes sidebarWorkingPulse {
+  0%,
+  100% {
+    opacity: var(--working-dim);
+  }
+  50% {
+    opacity: var(--working-bright);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-working-dot {
+    animation: none;
+    opacity: var(--working-bright);
+  }
+}
+/* The dot clears the gutter while the row's hover actions are up; a live dot animates opacity, so halt it. */
+.sidebar-chat-row:hover .sidebar-status-dot {
+  animation: none;
+  opacity: 0;
+}
+
+/* The space's header is always a sheet-filled card edged by one hairline, holding the organization's row and,
+   layered inside, the card with the name, who is here and the page toolbar. Open, it becomes the top of one card
+   with the picker's list flush under it, no seam. */
+[data-space-selector] [data-space-header] {
+  --avatar-ring: var(--color-sheet);
+  background-color: var(--color-sheet);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  transition:
+    border-radius 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-space-selector][data-open] [data-space-header] {
+  position: relative;
+  z-index: 31;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  box-shadow:
+    inset 1px 0 0 var(--color-line),
+    inset -1px 0 0 var(--color-line),
+    inset 0 1px 0 var(--color-line);
+}
+.space-picker-body {
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  box-shadow:
+    inset 1px 0 0 var(--color-line),
+    inset -1px 0 0 var(--color-line),
+    inset 0 -1px 0 var(--color-line);
+}
+
+/* The rail's inner corner: where the rail's right edge meets the title bar's bottom edge, a quarter circle of
+   rail tone makes the frame's top-left corner read rounded at the sheet's radius. */
+@media (min-width: 40rem) {
+  .chrome-inner-corner::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 100%;
+    z-index: 1;
+    width: var(--radius-lg);
+    height: var(--radius-lg);
+    background-color: var(--color-rail);
+    -webkit-mask: radial-gradient(
+      circle at 100% 100%,
+      transparent calc(var(--radius-lg) - 0.5px),
+      #000 var(--radius-lg)
+    );
+    mask: radial-gradient(
+      circle at 100% 100%,
+      transparent calc(var(--radius-lg) - 0.5px),
+      #000 var(--radius-lg)
+    );
+    pointer-events: none;
+  }
+}

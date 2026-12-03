@@ -1,0 +1,14 @@
+{
+  "name": "@turnpanel/pi-extension",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "description": "TurnPanel's extension for pi: registry proxy tools, space context and approvals",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.*"
+  ]
+}

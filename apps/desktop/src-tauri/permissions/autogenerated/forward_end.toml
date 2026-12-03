@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forward-end"
+description = "Enables the forward_end command without any pre-configured scope."
+commands.allow = ["forward_end"]
+
+[[permission]]
+identifier = "deny-forward-end"
+description = "Denies the forward_end command without any pre-configured scope."
+commands.deny = ["forward_end"]

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TurnPanel</title>
+<style>
+  /* The shell's own page, shown only while the organization comes up (apps/desktop/README.md). Its colours are the web
+     UI's frame and onboarding gradient, so the window doesn't change look when the organization opens. */
+  :root { --bg: #eef0f8; --fg: #1c2030; --muted: #5d6477; --card: #ffffff; --line: #d9dceb; --accent: #4f5bd5; --accent-fg: #fff; --err: #a42626;
+    --glow: radial-gradient(60rem 40rem at 20% 10%, #dfe3fb 0%, transparent 60%), radial-gradient(50rem 30rem at 90% 90%, #e9def8 0%, transparent 60%); }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0e1016; --fg: #eceef6; --muted: #9ba2b8; --card: #171a24; --line: #2a2f3f; --accent: #8b94f0; --accent-fg: #0e1016; --err: #ff8a8a;
+      --glow: radial-gradient(60rem 40rem at 20% 10%, #1b2040 0%, transparent 60%), radial-gradient(50rem 30rem at 90% 90%, #24183a 0%, transparent 60%); }
+  }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--glow), var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; display: grid; place-items: center; }
+  main { width: min(420px, calc(100vw - 48px)); text-align: center; }
+  img { width: 88px; height: 88px; margin-bottom: 20px; }
+  h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 6px; }
+  p { color: var(--muted); margin: 0; }
+  .spinner { width: 18px; height: 18px; margin: 22px auto 0; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+  form { margin-top: 24px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input { font: inherit; width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); margin-bottom: 10px; }
+  button { font: inherit; font-weight: 600; border-radius: 8px; border: 0; background: var(--accent); color: var(--accent-fg); padding: 8px 14px; cursor: pointer; }
+  #msg { min-height: 1.5em; margin-top: 16px; color: var(--err); }
+  /* Recovery stays quiet under the message: muted text actions in one row, not a row of primary buttons. */
+  #recovery:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; margin-top: 10px; font-size: 13px; }
+  #recovery > button, #recovery > a { font: inherit; font-weight: 500; color: var(--muted); background: none; padding: 4px 8px; border-radius: 6px; text-decoration: none; }
+  #recovery > button:hover, #recovery > a:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  #recovery > :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  [hidden] { display: none; }
+  /* The title bar is overlaid on a Mac (src-tauri/tauri.conf.json): this strip is where the window is dragged from. */
+  .drag { position: fixed; inset: 0 0 auto 0; height: 28px; }
+</style>
+</head>
+<body>
+<div class="drag" data-tauri-drag-region></div>
+<main>
+  <img src="mark.png" alt="">
+  <h1 id="title">Starting TurnPanel</h1>
+  <p id="status">This takes a few seconds the first time.</p>
+  <div class="spinner" id="spinner" aria-hidden="true"></div>
+
+  <!-- Only when this computer has no server of its own (a build from source): connect to one elsewhere. -->
+  <form id="remote" hidden>
+    <label for="url">Connect to an organization</label>
+    <input id="url" type="url" placeholder="https://turnpanel.example.org" autocomplete="off">
+    <button type="submit">Connect</button>
+  </form>
+
+  <div id="msg" role="status"></div>
+  <div id="recovery" hidden>
+    <button type="button" id="logs">Open logs</button>
+    <button type="button" id="diagnostics">Copy diagnostics</button>
+    <button type="button" id="restart">Restart server</button>
+    <button type="button" id="fresh" hidden>Start fresh</button>
+    <a href="https://github.com/echowinai/turnpanel/issues/new">Report the problem</a>
+  </div>
+</main>
+<script>
+  const invoke = window.__TAURI__.core.invoke;
+  const $ = (id) => document.getElementById(id);
+  const say = (text) => { $("msg").textContent = text || ""; };
+  const open = (args) => invoke("open_workspace", args || {}).catch((e) => say(String(e)));
+
+  $("remote").onsubmit = (e) => { e.preventDefault(); open({ url: $("url").value }); };
+
+  // The shell starts the server itself (src/lib.rs); open the organization as soon as it answers.
+  let started = Date.now();
+  $("logs").onclick = () => invoke("open_startup_logs").catch(e => say(String(e)));
+  $("diagnostics").onclick = async () => {
+    try { await navigator.clipboard.writeText(await invoke("startup_diagnostics")); say("Diagnostics copied. Review them before sharing."); }
+    catch (e) { say(String(e)); }
+  };
+  $("restart").onclick = async () => {
+    try { await invoke("restart_local_server"); started = Date.now(); $("status").textContent = "Starting TurnPanel"; $("spinner").hidden = false; say(""); }
+    catch (e) { say(String(e)); }
+  };
+  // Only for an organization no key decrypts: the shell moves its folder aside (nothing is deleted) and starts a
+  // new one there. The first click explains, the second does it.
+  let confirmFresh = false;
+  $("fresh").onclick = async () => {
+    if (!confirmFresh) {
+      confirmFresh = true;
+      $("fresh").textContent = "Confirm start fresh";
+      say("This keeps the old organization's folder, renamed, and starts a new, empty organization. Restore its key later to open the old one again. Click again to confirm.");
+      return;
+    }
+    confirmFresh = false;
+    $("fresh").textContent = "Start fresh";
+    try {
+      const aside = await invoke("start_fresh");
+      started = Date.now(); $("status").textContent = "Starting TurnPanel"; $("spinner").hidden = false;
+      say(`The old organization was kept in ${aside}.`);
+    } catch (e) { say(String(e)); }
+  };
+  let blocked = false;
+  async function tick() {
+    const s = await invoke("shell_state");
+    $("recovery").hidden = !s.hasBundledServer;
+    $("fresh").hidden = !s.startup.error?.includes("None of the configured keys decrypts");
+    if (s.mode === "remote" && s.workspaceUrl) return open({ url: s.workspaceUrl });
+    if (s.localServerUp) return open();
+    if (s.localServer === "other") {
+      // Something else answers on the local port (a background service an earlier version left, a server started
+      // by hand): showing it would show its sign-in page, which TurnPanel Personal never has.
+      blocked = true;
+      $("title").textContent = "Another TurnPanel is in the way";
+      $("status").textContent =
+        `Something else is answering at ${s.localUrl}, so TurnPanel can't start its own server. Quit it, and TurnPanel carries on by itself.`;
+      $("spinner").hidden = true;
+      say(s.localServerHolder ? `It is ${s.localServerHolder}` : "");
+    } else if (blocked && s.localServer === "down" && s.hasBundledServer && !s.childRunning) {
+      // The port is free again: start this app's own server, whose first start found it taken.
+      blocked = false;
+      $("title").textContent = "Starting TurnPanel";
+      $("status").textContent = "This takes a few seconds the first time.";
+      $("spinner").hidden = false;
+      say("");
+      await invoke("start_local_server").catch((e) => say(String(e)));
+    } else if (!s.hasBundledServer) {
+      $("title").textContent = "No organization on this computer";
+      $("status").textContent = "Start a TurnPanel server here, or connect to one.";
+      $("spinner").hidden = true;
+      $("remote").hidden = false;
+      if (s.workspaceUrl) $("url").value = s.workspaceUrl;
+    } else if (s.startup.error) {
+      $("status").textContent = "TurnPanel could not start its server.";
+      $("spinner").hidden = true;
+      if (!confirmFresh) say(s.startup.error);
+    } else if (Date.now() - started > 60000) {
+      $("status").textContent = "This is taking longer than it should.";
+      say(s.childRunning ? "The server process is still running startup tasks. Open logs to see its latest activity, or copy diagnostics to report the delay." : "The server is not running. Open logs for the startup error, or restart the server.");
+    }
+    if (s.childRunning && !s.startup.error && s.localServer !== "other") {
+      $("status").textContent = `${s.startupActivity || "Starting the server"} (${Math.floor((Date.now() - started) / 1000)}s)`;
+      $("spinner").hidden = false;
+    }
+    setTimeout(poll, 1000);
+  }
+  async function poll() {
+    try { await tick(); }
+    catch (e) { say(String(e)); setTimeout(poll, 1000); }
+  }
+  poll();
+</script>
+</body>
+</html>

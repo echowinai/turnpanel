@@ -1,0 +1,47 @@
+import {
+  BoltIcon,
+  BookOpenIcon,
+  ChatBubbleLeftRightIcon,
+  ClockIcon,
+  Cog6ToothIcon,
+  CommandLineIcon,
+  FolderIcon,
+  GlobeAltIcon,
+  HomeIcon,
+  InboxIcon,
+  PlusIcon,
+  PuzzlePieceIcon,
+  QueueListIcon,
+  RectangleGroupIcon,
+  SignalIcon,
+  SparklesIcon,
+  Squares2X2Icon,
+  UserCircleIcon,
+  UsersIcon,
+} from "@heroicons/react/20/solid";
+import type { ActionIcon } from "@turnpanel/api";
+import type { ComponentType, SVGProps } from "react";
+
+/** The icon an action's button wears (the registry names it; `ACTION_ICONS`). */
+export const ACTION_ICON: Record<ActionIcon, ComponentType<SVGProps<SVGSVGElement>>> = {
+  home: HomeIcon,
+  space: RectangleGroupIcon,
+  plus: PlusIcon,
+  jobs: QueueListIcon,
+  job: ChatBubbleLeftRightIcon,
+  apps: Squares2X2Icon,
+  files: FolderIcon,
+  browser: GlobeAltIcon,
+  terminal: CommandLineIcon,
+  memory: BookOpenIcon,
+  skills: SparklesIcon,
+  automations: BoltIcon,
+  activity: ClockIcon,
+  settings: Cog6ToothIcon,
+  person: UserCircleIcon,
+  people: UsersIcon,
+  integrations: PuzzlePieceIcon,
+  keyboard: CommandLineIcon,
+  ports: SignalIcon,
+  inbox: InboxIcon,
+};

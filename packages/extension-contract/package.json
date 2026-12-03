@@ -1,0 +1,23 @@
+{
+  "name": "@turnpanel/extension-contract",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "description": "The TurnPanel extension package format: manifest schemas, packing, unpacking, hashes and signatures",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

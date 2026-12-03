@@ -1,0 +1,29 @@
+{
+  "v": 2,
+  "order": 1,
+  "createdAt": "2026-03-02T09:00:00.000Z",
+  "private": false,
+  "access": "nobody",
+  "browserAccess": "shared",
+  "memberCommands": true,
+  "defaults": {
+    "autonomy": "balanced",
+    "model": "tiny-chat"
+  },
+  "alwaysOn": [],
+  "id": "garden",
+  "name": "Garden",
+  "icon": {
+    "emoji": "G",
+    "color": "green"
+  },
+  "folder": {
+    "path": "/home/sam/garden-plans",
+    "grants": [
+      {
+        "path": "/home/sam/seed-catalog",
+        "access": "read"
+      }
+    ]
+  }
+}

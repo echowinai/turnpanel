@@ -1,0 +1,63 @@
+<!doctype html>
+<title>Fern and Pebble Nursery</title>
+<meta name="viewport" content="width=device-width">
+<h1>Fern and Pebble Nursery</h1>
+<p>Basket: <span id="basket">empty</span></p>
+<script>
+  // A fictional shop that offers tools to agents through WebMCP, for the browser's tests.
+  const basket = [];
+  const show = () => {
+    document.getElementById("basket").textContent = basket.length ? basket.join(", ") : "empty";
+  };
+  // The earlier draft's shape: the page's whole set at once.
+  navigator.modelContext.provideContext({
+    tools: [
+      {
+        name: "searchPlants",
+        description: "Find plants in the nursery by name.",
+        inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+        annotations: { readOnlyHint: true },
+        async execute({ query }) {
+          const all = ["Maidenhair fern", "Boston fern", "Pebble cactus"];
+          const found = all.filter((p) => p.toLowerCase().includes(String(query).toLowerCase()));
+          return { content: [{ type: "text", text: found.join("\n") || "No plants match." }] };
+        },
+      },
+      {
+        name: "addToBasket",
+        description: "Put a plant in the basket.",
+        inputSchema: { type: "object", properties: { plant: { type: "string" } }, required: ["plant"] },
+        async execute({ plant }, client) {
+          if (!plant) throw new Error("Say which plant.");
+          if (plant === "Ghost orchid") {
+            await client.requestUserInteraction(async () => "confirmed");
+          }
+          basket.push(plant);
+          show();
+          return { content: [{ type: "text", text: `Added ${plant}.` }], basket: basket.slice() };
+        },
+      },
+    ],
+  });
+  // The current draft's shape: one tool at a time, on the document.
+  document.modelContext.registerTool({
+    name: "basket.count",
+    title: "Basket size",
+    description: "How many plants are in the basket.",
+    execute: () => basket.length,
+  });
+  navigator.modelContext.registerTool({
+    name: "brokenTool",
+    description: "Always fails.",
+    execute: () => {
+      throw new Error("The greenhouse is closed today.");
+    },
+  });
+  navigator.modelContext.registerTool({
+    name: "askFirst",
+    description: "Asks with a dialog before it answers.",
+    execute: () => (confirm("Water every fern?") ? "watered" : "left dry"),
+  });
+  const temp = navigator.modelContext.registerTool({ name: "gone", description: "Removed at once.", execute: () => 1 });
+  temp.unregister();
+</script>

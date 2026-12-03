@@ -1,0 +1,11 @@
+TurnPanel
+Copyright 2026 echowin Inc.
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The TurnPanel add-on, which official builds bundle and which talks to TurnPanel's own services,
+is a separate program under its own terms and is not part of this repository.
+
+Third-party components bundled in TurnPanel's builds keep their own licences, listed in
+the build's third-party notices (NOTICES.md). The space VM's live view is encoded by voxl (MIT, https://github.com/tembo/voxl), built into the base image with a small patch (images/base/guest/voxl-turnpanel.patch); it links x264 (GPL-2.0), as the GStreamer x264enc plugin it replaces also does. The space VM runtime bundles a Linux kernel
+(GPL-2.0-only, through libkrunfw); its source is published with every release that ships it.

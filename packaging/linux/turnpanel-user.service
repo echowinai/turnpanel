@@ -1,0 +1,21 @@
+# User service installed by install.sh --user (one person, one machine).
+# Needs lingering (loginctl enable-linger) so it keeps running after logout.
+[Unit]
+Description=TurnPanel server (user)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/turnpanel/bin/node %h/.local/share/turnpanel/server/dist/main.js
+Environment=TURNPANEL_DATA_DIR=%h/.local/share/turnpanel-data
+Environment=TURNPANEL_LISTEN=127.0.0.1:7337
+Environment=TURNPANEL_CONFIG=%h/.config/turnpanel/turnpanel.toml
+# Lets Settings > Updates install a new version itself (distribution.md section 4.2).
+Environment=TURNPANEL_INSTALL=user
+LoadCredential=turnpanel-secret-key:%h/.config/turnpanel/secret.key
+Restart=on-failure
+RestartSec=3
+KillMode=process
+
+[Install]
+WantedBy=default.target

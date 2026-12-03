@@ -1,0 +1,77 @@
+{
+  "agent": {
+    "name": "Home"
+  },
+  "account": {
+    "email": "Sam@Example.org",
+    "userId": "acct_sam01",
+    "name": "Sam Rivera",
+    "plan": "pro",
+    "deviceToken": "aes:ZGVmZ2hpamtsbW5vabEp19mcv0arvVZRhvDMuDxruhImjC7/UxIzjYULBYkdsGNr5w=="
+  },
+  "ai": {
+    "mode": "local",
+    "baseUrl": "https://llm.example.org/v1",
+    "apiKey": "aes:ZGVmZ2hpamtsbW5vX1ie5XMHNDU4QGLdPYd9WSturRIWhHv7UAYvh7MLHtApp38n7hSSH9e9yQ==",
+    "model": "tiny-chat",
+    "openrouterApiKey": "aes:ZGVmZ2hpamtsbW5voB8L/LwxIsbzLjqVpIBKPTtw8wkLxDPmXw8vhL9IBJI272cn+QmSHoq6yTE=",
+    "openrouterModel": "example/model-a",
+    "geminiApiKey": "plain:Z2VtaW5pLWV4YW1wbGUta2V5",
+    "opencodeApiKey": "enc:AAAA",
+    "customOnlineModels": [
+      {
+        "id": "cm_1",
+        "name": "Team gateway",
+        "baseUrl": "https://gateway.example.org/v1",
+        "modelId": "team-large",
+        "apiKey": "aes:ZGVmZ2hpamtsbW5v+CkTmd2fTZy9I2F15B2KcDx+vwtUjjfqWxU+kfcOD4Rvp35r5hyfFw==",
+        "enabled": true
+      }
+    ]
+  },
+  "tunnel": {
+    "enabled": true,
+    "licenseKey": "aes:ZGVmZ2hpamtsbW5v+MAiptXrJIVLlEozZVh4fCl3pjkckTfzTg46t7YMCZgsoWM=",
+    "accountOwned": true,
+    "hostname": "sam-rivera.example.org",
+    "subdomain": "sam-rivera",
+    "scope": "device"
+  },
+  "telemetry": {
+    "enabled": true,
+    "installId": "00000000-0000-4000-8000-000000000000"
+  },
+  "notifications": {
+    "types": {
+      "skillUpdates": {
+        "push": false,
+        "app": true,
+        "email": false
+      },
+      "backgroundTasks": {
+        "push": false,
+        "app": true,
+        "email": true
+      },
+      "chatEvents": {
+        "push": true,
+        "app": true,
+        "email": false
+      },
+      "apiWarnings": {
+        "push": true,
+        "app": true,
+        "email": false
+      }
+    }
+  },
+  "web": {
+    "enabled": true,
+    "passwordHash": "00ff",
+    "passwordSalt": "11ee",
+    "pairingSecret": "aes:ZGVmZ2hpamtsbW5vx1oFndLcOwRFJniuLbzc+zh6txQQhzE="
+  },
+  "appearance": {
+    "theme": "dark"
+  }
+}

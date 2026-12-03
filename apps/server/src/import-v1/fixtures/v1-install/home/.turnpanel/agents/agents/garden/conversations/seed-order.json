@@ -1,0 +1,27 @@
+{
+  "id": "seed-order",
+  "title": "Order seeds for spring",
+  "createdAt": "2026-03-08T09:00:00.000Z",
+  "updatedAt": "2026-03-08T09:03:00.000Z",
+  "agentId": "garden",
+  "kind": "conversation",
+  "modelSelection": {
+    "mode": "openai",
+    "source": "codex",
+    "model": "gpt-6-sol"
+  },
+  "messages": [
+    {
+      "id": "s1",
+      "role": "user",
+      "content": "Which seeds should I order for spring?",
+      "createdAt": "2026-03-08T09:00:00.000Z"
+    },
+    {
+      "id": "s2",
+      "role": "assistant",
+      "content": "Tomatoes, basil and runner beans; order them by the end of March.",
+      "createdAt": "2026-03-08T09:03:00.000Z"
+    }
+  ]
+}

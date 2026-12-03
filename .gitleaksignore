@@ -1,0 +1,19 @@
+# Findings gitleaks reports that are made-up test values, by exact fingerprint (commit:file:rule:line), so
+# anything new, in tests or not, still fails the scan. Each was checked by hand on 2026-10-27:
+# the e2e tests' shared fake password, fake tokens in redaction and logger tests, and an AWS-pattern
+# example key in a test that keeps secrets out of memory.
+10ada0d1e7d28442b374d1866456371fa6a9d5eb:apps/server/src/identity/identity.test.ts:generic-api-key:79
+1a89a2f14ad379c1e4ac5cb0aac1110ab56d2f6f:apps/server/src/testing/owner-server.ts:generic-api-key:8
+2ad89267a82848eae162c01573363de9cb998b91:apps/server/src/health/logger.test.ts:curl-auth-header:78
+515e0acfce88016bd803255b5f576b472254c3a7:apps/server/src/server.people.e2e.test.ts:generic-api-key:12
+85be45a773a6bf70620f0c636b03310d63e3d1f1:apps/server/src/memory/memory-store.test.ts:aws-access-token:211
+9b914159a7ab9c170b439ac2588e466829c47aae:apps/server/src/secrets/redact.test.ts:generic-api-key:4
+cf2fec157bef4c99745d614e86a24c797dbde23e:apps/server/src/server.e2e.test.ts:generic-api-key:17
+cf2fec157bef4c99745d614e86a24c797dbde23e:apps/server/src/server.runtime.e2e.test.ts:generic-api-key:61
+cf2fec157bef4c99745d614e86a24c797dbde23e:apps/server/src/server.runtime.e2e.test.ts:generic-api-key:65
+e92d8e59b3080b02aa1a50db316100f87133366b:apps/server/src/server.admin.e2e.test.ts:generic-api-key:15
+e92d8e59b3080b02aa1a50db316100f87133366b:apps/server/src/server.cluster.e2e.test.ts:generic-api-key:20
+fe52b40b4bc46d3c407718744097aaf10271f7d8:apps/server/src/account/account-connection.test.ts:generic-api-key:44
+fe52b40b4bc46d3c407718744097aaf10271f7d8:apps/server/src/server.integration.e2e.test.ts:generic-api-key:23
+fe52b40b4bc46d3c407718744097aaf10271f7d8:apps/server/src/server.pi.e2e.test.ts:generic-api-key:102
+fe52b40b4bc46d3c407718744097aaf10271f7d8:apps/server/src/server.pi.e2e.test.ts:generic-api-key:106

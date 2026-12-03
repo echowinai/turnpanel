@@ -1,0 +1,28 @@
+{"id":"1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_start","message":{"role":"system","content":"","sections":{"preamble":"You are a coding assistant. Project secret: do-not-forward"},"toolsAdded":["bash"]}}
+{"type":"message_end","message":{"role":"system","content":"","sections":{"preamble":"You are a coding assistant. Project secret: do-not-forward"},"toolsAdded":["bash"]}}
+{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"run TOOL please"}]}}
+{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"run TOOL please"}]}}
+{"type":"message_start","message":{"role":"assistant","content":[{"type":"toolCall","id":"call_1","name":"bash","arguments":{}}],"api":"openai-completions","provider":"demo","model":"demo-1","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"stopReason":"pending"}}
+{"type":"message_update","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"assistantMessageEvent":{"type":"toolcall_start","contentIndex":0,"id":"call_1","toolName":"bash"}}
+{"type":"message_update","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"assistantMessageEvent":{"type":"toolcall_delta","contentIndex":0,"delta":"{\"command\":\"echo hello from bash\"}"}}
+{"type":"message_update","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"assistantMessageEvent":{"type":"toolcall_end","contentIndex":0,"toolCall":{"type":"toolCall","id":"call_1","name":"bash","arguments":{"command":"echo hello from bash"}}}}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"call_1","name":"bash","arguments":{"command":"echo hello from bash"}}],"api":"openai-completions","provider":"demo","model":"demo-1","usage":{"input":50,"output":10,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":60,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"stopReason":"toolUse"}}
+{"type":"tool_execution_start","toolCallId":"call_1","toolName":"bash","args":{"command":"echo hello from bash"}}
+{"type":"extension_ui_request","id":"ui-1","method":"select","title":"{\"title\":\"Run a command\",\"detail\":\"echo hello from bash\",\"command\":\"echo hello from bash\",\"cwd\":\"/work/demo\",\"callId\":\"call_1\",\"tool\":\"bash\"}","options":["Allow once","Reject"]}
+{"type":"tool_execution_update","toolCallId":"call_1","toolName":"bash","args":{"command":"echo hello from bash"},"partialResult":{"content":[]}}
+{"type":"tool_execution_update","toolCallId":"call_1","toolName":"bash","args":{"command":"echo hello from bash"},"partialResult":{"content":[{"type":"text","text":"hello"}]}}
+{"type":"tool_execution_update","toolCallId":"call_1","toolName":"bash","args":{"command":"echo hello from bash"},"partialResult":{"content":[{"type":"text","text":"hello from bash\n"}]}}
+{"type":"tool_execution_end","toolCallId":"call_1","toolName":"bash","result":{"content":[{"type":"text","text":"hello from bash\n"}]},"isError":false,"durationMs":3}
+{"type":"message_start","message":{"role":"toolResult","toolCallId":"call_1","content":[{"type":"text","text":"hello from bash\n"}],"isError":false}}
+{"type":"message_end","message":{"role":"toolResult","toolCallId":"call_1","content":[{"type":"text","text":"hello from bash\n"}],"isError":false}}
+{"type":"turn_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"call_1","name":"bash","arguments":{"command":"echo hello from bash"}}],"api":"openai-completions","provider":"demo","model":"demo-1","usage":{"input":50,"output":10,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":60,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"stopReason":"toolUse"},"toolResults":[]}
+{"type":"turn_start"}
+{"type":"message_start","message":{"role":"assistant","content":[{"type":"text","text":"The co"}],"api":"openai-completions","provider":"demo","model":"demo-1","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"stopReason":"pending"}}
+{"type":"message_update","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"The command printed hello."}}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"The command printed hello."}],"api":"openai-completions","provider":"demo","model":"demo-1","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"stopReason":"stop"}}
+{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":"The command printed hello."}],"api":"openai-completions","provider":"demo","model":"demo-1","usage":{"input":40,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":48,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0123}},"stopReason":"stop"},"toolResults":[]}
+{"type":"agent_end","messages":[],"willRetry":false}
+{"type":"agent_settled","aborted":false}

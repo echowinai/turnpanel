@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  "include": ["src"],
+  "references": [
+    { "path": "../../packages/api" },
+    { "path": "../../packages/config" },
+    { "path": "../../packages/edition" },
+    { "path": "../../packages/extension-contract" },
+    { "path": "../../packages/app-sdk" },
+    { "path": "../../packages/tokens" },
+    { "path": "../../packages/ui-schema" }
+  ]
+}

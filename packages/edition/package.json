@@ -1,0 +1,20 @@
+{
+  "name": "@turnpanel/edition",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "description": "The only place that knows the TurnPanel edition; everything else asks about features",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  }
+}

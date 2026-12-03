@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "id": "org.example.ledger",
+      "version": "1.2.0",
+      "enabled": true,
+      "grants": {
+        "net.fetch": {
+          "granted": true
+        },
+        "state.shared": {
+          "granted": false
+        }
+      }
+    },
+    {
+      "id": "org.example.old-view",
+      "version": "0.3.0",
+      "enabled": true,
+      "grants": {}
+    }
+  ]
+}

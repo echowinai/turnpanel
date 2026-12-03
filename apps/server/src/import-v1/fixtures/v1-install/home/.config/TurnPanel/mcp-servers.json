@@ -1,0 +1,34 @@
+[
+  {
+    "id": "mcp_notes",
+    "name": "Notes Server",
+    "enabled": true,
+    "transport": "stdio",
+    "command": "npx",
+    "args": ["-y", "@example/notes-mcp"],
+    "env": {
+      "NOTES_TOKEN": "aes:ZGVmZ2hpamtsbW5vkfOdbwKONhUJa12WO0ADrSZ0qgMKxCLxVQcxxb8dC5AyrmM=",
+      "NOTES_REGION": "eu"
+    },
+    "createdAt": "2026-03-02T09:00:00.000Z"
+  },
+  {
+    "id": "mcp_docs",
+    "name": "Docs",
+    "enabled": true,
+    "transport": "http",
+    "url": "https://mcp.example.org/mcp",
+    "auth": "bearer",
+    "bearerToken": "aes:ZGVmZ2hpamtsbW5vkRFT5GVY7VDZjgAakP2oLix0vRVUizP/TActxb8dC5AyrmM=",
+    "createdAt": "2026-03-02T09:00:00.000Z"
+  },
+  {
+    "id": "mcp_cal",
+    "name": "Calendar",
+    "enabled": false,
+    "transport": "http",
+    "url": "https://calendar.example.org/mcp",
+    "auth": "oauth",
+    "createdAt": "2026-03-02T09:00:00.000Z"
+  }
+]

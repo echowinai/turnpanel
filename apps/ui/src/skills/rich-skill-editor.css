@@ -1,0 +1,84 @@
+.rich-skill-editor .tiptap {
+  min-height: 19rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+  color: var(--color-ink);
+  line-height: 1.6;
+}
+
+.rich-skill-editor .tiptap:focus-visible {
+  outline: 2px solid var(--color-splash);
+  outline-offset: -2px;
+}
+
+.rich-skill-editor .tiptap > * + * {
+  margin-block-start: 0.75rem;
+}
+.rich-skill-editor .tiptap :is(h1, h2, h3, h4) {
+  font-weight: 600;
+}
+.rich-skill-editor .tiptap h1 {
+  font-size: 1.6rem;
+}
+.rich-skill-editor .tiptap h2 {
+  font-size: 1.35rem;
+}
+.rich-skill-editor .tiptap h3 {
+  font-size: 1.15rem;
+}
+.rich-skill-editor .tiptap ul {
+  list-style: disc;
+  padding-inline-start: 1.5rem;
+}
+.rich-skill-editor .tiptap ol {
+  list-style: decimal;
+  padding-inline-start: 1.5rem;
+}
+.rich-skill-editor .tiptap a {
+  color: var(--color-splash-ink);
+  text-decoration: underline;
+}
+.rich-skill-editor .tiptap blockquote {
+  border-inline-start: 2px solid var(--color-line);
+  padding-inline-start: 1rem;
+}
+.rich-skill-editor .tiptap :is(pre, code) {
+  border-radius: 0.4rem;
+  background: var(--color-wash);
+  font-family: "IBM Plex Mono", monospace;
+}
+.rich-skill-editor .tiptap code {
+  padding-inline: 0.2rem;
+}
+.rich-skill-editor .tiptap pre {
+  overflow: auto;
+  padding: 0.75rem;
+}
+.rich-skill-editor .tiptap pre code {
+  padding: 0;
+}
+.rich-skill-editor .tiptap :is(td, th) {
+  border: 1px solid var(--color-line);
+  padding: 0.3rem 0.55rem;
+}
+.rich-skill-editor .tiptap .tableWrapper {
+  overflow-x: auto;
+}
+.rich-skill-editor .tiptap :is(td, th):first-child {
+  min-width: 6rem;
+}
+.rich-skill-editor .tiptap th {
+  background: var(--color-wash);
+}
+.rich-skill-editor .tiptap .hljs-keyword {
+  color: var(--color-swatch-violet-ink);
+}
+.rich-skill-editor .tiptap .hljs-string {
+  color: var(--color-accent-deep);
+}
+.rich-skill-editor .tiptap .hljs-number {
+  color: var(--color-warning-ink);
+}
+.rich-skill-editor .tiptap .hljs-comment {
+  color: var(--color-ink-subtle);
+}

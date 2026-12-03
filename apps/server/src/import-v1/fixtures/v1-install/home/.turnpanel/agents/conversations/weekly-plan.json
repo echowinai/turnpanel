@@ -1,0 +1,81 @@
+{
+  "id": "weekly-plan",
+  "title": "Plan the week",
+  "createdAt": "2026-03-03T08:00:00.000Z",
+  "updatedAt": "2026-03-03T08:05:00.000Z",
+  "agentId": "root",
+  "kind": "conversation",
+  "pinned": true,
+  "modelSelection": {
+    "mode": "local",
+    "source": "local",
+    "model": "tiny-chat"
+  },
+  "messages": [
+    {
+      "id": "m1",
+      "role": "user",
+      "content": "What is on my list this week? I attached my shopping list.",
+      "createdAt": "2026-03-03T08:00:00.000Z",
+      "attachments": [
+        {
+          "name": "shopping.txt",
+          "path": "__APPDATA__/chat-attachments/weekly-plan/shopping.txt"
+        }
+      ]
+    },
+    {
+      "id": "m2",
+      "role": "assistant",
+      "content": "You have three errands: eggs, flour and tomato seedlings.",
+      "createdAt": "2026-03-03T08:01:00.000Z",
+      "trace": [
+        {
+          "id": "t1",
+          "tool": "read_document",
+          "args": {
+            "path": "shopping.txt"
+          },
+          "status": "done",
+          "resultSummary": "Read 3 lines"
+        },
+        {
+          "id": "t2",
+          "tool": "run_command",
+          "args": {
+            "command": "cal"
+          },
+          "status": "done",
+          "detail": "March 2026",
+          "resultSummary": "ok"
+        }
+      ]
+    },
+    {
+      "id": "m3",
+      "role": "system",
+      "kind": "compaction",
+      "content": "Earlier messages were summarised.",
+      "createdAt": "2026-03-03T08:02:00.000Z"
+    },
+    {
+      "id": "m4",
+      "role": "user",
+      "content": "Thanks.",
+      "createdAt": "2026-03-03T08:04:00.000Z"
+    },
+    {
+      "id": "m5",
+      "role": "assistant",
+      "content": "Any time.",
+      "createdAt": "2026-03-03T08:05:00.000Z"
+    },
+    {
+      "id": "m9",
+      "role": "assistant",
+      "kind": "continue",
+      "content": "Picking up where we left off: the seedlings can go in on Saturday.",
+      "createdAt": "2026-03-03T09:00:00.000Z"
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+diff --git a/src/capture.rs b/src/capture.rs
+index a521c84..3ea3588 100644
+--- a/src/capture.rs
++++ b/src/capture.rs
+@@ -85,6 +85,8 @@ pub struct Capturer {
+     pub width: u32,
+     pub height: u32,
+     resize_pending: bool,
++    /// The X screen's size: `width`/`height` may be a top-left crop of it (VOXL_CROP).
++    root_size: (u32, u32),
+     pub stride: usize,
+     seg: u32,
+     buf: ShmBuf,
+@@ -125,8 +127,9 @@ impl Capturer {
+             .map_err(|e| e.to_string())?
+             .reply()
+             .map_err(|e| e.to_string())?;
+-        let width = u32::from(geometry.width);
+-        let height = u32::from(geometry.height);
++        let root_size = (u32::from(geometry.width), u32::from(geometry.height));
++        // VOXL_CROP=WxH captures only the top-left corner of the screen (even sizes, for 4:2:0).
++        let (width, height) = crop_from_env(root_size.0, root_size.1);
+         if screen.root_depth != 24 && screen.root_depth != 32 {
+             return Err(format!("unsupported root depth {}", screen.root_depth));
+         }
+@@ -183,6 +186,7 @@ impl Capturer {
+             width,
+             height,
+             resize_pending: false,
++            root_size,
+             stride,
+             seg,
+             buf,
+@@ -207,7 +211,7 @@ impl Capturer {
+         while let Some(ev) = self.conn.poll_for_event().map_err(|e| e.to_string())? {
+             if let Event::ConfigureNotify(e) = &ev {
+                 if e.window == self.root
+-                    && (u32::from(e.width), u32::from(e.height)) != (self.width, self.height)
++                    && (u32::from(e.width), u32::from(e.height)) != self.root_size
+                 {
+                     self.resize_pending = true;
+                 }
+@@ -334,7 +338,7 @@ impl Capturer {
+             .get_geometry(self.root)
+             .ok()
+             .and_then(|cookie| cookie.reply().ok())
+-            .is_some_and(|g| (u32::from(g.width), u32::from(g.height)) != (self.width, self.height))
++            .is_some_and(|g| (u32::from(g.width), u32::from(g.height)) != self.root_size)
+     }
+ 
+     /// Current frame pixels (BGRX, `stride` bytes per row).
+@@ -475,3 +479,16 @@ fn find_xvfb_framebuffer(
+     }
+     None
+ }
++
++/// The capture size: the screen's, or the top-left `VOXL_CROP=WxH` of it, rounded down to
++/// even numbers and never larger than the screen.
++fn crop_from_env(root_w: u32, root_h: u32) -> (u32, u32) {
++    let crop = std::env::var("VOXL_CROP").ok().and_then(|v| {
++        let (w, h) = v.split_once('x')?;
++        Some((w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?))
++    });
++    match crop {
++        Some((w, h)) if w >= 16 && h >= 16 => (w.min(root_w) & !1, h.min(root_h) & !1),
++        _ => (root_w, root_h),
++    }
++}
+diff --git a/src/hub.rs b/src/hub.rs
+index 5fd9a68..f2f2707 100644
+--- a/src/hub.rs
++++ b/src/hub.rs
+@@ -249,6 +249,9 @@ pub struct Hub {
+     pub stripes: Mutex<Vec<(u32, u32)>>,
+     /// Adaptive bitrate cap applied by the encoder (kbit/s).
+     pub target_kbps: AtomicU32,
++    /// A bitrate the embedding program sets (`cap,<kbps>`): when non-zero it is the target, and
++    /// voxl's own ack-driven adaptation stands aside. 0 leaves the adaptation in charge.
++    pub ext_cap_kbps: AtomicU32,
+     /// Last cursor message, replayed to new clients.
+     pub cursor: Mutex<Option<Bytes>>,
+     /// Wakes the capture thread (acks, joins, keyframe requests).
+@@ -280,6 +283,7 @@ impl Hub {
+             width: AtomicU32::new(0),
+             height: AtomicU32::new(0),
+             target_kbps: AtomicU32::new(0),
++            ext_cap_kbps: AtomicU32::new(0),
+             stripes: Mutex::new(Vec::new()),
+             cursor: Mutex::new(None),
+             waker: Wake::new().expect("wake"),
+diff --git a/src/server.rs b/src/server.rs
+index 7c3d91f..43ffaef 100644
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -320,7 +320,7 @@ fn send_input(hub: &Hub, client: &Client, event: InputEvent) {
+ /// Commands a --read-only viewer may send: acks, video and audio on/off, keyframe
+ /// requests and ping replies. Everything else acts on the desktop (input, clipboard,
+ /// microphone, resizing) and is dropped. The web client keeps the same list.
+-const READ_ONLY_COMMANDS: &[&str] = &["a", "v", "au", "kf", "po"];
++const READ_ONLY_COMMANDS: &[&str] = &["a", "v", "au", "kf", "po", "cap"];
+ 
+ fn handle_text(s: &AppState, c: &Arc<Client>, t: &str, rtts: &mut std::collections::VecDeque<u32>) {
+     let (cmd, rest) = t.split_once(',').unwrap_or((t, ""));
+@@ -386,6 +386,12 @@ fn handle_text(s: &AppState, c: &Arc<Client>, t: &str, rtts: &mut std::collectio
+                 });
+             }
+         }
++        "cap" => {
++            if let Some(kbps) = num::<u32>(&mut it) {
++                s.hub.ext_cap_kbps.store(kbps, Ordering::Relaxed);
++                s.hub.wake();
++            }
++        }
+         "r" => input(InputEvent::ReleaseAll),
+         "c" => input(InputEvent::Clipboard(crate::desktop::ClipContent::Text(
+             rest.to_string(),
+diff --git a/src/video.rs b/src/video.rs
+index eb2ae98..882af10 100644
+--- a/src/video.rs
++++ b/src/video.rs
+@@ -324,6 +324,14 @@ impl RateCtl {
+             return;
+         }
+         self.last_eval = Instant::now();
++        let cap = hub.ext_cap_kbps.load(Ordering::Relaxed);
++        if cap > 0 {
++            // The embedder judges the path (it sees the real viewers); the loopback acks here say nothing.
++            self.target = cap as f64;
++            self.slow_start = false;
++            hub.target_kbps.store(cap, Ordering::Relaxed);
++            return;
++        }
+         let mut congested = false;
+         let mut clear = true;
+         let mut rate = f64::MAX;
+@@ -1217,7 +1225,9 @@ fn encode_loop(
+         let want_crf = if job.paintover { po_crf } else { crf };
+         // Each stripe may use up to twice its area share of the budget; the delay-based
+         // controller reins the total in if several stripes move at once.
+-        let share = ((target as u64 * 2) / n as u64).max(target as u64 / n as u64 + 1) as u32;
++        // With a rate set from outside (`cap`) there is no controller to rein in a burst, so the budget is exactly it.
++        let burst = if hub.ext_cap_kbps.load(Ordering::Relaxed) > 0 { 1 } else { 2 };
++        let share = ((target as u64 * burst) / n as u64).max(target as u64 / n as u64 + 1) as u32;
+         let ts = job.captured_at.duration_since(epoch).as_millis() as i64;
+         // Persistent per-stripe workers keep each encoder's state warm in one core's cache.
+         let buf_ptr = SendPtr(&*job.buf as *const I420);

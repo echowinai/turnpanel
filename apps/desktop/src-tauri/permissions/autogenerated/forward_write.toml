@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forward-write"
+description = "Enables the forward_write command without any pre-configured scope."
+commands.allow = ["forward_write"]
+
+[[permission]]
+identifier = "deny-forward-write"
+description = "Denies the forward_write command without any pre-configured scope."
+commands.deny = ["forward_write"]

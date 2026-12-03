@@ -1,0 +1,21 @@
+{
+  "name": "@turnpanel/tokens",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "description": "TurnPanel's design tokens (Daylight) as data and as CSS variables, for custom apps and surfaces",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  }
+}

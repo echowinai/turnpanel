@@ -1,0 +1,157 @@
+/**
+ * Short rules every harness gets with its orientation (`context.get`, the MCP server's instructions and
+ * pi's system prompt), so even a small local model takes the path the person can see.
+ *
+ * Tool names are given as harnesses see them: MCP and pi both list `browser.open` as `browser_open`.
+ */
+
+import { posix, win32 } from "node:path";
+import { HARNESS_CATALOGUE } from "@turnpanel/api";
+export const BROWSER_GUIDANCE =
+  "To open or show a web page, use TurnPanel's browser: browser_open opens it, browser_snapshot reads it, and browser_click, browser_type and browser_back act on it. The person watches that browser live in TurnPanel and can take over. Never launch the computer's own browser (open, xdg-open, start, or a browser program) to show a page: the person will not see it in TurnPanel.";
+
+export const APPS_GUIDANCE =
+  "Before building or changing an app (apps_create, apps_write), read the build-apps skill (skills_use build-apps, or /space/skills/build-apps/SKILL.md). It holds TurnPanel's design language for apps: use plain HTML with the tokens and classes every app already has, and never hard-code colours or fonts. Before coding, work out who the app is for, its main job and every screen and state it needs, as the skill says. Run apps_test and open the screenshots (files_read), read its errors and console, then review the screenshots against the skill's checklist and refine at least once before apps_install. The skill also covers the app's icon.svg (the manifest's icon), that an app opens as a full-screen page with no header (so it draws its own title), and that an app holding tools:jobs.start can start jobs (temporary: true for throwaway ones, listed under the app, with job.status events). An app can give agents tools (the manifest's tools, each a program in the app's bin folder, see the skill): once installed they are apps_<appId>_<name>, so call them directly to test them or to use the app. When someone reports an app is broken, read apps_logs, check its data with apps_inspect and apps_query, fix with apps_write, then apps_test and apps_install again.";
+
+/**
+ * Where skills live (memory-and-skills.md section 9): every harness is told, whether or not it loads skills itself,
+ * so a skill it makes or changes is the space's and not one harness's.
+ */
+export const SKILLS_GUIDANCE =
+  "Skills and shareable harness memory sync with this space by default; admins can turn either off in Settings, Harnesses. Private harness memory is only imported when its file has shareable: true in frontmatter. Shared space memory reaches every harness through these instructions and context_get; memory_search recalls the rest. This space's skills live in TurnPanel, one folder each in /space/skills (/space/skills/<name>/SKILL.md plus its scripts and references), shared by every job and harness here: skills_find lists them and skills_use reads one. To create, change or remove a skill, use skills_edit, or write the files in /space/skills/<name>/ directly; either way TurnPanel records the change as a revision. Never save a skill in a harness's own skill folders: not ~/.claude/skills or a project's .claude/skills (Claude Code), not ~/.codex/skills or $CODEX_HOME/skills (Codex), not ~/.agents/skills or a project's .agents/skills, and not pi's ~/.pi/agent/skills, $PI_CODING_AGENT_DIR/skills or .pi/skills. Writing in the shared folder records revisions immediately; native folders only sync while enabled. The same goes for a harness's own skill-making flow, such as Codex's built-in skill-creator or skill-installer: follow its advice on writing the skill, but save it in /space/skills/<name>/, whatever folder the flow names.";
+
+/**
+ * v1's naming rule, for a job that starts with the first line of its message as a placeholder title, and for keeping
+ * the title true as the work moves on. A job a person has named isn't given it.
+ */
+export const NAMING_GUIDANCE =
+  "This job may start with a placeholder title taken from the first message. As soon as the person's request gives it a subject, call jobs_setTitle with one relevant emoji and a concise, specific name (under 60 characters, in the person's language), then carry on with the request without announcing the rename. Keep the title true as the work goes on: when the work clearly moves to a different subject, so the current title would mislead someone reading the job list, call jobs_setTitle again in the same way. Don't rename for small steps, follow-ups or shifts within the same subject. Only the root conversation of this job should call jobs_setTitle: if you are a harness sub-agent (Claude Code's Agent tool, a Codex agent thread, or similar) working inside another job, do not call it, because you share the parent's MCP connection and would rename the wrong job. A title a person gave the job is never changed: if a person has named the job, it keeps their name.";
+
+/** The inline tags a job's reply may carry (surfaces.md section 1), which agents otherwise never learn of. */
+export const FILES_GUIDANCE =
+  'To hand the person a file you made or found, put a button for it in your reply: <button path="/work/report.pdf">Open report.pdf</button>. A previewable file opens in a preview. You can also give a folder, for example <button path="/work/dist">Open build output</button>, which opens its contents in Files. Show a picture with <image path="/work/chart.png">What it shows</image> and a video with <video path="/work/demo.mp4"/>; link a web page with <button href="https://example.org">Label</button>. Use the file\'s full path as you see it (/work, /space, or on Computer and local spaces its real path on the computer). Tags go outside code blocks, one per line.';
+
+/** Rich replies are available through the registry on every tool-enabled harness. */
+export const SURFACES_GUIDANCE =
+  "Answer normally in text or Markdown. Prefer adding a TurnPanel Surface when it makes the reply easier to understand, act on or follow. Use ui_show to add a chart, a comparison, an interactive choice or form, a timeline or live progress. Compose related content with responsive columns, rows and grids. Keep the text reply useful on its own and avoid repeating the surface. Call ui_describe for examples and component props. Use ui_update with the returned surfaceId to update progress in place. If you only have proxy tools, call tools_call with the dotted names ui.describe, ui.show and ui.update. Respect required output formats.";
+
+/** The `<action>` tag and the action tools (actions.md section 3), so an agent can send the person to a page or a dialog. */
+export const ACTIONS_GUIDANCE =
+  'To send the person to a place in TurnPanel or open one of its dialogs, put an action button in your reply: <action id="spaces.new" label="Create a space" />, with params as attributes, such as <action id="files.open" file="/work/report.pdf" label="Show the report" /> or <action id="settings.open" section="people" label="Open People" />. The files.open action accepts folder paths such as <action id="files.open" path="/work/dist" label="Open build output" />. actions_list gives every id you may offer with its params; an action in a space works in this one unless you give spaceId. To take them there right away instead, call actions_run, which answers with a link to show when they have no TurnPanel window open. Offer a button when the person asks to go somewhere or do something TurnPanel has a page for; don\'t describe the clicks.';
+
+/** Which harness runs each vendor's own models, from the catalogue: "Claude models on Claude Code, ...". */
+const OWN_HARNESSES = HARNESS_CATALOGUE.flatMap((h) =>
+  h.ownModels ? [`${h.ownModels.name} models on ${h.label}`] : [],
+).join(", ");
+
+/** Every harness TurnPanel offers, installed here or not, so a job knows the choices beyond Pi. */
+const ALL_HARNESSES = HARNESS_CATALOGUE.map((h) => h.label).join(", ");
+
+/**
+ * How a job hands work to a sub-agent (jobs.md section 3, Sub-jobs): always as a TurnPanel helper through `jobs.start`,
+ * on any harness and model, rather than the harness's own sub-agent tools.
+ */
+export const SUBAGENT_GUIDANCE =
+  `TurnPanel offers these harnesses: ${ALL_HARNESSES}. A space has only the ones installed in it; jobs_subAgentOptions lists those you may use and, under notInstalled, the rest. Run a vendor's model on that vendor's own harness: ${OWN_HARNESSES}. They use the person's own sign-in and the vendor's own agent, so choose them first; use Pi with a provider's model only when no such harness fits or the person asks for it. When the harness that fits the task best isn't installed, recommend it: ask the person to install it and sign in on the Tools page (you can't install harnesses yourself) rather than routing its model through Pi. ` +
+  'You can hand a task to a sub-agent on any harness and model the space allows: call jobs_subAgentOptions to see them, then jobs_start with a message and a harness and model from that list. When the person names a model for the sub-agent ("a Fable 5.2 subagent", "ask GPT-6.2 Sol"), always pass that model, on the harness that lists it: without a model the sub-job runs on the harness\'s default model, not the one asked for. Leave harness and model out only when no one asked for a particular one, and say which model the helper runs on (jobs_start answers with it). The sub-job is linked to this job automatically. It runs on its own and reports back to you by itself, as a [System: helper status] message: when it finishes (with its answer), fails, needs a person\'s input, pauses at a usage limit or is stopped. The message comes into your current turn where your harness allows, or as a new turn that wakes you when you are idle, and helpers that finish together come as one message. So don\'t poll it in a loop or sleep waiting for it: carry on with other work or end your turn. jobs_get still reads its whole transcript (its answer is the last message.assistant event). jobs_start takes notifyParent ("final" by default, "all" adds progress, "none") and wakeParent (true by default) to change this. Choose a harness for what it is good at, and say what you want back. Before fanning out many sub-agents, check harnesses.usage and scale the number to remaining usage and burn rate. ' +
+  "Use jobs_start for every sub-agent, helper or parallel task, instead of your harness's own sub-agent tools (Claude Code's Agent or Task tool, Codex's agent threads, or similar), even for a quick search or a task on your own harness and model: start it on your own harness when no other fits better. TurnPanel's helpers show under this job in the person's job list where they can open, follow and stop each one, count toward the space's cap on sub-agents, and report back to you by themselves. Use a built-in sub-agent tool only when jobs_start is refused or unavailable, and then keep their number small, since TurnPanel can't cap them.";
+
+/**
+ * Programs reach TurnPanel's tools too (cli.md section 1), the space's integrations among them, which agents
+ * otherwise write scripts around by asking for keys or calling the service directly.
+ */
+export const SCRIPTS_GUIDANCE =
+  "Scripts and programs you write in the space (in /space/bin, an automation, or a command you run) can call any TurnPanel tool you can, with the turnpanel command: `turnpanel tools --search <words>` lists them, `turnpanel describe <tool>` shows the input, and `turnpanel call <tool> --json '{...}' --json` runs one and prints its output as JSON. Name a tool as the registry does, with dots (memory.search, not memory_search). TURNPANEL_URL and TURNPANEL_TOKEN are already set in every process a job or automation starts; a program that can't run the command can POST the input as JSON to $TURNPANEL_URL/api/v1/tools/<tool> with the header Authorization: Bearer $TURNPANEL_TOKEN.";
+
+export const INTEGRATIONS_GUIDANCE =
+  "This space's integrations are TurnPanel tools: int_<connection>_<tool> for you, int.<connection>.<tool> for the turnpanel command, so a script uses one the same way, for example `turnpanel call int.<connection>.<tool> --json '{...}' --json`. TurnPanel holds their credentials: never ask the person for an integration's key or token, or call the service directly, to use it from a script.";
+
+export const TERMINAL_GUIDANCE =
+  "Use terminal_start for long-running servers and watchers, REPLs, interactive installers and CLIs, TUIs, ssh and database shells, or anything the person may want to watch or step into. Use terminal_read with waitFor for a ready line or prompt instead of sleeping, terminal_send for answers, and check output periodically. Tell the person you started a terminal they can open under the job in the sidebar; report ready URLs and use ports_list for servers. For passwords, 2FA, payments and sensitive prompts call terminal_handToPerson. Never ask for secrets in chat. Person-controlled output is hidden; wait until they give control back. Stop sessions you started when the task ends unless the person wants them kept.";
+
+/** Something meant to keep running after the job is a service, not a job's process (services.md). */
+export const SERVICES_GUIDANCE =
+  "Anything that should keep running after this job ends (a web server, a worker, a database, a bot) belongs in a service, not a background process of yours, which ends with the job: services_create starts it at once, restarts it when it crashes, starts it again whenever the space starts, and shows it to the person under Automations, Services. Give it a health check and port when it serves something, put secrets in env as $\u007bNAME} of the space's secret, read its output with services_logs, and change it with services_update. Services get TURNPANEL_URL and TURNPANEL_TOKEN. By default a new member-backed service waits for the member to approve it on its service page. Use runAs: space for a service that only needs the space identity.";
+
+const TOOL_DISCOVERY_GUIDANCE =
+  "Space tools can change while you work. If a tool is missing or its schema may have changed, use tools_search for the current tools, tools_describe for the current input schema, and tools_call to run it. Pass the dotted registry name from the search result.";
+
+/** The guidance for a credential that may call these tools (registry names). */
+export function agentGuidance(toolNames: readonly string[]): string[] {
+  const lines: string[] = [];
+  if (toolNames.includes("tools.search")) lines.push(TOOL_DISCOVERY_GUIDANCE);
+  if (toolNames.includes("ui.show")) lines.push(SURFACES_GUIDANCE);
+  if (toolNames.includes("terminal.start")) lines.push(TERMINAL_GUIDANCE);
+  if (toolNames.includes("services.create")) lines.push(SERVICES_GUIDANCE);
+  if (toolNames.includes("jobs.setTitle")) lines.push(NAMING_GUIDANCE, FILES_GUIDANCE, SCRIPTS_GUIDANCE);
+  if (toolNames.includes("jobs.setTitle") && toolNames.includes("actions.list")) lines.push(ACTIONS_GUIDANCE);
+  if (toolNames.some((n) => n.startsWith("int."))) lines.push(INTEGRATIONS_GUIDANCE);
+  if (toolNames.includes("browser.open")) lines.push(BROWSER_GUIDANCE);
+  if (toolNames.includes("jobs.subAgentOptions") && toolNames.includes("jobs.start"))
+    lines.push(SUBAGENT_GUIDANCE);
+  if (toolNames.includes("apps.create")) lines.push(APPS_GUIDANCE);
+  if (toolNames.includes("skills.edit")) lines.push(SKILLS_GUIDANCE);
+  if (toolNames.includes("context.get")) lines.push(WEB_SEARCH_GUIDANCE, GITHUB_GUIDANCE);
+  return lines;
+}
+
+/** The most text of instruction files given at a job's start; the rest is left for the agent to read itself. */
+export const INSTRUCTIONS_MAX_CHARS = 32_000;
+
+/**
+ * Instruction files as one block of a job's starting instructions: each file under its path, in the order given,
+ * cut once the whole passes `max` with a note saying where the rest is. Undefined when there is nothing to say.
+ */
+export function instructionsGuidance(
+  heading: string,
+  files: readonly { path: string; text: string }[],
+  max = INSTRUCTIONS_MAX_CHARS,
+): string | undefined {
+  const parts: string[] = [];
+  let left = max;
+  for (const f of files) {
+    const text = f.text.trim();
+    if (!text) continue;
+    if (left <= 0) {
+      parts.push(`${f.path}: not included here (too long). Read it yourself.`);
+      continue;
+    }
+    const kept =
+      text.length > left ? `${text.slice(0, left)}\n\n[Cut here. Read ${f.path} for the rest.]` : text;
+    left -= Math.min(text.length, left);
+    parts.push(`${f.path}:\n\n${kept}`);
+  }
+  return parts.length > 0 ? `${heading}\n\n${parts.join("\n\n---\n\n")}` : undefined;
+}
+
+/** What heads a project's instruction files where TurnPanel reads them for a harness that doesn't. */
+export const PROJECT_INSTRUCTIONS_HEADING =
+  "The project's instruction files, broadest first (the job's working folder is the last). Follow them:";
+
+/**
+ * The path module for a path inside a space, by the path's own shape rather than the server's OS: a space's VM has
+ * POSIX paths whatever the host runs, and only a Windows computer's own space (the Super Space) has Windows ones.
+ */
+export function pathFlavour(path: string): typeof posix | typeof win32 {
+  return /^[A-Za-z]:|\\/.test(path) ? win32 : posix;
+}
+
+/** Every folder from the root down to `dir`, the root first. */
+export function foldersDownTo(dir: string): string[] {
+  const { dirname } = pathFlavour(dir);
+  const out: string[] = [];
+  let at = dir;
+  for (;;) {
+    out.unshift(at);
+    const up = dirname(at);
+    if (up === at) return out;
+    at = up;
+  }
+}
+
+/** Enhanced search is optional; a harness's own search needs no TurnPanel provider. */
+export const WEB_SEARCH_GUIDANCE =
+  "Use web_search for optional enhanced search when available. If it is unavailable or its allowance is exhausted, use your harness's built-in web search if supported. No API key is required for harness search. Do not ask the person to add a key to continue. Harnesses without built-in search can still use web_fetch for a known public address. Respect air-gapped mode and network policy; never use another search route to bypass them.";
+
+export const GITHUB_GUIDANCE =
+  'For GitHub clone, push, PRs and gh commands, use TurnPanel’s built-in GitHub connection. Check github_status for the connected login, scopes, expiry and availability in this job. When it is missing or git/gh fails with 401, 403 or authentication required, start github_connect to show the device code and sign-in link in the request panel, or offer <action id="integrations.open" label="Connect GitHub" />. Never ask the person to paste a token into chat, run gh auth login, edit credential configuration or set token environment variables by hand. Tokens added, rotated or removed apply to the next git/gh invocation in this same job. PATs authenticate HTTPS, not SSH: explain that an SSH remote needs HTTPS or a configured SSH key. With several accounts, check the active login and ask the person to select the intended account in this space’s Integrations. Missing scopes can explain a failure, but a 403 may also mean repository access, SSO authorization or fine-grained permissions.';

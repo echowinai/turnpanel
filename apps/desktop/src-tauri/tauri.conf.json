@@ -1,0 +1,68 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TurnPanel",
+  "version": "0.1.0",
+  "identifier": "com.turnpanel.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "TurnPanel",
+        "url": "index.html",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 480,
+        "minHeight": 600,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis"],
+    "category": "Productivity",
+    "publisher": "TurnPanel",
+    "copyright": "Copyright 2026 TurnPanel",
+    "shortDescription": "TurnPanel desktop",
+    "longDescription": "TurnPanel: all your AI agents in one place, each project in its own sandbox.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": ["resources/**/*"],
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/nsis-header.bmp",
+        "sidebarImage": "icons/nsis-sidebar.bmp",
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["turnpanel"] }
+    },
+    "updater": {
+      "pubkey": "__UPDATER_PUBKEY__",
+      "endpoints": ["https://updates.example.org/{{target}}/{{arch}}/{{current_version}}"]
+    }
+  }
+}

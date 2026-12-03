@@ -1,0 +1,48 @@
+# System service installed by install.sh --system.
+[Unit]
+Description=TurnPanel server
+Documentation=https://github.com/echowinai/turnpanel
+After=network-online.target
+Wants=network-online.target
+# A start that keeps failing (a container space's cgroup left as systemd can't start the service in, after a kill the
+# server's exit handler never saw) ends in "failed" rather than retrying forever, and turnpanel-recover clears it as
+# root and starts the server again (space-runtime.md section 9).
+StartLimitIntervalSec=60
+StartLimitBurst=3
+OnFailure=turnpanel-recover.service
+
+[Service]
+Type=simple
+User=turnpanel
+Group=turnpanel
+# The kvm group lets turnpanel-vmm open /dev/kvm for regular spaces.
+SupplementaryGroups=kvm
+ExecStart=/opt/turnpanel/bin/node /opt/turnpanel/server/dist/main.js
+Environment=TURNPANEL_DATA_DIR=/var/lib/turnpanel
+Environment=TURNPANEL_CONFIG=/etc/turnpanel/turnpanel.toml
+# Lets Settings > Updates install a new version, through turnpanel-update.path (distribution.md section 4.2).
+Environment=TURNPANEL_INSTALL=system
+# The node secret key is handed over as a systemd credential and never sits in the data folder
+# (secrets.md section 4). The server reads it from $CREDENTIALS_DIRECTORY/turnpanel-secret-key.
+LoadCredential=turnpanel-secret-key:/etc/turnpanel/secret.key
+StateDirectory=turnpanel
+RuntimeDirectory=turnpanel
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=3
+# Spaces are separate processes (turnpanel-vmm) that outlive a server restart; do not kill them with it.
+KillMode=process
+TimeoutStopSec=30
+LimitNOFILE=65536
+
+# Hardening that does not get in the way of VMs, llama-server or Chromium.
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

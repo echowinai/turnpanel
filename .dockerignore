@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/target
+.git
+images/base/out
+apps/vmm/target
+# A development instance's data (secret key, database, sign-ins) and local environment files
+.dev
+.env
+.env.*
+!.env.example

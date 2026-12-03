@@ -1,0 +1,26 @@
+node_modules/
+dist/
+build/
+out/
+target/
+coverage/
+.turbo/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.dev
+# The signed add-on a release bundles, fetched by scripts/bundle-addon.mjs
+addon-bundle/*
+!addon-bundle/.gitkeep
+# The restic scripts/bundle-restic.mjs fetches for a source checkout (restic_binary's development default)
+restic-bundle/
+# What packaging/scripts/stage-desktop.mjs puts in the desktop app's resources
+apps/desktop/src-tauri/resources/*
+!apps/desktop/src-tauri/resources/README.txt
+apps/desktop/src-tauri/tauri.release.conf.json
+dist/cache/
+# Written by scripts/write-official-build.mjs at release time (docs/specs/addon.md section 2.1)
+packages/config/src/official.generated.ts

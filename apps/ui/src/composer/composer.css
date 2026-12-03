@@ -1,0 +1,229 @@
+/* The composer's own surfaces, ported from v1's index.css: the region pill with its splash focus ring, the
+   phone options sheet, the working dock's deep ground and the orb's keyframes. Plain CSS (no Tailwind
+   directives) so the values stay readable next to the markup that names them. Colours are v2's tokens. */
+
+/* One floating sheet pill with a single hairline; focus-within adds the splash ring over it. */
+.composer-region {
+  box-shadow: 0 0 0 1px var(--color-line);
+  transition: box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.composer-region:focus-within {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--color-splash) 45%, transparent),
+    0 0 0 4px color-mix(in oklab, var(--color-splash) 28%, transparent);
+}
+/* The engine dock: the one deliberately deep surface, flat indigo ink in both themes. */
+.engine-dock {
+  background: oklch(27% 0.055 275);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.composer-region .engine-dock {
+  box-shadow: none;
+}
+.composer-region :is(button, [role="button"], [role="switch"]):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+/* The attachment row scrolls sideways on a phone; its bar never shows. */
+.composer-attachment-stack::-webkit-scrollbar {
+  display: none;
+}
+
+/* Phone composer options sheet: a bottom sheet over a light ink scrim that slides 24px and fades, never bounces. */
+.composer-sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+}
+.composer-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: oklch(20% 0.03 268 / 0.18);
+  opacity: 0;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.composer-sheet {
+  position: absolute;
+  left: max(0.375rem, env(safe-area-inset-left));
+  right: max(0.375rem, env(safe-area-inset-right));
+  bottom: calc(0.375rem + var(--safe-bottom, 0px));
+  max-height: 82dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.375rem 1rem 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--color-sheet);
+  box-shadow: 0 0 0 1px var(--color-line);
+  opacity: 0;
+  transform: translateY(24px);
+  visibility: hidden;
+  transition:
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 420ms;
+}
+:root[data-theme="dark"] .composer-sheet {
+  background: var(--color-well);
+}
+.composer-sheet-layer[data-open="true"] {
+  pointer-events: auto;
+}
+.composer-sheet-layer[data-open="true"] .composer-sheet-scrim {
+  opacity: 1;
+}
+.composer-sheet-layer[data-open="true"] .composer-sheet {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition:
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+
+/* Entrance for the dock and menus: 8px up and in. */
+@keyframes composer-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.composer-fade-in {
+  animation: composer-fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  opacity: 0;
+}
+/* The agent's heartbeat: a breathing dot while a turn runs. */
+@keyframes composer-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.composer-breathe {
+  animation: composer-breathe 1.2s ease-in-out infinite;
+}
+/* A bone is an ink tint, so it reads on the sheet, the frame and the well. */
+@keyframes composer-bone {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+.composer-bone {
+  background: color-mix(in oklab, var(--color-ink) 8%, transparent);
+  animation: composer-bone 1.2s ease-in-out infinite;
+}
+@keyframes composer-sound {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.composer-sound {
+  animation: composer-sound 0.9s ease-in-out infinite;
+  transform-origin: center;
+}
+
+/* Agent orb: ambient state, so the motion is CSS. The swing is narrow on purpose; opacity only. */
+@keyframes agentOrbFire {
+  0%,
+  100% {
+    opacity: 0.62;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+.agent-orb {
+  transition: transform 280ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+.agent-orb-dot {
+  animation: agentOrbFire var(--agent-orb-fire, 3s) ease-in-out infinite;
+  will-change: opacity;
+}
+@keyframes agentOrbTurn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.agent-orb-turn {
+  animation: agentOrbTurn var(--agent-orb-turn, 60s) linear infinite;
+  will-change: transform;
+}
+@keyframes agentOrbAssemble {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.agent-orb-enter {
+  animation: agentOrbAssemble 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.agent-orb--still .agent-orb-dot {
+  animation: none;
+  opacity: 0.95;
+}
+.agent-orb-field {
+  background: oklch(80% 0.08 270 / 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-orb {
+    transition: none;
+  }
+  .agent-orb-turn {
+    animation: none;
+  }
+  .agent-orb-enter {
+    animation: none;
+    opacity: 1;
+  }
+  .agent-orb-dot {
+    animation: none;
+    opacity: 0.95;
+  }
+  .composer-region,
+  .composer-region *,
+  .composer-sheet,
+  .composer-sheet-scrim {
+    scroll-behavior: auto;
+    /* biome-ignore lint/complexity/noImportantStyles: stills every descendant's transition, whatever sets it */
+    transition-duration: 0.01ms !important;
+  }
+  .composer-fade-in,
+  .composer-breathe {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .composer-bone {
+    animation: none;
+    opacity: 0.55;
+  }
+  .composer-sound {
+    animation: none;
+    transform: scaleY(0.6);
+  }
+}

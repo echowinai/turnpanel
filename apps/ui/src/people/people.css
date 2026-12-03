@@ -1,0 +1,60 @@
+/* People: the avatar tones (a stable colour per person, mixed from theme tokens) and the typing dots. */
+.person-tone {
+  background-color: color-mix(in oklab, var(--person-hue) 22%, var(--color-sheet));
+  color: color-mix(in oklab, var(--person-hue) 38%, var(--color-ink));
+}
+.person-tone-0 {
+  --person-hue: var(--color-indigo);
+}
+.person-tone-1 {
+  --person-hue: color-mix(in oklab, var(--color-indigo) 50%, var(--color-primary));
+}
+.person-tone-2 {
+  --person-hue: var(--color-primary);
+}
+.person-tone-3 {
+  --person-hue: color-mix(in oklab, var(--color-primary) 50%, var(--color-sky));
+}
+.person-tone-4 {
+  --person-hue: var(--color-sky);
+}
+.person-tone-5 {
+  --person-hue: color-mix(in oklab, var(--color-sky) 50%, var(--color-accent));
+}
+.person-tone-6 {
+  --person-hue: var(--color-accent);
+}
+.person-tone-7 {
+  --person-hue: color-mix(in oklab, var(--color-indigo) 60%, var(--color-nova));
+}
+
+@keyframes typingDotPulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+  40% {
+    opacity: 0.9;
+  }
+}
+.typing-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: typingDotPulse 1.2s ease-in-out infinite;
+}
+.typing-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.typing-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot {
+    animation: none;
+    opacity: 0.9;
+  }
+}

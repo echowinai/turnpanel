@@ -1,0 +1,127 @@
+/**
+ * What gets spoken (voice.md section 5): markdown becomes plain prose, and code, tables and links are
+ * summarised instead of read out. Pure, no dependencies.
+ */
+
+const ON_SCREEN_CODE = " I've put the code on screen. ";
+const ON_SCREEN_TABLE = " There's a table on screen with the details. ";
+const ON_SCREEN_LINK = " a link on screen ";
+
+/** Turns a markdown fragment into something a voice can read aloud. */
+export function toSpeakable(markdown: string): string {
+  let text = markdown;
+  text = text.replace(/```[\s\S]*?```/g, ON_SCREEN_CODE);
+  // A table row is a line with two or more pipes.
+  text = text.replace(/(?:^\s*\|.*\|\s*$\n?){2,}/gm, ON_SCREEN_TABLE);
+  // Images go, links keep their label.
+  text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, "");
+  text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  text = text.replace(/https?:\/\/\S+/g, ON_SCREEN_LINK);
+  // What is left in square brackets is a citation or source note, shown as a chip and never spoken.
+  text = text.replace(/\[[^\]\n]*\]/g, "");
+  // Removing things can strand a space before punctuation.
+  text = text.replace(/\s+([.,!?;:])/g, "$1");
+  text = text.replace(/^#{1,6}\s+/gm, "");
+  text = text.replace(/^\s*>\s?/gm, "");
+  text = text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "");
+  text = text.replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, "");
+  text = text.replace(/`([^`]*)`/g, "$1");
+  text = text.replace(/(\*\*\*|\*\*|\*|___|__|_)(?=\S)([\s\S]*?\S)\1/g, "$2");
+  text = text.replace(/~~(?=\S)([\s\S]*?\S)~~/g, "$1");
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Is the full stop at `dot` an abbreviation in front of a number ("Rs. 670", "No. 5") rather than the end
+ * of a sentence? A few letters before it and a digit after the space.
+ */
+const ABBREVIATION_BEFORE_NUMBER = /(?:^|[^\p{L}\p{N}])\p{L}{1,4}$/u;
+const isAbbreviationBeforeNumber = (text: string, dot: number): boolean =>
+  text[dot] === "." &&
+  ABBREVIATION_BEFORE_NUMBER.test(text.slice(Math.max(0, dot - 6), dot)) &&
+  /^\s+\d/.test(text.slice(dot + 1));
+
+/** Pieces shorter than this are merged with their neighbour so the voice isn't choppy. */
+const MERGE_BELOW_CHARS = 140;
+
+/**
+ * Pulls complete sentences out of text that grows (a streaming assistant message), so a reply can be spoken
+ * while it is still being written. Call `feed` with the whole text so far; it returns only the sentences
+ * completed since the last call. Call `flush` at the end for the unfinished rest. Text inside an unclosed
+ * code fence is held back until the fence closes.
+ */
+export class SentenceStream {
+  private consumed = 0;
+
+  feed(fullText: string): string[] {
+    const pending = fullText.slice(this.consumed);
+    if ((pending.match(/```/g)?.length ?? 0) % 2 === 1) return [];
+
+    let boundary = -1;
+    let inFence = false;
+    for (let i = 0; i < pending.length; i++) {
+      if (pending.startsWith("```", i)) {
+        inFence = !inFence;
+        i += 2;
+        continue;
+      }
+      if (inFence) continue;
+      const ch = pending[i];
+      // Whitespace must follow, so "3.5" and a sentence still being typed are not cut.
+      if (
+        (ch === "." || ch === "!" || ch === "?" || ch === "…") &&
+        i + 1 < pending.length &&
+        /\s/.test(pending[i + 1] ?? "") &&
+        !isAbbreviationBeforeNumber(pending, i)
+      ) {
+        boundary = i + 1;
+      } else if (ch === "\n" && pending[i + 1] === "\n") {
+        boundary = i + 2;
+      }
+    }
+    if (boundary < 0) return [];
+    this.consumed += boundary;
+    return split(pending.slice(0, boundary));
+  }
+
+  flush(fullText: string): string[] {
+    const rest = fullText.slice(this.consumed);
+    this.consumed = fullText.length;
+    return split(rest);
+  }
+
+  reset(): void {
+    this.consumed = 0;
+  }
+}
+
+/** Cuts after a terminator followed by whitespace and keeps every character ("$2.56 billion" stays whole). */
+function split(raw: string): string[] {
+  const spoken = toSpeakable(raw);
+  if (!spoken) return [];
+  const parts: string[] = [];
+  let from = 0;
+  for (const m of spoken.matchAll(/(?<=[.!?…])\s+/g)) {
+    const at = m.index ?? 0;
+    if (isAbbreviationBeforeNumber(spoken, at - 1)) continue;
+    parts.push(spoken.slice(from, at));
+    from = at + m[0].length;
+  }
+  parts.push(spoken.slice(from));
+  const merged: string[] = [];
+  for (const part of parts) {
+    const p = part.trim();
+    if (!p) continue;
+    const last = merged[merged.length - 1];
+    if (last && last.length + p.length < MERGE_BELOW_CHARS) merged[merged.length - 1] = `${last} ${p}`;
+    else merged.push(p);
+  }
+  return merged;
+}
+
+/** Whitespace and edge hygiene for dictated text. The recognisers already case and punctuate. */
+export function finaliseDictation(raw: string, opts: { trailingSpace?: boolean } = {}): string {
+  const text = raw.replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  return opts.trailingSpace ? `${text} ` : text;
+}

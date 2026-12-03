@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forward-lan-addresses"
+description = "Enables the forward_lan_addresses command without any pre-configured scope."
+commands.allow = ["forward_lan_addresses"]
+
+[[permission]]
+identifier = "deny-forward-lan-addresses"
+description = "Denies the forward_lan_addresses command without any pre-configured scope."
+commands.deny = ["forward_lan_addresses"]

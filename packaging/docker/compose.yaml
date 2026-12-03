@@ -1,0 +1,24 @@
+# A starting point for running TurnPanel in Docker. See docs/self-hosting.md.
+services:
+  turnpanel:
+    image: ghcr.io/echowinai/turnpanel:stable
+    restart: unless-stopped
+    ports:
+      # Only the machine itself. Put a reverse proxy in front for everyone else.
+      - "127.0.0.1:7337:7337"
+    volumes:
+      - turnpanel-data:/data
+      # Create it with: openssl rand -base64 32 > secret.key && chmod 600 secret.key && sudo chown 1000 secret.key
+      # (the server refuses a key file other users can read, and compose's own secrets mount is world readable).
+      - ./secret.key:/run/turnpanel/secret.key:ro
+    environment:
+      TURNPANEL_PUBLIC_URL: "https://turnpanel.example.org"
+      TURNPANEL_SECRET_KEY_FILE: /run/turnpanel/secret.key
+    # Regular spaces (real VMs) need KVM. Remove these three lines to run Super Space only.
+    devices:
+      - /dev/kvm
+    security_opt:
+      - seccomp=./seccomp.json
+
+volumes:
+  turnpanel-data:

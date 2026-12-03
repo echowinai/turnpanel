@@ -1,0 +1,8 @@
+{
+  "mode": "run-once",
+  "restart": "on-failure",
+  "health": {},
+  "state": {
+    "shared": ["notes"]
+  }
+}

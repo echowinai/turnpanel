@@ -1,0 +1,23 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "DOM", "DOM.Iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client", "node"],
+    "rootDir": ".",
+    "outDir": "node_modules/.tmp/tsbuild",
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "allowImportingTsExtensions": false
+  },
+  "include": ["src", "vite.config.ts"],
+  "references": [
+    { "path": "../../packages/api" },
+    { "path": "../../packages/tokens" },
+    { "path": "../../packages/app-sdk" },
+    { "path": "../../packages/ui-schema" }
+  ]
+}

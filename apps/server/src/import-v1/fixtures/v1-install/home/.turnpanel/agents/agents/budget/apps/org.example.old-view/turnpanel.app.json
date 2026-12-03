@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "sdk": "1.4.0",
+  "id": "org.example.old-view",
+  "name": "Old view",
+  "shortName": "Old",
+  "version": "0.3.0",
+  "description": "Built with the view-tree runtime.",
+  "entry": "app.js",
+  "views": [
+    {
+      "id": "main",
+      "title": "Main"
+    }
+  ],
+  "permissions": []
+}

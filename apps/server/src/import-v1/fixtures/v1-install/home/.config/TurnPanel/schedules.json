@@ -1,0 +1,81 @@
+[
+  {
+    "id": "sch_1",
+    "name": "Morning summary",
+    "message": "Summarise yesterday's notes and list what is due today.",
+    "chatId": "weekly-plan",
+    "status": "active",
+    "createdAt": 1772000000000,
+    "nextRunAt": 1790000000000,
+    "kind": "agent",
+    "recurrence": {
+      "timezone": "America/Chicago",
+      "time": "07:30",
+      "repeat": "daily"
+    },
+    "agentId": "root",
+    "modelSelection": {
+      "mode": "local",
+      "source": "local",
+      "model": "tiny-chat"
+    }
+  },
+  {
+    "id": "sch_2",
+    "name": "Count words hourly",
+    "message": "Run script word-count",
+    "chatId": "weekly-plan",
+    "status": "active",
+    "createdAt": 1772000000000,
+    "nextRunAt": 1790000000000,
+    "kind": "script",
+    "scriptId": "word-count",
+    "scriptArgs": ["--all"],
+    "intervalMs": 3600000,
+    "createdByUserId": "acct_priya01"
+  },
+  {
+    "id": "sch_3",
+    "name": "Inbound orders",
+    "message": "Handle the order described in the request.",
+    "chatId": "weekly-plan",
+    "status": "active",
+    "createdAt": 1772000000000,
+    "nextRunAt": null,
+    "kind": "agent",
+    "trigger": {
+      "kind": "webhook"
+    },
+    "agentId": "budget"
+  },
+  {
+    "id": "sch_4",
+    "name": "On startup",
+    "message": "Check the garden sensors.",
+    "chatId": "weekly-plan",
+    "status": "active",
+    "createdAt": 1772000000000,
+    "nextRunAt": null,
+    "kind": "agent",
+    "trigger": {
+      "kind": "startup"
+    },
+    "agentId": "garden"
+  },
+  {
+    "id": "sch_5",
+    "name": "Tax reminder",
+    "message": "Remind me about the tax filing.",
+    "chatId": "weekly-plan",
+    "status": "paused",
+    "createdAt": 1772000000000,
+    "nextRunAt": 1795000000000,
+    "kind": "agent",
+    "recurrence": {
+      "timezone": "America/Chicago",
+      "time": "09:00",
+      "repeat": "none",
+      "date": "2026-04-15"
+    }
+  }
+]

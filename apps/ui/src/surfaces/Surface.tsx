@@ -1,0 +1,838 @@
+import { ArrowDownTrayIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import {
+  eachUnit,
+  INPUT_UNIT_TYPES,
+  type Surface as SurfaceDocument,
+  type Unit,
+  unitProps,
+  validateSurface,
+} from "@turnpanel/ui-schema";
+import { Dialog, Tabs } from "radix-ui";
+import { type CSSProperties, useId, useMemo, useState } from "react";
+import { Button, floatLayer } from "../design/button";
+import { Lightbox } from "../design/Lightbox";
+import { Tip } from "../design/tip";
+import { CodeBlock } from "../jobs/markdown";
+import {
+  FormProvider,
+  type FormState,
+  type FormValue,
+  type SurfaceHost,
+  SurfaceProvider,
+  type SurfaceState,
+  useSurface,
+} from "./context";
+import { missingRequired } from "./form";
+import { SurfaceIcon } from "./icons";
+import {
+  ButtonUnit,
+  ChoiceUnit,
+  ConfirmUnit,
+  InputUnit,
+  SelectUnit,
+  SliderUnit,
+  TextareaUnit,
+  ToggleUnit,
+  TrustedUnit,
+} from "./inputs";
+
+export type { SurfaceHost } from "./context";
+
+type Props = Record<string, unknown>;
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+const GAP: Record<string, string> = {
+  xs: "[--surface-gap:calc(var(--spacing)*1)]",
+  sm: "[--surface-gap:calc(var(--spacing)*2)]",
+  md: "[--surface-gap:calc(var(--spacing)*4)]",
+  lg: "[--surface-gap:calc(var(--spacing)*6)]",
+};
+const JUSTIFY: Record<string, string> = {
+  start: "justify-start",
+  center: "justify-center",
+  end: "justify-end",
+  between: "justify-between",
+};
+const PANE_TRACKS: Record<string, string> = {
+  equal: "minmax(0, 1fr) minmax(0, 1fr)",
+  "wide-start": "minmax(0, 2fr) minmax(0, 1fr)",
+  "wide-end": "minmax(0, 1fr) minmax(0, 2fr)",
+};
+const ALIGN: Record<string, string> = { start: "items-start", center: "items-center", end: "items-end" };
+const WIDE_ROW_ALIGN: Record<string, string> = {
+  start: "@[28rem]/surface-row:items-start",
+  center: "@[28rem]/surface-row:items-center",
+  end: "@[28rem]/surface-row:items-end",
+};
+const tint = (hue: string) => `bg-[color-mix(in_oklab,var(--color-${hue})_14%,var(--color-sheet))]`;
+const TONE: Record<string, string> = {
+  neutral: "bg-well text-ink-muted",
+  info: `${tint("sky")} text-ink`,
+  success: `${tint("accent")} text-accent-deep`,
+  warning: `${tint("warning")} text-warning-ink`,
+  danger: `${tint("error")} text-error-ink`,
+  accent: `${tint("splash")} text-splash-ink`,
+};
+const tone = (t: unknown) => TONE[str(t)] ?? TONE.neutral;
+
+export interface SurfaceProps {
+  surface: SurfaceDocument;
+  host: SurfaceHost;
+  /** The job is archived, so inputs are off and the surface shows its final state. */
+  archived?: boolean;
+  /** Who answered, when someone already did; the first answer wins. */
+  answeredBy?: string | null;
+}
+
+/**
+ * Draws a surface (surfaces.md) in the workspace's design language. The document says what; this decides how, so
+ * there is no colour or CSS to set. It validates first and says plainly when a document can't be shown, and it
+ * reports only declared outcomes to the host.
+ */
+export function Surface({ surface, host, archived = false, answeredBy = null }: SurfaceProps) {
+  const checked = useMemo(() => validateSurface(surface), [surface]);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const state = useMemo<SurfaceState | null>(() => {
+    if (!checked.ok) return null;
+    return {
+      surface: checked.surface,
+      host,
+      disabled: archived || answeredBy !== null,
+      pending,
+      send: (outcome) => {
+        setFailure(null);
+        setPending(true);
+        Promise.resolve(host.onOutcome(outcome))
+          .catch((e: unknown) =>
+            setFailure(e instanceof Error ? e.message : "That didn't go through. Try again."),
+          )
+          .finally(() => setPending(false));
+      },
+    };
+  }, [checked, host, archived, answeredBy, pending]);
+
+  const form = useRootForm();
+
+  if (!checked.ok || !state) {
+    const first = checked.ok ? undefined : checked.issues[0];
+    return (
+      <div role="alert" className="rounded-md bg-well p-4 text-ui text-error-ink">
+        This surface can't be shown{first ? `: ${first.message}` : "."}
+      </div>
+    );
+  }
+
+  // A button that opens a link, a file, a page or an action sends nothing, so it needs no status line under it.
+  const interactive = [...eachUnit(state.surface.root)].some(
+    (u) => INPUT_UNIT_TYPES.includes(u.type) && !(u.type === "button" && u.action === undefined),
+  );
+  const status = failure
+    ? failure
+    : answeredBy
+      ? `Answered by ${answeredBy}`
+      : archived && interactive
+        ? "This job is archived, so this is its final state."
+        : pending
+          ? "Sending"
+          : "";
+
+  return (
+    <SurfaceProvider value={state}>
+      <FormProvider value={form}>
+        <div data-surface className="flex min-w-0 flex-col gap-2 wrap-anywhere text-body text-ink">
+          <UnitView unit={state.surface.root} />
+          {/* A reserved line, so a status appearing never moves what the person is looking at. */}
+          {interactive ? (
+            <p
+              role={failure ? "alert" : "status"}
+              className={`h-5 text-micro ${failure ? "text-error-ink" : "text-ink-subtle"}`}
+            >
+              {status}
+            </p>
+          ) : null}
+        </div>
+      </FormProvider>
+    </SurfaceProvider>
+  );
+}
+
+function useRootForm(): FormState {
+  const [values, setValues] = useState<Record<string, FormValue>>({});
+  return useMemo(
+    () => ({ values, set: (n, v) => setValues((p) => ({ ...p, [n]: v })), missing: [] }),
+    [values],
+  );
+}
+
+export function UnitView({ unit }: { unit: Unit }) {
+  const { surface } = useSurface();
+  let props: Props;
+  try {
+    props = unitProps(unit, surface);
+  } catch {
+    return <p className="text-ui text-error-ink">A {unit.type} couldn't be drawn.</p>;
+  }
+  return <Dispatch unit={unit} props={props} />;
+}
+
+function Kids({ unit }: { unit: Unit }) {
+  return (
+    <>
+      {(unit.children ?? []).map((child, i) => (
+        // Units have no stable key unless they carry an id; position is stable within one surface.
+        <UnitView key={child.id ?? `${child.type}-${i}`} unit={child} />
+      ))}
+    </>
+  );
+}
+
+function Dispatch({ unit, props }: { unit: Unit; props: Props }) {
+  switch (unit.type) {
+    case "stack":
+    case "column":
+      return (
+        <div
+          className={`flex min-w-0 flex-col gap-(--surface-gap) [&>*]:max-w-full ${GAP[str(props.gap) || "md"]} ${ALIGN[str(props.align)] ?? ""}`}
+        >
+          <Kids unit={unit} />
+        </div>
+      );
+    case "columns":
+      return (
+        <div className="@container/surface-columns w-full min-w-0">
+          <div
+            className={`grid min-w-0 grid-cols-1 gap-(--surface-gap) @[36rem]/surface-columns:grid-cols-(--surface-columns) [&>*]:min-w-0 ${GAP[str(props.gap) || "md"]}`}
+            style={{ "--surface-columns": PANE_TRACKS[str(props.ratio) || "equal"] } as CSSProperties}
+          >
+            <Kids unit={unit} />
+          </div>
+        </div>
+      );
+    case "row": {
+      const row = (
+        <div
+          className={`flex min-w-0 flex-wrap gap-(--surface-gap) [&>*]:min-w-0 [&>*]:max-w-full ${GAP[str(props.gap) || "sm"]} ${JUSTIFY[str(props.justify)] ?? ""} ${props.stackOnNarrow ? "flex-col items-stretch @[28rem]/surface-row:flex-row" : ""} ${(props.stackOnNarrow ? WIDE_ROW_ALIGN : ALIGN)[str(props.align) || "center"]}`}
+        >
+          <Kids unit={unit} />
+        </div>
+      );
+      return props.stackOnNarrow ? <div className="@container/surface-row w-full min-w-0">{row}</div> : row;
+    }
+    case "grid":
+      return (
+        <div
+          className={`grid min-w-0 grid-cols-(--surface-grid) gap-(--surface-gap) [&>*]:min-w-0 ${GAP[str(props.gap) || "md"]}`}
+          style={
+            {
+              "--surface-grid":
+                "repeat(auto-fit, minmax(min(100%, max(12rem, calc((100% - (var(--cols) - 1) * var(--surface-gap)) / var(--cols)))), 1fr))",
+              "--cols": Number(props.columns) || 2,
+            } as CSSProperties
+          }
+        >
+          <Kids unit={unit} />
+        </div>
+      );
+    case "section":
+      return (
+        <section className="flex flex-col gap-3">
+          {props.title ? <h3 className="font-display text-body font-semibold">{str(props.title)}</h3> : null}
+          <Kids unit={unit} />
+        </section>
+      );
+    case "card":
+      return (
+        <div className="flex flex-col gap-3 rounded-md bg-well p-4">
+          {props.title ? <h3 className="font-display text-body font-semibold">{str(props.title)}</h3> : null}
+          <Kids unit={unit} />
+        </div>
+      );
+    case "divider":
+      return <hr className="border-0 border-t border-line" />;
+    case "tabs":
+      return <TabsUnit unit={unit} props={props} />;
+    case "dialog":
+      return <DialogUnit unit={unit} props={props} />;
+    case "disclosure":
+      return (
+        <details className="group rounded-md bg-well">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-ui font-medium hover:bg-wash focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-splash [&::-webkit-details-marker]:hidden">
+            <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 group-open:rotate-90" />
+            <span className="min-w-0 wrap-anywhere">{str(props.label)}</span>
+          </summary>
+          <div className="flex flex-col gap-3 px-3 pt-1 pb-3">
+            <Kids unit={unit} />
+          </div>
+        </details>
+      );
+    case "heading": {
+      const level = Number(props.level) || 2;
+      const cls = [
+        "font-display text-h3 font-semibold",
+        "font-display text-h3 font-semibold",
+        "font-display text-body font-semibold",
+      ][level - 1];
+      const Tag = `h${level + 1}` as "h2" | "h3" | "h4";
+      return <Tag className={cls}>{str(props.text)}</Tag>;
+    }
+    case "text":
+      return (
+        <p className={`max-w-[72ch] whitespace-pre-wrap ${props.tone === "muted" ? "text-ink-muted" : ""}`}>
+          {str(props.text)}
+        </p>
+      );
+    case "code":
+      return <CodeBlock code={str(props.code)} language={str(props.language)} streaming={false} />;
+    case "quote":
+      return (
+        <figure className="max-w-[72ch] space-y-2 rounded-md bg-well px-4 py-3">
+          <blockquote className="whitespace-pre-wrap break-words">{str(props.text)}</blockquote>
+          {props.href || props.source ? (
+            <figcaption className="text-ui text-ink-muted">
+              {props.href ? (
+                <LinkUnit props={{ href: props.href, text: str(props.source) || "Source" }} />
+              ) : (
+                str(props.source)
+              )}
+            </figcaption>
+          ) : null}
+        </figure>
+      );
+    case "timeline":
+      return <TimelineUnit props={props} />;
+    case "icon":
+      return (
+        <span className={`inline-flex size-8 items-center justify-center rounded-sm ${tone(props.tone)}`}>
+          <SurfaceIcon name={props.name as never} label={str(props.label) || undefined} />
+        </span>
+      );
+    case "link":
+      return <LinkUnit props={props} />;
+    case "badge":
+      return (
+        <span
+          className={`inline-flex h-6 items-center rounded-full px-3 text-micro font-medium ${tone(props.tone)}`}
+        >
+          {str(props.text)}
+        </span>
+      );
+    case "metric":
+      return (
+        <div className="flex flex-col gap-1">
+          <span className="text-micro font-semibold text-ink-subtle">{str(props.label)}</span>
+          <span className="font-mono text-h3">
+            {String(props.value)}
+            {props.unit ? <span className="ml-1 text-ui text-ink-muted">{str(props.unit)}</span> : null}
+          </span>
+          {props.change ? (
+            <span className={`text-micro ${props.tone ? "" : "text-ink-subtle"}`}>{str(props.change)}</span>
+          ) : null}
+        </div>
+      );
+    case "list":
+      return <ListUnit props={props} />;
+    case "table":
+      return <TableUnit props={props} />;
+    case "chart":
+      return <ChartUnit props={props} />;
+    case "fields":
+      return <FieldsUnit unit={unit} props={props} />;
+    case "tooltip":
+      return (
+        <Tip label={str(props.text)} side="top">
+          <div className="inline-flex">
+            <Kids unit={unit} />
+          </div>
+        </Tip>
+      );
+    case "banner":
+      return (
+        <div role="note" className={`rounded-md px-4 py-3 text-ui ${tone(props.tone ?? "info")}`}>
+          {props.title ? <p className="font-semibold">{str(props.title)}</p> : null}
+          <p>{str(props.text)}</p>
+        </div>
+      );
+    case "image":
+      return <MediaUnit kind="image" props={props} />;
+    case "video":
+      return <MediaUnit kind="video" props={props} />;
+    case "app":
+      return <AppUnit props={props} />;
+    case "progress":
+      return <ProgressUnit props={props} />;
+    case "spinner":
+      return (
+        <div role="status" className="flex items-center gap-2 text-ui text-ink-muted">
+          <span aria-hidden="true" className="working-ring size-2 rounded-full bg-accent" />
+          {str(props.label)}
+        </div>
+      );
+    case "skeleton":
+      return (
+        <div aria-hidden="true" className="flex flex-col gap-2">
+          {Array.from({ length: Number(props.lines) || 3 }, (_, i) => (
+            <div
+              key={`line-${i}`}
+              className="skeleton h-4 w-full"
+              style={{ width: `${100 - (i % 3) * 12}%` }}
+            />
+          ))}
+        </div>
+      );
+    case "empty":
+      return (
+        <div className="flex flex-col items-center gap-1 rounded-md bg-well px-4 py-6 text-center">
+          <p className="font-medium">{str(props.title)}</p>
+          {props.detail ? <p className="text-ui text-ink-muted">{str(props.detail)}</p> : null}
+        </div>
+      );
+    case "error":
+      return (
+        <div role="alert" className={`rounded-md px-4 py-3 text-ui ${TONE.danger}`}>
+          <p className="font-semibold">{str(props.title)}</p>
+          {props.detail ? <p>{str(props.detail)}</p> : null}
+        </div>
+      );
+    case "retry":
+      return <RetryUnit props={props} />;
+    case "button":
+      return <ButtonUnit unit={unit} props={props} />;
+    case "confirm":
+      return <ConfirmUnit unit={unit} props={props} />;
+    case "input":
+      return <InputUnit props={props} />;
+    case "textarea":
+      return <TextareaUnit props={props} />;
+    case "select":
+      return <SelectUnit props={props} />;
+    case "choice":
+      return <ChoiceUnit props={props} />;
+    case "toggle":
+      return <ToggleUnit props={props} />;
+    case "slider":
+      return <SliderUnit props={props} />;
+    case "secret":
+    case "connect":
+    case "approve":
+    case "setting":
+      return <TrustedUnit unit={unit} props={props} />;
+  }
+}
+
+function TabsUnit({ unit, props }: { unit: Unit; props: Props }) {
+  const { surface } = useSurface();
+  const sections = (unit.children ?? []).map((c, i) => ({
+    unit: c,
+    id: c.id ?? `tab-${i}`,
+    title: str(unitProps(c, surface).title) || `Tab ${i + 1}`,
+  }));
+  const first = sections.find((s) => s.id === props.selected)?.id ?? sections[0]?.id;
+  return (
+    <Tabs.Root defaultValue={first} className="flex min-w-0 flex-col gap-3">
+      <Tabs.List className="flex gap-1 overflow-x-auto">
+        {sections.map((s) => (
+          <Tabs.Trigger
+            key={s.id}
+            value={s.id}
+            className="min-h-9 max-w-full shrink-0 rounded-sm px-3 py-1 wrap-anywhere text-ui font-medium text-ink-muted hover:bg-wash data-[state=active]:bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))] data-[state=active]:text-splash-ink"
+          >
+            {s.title}
+          </Tabs.Trigger>
+        ))}
+      </Tabs.List>
+      {sections.map((s) => (
+        <Tabs.Content key={s.id} value={s.id} className="flex flex-col gap-3">
+          <Kids unit={s.unit} />
+        </Tabs.Content>
+      ))}
+    </Tabs.Root>
+  );
+}
+
+function DialogUnit({ unit, props }: { unit: Unit; props: Props }) {
+  const state = useSurface();
+  return (
+    <Dialog.Root>
+      <Dialog.Trigger asChild>
+        <Button>{str(props.trigger)}</Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fade-in fixed inset-0 z-40 bg-scrim" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className={`${floatLayer} pop-in fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-auto rounded-lg p-6`}
+        >
+          <Dialog.Title className="font-display text-h3 font-semibold">{str(props.title)}</Dialog.Title>
+          {/* The portal leaves the surface's tree, so its context is handed over again. */}
+          <SurfaceProvider value={state}>
+            <Kids unit={unit} />
+          </SurfaceProvider>
+          <Dialog.Close asChild>
+            <Button variant="ghost" className="self-end">
+              Close
+            </Button>
+          </Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function LinkUnit({ props }: { props: Props }) {
+  const { host } = useSurface();
+  const cls = "text-left text-body text-rail-active underline underline-offset-2 hover:brightness-90";
+  if (typeof props.href === "string") {
+    return (
+      <a href={props.href} target="_blank" rel="noopener noreferrer" className={cls}>
+        {str(props.text)}
+      </a>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={cls}
+      onClick={() => {
+        if (typeof props.route === "string") host.navigate?.(props.route);
+        else if (typeof props.path === "string") host.openPath?.(props.path);
+      }}
+    >
+      {str(props.text)}
+    </button>
+  );
+}
+
+function ListUnit({ props }: { props: Props }) {
+  const items = (props.items as { title: string; detail?: string; icon?: string; badge?: string }[]) ?? [];
+  if (items.length === 0)
+    return <p className="text-ui text-ink-muted">{str(props.empty) || "Nothing here yet."}</p>;
+  return (
+    <ul className="flex flex-col">
+      {items.map((it, i) => (
+        <li key={`${it.title}-${i}`} className="flex min-h-10 items-center gap-3 rounded-sm px-3 py-2">
+          {it.icon ? (
+            <SurfaceIcon name={it.icon as never} className="size-5 shrink-0 text-ink-muted" />
+          ) : null}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-ui font-medium">{it.title}</span>
+            {it.detail ? <span className="block text-micro text-ink-subtle">{it.detail}</span> : null}
+          </span>
+          {it.badge ? (
+            <span className="rounded-full bg-well px-2 text-micro text-ink-muted">{it.badge}</span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const MILESTONE_STATUS = {
+  planned: { label: "Planned", tone: "neutral" },
+  in_progress: { label: "In progress", tone: "info" },
+  done: { label: "Done", tone: "success" },
+  blocked: { label: "Blocked", tone: "warning" },
+} as const;
+
+function TimelineUnit({ props }: { props: Props }) {
+  const items = props.items as {
+    title: string;
+    when?: string;
+    detail?: string;
+    status?: keyof typeof MILESTONE_STATUS;
+  }[];
+  return (
+    <ol className="min-w-0 max-w-[72ch]">
+      {items.map(({ title, when, detail, status }, index) => (
+        <li key={index} className="group/milestone relative min-w-0 pb-4 pl-6 last:pb-0">
+          <span
+            aria-hidden="true"
+            className="absolute top-2 bottom-0 left-1 w-px bg-line group-last/milestone:hidden"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute top-1.5 left-0 size-[9px] rounded-full bg-ink-subtle"
+          />
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-ui">
+            <span className="min-w-0 wrap-anywhere font-semibold">{title}</span>
+            {when ? <span className="min-w-0 wrap-anywhere text-ink-muted">{when}</span> : null}
+            {status ? (
+              <span className={`rounded-full px-2 py-0.5 text-micro ${tone(MILESTONE_STATUS[status].tone)}`}>
+                {MILESTONE_STATUS[status].label}
+              </span>
+            ) : null}
+          </div>
+          {detail ? (
+            <p className="mt-1 whitespace-pre-wrap break-words text-ui text-ink-muted">{detail}</p>
+          ) : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function ChartUnit({ props }: { props: Props }) {
+  const titleId = useId();
+  const items = props.items as { label: string; value: number }[];
+  const values = items.map(({ value }) => value);
+  const scale = Math.max(...values.map(Math.abs)) || 1;
+  const min = Math.min(0, ...values) / scale;
+  const max = Math.max(0, ...values) / scale;
+  const span = max - min || 1;
+  const position = (value: number) => ((value / scale - min) / span) * 100;
+  const zero = position(0);
+  const suffix = props.unit ? ` ${str(props.unit)}` : "";
+  return (
+    <figure aria-labelledby={titleId} className="min-w-0 max-w-[72ch] space-y-3">
+      <figcaption id={titleId} className="wrap-anywhere text-ui font-semibold">
+        {str(props.title)}
+      </figcaption>
+      <ul className="space-y-3">
+        {items.map(({ label, value }, index) => {
+          const end = position(value);
+          return (
+            <li key={index} className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-ui">
+                <span className="min-w-0 wrap-anywhere">{label}</span>
+                <span className="min-w-0 wrap-anywhere font-mono tabular-nums">
+                  {value}
+                  {suffix}
+                </span>
+              </div>
+              <div aria-hidden="true" className="relative h-2 overflow-hidden rounded-full bg-well">
+                <div
+                  className="absolute inset-y-0 bg-accent"
+                  style={{ left: `${Math.min(zero, end)}%`, width: `${Math.abs(end - zero)}%` }}
+                />
+                {min < 0 && max > 0 ? (
+                  <div className="absolute inset-y-0 w-px bg-ink-muted" style={{ left: `${zero}%` }} />
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </figure>
+  );
+}
+
+function TableUnit({ props }: { props: Props }) {
+  const columns = (props.columns as { key: string; label: string; align?: string; mono?: boolean }[]) ?? [];
+  const rows = (props.rows as Record<string, string | number | boolean | null>[]) ?? [];
+  return (
+    <div className="min-w-0 overflow-x-auto rounded-md bg-well">
+      <table className="w-full text-left text-ui">
+        {props.caption ? (
+          <caption className="px-3 pt-3 text-left text-micro text-ink-subtle">{str(props.caption)}</caption>
+        ) : null}
+        <thead>
+          <tr>
+            {columns.map((c) => (
+              <th
+                key={c.key}
+                scope="col"
+                className={`px-3 py-3 text-micro font-semibold text-ink-subtle ${c.align === "end" ? "text-right" : ""}`}
+              >
+                {c.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={`row-${i}`}>
+              {columns.map((c) => (
+                <td
+                  key={c.key}
+                  className={`px-3 py-2 align-top ${c.align === "end" ? "text-right" : ""} ${c.mono ? "font-mono" : ""}`}
+                >
+                  {String(row[c.key] ?? "")}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function FieldsUnit({ unit, props }: { unit: Unit; props: Props }) {
+  const { surface } = useSurface();
+  const [values, setValues] = useState<Record<string, FormValue>>({});
+  const missing = useMemo(() => missingRequired(unit, surface, values), [unit, surface, values]);
+  const form = useMemo<FormState>(
+    () => ({ values, set: (n, v) => setValues((p) => ({ ...p, [n]: v })), missing }),
+    [values, missing],
+  );
+  const items = (props.items as { label: string; value: string; mono?: boolean }[]) ?? [];
+  return (
+    <FormProvider value={form}>
+      <div className="flex flex-col gap-3">
+        {items.length > 0 ? (
+          <dl className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-6 gap-y-2 text-ui">
+            {items.map((it, i) => (
+              <div key={`${it.label}-${i}`} className="contents">
+                <dt className="text-ink-subtle">{it.label}</dt>
+                <dd className={it.mono ? "font-mono" : ""}>{it.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        <Kids unit={unit} />
+      </div>
+    </FormProvider>
+  );
+}
+
+/** v1's preview box for an image a job points at (px): fitted inside, never enlarged. */
+const IMAGE_BOX = { w: 320, h: 144 };
+/** v1's widest inline video (px); the frame is 16:9 before and after it loads, so nothing moves. */
+const VIDEO_MAX_W = 480;
+
+const fitBox = (w: number, h: number) => {
+  if (w <= 0 || h <= 0) return { w: IMAGE_BOX.h, h: IMAGE_BOX.h };
+  const scale = Math.min(IMAGE_BOX.w / w, IMAGE_BOX.h / h, 1);
+  return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) };
+};
+
+const baseName = (path: string) => path.split("/").pop() || path;
+
+/** A file that can't be shown (gone, unsupported, too big): one chip that downloads it, as in v1. */
+function DownloadChip({ href, label, title }: { href: string; label: string; title: string }) {
+  return (
+    <a
+      href={href}
+      download={label}
+      title={title}
+      className="inline-flex h-9 items-center gap-2 self-start rounded-sm bg-splash/10 px-3 text-ui font-medium text-splash-ink transition-[background-color,transform] duration-100 hover:bg-splash/15 active:scale-[.97]"
+    >
+      <ArrowDownTrayIcon aria-hidden="true" className="size-3.5" />
+      {label}
+    </a>
+  );
+}
+
+/**
+ * An image or video in the space that a job shows (`<image path>`, `<video path>`), as v1's chat drew them: a
+ * picture fitted into a small card with its name under it, which opens full size with Download; a video in a 16:9
+ * frame with controls. Either falls back to a download chip when it can't be shown.
+ */
+function MediaUnit({ kind, props }: { kind: "image" | "video"; props: Props }) {
+  const { host } = useSurface();
+  const path = str(props.path);
+  const src = host.fileUrl?.(path);
+  // v1 named the card by the tag's label, else the file's own name.
+  const label = str(props.caption) || baseName(path);
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  if (!src)
+    return (
+      <p className="text-ui text-ink-muted">
+        {kind === "image" ? "Image" : "Video"}: {path}
+      </p>
+    );
+  const downloadHref = host.fileUrl?.(path, { download: true }) ?? src;
+  if (failed) return <DownloadChip href={downloadHref} label={label} title={path} />;
+  if (kind === "video")
+    return (
+      <figure className="flex w-full flex-col gap-1" style={{ maxWidth: VIDEO_MAX_W }}>
+        {/* biome-ignore lint/a11y/useMediaCaption: user files carry no caption track; the name below stands in */}
+        <video
+          src={src}
+          controls
+          preload="metadata"
+          onError={() => setFailed(true)}
+          className="aspect-video w-full rounded-sm bg-well"
+        />
+        <figcaption className="truncate font-mono text-micro text-ink-muted" title={path}>
+          {label}
+        </figcaption>
+      </figure>
+    );
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => box && setOpen(true)}
+        disabled={!box}
+        title={path}
+        aria-label={`Open full-size preview of ${label}`}
+        style={{ width: box?.w ?? IMAGE_BOX.h }}
+        className="inline-block cursor-zoom-in self-start overflow-hidden rounded-sm bg-well p-0 text-left align-top transition-opacity duration-100 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default"
+      >
+        <img
+          src={src}
+          alt={str(props.alt) || label}
+          onLoad={(e) => setBox(fitBox(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))}
+          onError={() => setFailed(true)}
+          className="block"
+          style={
+            box ? { width: box.w, height: box.h } : { width: IMAGE_BOX.h, height: IMAGE_BOX.h, opacity: 0 }
+          }
+        />
+        <span className="block min-w-0 truncate px-3 py-1 font-mono text-micro text-ink-muted">{label}</span>
+      </button>
+      {open ? (
+        <Lightbox
+          attachment={{ name: label, path }}
+          src={src}
+          onClose={() => setOpen(false)}
+          onDownload={() => {
+            const link = document.createElement("a");
+            link.href = downloadHref;
+            link.download = baseName(path);
+            link.click();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function AppUnit({ props }: { props: Props }) {
+  const { host } = useSurface();
+  const node = host.renderApp?.({
+    appId: str(props.appId),
+    ...(typeof props.view === "string" ? { view: props.view } : {}),
+    ...(props.props ? { props: props.props as Record<string, unknown> } : {}),
+  });
+  return node ? node : <p className="text-ui text-ink-muted">This app can't be shown here.</p>;
+}
+
+function ProgressUnit({ props }: { props: Props }) {
+  const value = typeof props.value === "number" ? props.value : undefined;
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-ui">{str(props.label)}</span>
+      <div
+        role="progressbar"
+        aria-label={str(props.label)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={value === undefined ? undefined : Math.round(value * 100)}
+        className="h-2 overflow-hidden rounded-full bg-line"
+      >
+        {/* Transform, not width: progress never moves layout. */}
+        <div
+          className={`h-full origin-left rounded-full bg-accent transition-transform duration-[420ms] ease-out ${value === undefined ? "working-ring w-full" : ""}`}
+          style={value === undefined ? undefined : { transform: `scaleX(${value})`, width: "100%" }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function RetryUnit({ props }: { props: Props }) {
+  const s = useSurface();
+  return (
+    <Button
+      disabled={s.disabled || s.pending}
+      onClick={() => s.send({ kind: "action", action: str(props.action) })}
+    >
+      {str(props.label) || "Try again"}
+    </Button>
+  );
+}

@@ -1,0 +1,184 @@
+import { type ActorRef, ApiError, newId, type RequestOutcome, type RequestSubject } from "@turnpanel/api";
+import type { JobEventStore } from "../jobs/event-store.js";
+import type { JobService } from "../jobs/job-service.js";
+import type { Database } from "../storage/database.js";
+
+export interface RequestSpace {
+  db: Database;
+  jobs: Pick<JobService, "get" | "send">;
+  events: Pick<JobEventStore, "append">;
+}
+
+export interface RequestDeps {
+  space(spaceId: string): RequestSpace;
+}
+
+export interface PendingRequest {
+  requestId: string;
+  jobId: string;
+  request: RequestSubject;
+}
+
+type Decider = { type: "person"; id: string } | "system";
+
+/** The id a decision about the subject carries: the app's or the automation's. */
+const subjectKey = (r: RequestSubject): string => (r.kind === "app_install" ? r.appId : r.automationId);
+
+/** What the job is told, in plain words, as the next message from the person who decided. */
+function wordsFor(outcome: RequestOutcome, r: RequestSubject): string {
+  if (r.kind === "app_install") {
+    if (outcome === "approved") return `Approved: "${r.name}" is installed. You can carry on.`;
+    if (outcome === "declined") return `Declined: "${r.name}" was not installed.`;
+    if (outcome === "dismissed")
+      return `Not now: "${r.name}" was not installed. Ask again if it is still needed.`;
+    return "";
+  }
+  if (outcome === "approved") return `Allowed: "${r.name}" may run as ${r.runAsName}. You can carry on.`;
+  if (outcome === "declined")
+    return `Declined: ${r.runAsName} did not allow "${r.name}" to run as them, so it will not run.`;
+  return "";
+}
+
+/**
+ * Requests a job's tool call leaves for a person to decide elsewhere in the app (job-events.md, `request.pending`
+ * and `request.resolved`): an app install that needs its capabilities approved, an automation that needs a member's
+ * consent to run as them. The job events are the whole record; "pending" means a `request.pending` with no
+ * `request.resolved`. The decision itself is made by the tools the pages already use (`apps.install` with the hash
+ * shown, `automations.consent`), which call `resolve` here, so approving on a page or on the card closes both.
+ */
+export class RequestService {
+  constructor(private readonly deps: RequestDeps) {}
+
+  /**
+   * Records that a job's call is waiting on a decision. A job asking again for the same thing reuses the open
+   * request; one whose subject changed (a new manifest hash) replaces it.
+   */
+  open(spaceId: string, jobId: string, request: RequestSubject): string {
+    const space = this.deps.space(spaceId);
+    for (const p of this.pending(spaceId, request.kind, subjectKey(request))) {
+      if (p.jobId !== jobId) continue;
+      if (sameAsk(p.request, request)) return p.requestId;
+      this.close(space, p, "superseded", "system");
+    }
+    const requestId = newId("request");
+    space.events.append(jobId, [{ kind: "request.pending", data: { requestId, request } }]);
+    return requestId;
+  }
+
+  /** The open requests about one app or automation, in every job of the space. */
+  pending(spaceId: string, kind: RequestSubject["kind"], subjectId: string): PendingRequest[] {
+    const field = kind === "app_install" ? "appId" : "automationId";
+    return this.deps
+      .space(spaceId)
+      .db.all<{ job_id: string; data: string }>(
+        `select e.job_id, e.data from job_events e
+          where e.kind = 'request.pending'
+            and json_extract(e.data, '$.request.kind') = ?
+            and json_extract(e.data, '$.request.${field}') = ?
+            and not exists (
+              select 1 from job_events r
+               where r.job_id = e.job_id and r.kind = 'request.resolved'
+                 and json_extract(r.data, '$.requestId') = json_extract(e.data, '$.requestId'))
+          order by e.at, e.seq`,
+        [kind, subjectId],
+      )
+      .map((row) => {
+        const data = JSON.parse(row.data) as { requestId: string; request: RequestSubject };
+        return { requestId: data.requestId, jobId: row.job_id, request: data.request };
+      });
+  }
+
+  /** The newest open request about a subject, if any (for a notification's link). */
+  latest(spaceId: string, kind: RequestSubject["kind"], subjectId: string): PendingRequest | undefined {
+    return this.pending(spaceId, kind, subjectId).at(-1);
+  }
+
+  /**
+   * A decision was made about an app or automation: close every open request about it and tell each job. Called by
+   * the tools that decide, whoever made the call, so a page and a card never disagree.
+   */
+  async resolve(
+    spaceId: string,
+    kind: RequestSubject["kind"],
+    subjectId: string,
+    outcome: RequestOutcome,
+    by: Decider,
+  ): Promise<void> {
+    const space = this.deps.space(spaceId);
+    for (const p of this.pending(spaceId, kind, subjectId)) {
+      this.close(space, p, outcome, by);
+      await this.tell(space, p, outcome, by);
+    }
+  }
+
+  /** "Not now" on an app card: the same close, for one request. */
+  async dismiss(spaceId: string, jobId: string, requestId: string, by: Decider): Promise<void> {
+    const space = this.deps.space(spaceId);
+    space.jobs.get(jobId);
+    const open = this.openIn(space, jobId, requestId);
+    if (!open)
+      throw new ApiError("not_found", "That request isn't open any more. It may already be decided.");
+    if (open.request.kind !== "app_install")
+      throw new ApiError(
+        "invalid_input",
+        "Only an app install can be put off here. An automation is allowed or declined by the member it runs as.",
+      );
+    this.close(space, open, "dismissed", by);
+    await this.tell(space, open, "dismissed", by);
+  }
+
+  private openIn(space: RequestSpace, jobId: string, requestId: string): PendingRequest | undefined {
+    const row = space.db.get<{ data: string }>(
+      `select e.data from job_events e
+        where e.job_id = ? and e.kind = 'request.pending' and json_extract(e.data, '$.requestId') = ?
+          and not exists (
+            select 1 from job_events r
+             where r.job_id = e.job_id and r.kind = 'request.resolved' and json_extract(r.data, '$.requestId') = ?)`,
+      [jobId, requestId, requestId],
+    );
+    if (!row) return undefined;
+    const data = JSON.parse(row.data) as { requestId: string; request: RequestSubject };
+    return { requestId, jobId, request: data.request };
+  }
+
+  private close(space: RequestSpace, p: PendingRequest, outcome: RequestOutcome, by: Decider): void {
+    space.events.append(p.jobId, [
+      { kind: "request.resolved", data: { requestId: p.requestId, outcome, by } },
+    ]);
+  }
+
+  /** The job learns it as the next message from the person who decided, the way a surface's answer does. */
+  private async tell(
+    space: RequestSpace,
+    p: PendingRequest,
+    outcome: RequestOutcome,
+    by: Decider,
+  ): Promise<void> {
+    if (by === "system") return;
+    const text = wordsFor(outcome, p.request);
+    if (!text) return;
+    const actor: ActorRef = { type: "person", id: by.id };
+    try {
+      await space.jobs.send(p.jobId, { text, attachments: [] }, actor);
+    } catch (error) {
+      space.events.append(p.jobId, [
+        {
+          kind: "notice",
+          data: {
+            level: "info",
+            code: "request_result_not_delivered",
+            text: `The decision was recorded but couldn't be sent to the job: ${ApiError.from(error).message}`,
+          },
+        },
+      ]);
+    }
+  }
+}
+
+function sameAsk(a: RequestSubject, b: RequestSubject): boolean {
+  if (a.kind === "app_install" && b.kind === "app_install") return a.manifestHash === b.manifestHash;
+  if (a.kind === "automation_consent" && b.kind === "automation_consent") {
+    return a.runAs.id === b.runAs.id && a.triggerSummary === b.triggerSummary && a.name === b.name;
+  }
+  return false;
+}

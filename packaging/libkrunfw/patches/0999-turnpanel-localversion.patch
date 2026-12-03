@@ -1,0 +1,13 @@
+Subject: [PATCH] Mark the kernel as built with TurnPanel's patches
+
+Adds a localversion file, so `uname -r` in a space VM ends in -tp<N> and
+shows that the patches in packaging/libkrunfw/patches are in the running
+kernel. Bump N whenever that set of patches changes.
+---
+diff --git a/localversion-turnpanel b/localversion-turnpanel
+new file mode 100644
+index 0000000..b138844
+--- /dev/null
++++ b/localversion-turnpanel
+@@ -0,0 +1 @@
++-tp1

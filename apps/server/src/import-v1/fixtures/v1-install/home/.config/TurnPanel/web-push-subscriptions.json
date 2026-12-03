@@ -1,0 +1,11 @@
+[
+  {
+    "endpoint": "https://push.example.org/sub/1",
+    "keys": {
+      "p256dh": "a",
+      "auth": "b"
+    },
+    "createdAt": 1,
+    "lastSeenAt": 1
+  }
+]

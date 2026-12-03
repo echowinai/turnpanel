@@ -1,0 +1,21 @@
+{
+  "id": "compost-helper",
+  "title": "Look up pile temperatures",
+  "createdAt": "2026-03-05T12:02:00.000Z",
+  "updatedAt": "2026-03-05T12:04:00.000Z",
+  "agentId": "garden",
+  "kind": "helper",
+  "subChatOf": "compost",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Find the ideal compost temperature range.",
+      "createdAt": "2026-03-05T12:02:00.000Z"
+    },
+    {
+      "role": "assistant",
+      "content": "55 to 65 degrees Celsius.",
+      "createdAt": "2026-03-05T12:04:00.000Z"
+    }
+  ]
+}

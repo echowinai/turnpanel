@@ -1,0 +1,4 @@
+{
+  "note": "The TurnPanel add-on version a release bundles (docs/specs/addon.md section 2.1). Publish a new one through the private release pipeline, then set it here.",
+  "version": "0.2.4"
+}

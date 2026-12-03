@@ -1,0 +1,12 @@
+{
+  "v": 2,
+  "order": 0,
+  "createdAt": "2026-03-02T09:00:00.000Z",
+  "private": false,
+  "access": "nobody",
+  "browserAccess": "shared",
+  "memberCommands": false,
+  "defaults": {},
+  "alwaysOn": [],
+  "id": "root"
+}
