@@ -13,3 +13,16 @@ overrides:
   # GHSA-xjj6-f33q-929c, GHSA-qrxm-fqhp-jwvm, GHSA-f72v-6w45-q472, GHSA-4qv8-2p9j-2685, GHSA-9fm3-97px-rjf6,
   # GHSA-55wc-3pg8-jfw6). pi-coding-agent 1.4.0 pinned 8.10.2; 1.5.2 pinned 8.12.3; 1.7.0 pins 8.12.4.
   "undici@<8.12.2": 8.12.3
+  # Keeps cross-spawn at or past its security fixes (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh).
+  # The pi harness packages and @modelcontextprotocol/sdk still ask for ^7.0.x; 7.1.x is their line.
+  "cross-spawn@<7.1.0": 7.1.2
+  # Keeps minimatch at or past its security fixes (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4,
+  # GHSA-hqmv-qgp3-jx75). pi-coding-agent 1.7.0 locks the 11.x line.
+  "minimatch@>=11.0.0 <11.0.8": 11.0.10
+  # Keeps node-forge at or past its security fixes (GHSA-6889-vf6x-f3g5, GHSA-w4xr-hqv8-ch44,
+  # GHSA-j8rw-jp99-435v, GHSA-6cv4-p8m7-4r25, GHSA-w73w-hhm4-q25p). acme-client still asks for ^1.x.
+  "node-forge@<1.4.4": 1.4.4
+  # Keeps katex at or past its security fix (GHSA-238p-pmpm-9mq7). micromark-extension-math 3.1.0
+  # still asks for ^0.16.0; apps/ui already ships katex 0.19.1 directly, so this makes the
+  # rehype-katex/remark-math runtime match the CSS the app loads.
+  "katex@<0.18.2": 0.19.1

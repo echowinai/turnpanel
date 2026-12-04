@@ -13,8 +13,20 @@ const FLOORS: Record<string, { min: string; why: string }> = {
   // GHSA-8hrf-8g6f-7xwp, GHSA-hqq3-7jhf-c5jx and GHSA-525v-9gp9-w22h, forge.tls crashes TurnPanel never
   // reaches, GHSA-86w9-cpqp-85rv, RSA signatures acme-client's helpers never verify, GHSA-6wvx-3r32-xmcg,
   // prototype pollution through the forge.http cookie jar nothing loads, and GHSA-5cwg-6vw7-rj6p, AES-GCM tag
-  // lengths nothing here decrypts with.
-  "node-forge": { min: "1.4.1", why: "GHSA-7wch-p9px-956x" },
+  // lengths nothing here decrypts with. 1.4.4 lifts it past the small-order Ed25519 key acceptance
+  // (GHSA-6889-vf6x-f3g5), the two forge.tls client crashes (GHSA-w4xr-hqv8-ch44, GHSA-j8rw-jp99-435v),
+  // the forge.http ReDoS (GHSA-6cv4-p8m7-4r25) and the RSA multi-prime key misread (GHSA-w73w-hhm4-q25p).
+  "node-forge": { min: "1.4.4", why: "GHSA-6889-vf6x-f3g5" },
+  // The pi harness packages and @modelcontextprotocol/sdk spawn with it (GHSA-ghv9-86vm-4v8m, a Windows
+  // batch-file command injection, and GHSA-m6qr-m48x-3xhh, argument injection through backslashes before
+  // a double quote). 7.1.x is their ^7 line.
+  "cross-spawn": { min: "7.1.0", why: "GHSA-ghv9-86vm-4v8m" },
+  // pi-coding-agent globs with it (GHSA-cf2h-pxjq-68xw quadratic compile time, GHSA-c859-jr93-m5j4
+  // escape() overmatching, GHSA-hqmv-qgp3-jx75 unbounded pattern cache).
+  minimatch: { min: "11.0.8", why: "GHSA-cf2h-pxjq-68xw" },
+  // micromark-extension-math and rehype-katex render untrusted chat math with it (GHSA-238p-pmpm-9mq7,
+  // a prototype-pollution bypass of its trust restrictions). apps/ui already ships 0.19.1 directly.
+  katex: { min: "0.18.2", why: "GHSA-238p-pmpm-9mq7" },
   // pi-coding-agent 1.7.0 pins 8.12.4, and pnpm-workspace.yaml keeps the floor for anything older. Only 8.x is locked; 7.x's fix is 7.30.1.
   // 8.12.2 also keeps Agent's function-valued tls options (GHSA-2m5v-pch6-74hx,
   // apps/server/src/harnesses/pi/undici-tls.test.ts), rejects excessive content-encodings without
