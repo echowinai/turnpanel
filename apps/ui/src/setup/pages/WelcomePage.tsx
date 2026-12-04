@@ -22,7 +22,7 @@ import { setupPath } from "../steps";
 export function WelcomePage() {
   const navigate = useNavigate();
   const { search } = useLocation();
-  const { ownerExists, steps, replay, variant, firstSpace, me, advance } = useSetup();
+  const { ownerExists, steps, replay, variant, firstSpace, me, advance, mark } = useSetup();
   const resume = steps.find((s) => s.id !== "welcome" && s.status === "todo");
   const personal = variant === "personal";
   // Signed in already (an owner made elsewhere, such as on a TurnPanel Cloud computer, or coming back): Welcome names
@@ -91,7 +91,10 @@ export function WelcomePage() {
         primary={
           <Button
             variant="primary"
-            onClick={() =>
+            onClick={() => {
+              // Welcome records itself done like every page (screens.md section 3), so the step list shows it
+              // passed rather than unfilled once setup moves on.
+              mark("welcome", "done");
               navigate(
                 setupPath(
                   // Personal has no account page, so there is always a next page to open.
@@ -102,8 +105,8 @@ export function WelcomePage() {
                       : (steps[1]?.id ?? "owner"),
                   search,
                 ),
-              )
-            }
+              );
+            }}
           >
             {ownerExists && resume && !replay ? "Continue setup" : "Get started"}
           </Button>

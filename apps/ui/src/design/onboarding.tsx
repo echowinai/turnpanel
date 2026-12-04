@@ -3,6 +3,7 @@ import {
   CheckIcon,
   ExclamationTriangleIcon,
   InformationCircleIcon,
+  MinusIcon,
   XCircleIcon,
 } from "@heroicons/react/20/solid";
 import { type ReactNode, useEffect, useRef } from "react";
@@ -130,7 +131,7 @@ function BrandMark() {
 }
 
 /**
- * The brand panel's vertical step list: done, current and to do, one line each. State is in the words for
+ * The brand panel's vertical step list: done, skipped, current and to do, one line each. State is in the words for
  * assistive tech; the marker only backs it up. Not controls, like the compact row.
  */
 export function StepList({ steps }: { steps: readonly ProgressStep[] }) {
@@ -153,10 +154,20 @@ export function StepList({ steps }: { steps: readonly ProgressStep[] }) {
                     ? "bg-primary font-semibold text-primary-content"
                     : s.state === "done"
                       ? "bg-accent text-sheet"
-                      : "border-[1.5px] border-ink-subtle/45"
+                      : s.state === "skipped"
+                        ? "bg-ink-subtle/25 text-ink-muted"
+                        : "border-[1.5px] border-ink-subtle/45"
                 }`}
               >
-                {s.state === "done" ? <CheckIcon className="size-3" /> : current ? i + 1 : ""}
+                {s.state === "done" ? (
+                  <CheckIcon className="size-3" />
+                ) : s.state === "skipped" ? (
+                  <MinusIcon className="size-3" />
+                ) : current ? (
+                  i + 1
+                ) : (
+                  ""
+                )}
               </span>
               <span>{s.label}</span>
               {finished ? (

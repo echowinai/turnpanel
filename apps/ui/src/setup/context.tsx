@@ -29,6 +29,8 @@ export interface SetupState {
    * job page when not given).
    */
   advance: (from: StepId, status: "done" | "skipped", then?: string) => void;
+  /** Records the page as done or skipped without opening another, for a page that chooses where to go itself. */
+  mark: (id: StepId, status: "done" | "skipped") => void;
   /** Opens the page before this one. */
   back: (from: StepId) => void;
   /** Whether this is the last page. */
