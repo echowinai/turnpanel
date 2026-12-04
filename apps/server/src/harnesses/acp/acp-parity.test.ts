@@ -236,6 +236,25 @@ describe("questions asked as a form", () => {
 it.each([
   ["Claude Code", claudeAcp, "plan"],
   ["Codex", codexAcp, "untrusted"],
+  ...(
+    [
+      ["opencode", "plan"],
+      ["cursor", "plan"],
+      ["grok", "ask"],
+      ["antigravity", "ask"],
+    ] as const
+  ).map(
+    ([id, mode]) =>
+      [
+        id,
+        new AcpAdapter({
+          entry: findHarness(id) as HarnessCatalogueEntry,
+          command: [id],
+          killAfterMs: 500,
+        }),
+        mode,
+      ] as const,
+  ),
 ] as const)(
   "runs %s background completions without granting tool permissions",
   async (_name, adapter, permissionMode) => {
@@ -277,10 +296,13 @@ it.each([
         sandbox_mode: "read-only",
         approval_policy: "never",
       });
-    else
+    else if (adapter === claudeAcp)
       expect(lastOf(launcher).of("session/new")[0]?._meta).toMatchObject({
         claudeCode: { options: { tools: [], settingSources: [], strictMcpConfig: true } },
       });
+    if (adapter.id === "opencode")
+      expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? "{}")).toMatchObject({ permission: { "*": "deny" } });
+    if (adapter.id === "grok") expect(env.GROK_SANDBOX).toBe("strict");
   },
 );
 

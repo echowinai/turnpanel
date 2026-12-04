@@ -8,6 +8,7 @@ import {
   spaceResources,
   spaceSandbox,
 } from "../entities.js";
+import { HARNESS_CATALOGUE } from "../harnesses.js";
 import { idOf } from "../ids.js";
 import { spaceRole } from "../roles.js";
 import { defineTool, exposedTo } from "../tool.js";
@@ -345,7 +346,7 @@ export const defaultHarnessModel = z.object({
 });
 export type DefaultHarnessModel = z.infer<typeof defaultHarnessModel>;
 
-export const BACKGROUND_HARNESSES = ["claude-code", "codex"] as const;
+export const BACKGROUND_HARNESSES = HARNESS_CATALOGUE.map(({ id }) => id);
 export const backgroundAgentChoice = defaultHarnessModel.extend({
   harness: z.enum(BACKGROUND_HARNESSES),
 });

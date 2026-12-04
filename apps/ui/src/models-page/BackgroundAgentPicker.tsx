@@ -64,7 +64,19 @@ export function BackgroundAgentPicker({
                 Reconnect {findHarness(agent.harness)?.label ?? agent.harness} to resume background work.
               </Callout>
             ) : null}
-            {agent && current && me?.id === agent.personId && mayEdit ? (
+            {agent?.harness === "pi" && me?.id === agent.personId && mayEdit ? (
+              <ModelPicker
+                label="Background agent model"
+                spaceId={spaceId}
+                value={agent.model}
+                allowDefault
+                defaultLabel="Choose automatically"
+                onChange={(model) => {
+                  if (editable) save.mutate({ backgroundAgent: { harness: "pi", model } });
+                }}
+              />
+            ) : null}
+            {agent && agent.harness !== "pi" && current && me?.id === agent.personId && mayEdit ? (
               <HarnessModelPicker
                 presentation="row"
                 label="Background agent model"
@@ -89,7 +101,7 @@ export function BackgroundAgentPicker({
                 to={`/spaces/${spaceId}/settings/tools`}
                 className="text-ui text-splash-ink hover:underline"
               >
-                Sign in to Claude Code or Codex
+                Connect an agent in Tools
               </Link>
             ) : null}
             {agent && me?.id !== agent.personId && current && mayEdit ? (
@@ -107,7 +119,7 @@ export function BackgroundAgentPicker({
                   })
                 }
               >
-                Use my sign-in
+                {agent.harness === "pi" ? "Use my account" : "Use my sign-in"}
               </button>
             ) : null}
             {mayEdit && legacy ? (

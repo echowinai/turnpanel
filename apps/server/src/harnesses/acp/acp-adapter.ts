@@ -218,6 +218,16 @@ export class AcpAdapter implements HarnessAdapter {
     const env: Record<string, string> = { ...job.env };
     for (const [k, v] of Object.entries(this.profile.isolation ?? {})) env[k] = fill(v);
     for (const [k, v] of Object.entries(mode.env ?? {})) env[k] = fill(v);
+    if (job.backgroundCompletion && entry.id === "opencode") {
+      const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? "{}") as Json;
+      const permission = { "*": "deny" };
+      env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+        ...config,
+        permission,
+        agent: { build: { permission }, plan: { permission } },
+      });
+    }
+    if (job.backgroundCompletion && entry.id === "grok") env.GROK_SANDBOX = "strict";
     // TurnPanel's MCP server named in the launch config, with its token only in the environment.
     if (this.profile.mcpTokenEnv && !job.backgroundCompletion) env[this.profile.mcpTokenEnv] = job.mcp.token;
     // The job's model as launch config, where the harness takes one (`acp.modelEnv`): a session starts or resumes on
@@ -1733,6 +1743,7 @@ class AcpSession implements HarnessSession {
    * a person answers, or answered `cancel` when the turn is stopped. A mode ACP may add later is declined out loud.
    */
   private elicit(params: Json): Promise<Json> {
+    if (this.job.backgroundCompletion) return Promise.resolve({ action: "cancel" });
     const mode = str(params, "mode") ?? "form";
     const url = str(params, "url");
     const message = str(params, "message") ?? "";

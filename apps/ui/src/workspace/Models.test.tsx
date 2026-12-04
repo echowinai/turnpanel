@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HARNESS_CATALOGUE } from "@turnpanel/api";
 import { Outlet } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelEntry } from "../models/availability";
@@ -307,7 +308,12 @@ describe("the background agent", () => {
         "space.settings.get": () => ({ backgroundModel: "custom/qwen3-8b" }),
         "space.settings.set": set,
         "harnesses.list": () => ({
-          items: [{ id: "codex", label: "Codex", installed: true, loginFlow: "none" }],
+          items: HARNESS_CATALOGUE.map(({ id, label }) => ({
+            id,
+            label,
+            installed: true,
+            loginFlow: "none",
+          })),
         }),
       },
     });
@@ -318,9 +324,11 @@ describe("the background agent", () => {
     expect(field).toBeDefined();
     const first = within(marketing as HTMLElement);
     await userEvent.click(await first.findByRole("combobox", { name: "Background agent" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Codex" }));
+    for (const { label } of HARNESS_CATALOGUE)
+      expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("option", { name: "Grok Build" }));
     expect(set).toHaveBeenCalledWith(
-      { backgroundAgent: { harness: "codex", model: null } },
+      { backgroundAgent: { harness: "grok", model: null } },
       expect.objectContaining({ space: "spc_marketing" }),
     );
     await userEvent.click(

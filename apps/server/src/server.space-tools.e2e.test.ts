@@ -525,6 +525,52 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
       await owner.tool("space.settings.set", { backgroundAgent: null }, spaceId);
     });
 
+    it("gives background Pi access only to the selected chat model until its turn ends", async () => {
+      const selected = "fixture/background";
+      const previous = harness.sessions.length;
+      const settings = await owner.tool(
+        "space.settings.set",
+        { backgroundAgent: { harness: "pi", model: selected } },
+        spaceId,
+      );
+      expect(settings.status).toBe(200);
+      const started = await owner.tool(
+        "jobs.start",
+        {
+          harness: "pi",
+          message: { text: "Remember the venue's check-in procedure." },
+        },
+        spaceId,
+      );
+      expect(started.status).toBe(200);
+      await waitFor(() => harness.sessions.length > previous && harness.last.sent.length > 0);
+      harness.last.reply("The written check-in procedure uses the west entrance.");
+      const sessions = () => harness.sessions.slice(previous).filter((s) => s.launch.backgroundCompletion);
+      const curator = () =>
+        sessions().find((s) => s.sent.some(({ message }) => message.text.includes("durable facts")));
+      await waitFor(() => Boolean(curator()));
+      const launch = curator()?.launch;
+      expect(launch?.model).toBe(selected);
+      expect(launch?.mcp.token).toBe("");
+      const token = launch?.env.TURNPANEL_TOKEN;
+      expect(token).toBeTruthy();
+      const request = (path: string, model?: string) =>
+        fetch(owner.server.url + path, {
+          method: model ? "POST" : "GET",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          ...(model ? { body: JSON.stringify({ model, messages: [] }) } : {}),
+        });
+      expect((await request("/api/v1/tools")).status).toBe(401);
+      expect((await request("/v1/chat/completions", "fixture/other")).status).toBe(403);
+      expect((await request("/v1/responses", selected)).status).toBe(403);
+      expect((await request("/v1/chat/completions", selected)).status).toBe(404);
+      for (const session of sessions())
+        session.reply(session === curator() ? '{"memories":[]}' : "Record the venue check-in procedure");
+      await waitFor(() => curator()?.closed === true);
+      expect((await request("/v1/chat/completions", selected)).status).toBe(401);
+      await owner.tool("space.settings.set", { backgroundAgent: null }, spaceId);
+    });
+
     it("reads a stored tool output a range at a time", async () => {
       const ctx = owner.server.spaces.get(spaceId);
       const dir = join(owner.dataDir, "spaces", spaceId, "blobs");

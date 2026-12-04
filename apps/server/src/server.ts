@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, statfsSync } from "node:fs";
 import { cpus, homedir, networkInterfaces, totalmem } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join, posix } from "node:path";
 import type { AuditAction } from "@turnpanel/api";
 import {
   ApiError,
@@ -1344,19 +1345,21 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     notifications: notifications.service,
     log: (line) => nodeLog.warn(line),
   });
+  const backgroundModelTokens = new Map<
+    string,
+    { spaceId: string; personId: string; model: string; expiresAt: number }
+  >();
   const canRunBackgroundAgent = (spaceId: string, agent: spaceTools.BackgroundAgent): boolean => {
     const entry = findHarness(agent.harness);
-    return Boolean(
-      entry?.login.credential &&
-        broker.effectiveSpaceRole(agent.personId, spaceId) === "admin" &&
-        installedHarnesses(spaceCtx(spaceId).db).has(agent.harness) &&
-        harnessAccounts.get(
-          agent.personId,
-          agent.harness,
-          accountScopeOf(entry) === "person" ? EVERY_SPACE : spaceId,
-        )?.state === "signed_in" &&
-        harnessAccounts.credential(agent.personId, agent.harness),
+    if (!entry || broker.effectiveSpaceRole(agent.personId, spaceId) !== "admin") return false;
+    if (entry.id === "pi") return true;
+    if (!installedHarnesses(spaceCtx(spaceId).db).has(entry.id)) return false;
+    const account = harnessAccounts.get(
+      agent.personId,
+      entry.id,
+      accountScopeOf(entry) === "person" ? EVERY_SPACE : spaceId,
     );
+    return account?.state === "signed_in" && (!entry.login.credential || account.hasCredential);
   };
   const agentModel = (spaceId: string, agent: spaceTools.BackgroundAgent, timeoutMs?: number) => ({
     complete: async (prompt: string) => {
@@ -1365,10 +1368,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (!entry || !adapter || !canRunBackgroundAgent(spaceId, agent))
         throw new ApiError(
           "unavailable",
-          "The background agent needs a signed-in space admin. Choose an agent in Models.",
+          "The background agent needs an installed agent and an authorized space admin.",
         );
       const user = linuxUserOf(agent.personId);
-      const home = join(layout.home(spaceId, user), ".turnpanel-background");
+      const path = onHost(spaceId) ? join : posix.join;
+      const memberHome = layout.home(spaceId, user);
+      const home = path(memberHome, ".turnpanel-background");
       const launcher = credentialBroker.wrap(manager.launcher(spaceId), {
         personId: agent.personId,
         spaceId,
@@ -1376,26 +1381,57 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         user,
         home,
       });
-      const workdir = join(home, "work");
-      await launcher.writeFile({ user, path: join(workdir, ".keep"), bytes: new Uint8Array(), mode: 0o600 });
-      const reply = await completeWithAgent(
-        adapter,
-        {
+      const workdir = path(home, "work");
+      const env: Record<string, string> = { HOME: home };
+      if (entry.id === "codex") env.CODEX_HOME = path(home, ".codex");
+      if (entry.id === "opencode") {
+        // OpenCode keeps its subscription in the space's data directory.
+        env.XDG_DATA_HOME = path(memberHome, ".local", "share");
+        env.XDG_CONFIG_HOME = path(home, ".config");
+        env.XDG_STATE_HOME = path(home, ".local", "state");
+        env.XDG_CACHE_HOME = path(home, ".cache");
+      }
+      let model = agent.model;
+      if (entry.id === "pi" && !model) {
+        const { items } = await models.service.list({ spaceId });
+        model = items.find((item) => item.state === "available" || item.state === "loaded")?.id ?? null;
+        if (!model) throw new ApiError("unavailable", "Pi needs an available model for background work.");
+      }
+      await launcher.writeFile({ user, path: path(workdir, ".keep"), bytes: new Uint8Array(), mode: 0o600 });
+      const credential = entry.id === "pi" && model ? randomUUID() : undefined;
+      if (credential && model) {
+        backgroundModelTokens.set(credential, {
           spaceId,
-          user,
-          home,
-          launcher,
-          workdir,
-          spaceRuntime: onHost(spaceId) ? "host" : (store.get(spaceId)?.sandbox ?? "vm"),
-          permissionMode: agent.harness === "claude-code" ? "plan" : entry.defaultPermissionMode,
-          ...(agent.model ? { model: agent.model } : {}),
-          ...(agent.modelOptions ? { modelOptions: agent.modelOptions } : {}),
-          env: { HOME: home, ...(agent.harness === "codex" ? { CODEX_HOME: join(home, ".codex") } : {}) },
-        },
-        prompt,
-        timeoutMs,
-      );
-      return createRedactor(credentialBroker.redactions(agent.personId, entry)).redactText(reply).text;
+          personId: agent.personId,
+          model,
+          expiresAt: Date.now() + (timeoutMs ?? 90_000),
+        });
+        env.TURNPANEL_TOKEN = credential;
+      }
+      try {
+        const reply = await completeWithAgent(
+          adapter,
+          {
+            spaceId,
+            user,
+            home,
+            launcher,
+            workdir,
+            env,
+            spaceRuntime: onHost(spaceId) ? "host" : (store.get(spaceId)?.sandbox ?? "vm"),
+            permissionMode: ["claude-code", "cursor", "opencode"].includes(entry.id)
+              ? "plan"
+              : entry.defaultPermissionMode,
+            ...(model ? { model } : {}),
+            ...(agent.modelOptions ? { modelOptions: agent.modelOptions } : {}),
+          },
+          prompt,
+          timeoutMs,
+        );
+        return createRedactor(credentialBroker.redactions(agent.personId, entry)).redactText(reply).text;
+      } finally {
+        if (credential) backgroundModelTokens.delete(credential);
+      }
     },
   });
   const knowledge = composeKnowledge({
@@ -3131,7 +3167,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         cli: githubCli,
         resolveToken: (spaceId, personId) => secrets.delivery.githubToken(spaceId, personId),
       });
-      mountModelEndpoint(a, models.endpoint);
+      mountModelEndpoint(a, {
+        ...models.endpoint,
+        backgroundCaller: (authorization) => {
+          const token = /^Bearer (\S+)$/i.exec(authorization)?.[1];
+          const lease = token ? backgroundModelTokens.get(token) : undefined;
+          return lease && lease.expiresAt > Date.now() ? lease : undefined;
+        },
+      });
       automations.mountWebhooks(a);
       integrations.mountCallback(a);
       apps.mountRoutes(a);
