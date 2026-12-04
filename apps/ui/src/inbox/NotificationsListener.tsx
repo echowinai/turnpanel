@@ -1,3 +1,4 @@
+import { ChatBubbleLeftEllipsisIcon, HandRaisedIcon } from "@heroicons/react/24/outline";
 import { notificationTools } from "@turnpanel/api";
 import { useLocation, useNavigate } from "react-router";
 import { useStreamTopic, useTool } from "../api/hooks";
@@ -5,6 +6,9 @@ import { toast } from "../design/toast";
 import { inDesktopShell, nativeNotify } from "../shell/desktop";
 import { useRefreshInbox } from "./InboxList";
 import { notificationBody, popupRoute } from "./notify";
+
+const popupIcon = (kind: string) =>
+  kind === "job.question" || kind === "job.input" ? ChatBubbleLeftEllipsisIcon : HandRaisedIcon;
 
 /**
  * Listens to `workspace:notifications` for the whole signed-in frame, and draws nothing: it keeps the inbox lists
@@ -27,8 +31,9 @@ export function NotificationsListener() {
     if (route)
       toast({
         title: n.title,
-        body: n.body ?? undefined,
-        duration: 10_000,
+        body: notificationBody(n) || undefined,
+        tone: "warning",
+        icon: popupIcon(n.kind),
         action: { label: "Open", run: () => void navigate(route) },
       });
     if (inDesktopShell() && document.hidden) void nativeNotify(n.title, notificationBody(n));
