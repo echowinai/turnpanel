@@ -111,9 +111,11 @@ describe.skipIf(!opensslAvailable())("acme provider", () => {
 
   it("records a failure, reports it, and retries with growing delays", async () => {
     const failures: string[] = [];
+    const now = new Date();
     let n = 0;
     const { provider, timers } = make({
       onFailure: (e) => failures.push(e.message),
+      now: () => now,
       retryBaseMs: 1000,
       createClient: () => fakeClient([], { fail: () => ++n <= 2 }),
     });
