@@ -60,6 +60,11 @@ func Run(configPath string, logger *log.Logger) (int, error) {
 			logger.Printf("ended %d processes an earlier run of this space left behind", n)
 		}
 		defer os.Remove(cg)
+		if cfg.Uncapped {
+			stopReclaim := make(chan struct{})
+			defer close(stopReclaim)
+			go reclaimContainerCache(cg, stopReclaim, logger)
+		}
 	}
 
 	console, err := os.OpenFile(cfg.Console, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
