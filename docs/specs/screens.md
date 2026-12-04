@@ -364,6 +364,10 @@ Nonempty inputs and editable documents retain bracket chords for text editing. E
 
 Composer attachment chips and Files upload rows show each file's acknowledged percentage, transfer speed and time left. Files has Cancel; removing a pending composer attachment cancels its transfer. A file over 1 GB is rejected before reading its bytes with `Files can be up to 1 GB`. Network reconnection continues the acknowledged session.
 
+### Previewing composer attachments (ticket #222)
+
+A file attached in the composer but not yet sent opens a preview from its thumbnail (an image) or its chip's name (any other file), by click, tap or Enter. The preview is the same dialog as a file opened from a chat (File previews, above) and shows the same kinds the same way, read from the person's own copy of the file, so it works while the file is still uploading, after it is up, and if its upload failed. A blob: URL for it gets its type from the file's kind (a PDF is `application/pdf`, an SVG is only drawn as an `<img>`); text is read in the page, at most the same first 256 KB. A file the page can't show says "No preview available" with its name, size and type. With several attachments the footer says "2 of 3" with Previous and Next, and the arrow keys or a sideways swipe move between them in the order they are shown; there is no Download, since the file is the person's own. Escape, the backdrop, Close or, on touch, a swipe down close it, and focus returns to the composer's field with the draft text and attachments as they were. Remove (×) stays its own button beside the preview button: it only removes, and previewing never removes.
+
 ### Moving a job
 
 The sidebar job row, Recent row and job header menus offer **Move to space…**. Its shared dialog searches

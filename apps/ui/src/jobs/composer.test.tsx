@@ -182,6 +182,23 @@ describe("the composer", () => {
     expect(sent?.attachments).toEqual([expect.objectContaining({ path: writes(write)[0]?.path })]);
   });
 
+  it("previews an attached file and closes back to the same draft, focus in the field", async () => {
+    const write = vi.fn(() => ({}));
+    const { onSend } = show({}, { "files.write": write });
+    paste(new File(["x"], "shot.png", { type: "image/png" }));
+    await userEvent.type(field(), "Use this one");
+    await userEvent.click(await screen.findByRole("button", { name: "Preview shot.png" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Preview shot.png" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(field()).toHaveFocus());
+    expect((field() as HTMLTextAreaElement).value).toBe("Use this one");
+    expect(screen.getAllByRole("button", { name: "Remove shot.png" })).not.toHaveLength(0);
+    expect(writes(write).some((w) => w.delete)).toBe(false);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it("keeps attached files, and their uploads, when it goes away and comes back", async () => {
     let finish: () => void = () => {};
     const write = vi.fn(

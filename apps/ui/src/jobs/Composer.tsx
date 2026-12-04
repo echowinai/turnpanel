@@ -932,6 +932,7 @@ export function Composer({
           attachments={attachments}
           onRemove={removeAttachment}
           onRetry={retryAttachment}
+          onPreviewClosed={focusField}
         />
       </>
     ) : undefined;
