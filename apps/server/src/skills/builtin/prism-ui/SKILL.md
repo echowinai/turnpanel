@@ -4,15 +4,15 @@ description: TurnPanel's Prism Substrate visual design system for agents buildin
 triggers: prism ui, prism substrate, ui design, design system, style refresh, dark mode, obsidian, luminous pearl, redesign ui, polish ui, frontend craft, turnpanel style
 ---
 
-# Prism Substrate — TurnPanel UI Design System
+# Prism Substrate: TurnPanel UI Design System
 
-Use this skill whenever you design, build, or refresh a TurnPanel UI surface, custom TurnPanel app, dashboard, landing page, or interactive prototype. It encodes the visual craft shared across `turnpanel.com`, the TurnPanel desktop/web app (`apps/ui`), and `@turnpanel/tokens`.
+Use this skill whenever you design, build, or refresh a TurnPanel UI surface, custom TurnPanel app, dashboard, landing page, or interactive prototype. It encodes the visual craft shared across TurnPanel's web surfaces, the TurnPanel desktop/web app (`apps/ui`), and `@turnpanel/tokens`.
 
 ## 1. Visual Thesis
 
 **Icon-native obsidian depth in dark (default), Luminous Pearl in light.**
 
-TurnPanel's color and light language comes directly from its iridescent mark: deep midnight-indigo obsidian surfaces accented by **Aurora Cyan**, **Sky Prism**, **Periwinkle Violet**, and **Warm Champagne-Peach** — paired with a crisp porcelain **Luminous Pearl** light mode.
+TurnPanel's color and light language comes directly from its iridescent mark: deep midnight-indigo obsidian surfaces accented by **Aurora Cyan**, **Sky Prism**, **Periwinkle Violet**, and **Warm Champagne-Peach**, paired with a crisp porcelain **Luminous Pearl** light mode.
 
 - **Default to Obsidian Dark** unless the surface explicitly follows a user's `light` or `system` theme preference.
 - **Scale expression to the mode:**
@@ -42,7 +42,7 @@ Never use flat neutral grey (`#1a1a1a`, `#222`, `#333`) in dark mode or muddy gr
 
 ## 3. Icon-Native Semantic Spectrum
 
-Each hue owns **one clear operational job** — do not reassign hues or scatter rainbow accents:
+Each hue owns **one clear operational job**; do not reassign hues or scatter rainbow accents:
 
 | Hue | Token | Obsidian Dark | Luminous Pearl | Operational Job |
 |---|---|---|---|---|
@@ -68,9 +68,9 @@ These details separate Prism Substrate from generic dark-mode UIs:
 3. **TurnPanel brand lockup:**
    - Glowing rounded TurnPanel mark (`box-shadow: 0 0 18px rgba(88, 196, 255, 0.36)` in dark) paired with `Bricolage Grotesque 600` (`-0.02em`) `TurnPanel.` where the trailing `.` wears Aurora Cyan (`#4be8d2` dark / `#0b9e8a` light).
 4. **Approval & Attention Cards:**
-   - Warm Champagne-Peach stands out unmistakably against cool obsidian/pearl without harsh red alarm noise. Use a full translucent border (`color-mix(..., var(--color-warning) 34%, var(--color-line))`) + subtle top specular highlight — **never** a thick one-sided vertical bar down the left edge of a rounded card.
+   - Warm Champagne-Peach stands out unmistakably against cool obsidian/pearl without harsh red alarm noise. Use a full translucent border (`color-mix(..., var(--color-warning) 34%, var(--color-line))`) + subtle top specular highlight; **never** a thick one-sided vertical bar down the left edge of a rounded card.
 5. **Whisper-quiet chrome aurora:**
-   - Place ultra-subtle radial glows (`8–12%` sky/indigo) ONLY behind the top chrome/rail edges or welcome hero top edge — never behind long prose, transcripts, or tables.
+   - Place ultra-subtle radial glows (`8–12%` sky/indigo) ONLY behind the top chrome/rail edges or welcome hero top edge, never behind long prose, transcripts, or tables.
 6. **Focus-lit inputs & composer:**
    - On focus, shift the `1px` hairline to active splash/sky (`48%`) with a soft `4px` halo (`14%` splash). Never remove `:focus-visible` outlines.
 
@@ -78,7 +78,7 @@ These details separate Prism Substrate from generic dark-mode UIs:
 
 - **Display & Headings:** `Bricolage Grotesque` (weights `500`, `600`, tight tracking `-0.02em` to `-0.03em`).
 - **Body & UI:** `Instrument Sans` (weights `400`, `500`, `600`; readable `13px–15px`; prose capped near `65–72ch`).
-- **Data, Telemetry & Code:** `IBM Plex Mono` (`400`, `500`, `font-variant-numeric: tabular-nums`) — for counts, durations, paths, shortcuts (`⌘K`), and code only (never decorative uppercase labels inside Operate screens).
+- **Data, Telemetry & Code:** `IBM Plex Mono` (`400`, `500`, `font-variant-numeric: tabular-nums`), for counts, durations, paths, shortcuts (`⌘K`), and code only (never decorative uppercase labels inside Operate screens).
 - **Editorial Accent (Welcome / Marketing Heroes only):** `Instrument Serif` italic (`400`) on one accented word with `--tp-prism-text` gradient clip. Never use serif italic inside dense operational transcripts or forms.
 - **No text below `12px`.** Never use Inter, Roboto, Arial, or unstyled `system-ui` as the primary face.
 

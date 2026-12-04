@@ -13,7 +13,7 @@ This is the visual contract for the web UI (`apps/ui`) and for anything the desk
 
 ## Design thesis
 
-**Prism Substrate: Obsidian by default, Luminous Pearl in light.** TurnPanel's visual language is drawn directly from its iridescent mark: deep midnight-indigo obsidian depth accented by Aurora Cyan, Sky Prism, Periwinkle Violet, and Warm Champagne-Peach — paired with a crisp Luminous Pearl light mode. Clean readability always wins in Operate mode; optical craft lives in precise details rather than clutter.
+**Prism Substrate: Obsidian by default, Luminous Pearl in light.** TurnPanel's visual language is drawn directly from its iridescent mark: deep midnight-indigo obsidian depth accented by Aurora Cyan, Sky Prism, Periwinkle Violet, and Warm Champagne-Peach, paired with a crisp Luminous Pearl light mode. Clean readability always wins in Operate mode; optical craft lives in precise details rather than clutter.
 
 - **Decoration level:** restrained and optical. Surfaces separate cleanly through midnight-indigo tone steps (`rail` → `frame` → `sheet` → `well`) backed by subtle `1px` indigo-tinted hairlines (`line`) and a whisper-thin `1px` specular prism highlight along the top edge of the main sheet, approval cards, and floating overlays. Chrome edges carry a faint ambient aurora glow; transcripts, code diffs, and dense tables stay calm and clean.
 - **Primary action:** one signature prismatic gradient button per view (`New job`, `Approve & run`, primary submits) with dark ink on Obsidian and midnight-indigo prism on Luminous Pearl. Secondary controls stay quiet glass/well surfaces.

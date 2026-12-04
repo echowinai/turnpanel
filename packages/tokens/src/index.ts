@@ -2,8 +2,8 @@ export * from "./title-bar.js";
 
 /**
  * TurnPanel's Prism Substrate tokens (docs/design.md) as data, and the CSS that publishes them to an app.
- * Every theme-dependent token is one `light-dark(pearl, obsidian)` pair — Luminous Pearl in light,
- * midnight-indigo Obsidian in dark (default) — mirroring `apps/ui/src/index.css`.
+ * Every theme-dependent token is one `light-dark(pearl, obsidian)` pair (Luminous Pearl in light,
+ * midnight-indigo Obsidian in dark by default), mirroring `apps/ui/src/index.css`.
  */
 
 /** A theme-dependent token: one Luminous Pearl (light) value and one Obsidian (dark) value. */
