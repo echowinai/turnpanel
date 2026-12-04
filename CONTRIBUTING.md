@@ -14,6 +14,12 @@ External contributions are welcome by prior agreement with a maintainer. Search 
 
 Use the private channel in [SECURITY.md](SECURITY.md) for vulnerabilities.
 
+## Merging into main
+
+Open a pull request for every routine change. Once the required CI checks pass, an authorized maintainer can squash-merge their own pull request for routine changes. Changes to paths listed in [.github/CODEOWNERS](.github/CODEOWNERS) require approval from another maintainer listed for those paths. Ask for an independent review whenever a change affects authentication, permissions, CI, releases, or published artifacts, including changes outside the listed paths.
+
+Maintainers with emergency bypass access may push directly to `main` for urgent reverts or recovery when waiting for a pull request would delay the response. Afterward, record the reason and commit SHA in a follow-up issue or pull request and link the review of the emergency change.
+
 ## How the repository is organised
 
 - **Apps and packages each have one job** (see `README.md`). If you can't say what a new package is for in one sentence, it belongs somewhere that already exists.
