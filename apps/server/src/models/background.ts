@@ -8,9 +8,14 @@ import type { ModelsService } from "./service.js";
  */
 export const EMBEDDING_DIMENSION = 384;
 
+export interface BackgroundUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
 export interface BackgroundModel {
   /** One turn on the space's background model; returns the reply text. */
-  complete(prompt: string): Promise<string>;
+  complete(prompt: string, onUsage?: (usage: BackgroundUsage) => void): Promise<string>;
 }
 
 export interface Embedder {
@@ -39,7 +44,7 @@ export interface GatewayBackgroundOptions {
 export class GatewayBackgroundModel implements BackgroundModel {
   constructor(private readonly o: GatewayBackgroundOptions) {}
 
-  async complete(prompt: string): Promise<string> {
+  async complete(prompt: string, onUsage?: (usage: BackgroundUsage) => void): Promise<string> {
     const model = this.o.model();
     if (!model) {
       throw new ApiError(
@@ -62,8 +67,24 @@ export class GatewayBackgroundModel implements BackgroundModel {
     if (!res.ok) {
       throw new ApiError("unavailable", `The background model (${model}) failed: ${text.slice(0, 300)}`);
     }
-    const content = (JSON.parse(text) as { choices?: { message?: { content?: string } }[] }).choices?.[0]
-      ?.message?.content;
+    const result = JSON.parse(text) as {
+      choices?: { message?: { content?: string } }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    const content = result.choices?.[0]?.message?.content;
+    if (result.usage) {
+      const { prompt_tokens, completion_tokens } = result.usage;
+      onUsage?.({
+        ...(typeof prompt_tokens === "number" && Number.isFinite(prompt_tokens) && prompt_tokens >= 0
+          ? { inputTokens: Math.ceil(prompt_tokens) }
+          : {}),
+        ...(typeof completion_tokens === "number" &&
+        Number.isFinite(completion_tokens) &&
+        completion_tokens >= 0
+          ? { outputTokens: Math.ceil(completion_tokens) }
+          : {}),
+      });
+    }
     if (typeof content !== "string") {
       throw new ApiError("unavailable", `The background model (${model}) sent no reply.`);
     }

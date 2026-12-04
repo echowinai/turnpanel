@@ -116,11 +116,11 @@ import { JobBlobs } from "./jobs/blobs.js";
 import { registerJobMoves } from "./jobs/move.js";
 import { JobMoveFolders } from "./jobs/move-folders.js";
 import { SPACE_OWNER, SPACE_RUNNER_USER } from "./jobs/space-owner.js";
-import { titleModelFor } from "./jobs/titles.js";
 import { registerJobTools } from "./jobs/tools.js";
 import { withHostCpuCount } from "./machine/vitals.js";
 import { mountMcp } from "./mcp/mcp.js";
 import { readMemorySettings } from "./memory/tools.js";
+import type { BackgroundUsage } from "./models/background.js";
 import { chooseJobModel, mountModelEndpoint } from "./models/index.js";
 import { receiveEligibility } from "./move/eligibility.js";
 import { mountMoveRoutes } from "./move/routes.js";
@@ -160,7 +160,6 @@ import { registerRailLayoutTools } from "./spaces/rail-layout.js";
 import { presets } from "./spaces/resources.js";
 import {
   confirmsSpaceDeletion,
-  readBackgroundAgent,
   readDefaultHarnessModel,
   readSubAgentHarnesses,
   registerSpaceSettingsTools,
@@ -206,6 +205,8 @@ export interface ServerOptions {
   /** Replaces the harness adapters of every space (tests). Normally pi and the installed harnesses. */
   adapters?: (spaceId: string) => ReadonlyMap<string, HarnessAdapter>;
   uiDir?: string;
+  /** Test override for the background evidence batching window. */
+  learningDebounceMs?: number;
   /** Replaces the speech engines and the job layer of voice (tests). */
   voice?: Pick<CreateVoiceOptions, "jobs" | "socket">;
   /** Overrides the configured listener, e.g. 127.0.0.1:0 in tests. */
@@ -1362,7 +1363,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     return account?.state === "signed_in" && (!entry.login.credential || account.hasCredential);
   };
   const agentModel = (spaceId: string, agent: spaceTools.BackgroundAgent, timeoutMs?: number) => ({
-    complete: async (prompt: string) => {
+    complete: async (prompt: string, onUsage?: (usage: BackgroundUsage) => void) => {
       const entry = findHarness(agent.harness);
       const adapter = harnesses.adapters(spaceId).get(agent.harness);
       if (!entry || !adapter || !canRunBackgroundAgent(spaceId, agent))
@@ -1427,6 +1428,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           },
           prompt,
           timeoutMs,
+          onUsage,
         );
         return createRedactor(credentialBroker.redactions(agent.personId, entry)).redactText(reply).text;
       } finally {
@@ -1443,8 +1445,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     spaceSecrets: secrets.spaceSecrets,
     models,
     agentModel,
+    ...(opts.learningDebounceMs !== undefined ? { learningDebounceMs: opts.learningDebounceMs } : {}),
     space: (id) => spaceCtx(id),
     transcript: (spaceId, jobId) => spaceCtx(spaceId).events.read(jobId, 0, 100_000).events,
+    learningTurn: (spaceId, jobId, seq) => spaceCtx(spaceId).events.learningTurn(jobId, seq),
     linuxUser: (principal, _spaceId) =>
       principal.personId ? linuxUserOf(principal.personId) : SPACE_RUNNER_USER,
     personUser: linuxUserOf,
@@ -1647,35 +1651,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       });
       return chooseJobModel(job.model, items, fallback);
     },
-    titleModel: (spaceId, job) => {
-      const agent = readBackgroundAgent(spaceCtx(spaceId).db);
-      if (agent !== undefined) return agent ? agentModel(spaceId, agent, 8_000) : undefined;
-      const setting = (key: string): string | undefined => {
-        const row = spaceCtx(spaceId).db.get<{
-          value: string;
-        }>("select value from space_settings where key = ?", [key]);
-        const value = row ? (JSON.parse(row.value) as unknown) : undefined;
-        return typeof value === "string" ? value : undefined;
-      };
-      return titleModelFor({
-        backgroundModel: setting("background_model"),
-        // A TurnPanel model only when pi (which takes any) is the default harness.
-        defaultModel: (() => {
-          const byDefault = readDefaultHarnessModel(spaceCtx(spaceId).db);
-          return byDefault?.harness === "pi" ? (byDefault.model ?? undefined) : undefined;
-        })(),
-        job,
-        loadedModel: async () =>
-          (
-            await models.service.list({
-              spaceId,
-              kind: "local",
-            })
-          ).items.find((m) => m.state === "loaded")?.id,
-        complete: (model, prompt) => models.backgroundModel(spaceId, () => model).complete(prompt),
-      });
-    },
-    instructions: (spaceId) => knowledge.knowledge.instructions(spaceId),
+    instructions: (spaceId) => knowledge.knowledge.instructions(spaceId, false),
     prepare: async ({ job, spaceId, user, launcher }) => {
       // A harness behind this TurnPanel's pins (an ACP package it never had) is updated before it starts.
       await bringHarnessesCurrent?.(spaceId, job.harness);

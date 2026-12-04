@@ -143,7 +143,7 @@ export class SpaceKnowledge {
   // -- context.get (AgentToolsDeps) ---------------------------------------------------------
 
   /** Instruction files that exist, plus the memory index (MEMORY.md), so context.get returns both in one call. */
-  instructions = (spaceId: string): { file: string; text: string }[] => {
+  instructions = (spaceId: string, includeMemoryIndex = true): { file: string; text: string }[] => {
     const inject = readMemorySettings(this.deps.db(spaceId)).inject;
     const folder = this.deps.folder(spaceId);
     const out: { file: string; text: string }[] = [];
@@ -153,7 +153,7 @@ export class SpaceKnowledge {
       const text = readFileSync(path, "utf8");
       if (text.trim()) out.push({ file, text });
     }
-    const index = inject ? this.memory(spaceId).indexText() : "";
+    const index = inject && includeMemoryIndex ? this.memory(spaceId).indexText() : "";
     if (index.trim()) out.push({ file: "memory/MEMORY.md", text: index });
     return out;
   };

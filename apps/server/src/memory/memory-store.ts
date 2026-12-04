@@ -54,6 +54,7 @@ interface IndexRow {
   kind: string;
   pinned: number;
   content_hash: string;
+  workdir: string | null;
 }
 
 type MemoryKind = memoryTools.MemoryKind;
@@ -128,11 +129,19 @@ export class MemoryStore {
    * Keyword matches (FTS5, bm25) and vector neighbours (sqlite-vec KNN) merged by reciprocal
    * rank fusion; pinned memories come first among the matches.
    */
-  async search(query: string, limit = 8): Promise<MemorySummary[]> {
+  async search(query: string, limit = 8, workdir?: string): Promise<MemorySummary[]> {
     await this.idle();
     const q = query.trim();
-    if (!q) return this.list().slice(0, limit);
     const db = this.deps.db;
+    const scope = workdir ? " and (workdir is null or workdir = ?)" : "";
+    const scopeParams = workdir ? [workdir] : [];
+    if (!q)
+      return db
+        .all<IndexRow>(`select * from memory_index where 1=1${scope} order by pinned desc, name limit ?`, [
+          ...scopeParams,
+          limit,
+        ])
+        .map((row) => this.summary(row));
     const score = new Map<string, number>();
     const bump = (path: string, rank: number) => score.set(path, (score.get(path) ?? 0) + 1 / (RRF_K + rank));
 
@@ -140,8 +149,11 @@ export class MemoryStore {
     if (words.length > 0) {
       const expr = words.map((w) => `"${w}"*`).join(" OR ");
       const rows = db.all<{ path: string }>(
-        "select path from memory_fts where memory_fts match ? order by bm25(memory_fts, 0, 5, 3, 1) limit ?",
-        [expr, CANDIDATES],
+        `select path from memory_fts where memory_fts match ?${
+          workdir ? ` and path in (select path from memory_index where 1=1${scope})` : ""
+        }
+        order by bm25(memory_fts, 0, 5, 3, 1) limit ?`,
+        [expr, ...scopeParams, CANDIDATES],
       );
       for (const [i, r] of rows.entries()) bump(r.path, i);
     }
@@ -152,8 +164,10 @@ export class MemoryStore {
       .catch(() => []);
     if (vector) {
       const rows = db.all<{ path: string; distance: number }>(
-        "select path, distance from memory_vectors where embedding match ? and k = ? order by distance",
-        [new Uint8Array(vector.buffer), CANDIDATES],
+        `select path, distance from memory_vectors where embedding match ? and k = ?${
+          workdir ? ` and path in (select path from memory_index where 1=1${scope})` : ""
+        } order by distance`,
+        [new Uint8Array(vector.buffer), CANDIDATES, ...scopeParams],
       );
       const max = this.deps.maxDistance ?? 1.3;
       for (const [i, r] of rows.filter((x) => x.distance <= max).entries()) bump(r.path, i);
@@ -176,6 +190,7 @@ export class MemoryStore {
     body?: string | undefined;
     edit?: TextEdit | undefined;
     expectedContent?: string | null;
+    workdir?: string;
     /** Where a memory brought in from a harness came from (memory-and-skills.md section 10). */
     source?: string | undefined;
   }): Promise<{ memory: MemorySummary; created: boolean }> {
@@ -199,6 +214,11 @@ export class MemoryStore {
           description,
           kind: input.kind ?? asKind(was.kind) ?? "reference",
           pinned: input.pinned ?? was.pinned === true,
+          ...(typeof was.workdir === "string"
+            ? { workdir: was.workdir }
+            : !existing && input.workdir
+              ? { workdir: input.workdir }
+              : {}),
           ...(input.source
             ? { source: input.source }
             : typeof was.source === "string"
@@ -438,11 +458,11 @@ export class MemoryStore {
             text,
           ]);
         db.run(
-          `insert into memory_index (path, name, description, kind, pinned, updated_at, content_hash)
-           values (?, ?, ?, ?, ?, ?, ?)
+          `insert into memory_index (path, name, description, kind, pinned, updated_at, content_hash, workdir)
+           values (?, ?, ?, ?, ?, ?, ?, ?)
            on conflict (path) do update set name = excluded.name, description = excluded.description,
              kind = excluded.kind, pinned = excluded.pinned, updated_at = excluded.updated_at,
-             content_hash = excluded.content_hash`,
+             content_hash = excluded.content_hash, workdir = excluded.workdir`,
           [
             path,
             summary.name,
@@ -451,6 +471,7 @@ export class MemoryStore {
             summary.pinned ? 1 : 0,
             new Date().toISOString(),
             hash,
+            typeof parsed.data.workdir === "string" ? parsed.data.workdir : null,
           ],
         );
         db.run("delete from memory_fts where path = ?", [path]);

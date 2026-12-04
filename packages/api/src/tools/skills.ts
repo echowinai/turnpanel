@@ -92,6 +92,7 @@ export const skillsUse = defineTool({
     name: z.string(),
     description: z.string(),
     raw: z.string().optional(),
+    revision: z.number().int().optional(),
     encoding: z.enum(["utf8", "base64"]).optional(),
     folders: z.array(z.string()).optional(),
     instructions: z.string(),

@@ -18,7 +18,7 @@ export function Background() {
   return (
     <Group
       title="Background agents"
-      note="Titles jobs and reviews finished work for shared memories and skills. Background turns use the selected agent's account and may count toward its usage limits."
+      note="Reviews corrections and verified fixes for shared memories and skills. Background turns use the selected agent's account and may count toward its usage limits."
     >
       {spaces.length === 0 ? (
         <p className="text-ui text-ink-muted">There are no spaces yet.</p>

@@ -257,6 +257,10 @@ export class SkillStore {
   }
 
   /** A skill's revisions, newest first, with the number of the one the files are at. */
+  currentRevision(skill: string): number {
+    return this.row(skill)?.current_revision ?? 0;
+  }
+
   history(skill: string): { items: RevisionSummary[]; current: number } {
     if (!existsSync(join(this.dir, skill, "SKILL.md")) && !this.row(skill))
       throw new ApiError("not_found", `There is no skill called ${skill}.`);

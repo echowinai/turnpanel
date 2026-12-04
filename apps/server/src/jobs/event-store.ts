@@ -157,6 +157,30 @@ export class JobEventStore {
     return { events: rows.slice(0, limit).map((r) => this.present(toEvent(r, this.spaceId))), more };
   }
 
+  /** A settled turn's learning inputs. Rewind projection is needed only for old, possibly superseded turns. */
+  learningTurn(jobId: string, endSeq: number): JobEvent[] | undefined {
+    const end = this.db.get<EventRow>(
+      "select * from job_events where job_id = ? and seq = ? and kind = 'turn.ended'",
+      [jobId, endSeq],
+    );
+    if (
+      !end?.turn_id ||
+      this.db.get(
+        "select 1 from job_events where job_id = ? and kind = 'history.rewound' and seq > ? limit 1",
+        [jobId, endSeq],
+      )
+    )
+      return undefined;
+    return this.db
+      .all<EventRow>(
+        `select * from job_events where job_id = ? and turn_id = ? and seq <= ?
+       and kind in ('turn.started','message.user','steer.user','message.assistant','tool.started','tool.ended')
+       order by seq`,
+        [jobId, end.turn_id, endSeq],
+      )
+      .map((row) => toEvent(row, this.spaceId));
+  }
+
   /** Pages of a thread in the job view's light form (job-events.md section 4, "Reading a thread"). */
   get pages(): JobEventPages {
     this.paged ??= new JobEventPages(this.db, this.spaceId, undefined, this.present, this.clearDisplayCache);

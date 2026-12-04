@@ -204,6 +204,7 @@ interface SyncOptions {
   actor: AuditRecordInput["actor"];
   exportTo?: SyncHarness;
   exportQuery?: string;
+  exportWorkdir?: string;
   onExport?: (memories: ReturnType<HarnessSync["exportMemory"]>) => void;
 }
 
@@ -472,7 +473,7 @@ export class HarnessSync {
                   .list()
                   .filter((m) => m.pinned)
                   .map((m) => m.name),
-                ...(await memory.search(opts.exportQuery ?? "", 8)).map((m) => m.name),
+                ...(await memory.search(opts.exportQuery ?? "", 8, opts.exportWorkdir)).map((m) => m.name),
               ]),
             ]
           : [];

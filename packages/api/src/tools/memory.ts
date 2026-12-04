@@ -125,6 +125,8 @@ export const memoryRestore = defineTool({
   auditInput: ["name"],
 });
 
+export const DEFAULT_MAINTENANCE_BUDGET = 20_000;
+
 export const memorySettingsView = z.object({
   /** Index and pinned memories go to jobs at the start (context.get). Off: jobs get none; the files stay. */
   inject: z.boolean(),
@@ -132,6 +134,7 @@ export const memorySettingsView = z.object({
   pastJobSearch: z.boolean(),
   /** After a job ends, a model reads it and saves memories worth keeping. */
   curator: z.boolean(),
+  dailyBudget: z.number().int().min(10_000).max(500_000).optional(),
 });
 export type MemorySettingsView = z.infer<typeof memorySettingsView>;
 
@@ -153,7 +156,7 @@ export const memorySettingsSet = defineTool({
   access: "space_admin",
   exposure: exposedTo("session"),
   scope: "space",
-  auditInput: ["inject", "pastJobSearch", "curator"],
+  auditInput: ["inject", "pastJobSearch", "curator", "dailyBudget"],
 });
 
 export const memoryHistory = defineTool({
@@ -183,6 +186,11 @@ export const memoryMaintenanceHistory = defineTool({
         attempts: z.number().int(),
         prompt: z.string().nullable(),
         reply: z.string().nullable(),
+        reason: z.string().nullable().optional(),
+        estimatedTokens: z.number().int().nullable().optional(),
+        inputTokens: z.number().int().nullable().optional(),
+        outputTokens: z.number().int().nullable().optional(),
+        changes: z.string().nullable().optional(),
       }),
     ),
   }),

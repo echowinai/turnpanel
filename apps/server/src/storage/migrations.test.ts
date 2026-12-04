@@ -34,6 +34,43 @@ afterEach(() => {
 const versions = (db: Database) =>
   db.all<{ version: number }>("select version from schema_migrations order by version").map((r) => r.version);
 
+it("upgrades existing knowledge data without resetting agent, history or pending maintenance", () => {
+  const root = scratch();
+  cpSync(REAL_MIGRATIONS, root, { recursive: true });
+  const dir = join(root, "space");
+  for (const file of readdirSync(dir)) if (Number(file.slice(0, 4)) >= 33) rmSync(join(dir, file));
+  const path = join(scratch(), "existing.db");
+  const before = Database.open(path, { kind: "space", migrationsRoot: root });
+  try {
+    const choices = { harness: "codex", model: null, personId: "usr_example" };
+    before.run("insert into space_settings values ('background_agent', ?)", [JSON.stringify(choices)]);
+    before.run(
+      "insert into jobs (id, harness, owner_id, created_by, status, created_at, updated_at) values ('job_existing', 'pi', 'usr_example', '{}', 'done', '2026-11-01', '2026-11-01')",
+    );
+    before.run(
+      "insert into memory_maintenance (job_id, seq, created_at, next_attempt_at, status, prompt, reply) values ('job_existing', 1, 10, 10, 'done', 'Past prompt', 'Past reply'), ('job_existing', 2, 20, 20, 'pending', null, null)",
+    );
+    before.run(
+      "insert into memory_revisions (name, content_hash, saved_at, content) values ('checklist', 'hash-example', '2026-11-01', 'Existing memory')",
+    );
+  } finally {
+    before.close();
+  }
+  const after = Database.open(path, { kind: "space" });
+  open.push(after);
+  expect(versions(after)).toContain(33);
+  expect(after.get("select value from space_settings where key = 'background_agent'")).toMatchObject({
+    value: '{"harness":"codex","model":null,"personId":"usr_example"}',
+  });
+  expect(after.all("select status, prompt, reply from memory_maintenance order by seq")).toMatchObject([
+    { status: "done", prompt: "Past prompt", reply: "Past reply" },
+    { status: "pending", prompt: null, reply: null },
+  ]);
+  expect(after.get("select content from memory_revisions where name = 'checklist'")).toMatchObject({
+    content: "Existing memory",
+  });
+});
+
 describe("the GitHub accounts table", () => {
   const columns = (db: Database) =>
     db.all<{ name: string }>("pragma table_info(github_accounts)").map((c) => c.name);

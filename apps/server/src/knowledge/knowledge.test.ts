@@ -504,6 +504,30 @@ describe("context and MCP providers", () => {
     expect(getPrompt(knowledge, S, "release-notes").messages[0]?.text).toContain("Collect merged changes");
   });
 
+  it("limits hybrid recall to the requesting working folder while keeping existing shared memories", async () => {
+    const { knowledge } = setup();
+    const memory = knowledge.memory(S);
+    await memory.save({ name: "general-release", description: "Release", body: "Release checklist." });
+    await memory.save({
+      name: "atlas-release",
+      description: "Release Atlas",
+      kind: "project",
+      body: "Release checklist.",
+      workdir: "/work/atlas",
+    });
+    await memory.save({
+      name: "harbor-release",
+      description: "Release Harbor",
+      kind: "project",
+      body: "Release checklist.",
+      workdir: "/work/harbor",
+    });
+    expect((await memory.search("release checklist", 8, "/work/atlas")).map((m) => m.name).sort()).toEqual([
+      "atlas-release",
+      "general-release",
+    ]);
+  });
+
   it("keeps shared memory revisions through archiving and removes them on forget", async () => {
     const { call } = setup();
     await call(sam, "memory.save", { name: "release-day", description: "Release day", body: "Monday." });

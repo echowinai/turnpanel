@@ -105,6 +105,7 @@ export function registerSkillTools(registry: ToolRegistry, deps: SkillToolsDeps)
     return {
       ...s,
       raw: s.instructions,
+      revision: store.currentRevision(s.name),
       folders: store
         .entries(s.name)
         .filter((entry) => entry.folder)

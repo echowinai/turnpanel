@@ -5,6 +5,7 @@ import type { MemoryStore } from "./memory-store.js";
 
 export interface MemoryToolsDeps {
   memory(spaceId: string): MemoryStore;
+  jobWorkdir?(spaceId: string, jobId: string): string | undefined;
   /** The space's database, for the memory settings. */
   db(spaceId: string): Database;
 }
@@ -14,6 +15,7 @@ export const MEMORY_SETTING_KEYS = {
   inject: "memory.inject",
   pastJobSearch: "memory.past_job_search",
   curator: "curator_enabled",
+  dailyBudget: "memory.daily_budget",
 } as const;
 
 /** Every memory setting is on until a space admin turns it off. */
@@ -22,7 +24,11 @@ export function readMemorySettings(db: Database): memoryTools.MemorySettingsView
     const row = db.get<{ value: string }>("select value from space_settings where key = ?", [key]);
     return row ? JSON.parse(row.value) !== false : true;
   };
+  const budget = db.get<{ value: string }>("select value from space_settings where key = ?", [
+    MEMORY_SETTING_KEYS.dailyBudget,
+  ]);
   return {
+    ...(budget ? { dailyBudget: Number(JSON.parse(budget.value)) } : {}),
     inject: on(MEMORY_SETTING_KEYS.inject),
     pastJobSearch: on(MEMORY_SETTING_KEYS.pastJobSearch),
     curator: on(MEMORY_SETTING_KEYS.curator),
@@ -31,7 +37,13 @@ export function readMemorySettings(db: Database): memoryTools.MemorySettingsView
 
 export function registerMemoryTools(registry: ToolRegistry, deps: MemoryToolsDeps): void {
   registry.implement(memoryTools.memorySearch, async (input, ctx) => ({
-    items: await deps.memory(ctx.spaceId as string).search(input.query, input.limit),
+    items: await deps
+      .memory(ctx.spaceId as string)
+      .search(
+        input.query,
+        input.limit,
+        ctx.principal.jobId ? deps.jobWorkdir?.(ctx.spaceId as string, ctx.principal.jobId) : undefined,
+      ),
   }));
 
   registry.implement(memoryTools.memorySave, async (input, ctx) => {
@@ -110,8 +122,13 @@ export function registerMemoryTools(registry: ToolRegistry, deps: MemoryToolsDep
       attempts: number;
       prompt: string | null;
       reply: string | null;
+      reason: string | null;
+      estimatedTokens: number | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      changes: string | null;
     }>(
-      `select job_id as jobId, seq, created_at as createdAt, status, attempts,
+      `select job_id as jobId, seq, created_at as createdAt, status, attempts, reason, estimated_tokens as estimatedTokens, input_tokens as inputTokens, output_tokens as outputTokens, changes,
          case when created_at >= ? then prompt end as prompt,
          case when created_at >= ? then reply end as reply
        from memory_maintenance order by created_at desc, job_id, seq desc limit ? offset ?`,
@@ -126,7 +143,7 @@ export function registerMemoryTools(registry: ToolRegistry, deps: MemoryToolsDep
 
   registry.implement(memoryTools.memorySettingsSet, (input, ctx) => {
     const db = deps.db(ctx.spaceId as string);
-    for (const field of ["inject", "pastJobSearch", "curator"] as const) {
+    for (const field of ["inject", "pastJobSearch", "curator", "dailyBudget"] as const) {
       const value = input[field];
       if (value === undefined) continue;
       db.run(

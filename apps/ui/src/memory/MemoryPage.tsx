@@ -9,7 +9,7 @@ import {
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import type { memoryTools } from "@turnpanel/api";
+import { memoryTools } from "@turnpanel/api";
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useCan } from "../api/capabilities";
@@ -497,13 +497,27 @@ function MemorySettings({ spaceId }: { spaceId: string }) {
             </SettingRow>
             <SettingRow
               label="Review completed turns"
-              hint="The background agent reviews completed turns for lasting facts and shared skill improvements."
+              hint="Batch corrections and verified fixes for shared memory and skill updates."
             >
               <Switch
                 label="Review completed turns"
                 checked={s.curator}
                 disabled={!mayChange || set.isPending}
                 onCheckedChange={(curator) => set.mutate({ curator })}
+              />
+            </SettingRow>
+            <SettingRow
+              label="Daily maintenance budget"
+              hint="Estimated tokens per UTC day. Runs wait for the next day once the budget is reached."
+            >
+              <Select
+                label="Daily maintenance budget"
+                value={String(s.dailyBudget ?? memoryTools.DEFAULT_MAINTENANCE_BUDGET)}
+                options={[...new Set([10_000, 20_000, 50_000, 100_000, s.dailyBudget ?? 20_000])]
+                  .sort((a, b) => a - b)
+                  .map((value) => ({ value: String(value), label: value.toLocaleString() }))}
+                disabled={!mayChange || set.isPending}
+                onValueChange={(value) => set.mutate({ dailyBudget: Number(value) })}
               />
             </SettingRow>
             <SettingRow
@@ -546,8 +560,7 @@ function MaintenanceHistory({ spaceId }: { spaceId: string }) {
                     <details className="rounded-md bg-well p-3">
                       <summary className="cursor-pointer text-ui">
                         {run.jobId ? "Job review" : "Scheduled review"} ·{" "}
-                        {new Date(run.createdAt).toLocaleString()} ·{" "}
-                        {{ pending: "Pending", done: "Complete", failed: "Failed" }[run.status]}
+                        {new Date(run.createdAt).toLocaleString()} · {runLabel(run.status, run.reason)}
                       </summary>
                       {run.jobId ? (
                         <Link
@@ -556,6 +569,29 @@ function MaintenanceHistory({ spaceId }: { spaceId: string }) {
                         >
                           Source job
                         </Link>
+                      ) : null}
+                      {run.inputTokens != null || run.outputTokens != null ? (
+                        <p className="mt-2 text-micro text-ink-muted">
+                          {[
+                            run.inputTokens != null
+                              ? `${run.inputTokens.toLocaleString()} input tokens`
+                              : null,
+                            run.outputTokens != null
+                              ? `${run.outputTokens.toLocaleString()} output tokens`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}{" "}
+                          reported
+                        </p>
+                      ) : null}
+                      {run.estimatedTokens ? (
+                        <p className="mt-2 text-micro text-ink-muted">
+                          Estimated tokens reserved {run.estimatedTokens.toLocaleString()}
+                        </p>
+                      ) : null}
+                      {run.changes && run.changes !== '{"memories":[],"skillProposals":[]}' ? (
+                        <MaintenanceMessage title="Changes" text={run.changes} />
                       ) : null}
                       {run.prompt || run.reply ? (
                         <div className="mt-3 flex flex-col gap-3">
@@ -585,6 +621,14 @@ function MaintenanceHistory({ spaceId }: { spaceId: string }) {
       </div>
     </SettingsList>
   );
+}
+
+function runLabel(status: "pending" | "done" | "failed", reason?: string | null): string {
+  if (status === "pending") return reason === "budget" ? "Waiting for daily budget" : "Queued";
+  if (status === "failed") return "Failed";
+  if (reason === "batched") return "Included in a batch";
+  if (reason === "no_signal") return "No new evidence";
+  return "Complete";
 }
 
 function MaintenanceMessage({ title, text }: { title: string; text: string }) {

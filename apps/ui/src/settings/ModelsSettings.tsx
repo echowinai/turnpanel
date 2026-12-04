@@ -203,7 +203,7 @@ export function ModelsSettings() {
       </Group>
       <Group
         title="Background agent"
-        note="Titles jobs and reviews finished work for shared memories and skills. The selected account's usage limits apply."
+        note="Reviews corrections and verified fixes for shared memories and skills. The selected account's usage limits apply."
       >
         <BackgroundAgentPicker spaceId={space.id} mayEdit={can("space.settings.set")} />
       </Group>

@@ -61,6 +61,7 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
       secretKey: nodeSecretKey,
       server: {
         runtime,
+        learningDebounceMs: 0,
         adapters: () =>
           new Map([
             ["pi", harness],
@@ -503,25 +504,40 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
         permissionMode: "untrusted",
         mcp: { url: "", token: "" },
       });
+      maintenance?.emit({
+        kind: "usage",
+        data: {
+          source: "harness",
+          inputTokens: 100,
+          cachedInputTokens: 12,
+          outputTokens: 24,
+        },
+      });
       maintenance?.reply('{"memories":[]}');
-      const replyToTitle = () => {
-        const session = backgroundHarness.sessions.find((agent) =>
-          agent.sent.some(({ message }) => message.text.includes("User request:")),
-        );
-        if (session && !session.closed) session.reply("Record the release checklist");
-      };
       await waitFor(async () => {
-        replyToTitle();
-        const result = await owner.tool<{ items: { jobId: string; prompt: string; reply: string }[] }>(
-          "memory.maintenance.history",
-          {},
-          spaceId,
-        );
+        const result = await owner.tool<{
+          items: {
+            jobId: string;
+            prompt: string;
+            reply: string;
+            inputTokens: number;
+            outputTokens: number;
+          }[];
+        }>("memory.maintenance.history", {}, spaceId);
         return result.body.items.some(
           (run) =>
-            run.jobId === started.body.id && run.prompt.includes(evidence) && run.reply === '{"memories":[]}',
+            run.jobId === started.body.id &&
+            run.prompt.includes(evidence) &&
+            run.reply === '{"memories":[]}' &&
+            run.inputTokens === 112 &&
+            run.outputTokens === 24,
         );
       });
+      expect(
+        backgroundHarness.sessions.some((session) =>
+          session.sent.some(({ message }) => message.text.includes("User request:")),
+        ),
+      ).toBe(false);
       await owner.tool("space.settings.set", { backgroundAgent: null }, spaceId);
     });
 
@@ -538,7 +554,7 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
         "jobs.start",
         {
           harness: "pi",
-          message: { text: "Remember the venue's check-in procedure." },
+          message: { text: "Correction: the venue uses the west entrance for check-in." },
         },
         spaceId,
       );

@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import type { Job, JobEvent, Principal } from "@turnpanel/api";
-import { harnessSyncTools, skillTools, spaceTools, withoutReasoning } from "@turnpanel/api";
+import { harnessSyncTools, memoryTools, skillTools, spaceTools } from "@turnpanel/api";
 import { instructionsGuidance } from "../agent/guidance.js";
 import type { Broker } from "../broker/broker.js";
 import { openOnThisComputer } from "../files/open-local.js";
@@ -15,6 +16,7 @@ import type { McpKnowledge } from "../mcp/mcp.js";
 import type { BackgroundModel } from "../memory/curator.js";
 import type { Embedder } from "../memory/embedder.js";
 import { HashingEmbedder } from "../memory/embedder.js";
+import { learningEvidence } from "../memory/learning-evidence.js";
 import { registerMemoryTools } from "../memory/tools.js";
 import type { Models } from "../models/index.js";
 import type { ToolRegistry } from "../registry/registry.js";
@@ -43,16 +45,6 @@ export interface KnowledgeParts {
   syncBeforeLaunch(job: Job): Promise<string[]>;
 }
 
-/** The text of a job's messages, for the curator (memory-and-skills.md §6). */
-export function transcriptText(events: readonly JobEvent[]): string {
-  const lines: string[] = [];
-  for (const e of events) {
-    if (e.kind === "message.user") lines.push(`User: ${e.data.text}`);
-    else if (e.kind === "message.assistant") lines.push(`Assistant: ${withoutReasoning(e.data.text)}`);
-  }
-  return lines.join("\n\n");
-}
-
 /** Memory, skills and files (memory-and-skills.md, files.md): the stores, their tools, MCP resources, and the curator. */
 export function composeKnowledge(o: {
   registry: ToolRegistry;
@@ -65,6 +57,7 @@ export function composeKnowledge(o: {
   agentModel?(spaceId: string, agent: import("@turnpanel/api").spaceTools.BackgroundAgent): BackgroundModel;
   space(spaceId: string): { db: Database };
   transcript(spaceId: string, jobId: string): JobEvent[];
+  learningTurn?(spaceId: string, jobId: string, seq: number): JobEvent[] | undefined;
   /** The Linux user of a person, for file calls inside a VM. */
   linuxUser(principal: Principal, spaceId: string): string;
   /** The Linux user a person's (or the space's) jobs run as. */
@@ -79,6 +72,7 @@ export function composeKnowledge(o: {
   /** Computer's folders on the host: its /work, and TurnPanel's data folder that stays closed (files/space-files.ts). */
   computer?: { work(spaceId: string): string | undefined; closed(spaceId: string): string | undefined };
   appMayAccess?(principal: Principal, spaceId: string, path: string, mode: "read" | "write"): boolean;
+  learningDebounceMs?: number;
   onError(message: string, error: unknown): void;
 }): KnowledgeParts {
   const secretValues = (spaceId: string) => () => {
@@ -135,7 +129,11 @@ export function composeKnowledge(o: {
     ...(o.computer ? { hostWork: o.computer.work, hostClosed: o.computer.closed } : {}),
   });
 
-  registerMemoryTools(o.registry, knowledge);
+  registerMemoryTools(o.registry, {
+    memory: knowledge.memory,
+    db: knowledge.db,
+    jobWorkdir: (spaceId, jobId) => o.job(spaceId, jobId)?.workdir,
+  });
   registerFileTools(o.registry, { files, openLocally: (path) => openOnThisComputer(path) });
 
   const harnessSync = new HarnessSync({
@@ -187,6 +185,7 @@ export function composeKnowledge(o: {
 
   const opened = new Set<string>();
   const maintenanceRunning = new Set<string>();
+  const maintenanceWake = new Set<string>();
   const lastLogCleanup = new Map<string, number>();
   const reviewInterval = 7 * 24 * 60 * 60_000;
   function brokenSkillReferences(spaceId: string): string {
@@ -196,7 +195,7 @@ export function composeKnowledge(o: {
       if (skill.readOnly) continue;
       const { instructions, files } = store.use(skill.name);
       const known = new Set(files);
-      for (const match of instructions.matchAll(/\]\(<?(?:\.\/)?(references\/[^\s)>#]+)>?\)/g)) {
+      for (const match of instructions.matchAll(/\]\(<?(?:\.\/)?((?:references|scripts)\/[^\s)>#]+)>?\)/g)) {
         const path = match[1];
         if (path && !known.has(path)) findings.push(`Skill ${skill.name} has a missing reference: ${path}`);
       }
@@ -204,9 +203,34 @@ export function composeKnowledge(o: {
     }
     return findings.slice(0, 20).join("\n");
   }
+  const dayMs = 24 * 60 * 60_000;
+  const debounce = o.learningDebounceMs ?? 10 * 60_000;
+  type MaintenanceRow = {
+    runId: number;
+    job_id: string | null;
+    seq: number;
+    attempts: number;
+    prompt?: string | null;
+    reply?: string | null;
+  };
+
+  function evidenceFor(spaceId: string, row: MaintenanceRow): string[] {
+    if (!row.job_id) return [];
+    const turn = o.learningTurn?.(spaceId, row.job_id, row.seq);
+    if (turn) return learningEvidence(turn);
+    const events = effectiveEvents(o.transcript(spaceId, row.job_id)).filter((e) => e.seq <= row.seq);
+    if (events.at(-1)?.seq !== row.seq) return [];
+    const previous = events.findLastIndex((e) => e.kind === "turn.ended" && e.seq < row.seq);
+    return learningEvidence(events.slice(previous + 1));
+  }
+
   async function drainMaintenance(spaceId: string): Promise<void> {
-    if (maintenanceRunning.has(spaceId)) return;
+    if (maintenanceRunning.has(spaceId)) {
+      maintenanceWake.add(spaceId);
+      return;
+    }
     maintenanceRunning.add(spaceId);
+    let worked = false;
     try {
       const { db } = o.space(spaceId);
       const now = Date.now();
@@ -223,28 +247,103 @@ export function composeKnowledge(o: {
         "insert or ignore into memory_maintenance (job_id, seq, created_at, next_attempt_at) values (null, ?, ?, ?)",
         [week, now, now],
       );
-      const row = db.get<{ runId: number; job_id: string | null; seq: number; attempts: number }>(
-        "select rowid as runId, job_id, seq, attempts from memory_maintenance where status = 'pending' and next_attempt_at <= ? order by job_id is null, next_attempt_at limit 1",
+      const row = db.get<MaintenanceRow>(
+        "select rowid as runId, job_id, seq, attempts, prompt, reply from memory_maintenance where status = 'pending' and next_attempt_at <= ? order by next_attempt_at, rowid limit 1",
         [now],
       );
       if (!row) return;
+      worked = true;
+      const scope = row.job_id ? (o.job(spaceId, row.job_id)?.workdir ?? "") : "";
+      const candidates =
+        row.job_id && scope
+          ? [
+              row,
+              ...db.all<MaintenanceRow>(
+                `select m.rowid as runId, m.job_id, m.seq, m.attempts
+         from memory_maintenance m join jobs j on j.id = m.job_id
+         where m.status = 'pending' and m.next_attempt_at <= ? and m.rowid <> ? and j.workdir = ?
+         order by m.next_attempt_at limit 7`,
+                [now, row.runId, scope],
+              ),
+            ]
+          : [row];
+      const batch: MaintenanceRow[] = [];
       try {
-        let text: string;
-        if (row.job_id) {
-          const events = effectiveEvents(o.transcript(spaceId, row.job_id)).filter((e) => e.seq <= row.seq);
-          if (events.at(-1)?.seq !== row.seq) {
-            db.run("delete from memory_maintenance where rowid = ?", [row.runId]);
-            return;
+        const seen = new Set<string>();
+        const sourceLines: string[] = [];
+        let sourceChars = 0;
+        for (const item of candidates) {
+          const evidence = evidenceFor(spaceId, item);
+          const size = evidence.reduce((sum, line) => sum + line.length + 120, 0);
+          if (batch.length && (sourceLines.length + evidence.length > 8 || sourceChars + size > 5_000)) break;
+          batch.push(item);
+          for (const line of evidence) {
+            const hash = createHash("sha256")
+              .update((line.split("\n", 1)[0] ?? line).toLowerCase())
+              .digest("hex");
+            if (
+              seen.has(hash) ||
+              db.get(
+                "select 1 from memory_learning_seen where scope = ? and evidence_hash = ? and reviewed_at >= ?",
+                [scope, hash, now - dayMs],
+              )
+            )
+              continue;
+            seen.add(hash);
+            const cited = `Job ${item.job_id}, event ${item.seq}: ${line}`;
+            sourceChars += cited.length + 1;
+            sourceLines.push(cited);
           }
-          const previousTurn = events.findLastIndex((e) => e.kind === "turn.ended" && e.seq < row.seq);
-          text = transcriptText(events.slice(previousTurn + 1));
-        } else {
-          text = brokenSkillReferences(spaceId);
         }
+        const text = row.job_id ? sourceLines.join("\n") : brokenSkillReferences(spaceId);
+        let changes: string | null = null;
+        let estimate: number | null = null;
         if (text) {
-          await knowledge.curator(spaceId).capture(text, {
+          const result = await knowledge.curator(spaceId).capture(text, {
             jobId: row.job_id,
             seq: row.seq,
+            ...(scope ? { workdir: scope } : {}),
+            onUsage: ({ inputTokens, outputTokens }) => {
+              db.run(
+                `update memory_maintenance
+                 set input_tokens = case when ? is null then input_tokens else coalesce(input_tokens, 0) + ? end,
+                     output_tokens = case when ? is null then output_tokens else coalesce(output_tokens, 0) + ? end
+                 where rowid = ?`,
+                [
+                  inputTokens ?? null,
+                  inputTokens ?? null,
+                  outputTokens ?? null,
+                  outputTokens ?? null,
+                  row.runId,
+                ],
+              );
+            },
+            cachedReply: (prompt) =>
+              row.prompt === prompt && row.reply && !row.reply.startsWith("[Reply withheld")
+                ? row.reply
+                : undefined,
+            beforeComplete: (prompt) => {
+              const day = Math.floor(Date.now() / dayMs);
+              // Reserve input plus output allowance before every attempt, including failed calls.
+              const cost = Math.ceil(prompt.length / 3) + 2200;
+              const limit = setting(spaceId, "memory.daily_budget") ?? memoryTools.DEFAULT_MAINTENANCE_BUDGET;
+              const used =
+                db.get<{ estimated_tokens: number }>(
+                  "select estimated_tokens from memory_maintenance_budget where day = ?",
+                  [day],
+                )?.estimated_tokens ?? 0;
+              if (used + cost > Number(limit)) return false;
+              db.run(
+                "insert into memory_maintenance_budget values (?, ?) on conflict(day) do update set estimated_tokens = estimated_tokens + excluded.estimated_tokens",
+                [day, cost],
+              );
+              estimate = cost;
+              db.run(
+                "update memory_maintenance set estimated_tokens = coalesce(estimated_tokens, 0) + ? where rowid = ?",
+                [cost, row.runId],
+              );
+              return true;
+            },
             log: (prompt, reply) => {
               db.run("update memory_maintenance set prompt = ?, reply = ? where rowid = ?", [
                 prompt,
@@ -253,8 +352,40 @@ export function composeKnowledge(o: {
               ]);
             },
           });
+          if (result.deferred) {
+            const nextDay = (Math.floor(now / dayMs) + 1) * dayMs;
+            for (const item of batch)
+              db.run("update memory_maintenance set reason = 'budget', next_attempt_at = ? where rowid = ?", [
+                nextDay,
+                item.runId,
+              ]);
+            return;
+          }
+          changes = JSON.stringify({ memories: result.saved, skillProposals: result.skillProposals ?? [] });
         }
-        db.run("update memory_maintenance set status = 'done' where rowid = ?", [row.runId]);
+        db.transaction(() => {
+          for (const hash of seen.keys())
+            db.run(
+              "insert into memory_learning_seen values (?, ?, ?) on conflict(scope,evidence_hash) do update set reviewed_at = excluded.reviewed_at",
+              [scope, hash, now],
+            );
+          for (const item of batch)
+            db.run(
+              "update memory_maintenance set status = 'done', reason = ?, changes = ?, batch_run_id = ? where rowid = ?",
+              [
+                item.runId !== row.runId
+                  ? "batched"
+                  : row.job_id
+                    ? estimate || row.reply
+                      ? "learning"
+                      : "no_signal"
+                    : "scheduled",
+                item.runId === row.runId ? changes : null,
+                item.runId !== row.runId ? row.runId : null,
+                item.runId,
+              ],
+            );
+        });
       } catch (error) {
         const attempts = row.attempts + 1;
         db.run(
@@ -270,6 +401,8 @@ export function composeKnowledge(o: {
       }
     } finally {
       maintenanceRunning.delete(spaceId);
+      if (maintenanceWake.delete(spaceId) || (worked && opened.has(spaceId)))
+        queueMicrotask(() => kickMaintenance(spaceId));
     }
   }
   function kickMaintenance(spaceId: string): void {
@@ -299,6 +432,7 @@ export function composeKnowledge(o: {
         actor: { type: "person", id: job.ownerId },
         ...(exportTo ? { exportTo } : {}),
         exportQuery: request?.data.text.slice(0, 1500) ?? "",
+        exportWorkdir: job.workdir,
         onExport: (memories) => {
           text = instructionsGuidance(
             "Relevant shared space memory. Search memory.search for more:",
@@ -336,11 +470,21 @@ export function composeKnowledge(o: {
           setting(spaceId, "curator_enabled") === false
         )
           return;
+        const db = o.space(spaceId).db;
+        const relevant = evidenceFor(spaceId, { job_id: jobId, seq, runId: 0, attempts: 0 });
+        if (!relevant.length) return;
         const now = Date.now();
-        o.space(spaceId).db.run(
-          "insert or ignore into memory_maintenance (job_id, seq, created_at, next_attempt_at) values (?, ?, ?, ?)",
-          [jobId, seq, now, now],
+        const added = db.run(
+          "insert or ignore into memory_maintenance (job_id, seq, created_at, next_attempt_at, reason) values (?, ?, ?, ?, 'candidate')",
+          [jobId, seq, now, now + debounce],
         );
+        if (added.changes && debounce > 0)
+          db.run(
+            `update memory_maintenance set next_attempt_at = min(created_at + ?, ?)
+           where status = 'pending' and reason = 'candidate' and attempts = 0
+           and job_id in (select id from jobs where workdir = (select workdir from jobs where id = ?))`,
+            [3 * debounce, now + debounce, jobId],
+          );
         kickMaintenance(spaceId);
       });
       return () => {

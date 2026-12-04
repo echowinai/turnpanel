@@ -176,8 +176,8 @@ export function HarnessesPage() {
         >
           <h2 className="text-body font-semibold">Background agent</h2>
           <p className="text-ui text-ink-muted">
-            Choose who titles jobs and learns shared memories and skills. This uses the selected account's
-            usage limits.
+            Choose which agent learns shared memories and skills. This uses the selected account's usage
+            limits.
           </p>
           <BackgroundAgentPicker spaceId={firstSpace.id} mayEdit legacy={false} />
         </section>

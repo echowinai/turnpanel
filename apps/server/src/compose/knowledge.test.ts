@@ -120,10 +120,10 @@ it("keeps one maintenance run for a replayed turn and resumes queued work when t
     id: "evt_done",
     data: { outcome: "done" },
   } as JobEvent;
-  const evidence = "The release check passed after collecting merged changes.";
+  const evidence = "Correction: the release check must collect merged changes first.";
   const messages = [
     {
-      kind: "message.assistant",
+      kind: "message.user",
       jobId,
       spaceId,
       seq: 1,
@@ -134,7 +134,7 @@ it("keeps one maintenance run for a replayed turn and resumes queued work when t
     end,
   ];
   db.run(
-    "insert into jobs (id, harness, owner_id, created_by, status, created_at, updated_at) values (?, 'pi', 'usr_sam', '{}', 'done', ?, ?)",
+    "insert into jobs (id, harness, owner_id, created_by, status, workdir, created_at, updated_at) values (?, 'pi', 'usr_sam', '{}', 'done', '/work', ?, ?)",
     [jobId, at, at],
   );
   db.run("insert into space_settings (key, value) values ('background_model', ?)", [
@@ -170,7 +170,8 @@ it("keeps one maintenance run for a replayed turn and resumes queued work when t
       },
       space: () => ({ db }),
       transcript: () => messages,
-      job: () => ({ id: jobId }),
+      job: () => ({ id: jobId, workdir: "/work" }),
+      learningDebounceMs: 0,
       onError: () => {},
     } as unknown as Parameters<typeof composeKnowledge>[0]);
   const failed = start(async () => {
@@ -187,12 +188,21 @@ it("keeps one maintenance run for a replayed turn and resumes queued work when t
     detach();
     await failed.knowledge.close();
 
+    messages.push({ ...messages[0], seq: 3, id: "evt_repeat" } as JobEvent, {
+      ...end,
+      seq: 4,
+      id: "evt_repeat_done",
+    });
+    db.run("insert into memory_maintenance (job_id, seq, created_at, next_attempt_at) values (?, 4, 1, 1)", [
+      jobId,
+    ]);
     db.run("update memory_maintenance set next_attempt_at = 0");
     db.run("insert into space_settings (key, value) values ('background_agent', ?)", [JSON.stringify(agent)]);
     const legacyComplete = vi.fn(async () => {
       throw new Error("legacy provider must stay unused");
     });
     const recovered = start(legacyComplete);
+    const stopRecovered = recovered.attachCurator();
     try {
       await recovered.open(spaceId);
       await expect
@@ -215,7 +225,30 @@ it("keeps one maintenance run for a replayed turn and resumes queued work when t
       expect(readFileSync(join(codexSkills, "release-notes/SKILL.md"), "utf8")).toBe(skill);
       expect(nativeComplete).toHaveBeenCalledOnce();
       expect(legacyComplete).not.toHaveBeenCalled();
+      expect(
+        db.get("select status, reason from memory_maintenance where job_id = ? and seq = 4", [jobId]),
+      ).toMatchObject({ status: "done", reason: "batched" });
+
+      db.run("update memory_maintenance_budget set estimated_tokens = 20000");
+      const deferred = { ...end, seq: 6, id: "evt_new_done" };
+      messages.push(
+        {
+          ...messages[0],
+          seq: 5,
+          id: "evt_new",
+          data: { text: "Correction: the release tag must be signed." },
+        } as JobEvent,
+        deferred,
+      );
+      hub.publish(`job:${jobId}`, deferred);
+      await expect
+        .poll(() =>
+          db.get("select status, reason from memory_maintenance where job_id = ? and seq = 6", [jobId]),
+        )
+        .toMatchObject({ status: "pending", reason: "budget" });
+      expect(nativeComplete).toHaveBeenCalledOnce();
     } finally {
+      stopRecovered();
       await recovered.knowledge.close();
     }
   } finally {
