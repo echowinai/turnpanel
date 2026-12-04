@@ -225,7 +225,7 @@ describe("Rail", () => {
     try {
       const { container, updateRail } = renderRail({ selectedId: fieldNotes.id });
       const viewport = container.querySelector(".rail-scroll");
-      expect(viewport?.scrollTop).toBe(100);
+      expect(viewport?.scrollTop).toBe(108);
       updateRail({ selectedId: marketing.id });
       expect(viewport?.scrollTop).toBe(0);
       expect(document.body).toHaveFocus();

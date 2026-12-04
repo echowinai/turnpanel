@@ -232,7 +232,7 @@ export function Rail({
         <InboxTile expanded={expanded} onNavigate={onNavigate} />
       </div>
       <div
-        className="rail-scroll-frame relative my-1 min-h-0 flex-1"
+        className={`rail-scroll-frame relative min-h-0 flex-1 ${expanded ? "my-1" : ""}`}
         data-scroll-above={scroll.above || undefined}
         data-scroll-below={scroll.below || undefined}
       >
@@ -274,7 +274,9 @@ export function Rail({
         >
           <ul
             ref={scroll.list}
-            className={`relative flex flex-col ${expanded ? "gap-2" : "items-center gap-1"}`}
+            // The collapsed rail pads its ends so the selected halo and a marker's glow, which reach past a
+            // tile's box, aren't clipped by the scroller on the first and last space.
+            className={`relative flex flex-col ${expanded ? "gap-2" : "items-center gap-1 py-2"}`}
           >
             {!expanded ? <TravellingIndicator selector="[data-rail-selected]" /> : null}
             {/* Computer next: the machine itself, above every space it hosts, at the same spacing as they are. */}
