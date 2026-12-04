@@ -1388,7 +1388,7 @@ export function JobView({
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-[860px] flex-1 flex-col gap-4 px-4 pb-4 sm:px-8">
+      <div className="mx-auto flex w-full max-w-[860px] flex-1 flex-col gap-4 px-4 pt-4 pb-4 sm:px-8 sm:pt-6">
         {subJobs.data && subJobs.data.items.length > 0 ? (
           <section aria-label="Sub-jobs" className="flex flex-col gap-1 rounded-md bg-well p-2">
             <h2 className="px-2 pt-1 text-micro font-semibold text-ink-subtle">Sub-jobs</h2>

@@ -537,7 +537,7 @@ export const JobRow = memo(function JobRow({
         data-sidebar-action-error={error ? job.id : undefined}
         data-job-row={job.id}
         data-inactive={inactive || undefined}
-        className={`sidebar-chat-row sidebar-job-row group relative flex h-11 shrink-0 items-center pl-3 transition-colors duration-100 ${
+        className={`sidebar-chat-row sidebar-job-row group relative flex h-11 shrink-0 items-center pl-5 transition-colors duration-100 ${
           active
             ? "panel-row-active rounded-sm text-ink"
             : `rounded-sm hover:bg-wash hover:text-ink ${inactive ? "text-ink-subtle" : "text-ink-muted"} ${pinned ? "bg-splash/6" : ""}`
@@ -549,7 +549,7 @@ export const JobRow = memo(function JobRow({
           {...(word ? { role: "status", "aria-label": word } : {})}
           title={word ?? undefined}
         />
-        {/* The caret sits in the 12px inset every row shares, so a row with children starts its icon where the others do. */}
+        {/* The caret sits in the 20px inset every row shares, so a row with children starts its icon where the others do. */}
         {disclosure ? (
           <button
             type="button"
@@ -561,7 +561,7 @@ export const JobRow = memo(function JobRow({
             aria-label={`${disclosure.expanded ? "Hide" : "Show"} jobs started from ${job.title || "this job"}`}
             title={disclosure.expanded ? "Hide child jobs" : "Show child jobs"}
             data-job-disclosure={job.id}
-            className="absolute inset-y-0 left-0 z-10 flex w-3 items-center justify-center text-ink-muted hover:text-ink coarse:w-5"
+            className="absolute inset-y-0 left-0 z-10 flex w-5 items-center justify-center text-ink-muted hover:text-ink"
           >
             <ChevronRightIcon
               aria-hidden="true"
