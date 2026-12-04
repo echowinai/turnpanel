@@ -425,6 +425,126 @@
       transform: scale(0.97);
     }
   }
+
+  /* Notification popups / toasts: elevated tinted glass surface with top sheen and auto-dismiss bar. */
+  .toast-card {
+    --toast-accent: var(--color-sky);
+    --toast-ink: var(--color-splash-ink);
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(
+      180deg,
+      light-dark(
+          color-mix(
+            in oklab,
+            var(--toast-accent) 3.5%,
+            color-mix(in oklab, var(--color-sheet) 96%, transparent)
+          ),
+          color-mix(
+            in oklab,
+            var(--toast-accent) 7.5%,
+            color-mix(in oklab, var(--color-sheet) 96%, transparent)
+          )
+        )
+        0%,
+      color-mix(in oklab, var(--color-sheet) 96%, transparent) 58%
+    );
+    backdrop-filter: blur(20px) saturate(145%);
+    -webkit-backdrop-filter: blur(20px) saturate(145%);
+    border: 1px solid
+      light-dark(
+        color-mix(in oklab, var(--toast-accent) 22%, var(--color-line)),
+        color-mix(in oklab, var(--toast-accent) 20%, var(--color-line))
+      );
+    box-shadow:
+      0 16px 40px -14px light-dark(oklch(20% 0.03 265 / 0.16), oklch(4% 0.02 265 / 0.76)),
+      0 4px 12px -4px light-dark(oklch(20% 0.03 265 / 0.07), oklch(4% 0.02 265 / 0.45)),
+      inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.07));
+    color: var(--color-ink);
+  }
+  .toast-card[data-tone="success"] {
+    --toast-accent: var(--color-accent);
+    --toast-ink: var(--color-accent-deep);
+  }
+  .toast-card[data-tone="warning"] {
+    --toast-accent: var(--color-warning);
+    --toast-ink: var(--color-warning-ink);
+  }
+  .toast-card[data-tone="error"] {
+    --toast-accent: var(--color-error);
+    --toast-ink: var(--color-error-ink);
+  }
+  .toast-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklab, var(--toast-accent) 72%, transparent) 28%,
+      color-mix(in oklab, var(--toast-accent) 30%, transparent) 72%,
+      transparent 100%
+    );
+  }
+  .toast-icon {
+    background: light-dark(
+      color-mix(in oklab, var(--toast-accent) 13%, transparent),
+      color-mix(in oklab, var(--toast-accent) 15%, transparent)
+    );
+    color: var(--toast-ink);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--toast-accent) 24%, transparent);
+  }
+  .toast-action {
+    background: light-dark(
+      color-mix(in oklab, var(--toast-accent) 12%, var(--color-well)),
+      color-mix(in oklab, var(--toast-accent) 15%, var(--color-well))
+    );
+    border: 1px solid color-mix(in oklab, var(--toast-accent) 28%, var(--color-line));
+    color: var(--toast-ink);
+  }
+  .toast-action:hover {
+    background: light-dark(
+      color-mix(in oklab, var(--toast-accent) 18%, var(--color-well)),
+      color-mix(in oklab, var(--toast-accent) 23%, var(--color-well))
+    );
+    border-color: color-mix(in oklab, var(--toast-accent) 44%, var(--color-line));
+  }
+  .toast-progress-track {
+    background: color-mix(in oklab, var(--color-line) 42%, transparent);
+  }
+  .toast-progress-bar {
+    background: linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--toast-accent) 82%, transparent) 0%,
+      color-mix(in oklab, var(--toast-accent) 48%, transparent) 100%
+    );
+    transform-origin: left center;
+    animation: toast-progress var(--toast-duration, 10000ms) linear forwards;
+  }
+  .toast-card[data-paused="true"] .toast-progress-bar {
+    animation-play-state: paused;
+  }
+  .toast-in {
+    animation: toast-in 260ms var(--ease-out);
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.97);
+    }
+  }
+  @keyframes toast-progress {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
 }
 
 /* Forced-colors mode removes the box shadows used for focus on shared controls. */
@@ -451,8 +571,13 @@
   }
   .drawer-in,
   .drawer-in-right,
-  .pop-in {
+  .pop-in,
+  .toast-in {
     animation: fade-in 140ms linear;
+  }
+  .toast-progress-bar {
+    animation: none;
+    opacity: 0.45;
   }
 }
 
