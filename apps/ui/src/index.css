@@ -1038,6 +1038,8 @@ html.page-hidden .typing-dot {
 .transcript-row-settled {
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
+  /* Leave room for the trace controls' 8px outdent and 2px focus outline. */
+  overflow-clip-margin: 10px;
 }
 
 /* With a horizontal hinge, keep the whole app in the upper segment rather than placing controls in the gap. */
