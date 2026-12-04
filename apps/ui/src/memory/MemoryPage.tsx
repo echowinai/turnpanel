@@ -9,7 +9,7 @@ import {
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import { memoryTools } from "@turnpanel/api";
+import type { memoryTools } from "@turnpanel/api";
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useCan } from "../api/capabilities";
@@ -507,20 +507,6 @@ function MemorySettings({ spaceId }: { spaceId: string }) {
               />
             </SettingRow>
             <SettingRow
-              label="Daily maintenance budget"
-              hint="Estimated tokens per UTC day. Runs wait for the next day once the budget is reached."
-            >
-              <Select
-                label="Daily maintenance budget"
-                value={String(s.dailyBudget ?? memoryTools.DEFAULT_MAINTENANCE_BUDGET)}
-                options={[...new Set([10_000, 20_000, 50_000, 100_000, s.dailyBudget ?? 20_000])]
-                  .sort((a, b) => a - b)
-                  .map((value) => ({ value: String(value), label: value.toLocaleString() }))}
-                disabled={!mayChange || set.isPending}
-                onValueChange={(value) => set.mutate({ dailyBudget: Number(value) })}
-              />
-            </SettingRow>
-            <SettingRow
               label="Background agent"
               hint="Choose which signed-in agent handles background work for this space."
             >
@@ -587,7 +573,7 @@ function MaintenanceHistory({ spaceId }: { spaceId: string }) {
                       ) : null}
                       {run.estimatedTokens ? (
                         <p className="mt-2 text-micro text-ink-muted">
-                          Estimated tokens reserved {run.estimatedTokens.toLocaleString()}
+                          Estimated tokens {run.estimatedTokens.toLocaleString()}
                         </p>
                       ) : null}
                       {run.changes && run.changes !== '{"memories":[],"skillProposals":[]}' ? (
@@ -624,7 +610,7 @@ function MaintenanceHistory({ spaceId }: { spaceId: string }) {
 }
 
 function runLabel(status: "pending" | "done" | "failed", reason?: string | null): string {
-  if (status === "pending") return reason === "budget" ? "Waiting for daily budget" : "Queued";
+  if (status === "pending") return "Queued";
   if (status === "failed") return "Failed";
   if (reason === "batched") return "Included in a batch";
   if (reason === "no_signal") return "No new evidence";

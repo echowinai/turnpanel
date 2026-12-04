@@ -15,7 +15,6 @@ export const MEMORY_SETTING_KEYS = {
   inject: "memory.inject",
   pastJobSearch: "memory.past_job_search",
   curator: "curator_enabled",
-  dailyBudget: "memory.daily_budget",
 } as const;
 
 /** Every memory setting is on until a space admin turns it off. */
@@ -24,11 +23,7 @@ export function readMemorySettings(db: Database): memoryTools.MemorySettingsView
     const row = db.get<{ value: string }>("select value from space_settings where key = ?", [key]);
     return row ? JSON.parse(row.value) !== false : true;
   };
-  const budget = db.get<{ value: string }>("select value from space_settings where key = ?", [
-    MEMORY_SETTING_KEYS.dailyBudget,
-  ]);
   return {
-    ...(budget ? { dailyBudget: Number(JSON.parse(budget.value)) } : {}),
     inject: on(MEMORY_SETTING_KEYS.inject),
     pastJobSearch: on(MEMORY_SETTING_KEYS.pastJobSearch),
     curator: on(MEMORY_SETTING_KEYS.curator),
@@ -143,7 +138,7 @@ export function registerMemoryTools(registry: ToolRegistry, deps: MemoryToolsDep
 
   registry.implement(memoryTools.memorySettingsSet, (input, ctx) => {
     const db = deps.db(ctx.spaceId as string);
-    for (const field of ["inject", "pastJobSearch", "curator", "dailyBudget"] as const) {
+    for (const field of ["inject", "pastJobSearch", "curator"] as const) {
       const value = input[field];
       if (value === undefined) continue;
       db.run(

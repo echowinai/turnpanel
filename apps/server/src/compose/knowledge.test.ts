@@ -229,8 +229,10 @@ it("keeps one maintenance run for a replayed turn and resumes queued work when t
         db.get("select status, reason from memory_maintenance where job_id = ? and seq = 4", [jobId]),
       ).toMatchObject({ status: "done", reason: "batched" });
 
-      db.run("update memory_maintenance_budget set estimated_tokens = 20000");
-      const deferred = { ...end, seq: 6, id: "evt_new_done" };
+      db.run("insert into memory_maintenance_budget values (?, 20000)", [
+        Math.floor(Date.now() / 86_400_000),
+      ]);
+      const next = { ...end, seq: 6, id: "evt_new_done" };
       messages.push(
         {
           ...messages[0],
@@ -238,15 +240,15 @@ it("keeps one maintenance run for a replayed turn and resumes queued work when t
           id: "evt_new",
           data: { text: "Correction: the release tag must be signed." },
         } as JobEvent,
-        deferred,
+        next,
       );
-      hub.publish(`job:${jobId}`, deferred);
+      hub.publish(`job:${jobId}`, next);
       await expect
         .poll(() =>
           db.get("select status, reason from memory_maintenance where job_id = ? and seq = 6", [jobId]),
         )
-        .toMatchObject({ status: "pending", reason: "budget" });
-      expect(nativeComplete).toHaveBeenCalledOnce();
+        .toMatchObject({ status: "done", reason: "learning" });
+      expect(nativeComplete).toHaveBeenCalledTimes(2);
     } finally {
       stopRecovered();
       await recovered.knowledge.close();

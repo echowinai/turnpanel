@@ -71,6 +71,29 @@ it("upgrades existing knowledge data without resetting agent, history or pending
   });
 });
 
+it("releases budget-deferred reviews without disturbing other retries", () => {
+  const root = scratch();
+  cpSync(REAL_MIGRATIONS, root, { recursive: true });
+  rmSync(join(root, "space", "0034_remove_maintenance_budget.sql"));
+  const path = join(scratch(), "budget.db");
+  const before = Database.open(path, { kind: "space", migrationsRoot: root });
+  try {
+    before.run("insert into space_settings values ('memory.daily_budget', '20000')");
+    before.run(
+      "insert into memory_maintenance (seq, created_at, next_attempt_at, reason) values (1, 10, 999, 'budget'), (2, 10, 500, 'candidate')",
+    );
+  } finally {
+    before.close();
+  }
+  const after = Database.open(path, { kind: "space" });
+  open.push(after);
+  expect(after.all("select next_attempt_at, reason from memory_maintenance order by seq")).toEqual([
+    { next_attempt_at: 0, reason: "candidate" },
+    { next_attempt_at: 500, reason: "candidate" },
+  ]);
+  expect(after.get("select value from space_settings where key = 'memory.daily_budget'")).toBeUndefined();
+});
+
 describe("the GitHub accounts table", () => {
   const columns = (db: Database) =>
     db.all<{ name: string }>("pragma table_info(github_accounts)").map((c) => c.name);

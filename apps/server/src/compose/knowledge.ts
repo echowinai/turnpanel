@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Job, JobEvent, Principal } from "@turnpanel/api";
-import { harnessSyncTools, memoryTools, skillTools, spaceTools } from "@turnpanel/api";
+import { harnessSyncTools, skillTools, spaceTools } from "@turnpanel/api";
 import { instructionsGuidance } from "../agent/guidance.js";
 import type { Broker } from "../broker/broker.js";
 import { openOnThisComputer } from "../files/open-local.js";
@@ -322,45 +322,15 @@ export function composeKnowledge(o: {
               row.prompt === prompt && row.reply && !row.reply.startsWith("[Reply withheld")
                 ? row.reply
                 : undefined,
-            beforeComplete: (prompt) => {
-              const day = Math.floor(Date.now() / dayMs);
-              // Reserve input plus output allowance before every attempt, including failed calls.
-              const cost = Math.ceil(prompt.length / 3) + 2200;
-              const limit = setting(spaceId, "memory.daily_budget") ?? memoryTools.DEFAULT_MAINTENANCE_BUDGET;
-              const used =
-                db.get<{ estimated_tokens: number }>(
-                  "select estimated_tokens from memory_maintenance_budget where day = ?",
-                  [day],
-                )?.estimated_tokens ?? 0;
-              if (used + cost > Number(limit)) return false;
-              db.run(
-                "insert into memory_maintenance_budget values (?, ?) on conflict(day) do update set estimated_tokens = estimated_tokens + excluded.estimated_tokens",
-                [day, cost],
-              );
-              estimate = cost;
-              db.run(
-                "update memory_maintenance set estimated_tokens = coalesce(estimated_tokens, 0) + ? where rowid = ?",
-                [cost, row.runId],
-              );
-              return true;
-            },
+            queued: true,
             log: (prompt, reply) => {
-              db.run("update memory_maintenance set prompt = ?, reply = ? where rowid = ?", [
-                prompt,
-                reply,
-                row.runId,
-              ]);
+              if (reply === null) estimate = Math.ceil(prompt.length / 3) + 2200;
+              db.run(
+                "update memory_maintenance set prompt = ?, reply = ?, estimated_tokens = case when ? is null then estimated_tokens else coalesce(estimated_tokens, 0) + ? end where rowid = ?",
+                [prompt, reply, reply === null ? estimate : null, estimate, row.runId],
+              );
             },
           });
-          if (result.deferred) {
-            const nextDay = (Math.floor(now / dayMs) + 1) * dayMs;
-            for (const item of batch)
-              db.run("update memory_maintenance set reason = 'budget', next_attempt_at = ? where rowid = ?", [
-                nextDay,
-                item.runId,
-              ]);
-            return;
-          }
           changes = JSON.stringify({ memories: result.saved, skillProposals: result.skillProposals ?? [] });
         }
         db.transaction(() => {

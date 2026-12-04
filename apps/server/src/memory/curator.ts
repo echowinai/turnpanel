@@ -24,7 +24,6 @@ export interface CuratorProposal {
 export interface CuratorResult {
   saved: string[];
   skillProposals?: string[];
-  deferred?: boolean;
   /** Proposals that were dropped, with why (never the content). */
   skipped: { name: string; reason: string }[];
 }
@@ -89,7 +88,7 @@ export class Curator {
       jobId: string | null;
       seq: number;
       workdir?: string;
-      beforeComplete?: (prompt: string) => boolean;
+      queued?: boolean;
       onUsage?: (usage: BackgroundUsage) => void;
       cachedReply?: (prompt: string) => string | undefined;
       log?: (prompt: string, reply: string | null) => void;
@@ -120,7 +119,7 @@ export class Curator {
     const memory = this.deps.memory;
     const existing = periodic
       ? []
-      : source?.beforeComplete
+      : source?.queued
         ? await memory.search(clean.slice(0, 1400), 6, source.workdir)
         : memory.list().slice(0, 100);
     const knownText = new Map(
@@ -146,7 +145,6 @@ export class Curator {
     if (findSecret(prompt, secrets)) return result;
     let reply = source?.cachedReply?.(prompt);
     if (reply === undefined) {
-      if (source?.beforeComplete?.(prompt) === false) return { ...result, deferred: true };
       source?.log?.(prompt, null);
       reply = await model.complete(prompt, source?.onUsage);
       source?.log?.(
@@ -166,8 +164,7 @@ export class Curator {
         result.skipped.push({ name: p.name, reason: "looks like a secret" });
         continue;
       }
-      if (source?.beforeComplete && (!p.evidence || p.evidence.length < 20 || !clean.includes(p.evidence)))
-        continue;
+      if (source?.queued && (!p.evidence || p.evidence.length < 20 || !clean.includes(p.evidence))) continue;
       const before = knownText.get(p.name)?.text ?? null;
       const origin = evidenceSource(clean, p.evidence) ?? source;
       try {
