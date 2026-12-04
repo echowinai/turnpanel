@@ -516,6 +516,27 @@ export function SkillsPage() {
                     <>
                       {r.files.join(", ") || "No files listed"}, by {authorText(r.author)} ·{" "}
                       <Time iso={r.createdAt} />
+                      {r.preview ? (
+                        <details className="my-2">
+                          <summary className="cursor-pointer">Review SKILL.md</summary>
+                          {r.preview.before ? (
+                            <div>
+                              <p className="text-micro font-semibold">Current SKILL.md</p>
+                              <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded bg-well p-2">
+                                {r.preview.before}
+                              </pre>
+                            </div>
+                          ) : null}
+                          {r.preview.after ? (
+                            <div>
+                              <p className="text-micro font-semibold">Proposed SKILL.md</p>
+                              <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-well p-2">
+                                {r.preview.after}
+                              </pre>
+                            </div>
+                          ) : null}
+                        </details>
+                      ) : null}
                     </>
                   }
                   trailing={

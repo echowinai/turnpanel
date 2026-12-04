@@ -39,7 +39,8 @@ The formats are a public contract, versioned in `packages/api`.
 - **Through files:** a harness may edit the files directly with its own tools. The **watcher** runs the same post-write step (index line, secret check, re-index, audit event, skill revision) for changes it sees, so both paths end in the same state.
 - **Secret check:** a memory or skill file containing something that matches a secret pattern (keys, tokens, private keys, values of the space's own secrets) is moved to the space's quarantine (`/space/.system/quarantine/`, not readable by jobs) and the writer is told.
 
-- **Archive:** `memory.archive` moves a memory to `archive/`, `memory.restore` moves it back (refused when a memory has that name now), and `memory.forget` with `archived` deletes one from the archive. `memory.list` returns the memories with their text, or the archive.
+- **History:** `memory.history` reads prior accepted file snapshots. Archive preserves versions and forget removes them.
+- **Archive:** The curator preserves archived or explicitly forgotten memory names. `memory.archive` moves a memory to `archive/`, `memory.restore` moves it back (refused when a memory has that name now), and `memory.forget` with `archived` deletes one from the archive. `memory.list` returns the memories with their text, or the archive.
 - **Settings** (`memory.settings.get` and `.set`, space admins; `space_settings`): `memory.inject` (default on) decides whether `context.get` gives a job the memory index and pinned memories; `memory.past_job_search` (default on) decides whether agents (anyone but a person in the UI) can search earlier jobs with `jobs.find`; `curator_enabled` is the curator's switch (§6). Turning one off changes nothing on disk.
 
 ## 3. Index and search
@@ -79,9 +80,10 @@ One call is one revision, all or nothing. An error says what failed and returns 
 
 ## 6. The curator and capture
 
-- **Capture:** after a job ends, the curator reads the job's transcript (TurnPanel has it for every managed job) and proposes memories: new facts worth keeping, and updates to existing ones instead of near-duplicates. It never stores secrets or task state.
-- **Skill improvement:** the curator proposes skill revisions when a job shows a skill was wrong or missing a step; they follow the skill's review policy.
-- **It runs as a headless pi session** on the space's background model, as the space (`space-runner`), with the space's secrets only. Its cost shows on the space's Settings, with an off switch; it's off by default for spaces whose background model is a paid online model.
+- **Capture:** after a successful turn, the server queues the job and event sequence in the space database. The curator reads the messages from that turn and extracts durable facts, favoring updates over near-duplicates. A space processes one item at a time. Failed attempts retry with backoff and pending items can resume when the space opens again.
+- **Skill improvement:** the curator can propose a new shared skill or an update to an existing skill's SKILL.md. It requires an excerpt from the source job as evidence, records the job and event on the revision, and checks that the skill text still matches what the model saw. Curator-generated skill revisions wait for review before becoming available to jobs.
+- **Scheduled review:** once per UTC week the worker checks local skill references. Broken references can produce reviewable repairs for existing shared skills. A check with no findings uses no model.
+- **Execution:** the worker sends a bounded prompt through the selected signed-in agent or legacy provider model. Space admins can inspect runs in Memory → Settings. Prompt and reply text is available for 30 days. The worker removes expired chat text and keeps run status while the source job exists.
 - **Recall:** pi gets relevant memories before each prompt through its extension (harnesses.md §4); other harnesses through `context.get` and `memory.search`.
 
 ## 7. Personal and organization memory
@@ -137,7 +139,7 @@ Each harness keeps skills and memory of its own outside the space. **Sync from h
 - **Secrets:** every skill file and whole memory source document gets the secret check (§2) before anything is written; one that matches is not imported and is flagged `secret` with the pattern's name, never the text.
 - **Summary:** each run's summary (`harness_sync.last_report`: when, Import now or a turn, counts of imported, skipped and flagged, and up to 200 items with kind, harness, source, name, outcome and reason) shows under the setting. Every Import now, and every turn's run that imported or flagged something, is in the space's activity as `harness_sync.ran` with the counts; each imported memory is a `memory.saved` and each skill a `skill.edited`, with `via: harness-sync`. Imported skills and memories are ordinary ones, reviewed, edited and removed like any other.
 
-- **Memory delivery:** when memory sync and memory injection are on, each process launch receives shared, non-archived memory bodies as a bounded starting-instructions block, using the existing instructions renderer and its size limit. Private harness files are never replaced. The sync report and audit record name delivered memories as `exported`. Every harness receives this shared block, including harnesses with no native import locations. Native import remains limited to the supported locations above; others are skipped quietly.
+- **Memory delivery:** when memory sync and memory injection are on, each process launch receives pinned memories and up to eight matches for the starting request in an 8,000-character block. Agents can retrieve other memories with `memory.search`. Private harness files are never replaced. The sync report and audit record name delivered memories as `exported`. Every harness receives this shared block, including harnesses with no native import locations. Native import remains limited to the supported locations above; others are skipped quietly.
 
 Skills that mention GitHub receive the shared GitHub connection guidance in `skills.use`, after their instructions. This directs agents to the built-in profile connection and safe status tool and forbids collecting a token in chat or configuring credentials manually. The stored skill remains unchanged.
 

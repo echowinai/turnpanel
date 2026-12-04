@@ -91,6 +91,7 @@ export class SpaceKnowledge {
     const audit = this.deps.audit;
     return new Curator({
       memory: this.memory(spaceId),
+      skills: this.skills(spaceId),
       model: () => this.deps.backgroundModel?.(spaceId),
       secrets: this.deps.secrets(spaceId),
       ...(this.deps.curatorEnabled ? { enabled: () => this.deps.curatorEnabled?.(spaceId) ?? true } : {}),

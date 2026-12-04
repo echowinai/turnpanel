@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import { HarnessAccounts } from "./harnesses/accounts/store.js";
 import { buildGuestBinary, findGo } from "./runtime/guest-test-binary.js";
 import { HostProcessRuntime } from "./runtime/host-process-runtime.js";
+import { loadOrCreateWorkspaceDataKey } from "./secrets/workspace-key.js";
 import { TerminalService } from "./terminal/service.js";
 import { FAKE_CAPABILITIES, FakeHarness, settle } from "./testing/fake-harness.js";
 import { jobToken } from "./testing/fakes.js";
@@ -19,6 +21,8 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const go = findGo();
 const harness = new FakeHarness("pi", { ...FAKE_CAPABILITIES, compaction: true });
+const backgroundHarness = new FakeHarness("codex", FAKE_CAPABILITIES);
+const nodeSecretKey = Buffer.alloc(32, 51);
 let owner: OwnerServer;
 let runtime: HostProcessRuntime;
 let spaceId = "";
@@ -54,7 +58,15 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
     });
     owner = await startOwnerServer({
       dataDir,
-      server: { runtime, adapters: () => new Map([["pi", harness]]) },
+      secretKey: nodeSecretKey,
+      server: {
+        runtime,
+        adapters: () =>
+          new Map([
+            ["pi", harness],
+            ["codex", backgroundHarness],
+          ]),
+      },
     });
     const created = await owner.tool<{ id: string }>("spaces.create", { name: "Field notes" });
     spaceId = created.body.id;
@@ -364,6 +376,18 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
       });
     });
 
+    it("preserves legacy background configuration and persists an explicit Off choice", async () => {
+      const disconnected = await owner.tool<ToolBody>(
+        "space.settings.set",
+        { backgroundAgent: { harness: "codex", model: null } },
+        spaceId,
+      );
+      expect(disconnected.status).toBe(400);
+      await owner.tool("space.settings.set", { backgroundAgent: null }, spaceId);
+      const result = await owner.tool<ToolBody>("space.settings.get", {}, spaceId);
+      expect(result.body).toMatchObject({ backgroundAgent: null, backgroundModel: "provider/background" });
+    });
+
     it("lets members read settings but only admins change them", async () => {
       expect((await asPriya("space.settings.get", {}, spaceId)).status).toBe(200);
       expect((await asPriya("space.settings.set", { description: "mine now" }, spaceId)).status).toBe(403);
@@ -428,6 +452,77 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
     it("refuses to compact a harness that can't, and lets viewers do neither", async () => {
       expect((await asPriya("jobs.compact", { jobId }, spaceId)).status).toBe(403);
       expect((await asPriya("jobs.setModel", { jobId, model: "x" }, spaceId)).status).toBe(403);
+    });
+
+    it("runs configured background work through the signed-in harness and retains its chat log", async () => {
+      const member = (await owner.tool<{ person: { id: string } }>("people.me")).body.person;
+      const { cluster, nodeId } = owner.server;
+      const accounts = new HarnessAccounts(
+        cluster,
+        loadOrCreateWorkspaceDataKey(cluster, nodeId, nodeSecretKey),
+      );
+      accounts.saveSignIn({
+        personId: member.id,
+        harness: "codex",
+        credential: Buffer.from('{"tokens":{"access_token":"fictional-test-credential"}}'),
+      });
+      owner.server.spaces
+        .get(spaceId)
+        .db.run(
+          "insert into harness_installs (harness, version, installed_at) values ('codex', '1.0.0', ?)",
+          [new Date().toISOString()],
+        );
+      const configured = await owner.tool<ToolBody>(
+        "space.settings.set",
+        { backgroundAgent: { harness: "codex", model: "gpt-example" } },
+        spaceId,
+      );
+      expect(configured.body).toMatchObject({ backgroundAgent: { harness: "codex", personId: member.id } });
+
+      const previous = harness.sessions.length;
+      const started = await owner.tool<{ id: string }>(
+        "jobs.start",
+        { harness: "pi", message: { text: "Always record the release checklist." } },
+        spaceId,
+      );
+      expect(started.status).toBe(200);
+      await waitFor(() => harness.sessions.length > previous && harness.last.sent.length > 0);
+      const evidence = "The verified release checklist includes collecting merged changes.";
+      harness.last.reply(evidence);
+      await waitFor(() =>
+        backgroundHarness.sessions.some((session) =>
+          session.sent.some(({ message }) => message.text.includes("durable facts")),
+        ),
+      );
+      const maintenance = backgroundHarness.sessions.find((session) =>
+        session.sent.some(({ message }) => message.text.includes("durable facts")),
+      );
+      expect(maintenance?.launch).toMatchObject({
+        backgroundCompletion: true,
+        model: "gpt-example",
+        permissionMode: "untrusted",
+        mcp: { url: "", token: "" },
+      });
+      maintenance?.reply('{"memories":[]}');
+      const replyToTitle = () => {
+        const session = backgroundHarness.sessions.find((agent) =>
+          agent.sent.some(({ message }) => message.text.includes("User request:")),
+        );
+        if (session && !session.closed) session.reply("Record the release checklist");
+      };
+      await waitFor(async () => {
+        replyToTitle();
+        const result = await owner.tool<{ items: { jobId: string; prompt: string; reply: string }[] }>(
+          "memory.maintenance.history",
+          {},
+          spaceId,
+        );
+        return result.body.items.some(
+          (run) =>
+            run.jobId === started.body.id && run.prompt.includes(evidence) && run.reply === '{"memories":[]}',
+        );
+      });
+      await owner.tool("space.settings.set", { backgroundAgent: null }, spaceId);
     });
 
     it("reads a stored tool output a range at a time", async () => {

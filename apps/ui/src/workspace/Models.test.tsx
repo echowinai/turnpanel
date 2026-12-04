@@ -296,28 +296,40 @@ describe("online providers", () => {
   });
 });
 
-describe("the background model", () => {
-  it("lists each space and saves the model chosen for it", async () => {
+describe("the background agent", () => {
+  it("asks existing spaces to choose an agent and saves choices per space", async () => {
     const set = vi.fn(() => ({}));
-    const settings = { backgroundModel: null };
     renderPage(<ModelsPage />, {
       ...shell(),
       path: "/?tab=background",
       tools: {
         ...baseTools(),
-        "space.settings.get": () => settings,
+        "space.settings.get": () => ({ backgroundModel: "custom/qwen3-8b" }),
         "space.settings.set": set,
+        "harnesses.list": () => ({
+          items: [{ id: "codex", label: "Codex", installed: true, loginFlow: "none" }],
+        }),
       },
     });
-    expect(
-      await screen.findByText(/Titles finished jobs and curates each space's memory and skills/),
-    ).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: "Background model for Marketing: Off" }));
-    await userEvent.click(await screen.findByRole("radio", { name: /qwen3-8b/ }));
+    const list = await screen.findByRole("list", { name: "Background agent by space" });
+    expect(list.children).toHaveLength(2);
+    const [marketing, field] = [...list.children];
+    expect(marketing).toBeDefined();
+    expect(field).toBeDefined();
+    const first = within(marketing as HTMLElement);
+    await userEvent.click(await first.findByRole("combobox", { name: "Background agent" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Codex" }));
     expect(set).toHaveBeenCalledWith(
-      { backgroundModel: "custom/qwen3-8b" },
+      { backgroundAgent: { harness: "codex", model: null } },
       expect.objectContaining({ space: "spc_marketing" }),
     );
-    expect(screen.getByRole("list", { name: "Background model by space" }).children).toHaveLength(2);
+    await userEvent.click(
+      await within(field as HTMLElement).findByRole("combobox", { name: "Background agent" }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Off" }));
+    expect(set).toHaveBeenCalledWith(
+      { backgroundAgent: null },
+      expect.objectContaining({ space: "spc_fieldnotes" }),
+    );
   });
 });

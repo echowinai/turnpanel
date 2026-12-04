@@ -9,6 +9,7 @@ import { OutcomeBlock, Rise, StepFooter, StepHeading } from "../../design/onboar
 import { HarnessSignInButton } from "../../harnesses/HarnessLogin";
 import { HarnessLogo } from "../../harnesses/HarnessLogo";
 import { type HarnessInfo, myAccount, needsSignIn } from "../../harnesses/harness";
+import { BackgroundAgentPicker } from "../../models-page/BackgroundAgentPicker";
 import { GithubDeviceSignIn } from "../../people/GithubDeviceSignIn";
 import { AGENT_LINES } from "../AgentGrid";
 import { useSetup } from "../context";
@@ -168,6 +169,19 @@ export function HarnessesPage() {
           <DefaultHarness spaceId={firstSpace.id} ready={ready} />
         </Rise>
       ) : null}
+      <Rise>
+        <section
+          aria-label="Background agent"
+          className="flex flex-col gap-2 rounded-md border border-line bg-sheet p-3"
+        >
+          <h2 className="text-body font-semibold">Background agent</h2>
+          <p className="text-ui text-ink-muted">
+            Choose who titles jobs and learns shared memories and skills. This uses the selected account's
+            usage limits.
+          </p>
+          <BackgroundAgentPicker spaceId={firstSpace.id} mayEdit legacy={false} />
+        </section>
+      </Rise>
       <Rise>
         <GithubSection spaceId={firstSpace.id} />
       </Rise>

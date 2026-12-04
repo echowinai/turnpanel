@@ -81,6 +81,7 @@ import { prepareGithubTerminal } from "./github/terminal.js";
 import { registerGithubTools } from "./github/tools.js";
 import { CredentialBroker } from "./harnesses/accounts/broker.js";
 import { EVERY_SPACE, HarnessAccounts } from "./harnesses/accounts/store.js";
+import { completeWithAgent } from "./harnesses/background-completion.js";
 import { listProjectCommands } from "./harnesses/claude-code/project-commands.js";
 import { ClaudeUsageApi } from "./harnesses/claude-usage-api.js";
 import { HostLauncher } from "./harnesses/host-launcher.js";
@@ -158,6 +159,7 @@ import { registerRailLayoutTools } from "./spaces/rail-layout.js";
 import { presets } from "./spaces/resources.js";
 import {
   confirmsSpaceDeletion,
+  readBackgroundAgent,
   readDefaultHarnessModel,
   readSubAgentHarnesses,
   registerSpaceSettingsTools,
@@ -1342,6 +1344,60 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     notifications: notifications.service,
     log: (line) => nodeLog.warn(line),
   });
+  const canRunBackgroundAgent = (spaceId: string, agent: spaceTools.BackgroundAgent): boolean => {
+    const entry = findHarness(agent.harness);
+    return Boolean(
+      entry?.login.credential &&
+        broker.effectiveSpaceRole(agent.personId, spaceId) === "admin" &&
+        installedHarnesses(spaceCtx(spaceId).db).has(agent.harness) &&
+        harnessAccounts.get(
+          agent.personId,
+          agent.harness,
+          accountScopeOf(entry) === "person" ? EVERY_SPACE : spaceId,
+        )?.state === "signed_in" &&
+        harnessAccounts.credential(agent.personId, agent.harness),
+    );
+  };
+  const agentModel = (spaceId: string, agent: spaceTools.BackgroundAgent, timeoutMs?: number) => ({
+    complete: async (prompt: string) => {
+      const entry = findHarness(agent.harness);
+      const adapter = harnesses.adapters(spaceId).get(agent.harness);
+      if (!entry || !adapter || !canRunBackgroundAgent(spaceId, agent))
+        throw new ApiError(
+          "unavailable",
+          "The background agent needs a signed-in space admin. Choose an agent in Models.",
+        );
+      const user = linuxUserOf(agent.personId);
+      const home = join(layout.home(spaceId, user), ".turnpanel-background");
+      const launcher = credentialBroker.wrap(manager.launcher(spaceId), {
+        personId: agent.personId,
+        spaceId,
+        entry,
+        user,
+        home,
+      });
+      const workdir = join(home, "work");
+      await launcher.writeFile({ user, path: join(workdir, ".keep"), bytes: new Uint8Array(), mode: 0o600 });
+      const reply = await completeWithAgent(
+        adapter,
+        {
+          spaceId,
+          user,
+          home,
+          launcher,
+          workdir,
+          spaceRuntime: onHost(spaceId) ? "host" : (store.get(spaceId)?.sandbox ?? "vm"),
+          permissionMode: agent.harness === "claude-code" ? "plan" : entry.defaultPermissionMode,
+          ...(agent.model ? { model: agent.model } : {}),
+          ...(agent.modelOptions ? { modelOptions: agent.modelOptions } : {}),
+          env: { HOME: home, ...(agent.harness === "codex" ? { CODEX_HOME: join(home, ".codex") } : {}) },
+        },
+        prompt,
+        timeoutMs,
+      );
+      return createRedactor(credentialBroker.redactions(agent.personId, entry)).redactText(reply).text;
+    },
+  });
   const knowledge = composeKnowledge({
     registry,
     hub,
@@ -1350,6 +1406,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     audit,
     spaceSecrets: secrets.spaceSecrets,
     models,
+    agentModel,
     space: (id) => spaceCtx(id),
     transcript: (spaceId, jobId) => spaceCtx(spaceId).events.read(jobId, 0, 100_000).events,
     linuxUser: (principal, _spaceId) =>
@@ -1555,6 +1612,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       return chooseJobModel(job.model, items, fallback);
     },
     titleModel: (spaceId, job) => {
+      const agent = readBackgroundAgent(spaceCtx(spaceId).db);
+      if (agent !== undefined) return agent ? agentModel(spaceId, agent, 8_000) : undefined;
       const setting = (key: string): string | undefined => {
         const row = spaceCtx(spaceId).db.get<{
           value: string;
@@ -2230,6 +2289,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           ? `Everything in ${space.name}: its jobs, files, memory, skills, apps, automations, secrets, and its folders on this computer (/space, /work and its people's homes). Files its jobs wrote elsewhere on the computer stay. Nothing can be recovered afterwards.`
           : `Everything in ${space.name}: its jobs, files, memory, skills, apps, automations, secrets and the VM's disk. Nothing can be recovered afterwards.`,
       harnessInstalled: (id, harness) => harness === "pi" || installedHarnesses(spaceCtx(id).db).has(harness),
+      canRunBackgroundAgent,
     });
     registerTerminalTools(registry, {
       terminals,

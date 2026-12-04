@@ -215,6 +215,10 @@ export class CredentialBroker {
     return `${target.home.replace(/[\\/]+$/, "")}/${path}`;
   }
 
+  private homeKey(target: BrokerTarget): string {
+    return JSON.stringify([target.spaceId, target.home]);
+  }
+
   private keyOf(target: { personId: string; entry: { id: string } }): string {
     return `${target.personId}/${target.entry.id}`;
   }
@@ -227,7 +231,7 @@ export class CredentialBroker {
     const key = this.keyOf(target);
     return this.locked(key, async () => {
       const copies = this.copiesOf(key);
-      let home = copies.homes.get(target.spaceId);
+      let home = copies.homes.get(this.homeKey(target));
       if (!home) {
         home = {
           launcher,
@@ -238,14 +242,14 @@ export class CredentialBroker {
           generation: 0,
           detached: 0,
         };
-        copies.homes.set(target.spaceId, home);
+        copies.homes.set(this.homeKey(target), home);
       }
       home.launcher = launcher;
       // A process already running here may have refreshed the file: read it back before anything is written.
       await this.sync(target, copies);
       const kept = this.deps.accounts.credential(target.personId, target.entry.id);
       if (!kept) {
-        if (home.live === 0) copies.homes.delete(target.spaceId);
+        if (home.live === 0) copies.homes.delete(this.homeKey(target));
         return undefined;
       }
       const hash = hashOf(kept.bytes);
@@ -264,7 +268,7 @@ export class CredentialBroker {
     const key = this.keyOf(target);
     await this.locked(key, async () => {
       const copies = this.copiesOf(key);
-      const home = copies.homes.get(target.spaceId);
+      const home = copies.homes.get(this.homeKey(target));
       if (!home) return;
       const before = generation < home.generation;
       // Read back while a process of the account before still counts, so its copy is never the one kept.
@@ -289,9 +293,9 @@ export class CredentialBroker {
       }
       // A copy that couldn't be read is left in place rather than lose a refresh; the next start reads it again. One
       // the person signed out of (nothing written any more) goes.
-      if (!home.written || readable.has(target.spaceId)) {
+      if (!home.written || readable.has(this.homeKey(target))) {
         await home.launcher.removeFile?.({ user: home.user, path: home.path }).catch(() => {});
-        copies.homes.delete(target.spaceId);
+        copies.homes.delete(this.homeKey(target));
       }
       if ([...copies.homes.values()].every((h) => h.live === 0)) this.stopSyncing(copies);
     });
@@ -315,7 +319,7 @@ export class CredentialBroker {
 
   /**
    * Reads back every home the broker wrote a copy into and that is still in use, keeps the newest copy, and writes it
-   * into the homes that hold another. Call holding the person's lock. Returns the spaces whose copy could be read
+   * into the homes that hold another. Call holding the person's lock. Returns the homes whose copy could be read
    * (or was missing).
    */
   private async sync(target: { personId: string; entry: HarnessCatalogueEntry }, copies: PersonCopies) {
@@ -323,8 +327,8 @@ export class CredentialBroker {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const kept = this.deps.accounts.credential(target.personId, target.entry.id);
       if (!kept) return readable;
-      const changed: { spaceId: string; bytes: Uint8Array }[] = [];
-      for (const [spaceId, home] of copies.homes) {
+      const changed: Uint8Array[] = [];
+      for (const [homeKey, home] of copies.homes) {
         if (!home.written || home.detached > 0) continue;
         let bytes: Uint8Array | undefined;
         try {
@@ -335,19 +339,18 @@ export class CredentialBroker {
           this.deps.onError?.(`Couldn't read back ${target.entry.label}'s sign-in`, err);
           continue;
         }
-        readable.add(spaceId);
-        if (bytes && bytes.length > 0 && hashOf(bytes) !== home.written.hash)
-          changed.push({ spaceId, bytes });
+        readable.add(homeKey);
+        if (bytes && bytes.length > 0 && hashOf(bytes) !== home.written.hash) changed.push(bytes);
       }
       // The newest copy wins: the harness's own refresh time where it records one; a copy the harness changed counts
       // as newer than the kept one when it doesn't.
       let winner: Uint8Array = kept.bytes;
       let winnerAt = refreshedAt(kept.bytes) ?? Number.NEGATIVE_INFINITY;
       let fromHome = false;
-      for (const c of changed) {
-        const at = refreshedAt(c.bytes) ?? Number.POSITIVE_INFINITY;
+      for (const bytes of changed) {
+        const at = refreshedAt(bytes) ?? Number.POSITIVE_INFINITY;
         if (!fromHome ? at >= winnerAt : at > winnerAt) {
-          winner = c.bytes;
+          winner = bytes;
           winnerAt = at;
           fromHome = true;
         }
@@ -509,14 +512,14 @@ export class CredentialBroker {
     await this.locked(key, async () => {
       const copies = this.people.get(key);
       if (!copies) return;
-      for (const [spaceId, home] of copies.homes) {
+      for (const [homeKey, home] of copies.homes) {
         // A running process keeps its copy until it ends; nothing is written back over the sign-out.
         if (home.live > 0) {
           home.written = undefined;
           continue;
         }
         await home.launcher.removeFile?.({ user: home.user, path: home.path }).catch(() => {});
-        copies.homes.delete(spaceId);
+        copies.homes.delete(homeKey);
       }
     });
   }

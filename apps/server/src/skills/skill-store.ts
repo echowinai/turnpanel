@@ -310,7 +310,11 @@ export class SkillStore {
   }
 
   revisions(
-    filter: { skill?: string | undefined; status?: RevisionRow["status"] | undefined } = {},
+    filter: {
+      skill?: string | undefined;
+      status?: RevisionRow["status"] | undefined;
+      preview?: boolean;
+    } = {},
   ): RevisionSummary[] {
     const rows = this.deps.db.all<RevisionRow & { skill_name: string }>(
       `select r.*, s.name as skill_name from skill_revisions r join skills s on s.id = r.skill_id
@@ -318,7 +322,7 @@ export class SkillStore {
        order by r.created_at, r.revision`,
       [filter.skill ?? null, filter.skill ?? null, filter.status ?? null, filter.status ?? null],
     );
-    return rows.map((r) => this.summary(r, r.skill_name));
+    return rows.map((r) => this.summary(r, r.skill_name, filter.preview));
   }
 
   /** The text of a skill's files as of an applied revision, for comparing or rolling back. */
@@ -333,7 +337,11 @@ export class SkillStore {
    * One call is one revision, all or nothing. `direct` is a person acting in the UI, whose changes
    * always apply; everyone else follows the skill's review policy.
    */
-  edit(input: SkillEditInput, author: RevisionAuthor, opts: { direct?: boolean } = {}): RevisionSummary {
+  edit(
+    input: SkillEditInput,
+    author: RevisionAuthor,
+    opts: { direct?: boolean; propose?: boolean } = {},
+  ): RevisionSummary {
     const name = skillName.parse(input.skill);
     const rel = this.relPath(input.path);
     this.refuseBuiltin(name);
@@ -376,8 +384,15 @@ export class SkillStore {
     if (before === after) throw new ApiError("invalid_input", "That edit changes nothing.");
 
     const row = this.ensureRow(name);
-    const policy = opts.direct ? "apply" : (row.review_policy ?? this.policy());
+    const policy = opts.propose ? "propose" : opts.direct ? "apply" : (row.review_policy ?? this.policy());
     const changes: FileChange[] = [{ path: rel, before, after }];
+    if (opts.propose) {
+      const prior = this.deps.db.get<RevisionRow>(
+        "select * from skill_revisions where skill_id = ? and status = 'proposed' and patch = ? limit 1",
+        [row.id, JSON.stringify({ format: "files-v1", files: changes })],
+      );
+      if (prior) return this.summary(prior, name);
+    }
     return this.record(row, changes, author, policy === "apply" ? "applied" : "proposed");
   }
 
@@ -1028,7 +1043,9 @@ export class SkillStore {
     }
   }
 
-  private summary(r: RevisionRow, skill: string): RevisionSummary {
+  private summary(r: RevisionRow, skill: string, includePreview = false): RevisionSummary {
+    const files = (JSON.parse(r.patch) as RevisionPatch).files;
+    const preview = includePreview ? files.find((file) => file.path === "SKILL.md") : undefined;
     return {
       id: r.id,
       skill,
@@ -1036,7 +1053,8 @@ export class SkillStore {
       status: r.status,
       author: r.author,
       createdAt: r.created_at,
-      files: (JSON.parse(r.patch) as RevisionPatch).files.map((f) => f.path),
+      files: files.map((f) => f.path),
+      ...(preview ? { preview: { before: preview.before, after: preview.after } } : {}),
     };
   }
 }

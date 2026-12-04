@@ -175,11 +175,14 @@ export class MemoryStore {
     pinned?: boolean | undefined;
     body?: string | undefined;
     edit?: TextEdit | undefined;
+    expectedContent?: string | null;
     /** Where a memory brought in from a harness came from (memory-and-skills.md section 10). */
     source?: string | undefined;
   }): Promise<{ memory: MemorySummary; created: boolean }> {
     const file = join(this.dir, `${input.name}.md`);
     const existing = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+    if (input.expectedContent !== undefined && (existing ?? null) !== input.expectedContent)
+      throw new ApiError("conflict", "The memory changed during review.");
     let text: string;
     if (input.body !== undefined) {
       const was = existing ? parseFrontmatter(existing).data : {};
@@ -237,7 +240,33 @@ export class MemoryStore {
       throw new ApiError("not_found", `There is no memory called ${name}. Use memory.list to see them.`);
     }
     unlinkSync(join(dir, `${name}.md`));
+    this.deps.db.transaction(() => {
+      this.deps.db.run("delete from memory_revisions where name = ?", [name]);
+      this.deps.db.run(
+        "insert into memory_forgotten (name, forgotten_at) values (?, ?) on conflict(name) do update set forgotten_at = excluded.forgotten_at",
+        [name, Date.now()],
+      );
+    });
     await this.sync({ silent: true });
+  }
+
+  revisions(name: string, limit: number): { savedAt: string; content: string }[] {
+    const secrets = this.deps.secrets?.() ?? [];
+    return this.deps.db
+      .all<{ savedAt: string; content: string }>(
+        "select saved_at as savedAt, content from memory_revisions where name = ? order by id desc limit ?",
+        [name, limit],
+      )
+      .filter((revision) => !findSecret(revision.content, secrets));
+  }
+
+  /** A curator must preserve archived and explicitly forgotten names. */
+  blocksAutomaticSave(name: string): boolean {
+    return (
+      existsSync(join(this.archiveDir, `${name}.md`)) ||
+      (!existsSync(join(this.dir, `${name}.md`)) &&
+        Boolean(this.deps.db.get("select 1 from memory_forgotten where name = ?", [name])))
+    );
   }
 
   /** The memories with their text: the live ones (pinned first), or the archive (by name). */
@@ -349,6 +378,7 @@ export class MemoryStore {
         `The embedder ${embedder.id} produces ${embedder.dimension} dimensions but memory_vectors holds ${EMBEDDING_DIMENSION}. Add a migration that recreates the table first.`,
       );
     }
+    const secrets = this.deps.secrets?.() ?? [];
     const report: SyncReport = { changed: [], removed: [], quarantined: [] };
     const stored = db.get<{ value: string }>("select value from space_settings where key = ?", [
       EMBEDDER_SETTING,
@@ -371,7 +401,7 @@ export class MemoryStore {
       const source = parseFrontmatter(text).data.source;
       if (typeof source === "string" && source) this.sources.set(path, source);
       else this.sources.delete(path);
-      const secret = findSecret(text, this.deps.secrets?.() ?? []);
+      const secret = findSecret(text, secrets);
       if (secret) {
         quarantineFile(this.deps.folder, file, `memory-${entry}`);
         this.dropRow(path);
@@ -381,7 +411,12 @@ export class MemoryStore {
         continue;
       }
       seen.add(path);
-      if (row?.content_hash === hash && haveVector.has(path) && !reembed) continue;
+      const revision = db.get<{ content_hash: string }>(
+        "select content_hash from memory_revisions where name = ? order by id desc limit 1",
+        [entry.slice(0, -3)],
+      );
+      if (row?.content_hash === hash && haveVector.has(path) && !reembed && revision?.content_hash === hash)
+        continue;
 
       const name = entry.slice(0, -3);
       const parsed = parseFrontmatter(text);
@@ -393,7 +428,15 @@ export class MemoryStore {
         // Leave the vector out; the next sync retries because the vector is missing.
       }
       const contentChanged = row?.content_hash !== hash;
+      if (!existsSync(file) || readFileSync(file, "utf8") !== text) continue;
       db.transaction(() => {
+        if (revision?.content_hash !== hash)
+          db.run("insert into memory_revisions (name, content_hash, saved_at, content) values (?, ?, ?, ?)", [
+            name,
+            hash,
+            new Date().toISOString(),
+            text,
+          ]);
         db.run(
           `insert into memory_index (path, name, description, kind, pinned, updated_at, content_hash)
            values (?, ?, ?, ?, ?, ?, ?)

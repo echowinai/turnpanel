@@ -97,6 +97,29 @@ export function registerMemoryTools(registry: ToolRegistry, deps: MemoryToolsDep
     return result;
   });
 
+  registry.implement(memoryTools.memoryHistory, (input, ctx) => ({
+    items: deps.memory(ctx.spaceId as string).revisions(input.name, input.limit),
+  }));
+
+  registry.implement(memoryTools.memoryMaintenanceHistory, (input, ctx) => {
+    const rows = deps.db(ctx.spaceId as string).all<{
+      jobId: string | null;
+      seq: number;
+      createdAt: number;
+      status: "pending" | "done" | "failed";
+      attempts: number;
+      prompt: string | null;
+      reply: string | null;
+    }>(
+      `select job_id as jobId, seq, created_at as createdAt, status, attempts,
+         case when created_at >= ? then prompt end as prompt,
+         case when created_at >= ? then reply end as reply
+       from memory_maintenance order by created_at desc, job_id, seq desc limit ? offset ?`,
+      [Date.now() - 30 * 24 * 60 * 60_000, Date.now() - 30 * 24 * 60 * 60_000, input.limit, input.offset],
+    );
+    return { items: rows };
+  });
+
   registry.implement(memoryTools.memorySettingsGet, (_input, ctx) =>
     readMemorySettings(deps.db(ctx.spaceId as string)),
   );

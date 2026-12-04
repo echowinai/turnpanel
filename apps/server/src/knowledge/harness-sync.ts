@@ -199,6 +199,14 @@ interface Fact {
   document?: string;
 }
 
+interface SyncOptions {
+  trigger: SyncReport["trigger"];
+  actor: AuditRecordInput["actor"];
+  exportTo?: SyncHarness;
+  exportQuery?: string;
+  onExport?: (memories: ReturnType<HarnessSync["exportMemory"]>) => void;
+}
+
 export interface HarnessSyncDeps {
   db(spaceId: string): Database;
   memory(spaceId: string): MemoryStore;
@@ -407,21 +415,27 @@ export class HarnessSync {
   }
 
   /** Shared memory delivered as starting instructions, never written over a harness's private files. */
-  exportMemory(spaceId: string): { path: string; text: string; name: string }[] {
+  exportMemory(spaceId: string, names?: readonly string[]): { path: string; text: string; name: string }[] {
     if (!this.settings(spaceId).memory || !readMemorySettings(this.deps.db(spaceId)).inject) return [];
-    return this.deps
-      .memory(spaceId)
-      .entries(false)
-      .filter((m) => !findSecret(`${m.description}\n${m.body}`, this.deps.secrets(spaceId)()))
-      .map((m) => ({ path: `/space/memory/${m.name}.md`, name: m.name, text: m.body }));
+    const memory = this.deps.memory(spaceId);
+    const entries = names
+      ? names.flatMap((name) => {
+          try {
+            return [memory.read(name)];
+          } catch (error) {
+            if (error instanceof ApiError && error.code === "not_found") return [];
+            throw error;
+          }
+        })
+      : memory.entries(false);
+    const secrets = this.deps.secrets(spaceId)();
+    return entries
+      .filter((m) => !findSecret(`${m.description}\n${m.body}`, secrets))
+      .map((m) => ({ path: `/space/memory/${m.name}.md`, name: m.name, text: m.body.trim() }));
   }
 
   /** One sync of one person's folders. Runs in a space never overlap. */
-  run(
-    spaceId: string,
-    target: SyncTarget,
-    opts: { trigger: SyncReport["trigger"]; actor: AuditRecordInput["actor"]; exportTo?: SyncHarness },
-  ): Promise<SyncReport> {
+  run(spaceId: string, target: SyncTarget, opts: SyncOptions): Promise<SyncReport> {
     const prev = this.queues.get(spaceId) ?? Promise.resolve();
     const next = prev.then(() => this.runNow(spaceId, target, opts));
     this.queues.set(
@@ -431,11 +445,7 @@ export class HarnessSync {
     return next;
   }
 
-  private async runNow(
-    spaceId: string,
-    target: SyncTarget,
-    opts: { trigger: SyncReport["trigger"]; actor: AuditRecordInput["actor"]; exportTo?: SyncHarness },
-  ): Promise<SyncReport> {
+  private async runNow(spaceId: string, target: SyncTarget, opts: SyncOptions): Promise<SyncReport> {
     const settings = this.settings(spaceId);
     const items: SyncItem[] = [];
     if (settings.skills || settings.memory) {
@@ -452,16 +462,32 @@ export class HarnessSync {
       }
       this.write(spaceId, HARNESS_SYNC_KEYS.state, state);
     }
-    if (opts.exportTo) {
-      for (const m of this.exportMemory(spaceId))
-        items.push({
-          kind: "memory",
-          harness: opts.exportTo,
-          source: m.path,
-          name: m.name,
-          outcome: "exported",
-          reason: "Delivered as shared starting instructions; private harness files are unchanged.",
-        });
+    if (opts.exportTo || opts.onExport) {
+      const memory = this.deps.memory(spaceId);
+      const names =
+        settings.memory && readMemorySettings(this.deps.db(spaceId)).inject
+          ? [
+              ...new Set([
+                ...memory
+                  .list()
+                  .filter((m) => m.pinned)
+                  .map((m) => m.name),
+                ...(await memory.search(opts.exportQuery ?? "", 8)).map((m) => m.name),
+              ]),
+            ]
+          : [];
+      const exported = this.exportMemory(spaceId, names);
+      opts.onExport?.(exported);
+      if (opts.exportTo)
+        for (const m of exported)
+          items.push({
+            kind: "memory",
+            harness: opts.exportTo,
+            source: m.path,
+            name: m.name,
+            outcome: "exported",
+            reason: "Delivered as shared starting instructions; private harness files are unchanged.",
+          });
     }
     const report = summarise(items, opts.trigger);
     this.write(spaceId, HARNESS_SYNC_KEYS.report, report);

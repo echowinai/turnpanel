@@ -219,7 +219,7 @@ export class AcpAdapter implements HarnessAdapter {
     for (const [k, v] of Object.entries(this.profile.isolation ?? {})) env[k] = fill(v);
     for (const [k, v] of Object.entries(mode.env ?? {})) env[k] = fill(v);
     // TurnPanel's MCP server named in the launch config, with its token only in the environment.
-    if (this.profile.mcpTokenEnv) env[this.profile.mcpTokenEnv] = job.mcp.token;
+    if (this.profile.mcpTokenEnv && !job.backgroundCompletion) env[this.profile.mcpTokenEnv] = job.mcp.token;
     // The job's model as launch config, where the harness takes one (`acp.modelEnv`): a session starts or resumes on
     // it even when the harness's own list leaves it out. Its default model needs none.
     const model = job.model && job.model !== HARNESS_DEFAULT_MODEL ? job.model : undefined;
@@ -235,6 +235,14 @@ export class AcpAdapter implements HarnessAdapter {
       const config = JSON.parse(env.CODEX_CONFIG ?? "{}") as Json;
       env.CODEX_CONFIG = JSON.stringify({
         ...config,
+        ...(job.backgroundCompletion
+          ? {
+              mcp_servers: {},
+              web_search: "disabled",
+              approval_policy: "never",
+              sandbox_mode: "read-only",
+            }
+          : {}),
         ...(chosen ? { model: chosen } : {}),
         ...(recorded?.effort ? { model_reasoning_effort: recorded.effort } : {}),
       });
@@ -756,7 +764,7 @@ class AcpSession implements HarnessSession {
 
   private mcpServers(): unknown[] {
     // The launch config names it (`acp.mcpTokenEnv`), so its token stays out of every request and file.
-    if (this.profile.mcpTokenEnv) return [];
+    if (this.profile.mcpTokenEnv || this.job.backgroundCompletion) return [];
     return [
       {
         type: "http",
@@ -794,7 +802,7 @@ class AcpSession implements HarnessSession {
     // TurnPanel's instructions for the job (the project's instruction files, its rules): appended to the harness's own
     // system prompt where it takes one (ACP's `systemPrompt`), for every session it opens or resumes, so they last
     // through compaction; else ahead of the first message of a new session.
-    const project = await this.projectInstructions();
+    const project = this.job.backgroundCompletion ? "" : await this.projectInstructions();
     const guidance = [...(project ? [project] : []), ...(this.job.guidance ?? [])].filter((g) => g.trim());
     const asSystem = sessionCaps?.systemPrompt !== undefined && guidance.length > 0;
     const extra: Json = {
@@ -966,6 +974,14 @@ class AcpSession implements HarnessSession {
     if (!this.profile.claudeSdkMessages) return this.sessionMeta ? { _meta: this.sessionMeta } : {};
     // Claude Code's own messages for what claude-agent-acp keeps for JetBrains' client (claude-sdk.ts).
     const claudeCode = obj(this.sessionMeta, "claudeCode") ?? {};
+    if (this.job.backgroundCompletion)
+      return {
+        _meta: {
+          claudeCode: {
+            options: { settingSources: [], strictMcpConfig: true, tools: [], disallowedTools: ["*"] },
+          },
+        },
+      };
     return {
       _meta: { ...this.sessionMeta, claudeCode: { ...claudeCode, emitRawSDKMessages: CLAUDE_SDK_MESSAGES } },
     };
@@ -1614,6 +1630,7 @@ class AcpSession implements HarnessSession {
       unknown
     >
   > {
+    if (this.job.backgroundCompletion) return Promise.resolve({ outcome: { outcome: "cancelled" } });
     const toolCall = obj(params, "toolCall");
     const callId = str(toolCall, "toolCallId") ?? "";
     const approvalId = newId("request");

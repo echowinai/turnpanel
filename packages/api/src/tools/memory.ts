@@ -155,3 +155,38 @@ export const memorySettingsSet = defineTool({
   scope: "space",
   auditInput: ["inject", "pastJobSearch", "curator"],
 });
+
+export const memoryHistory = defineTool({
+  name: "memory.history",
+  description: "Read previously saved versions of a shared memory.",
+  input: z.object({ name: memoryName, limit: z.number().int().min(1).max(20).default(10) }),
+  output: z.object({ items: z.array(z.object({ savedAt: z.string(), content: z.string() })) }),
+  access: "manage",
+  exposure: exposedTo("session"),
+  scope: "space",
+});
+
+export const memoryMaintenanceHistory = defineTool({
+  name: "memory.maintenance.history",
+  description: "Browse background memory and skill maintenance runs and their recent chat logs.",
+  input: z.object({
+    limit: z.number().int().min(1).max(20).default(10),
+    offset: z.number().int().min(0).default(0),
+  }),
+  output: z.object({
+    items: z.array(
+      z.object({
+        jobId: z.string().nullable(),
+        seq: z.number().int(),
+        createdAt: z.number().int(),
+        status: z.enum(["pending", "done", "failed"]),
+        attempts: z.number().int(),
+        prompt: z.string().nullable(),
+        reply: z.string().nullable(),
+      }),
+    ),
+  }),
+  access: "space_admin",
+  exposure: exposedTo("session"),
+  scope: "space",
+});
