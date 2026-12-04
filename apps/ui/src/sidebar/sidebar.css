@@ -109,6 +109,9 @@
 .rail-space-icon {
   transition: filter 140ms ease;
 }
+.sidebar-nav-rail.rail-space[data-rail-selected] .rail-space-icon {
+  border-color: transparent;
+}
 .sidebar-nav-rail.rail-space:hover .rail-space-icon {
   filter: brightness(0.96) saturate(1.1);
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-rail-selected) 35%, transparent);
