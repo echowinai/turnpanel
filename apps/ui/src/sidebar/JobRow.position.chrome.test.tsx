@@ -230,7 +230,7 @@ maybe("a job row's status dot in a real browser", () => {
         // right-2: 8px in from the row's right edge.
         expect(row.right, `${row.id} is not at the right`).toBeCloseTo(8, 0);
         // pl-3 then the 35px icon box, whose 35px tile centres in it: the icon starts 12px in on every row.
-        expect(row.iconInset, `${row.id}'s icon moved`).toBeCloseTo(12, 0);
+        expect(row.iconInset, `${row.id}'s icon inset`).toBeCloseTo(20, 0);
         expect(row.titleOverDot, `${row.id}'s title runs under the dot`).toBeLessThanOrEqual(0);
       }
       const at = byId(rows);

@@ -1,10 +1,10 @@
-/** The 12px inset every row shares (pl-3): a row's caret lives there, and tree lines drop from its centre. */
-const CARET_GUTTER_PX = 12;
+/** The 20px inset on job rows (pl-5): tree lines drop from the caret's centre. */
+const CARET_GUTTER_PX = 20;
 const GUIDE_X_PX = CARET_GUTTER_PX / 2;
 /** One nesting step (pl-5). */
 const INDENT_PX = 20;
-/** How far a childless row's elbow reaches: through its empty caret gutter to just before its icon. */
-const ELBOW_REACH_PX = INDENT_PX + CARET_GUTTER_PX + 4 - GUIDE_X_PX;
+/** Extend into the nested row's leading space, clear of its icon. */
+const ELBOW_REACH_PX = INDENT_PX + 16 - GUIDE_X_PX;
 
 /**
  * The elbow in front of a nested job (v1's ChildElbow). It drops from the centre of the parent's caret and turns
