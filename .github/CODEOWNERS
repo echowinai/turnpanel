@@ -1,0 +1,16 @@
+# CI, review ownership, and release artifacts
+/.github/workflows/ @KSubedi @ashG1 @samD54321
+/.github/actions/ @KSubedi @ashG1 @samD54321
+/.github/CODEOWNERS @KSubedi @ashG1 @samD54321
+/config/base-image.json @KSubedi @ashG1 @samD54321
+/packaging/ @KSubedi @ashG1 @samD54321
+/scripts/*release* @KSubedi @ashG1 @samD54321
+/apps/desktop/scripts/prepare-release-config.mjs @KSubedi @ashG1 @samD54321
+/apps/vmm/entitlements.plist @KSubedi @ashG1 @samD54321
+
+# Authentication and permissions
+/apps/server/src/identity/ @KSubedi @ashG1 @samD54321
+/apps/server/src/broker/ @KSubedi @ashG1 @samD54321
+/apps/ui/src/auth/ @KSubedi @ashG1 @samD54321
+/apps/desktop/src-tauri/capabilities/ @KSubedi @ashG1 @samD54321
+/apps/desktop/src-tauri/permissions/ @KSubedi @ashG1 @samD54321
