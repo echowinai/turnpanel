@@ -889,7 +889,22 @@ fn forward_links(app: &AppHandle, urls: Vec<String>) {
 }
 
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "linux")]
+    let builder = if std::env::var_os("TURNPANEL_APPIMAGE_SMOKE").is_some() {
+        builder.on_page_load(|webview, page| {
+            if webview.label() == "main"
+                && matches!(page.event(), tauri::webview::PageLoadEvent::Finished)
+                && page.url().origin().ascii_serialization() == settings::LOCAL_URL
+            {
+                eprintln!("TurnPanel AppImage workspace loaded");
+            }
+        })
+    } else {
+        builder
+    };
+
+    let app = builder
         // First: a second launch (or a turnpanel:// link on Windows and Linux) lands here, not in a new process.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             forward_links(app, argv);
