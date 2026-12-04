@@ -1,0 +1,11 @@
+{
+  "id": "email-templates",
+  "name": "Email templates",
+  "version": "1.0.0",
+  "description": "Previews every transactional email TurnPanel sends, with fictional sample data.",
+  "runtime": "web",
+  "entry": "main.jsx",
+  "icon": "icon.svg",
+  "sdk": "^1.0.0",
+  "capabilities": []
+}
