@@ -166,6 +166,20 @@ export function SetupLayout() {
     [navigate, firstSpace],
   );
 
+  const record = useCallback(
+    (id: StepId, result: "done" | "skipped") => {
+      if (replay) {
+        const next = { ...(replayMarks ?? {}), [id]: result };
+        writeReplay(next);
+        setReplayMarks(next);
+      } else {
+        setMarks(writeMark(id, result));
+        if (admin) markStep({ step: id, status: result });
+      }
+    },
+    [replay, replayMarks, admin, markStep],
+  );
+
   const state: SetupState = useMemo(
     () => ({
       variant,
@@ -180,14 +194,7 @@ export function SetupLayout() {
       },
       skipCost: (id) => wordsOf(id, variant).skipCost,
       advance: (from, result, then) => {
-        if (replay) {
-          const next = { ...(replayMarks ?? {}), [from]: result };
-          writeReplay(next);
-          setReplayMarks(next);
-        } else {
-          setMarks(writeMark(from, result));
-          if (admin) markStep({ step: from, status: result });
-        }
+        record(from, result);
         void client.invalidateQueries({ queryKey: ["tool"] });
         const at = steps.findIndex((s) => s.id === from);
         open(steps[at + 1]?.id ?? null, then);
@@ -196,10 +203,11 @@ export function SetupLayout() {
         const at = steps.findIndex((s) => s.id === from);
         open(steps[Math.max(0, at - 1)]?.id ?? "welcome");
       },
+      mark: record,
       isLast: (id) => steps[steps.length - 1]?.id === id,
       replay,
     }),
-    [variant, steps, me, ownerExists, firstSpace, picked, client, open, replay, replayMarks, admin, markStep],
+    [variant, steps, me, ownerExists, firstSpace, picked, client, open, replay, record],
   );
 
   if (
