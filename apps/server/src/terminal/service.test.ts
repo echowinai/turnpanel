@@ -624,14 +624,20 @@ describe("stopping and ending job terminals (ticket #204)", () => {
   it("escalates to SIGKILL for a process that ignores the hangup, and still answers once it ended", async () => {
     const sent: string[] = [];
     const { service, procs } = jobSetup();
+    const deps = (service as unknown as { d: TerminalDeps }).d;
     const ignoring = {
-      ...((service as unknown as { d: TerminalDeps }).d.agent("spc_vm") as GuestAgentClient),
+      ...(deps.agent("spc_vm") as GuestAgentClient),
       signal: async (procId: string, signal: string) => {
         sent.push(signal);
+        if (signal === "SIGHUP") {
+          deps.agent = () => {
+            throw new Error("The space lookup has shut down");
+          };
+        }
         if (signal === "SIGKILL") procs.find((p) => p.proc.procId === procId)?.end(137);
       },
     } as GuestAgentClient;
-    (service as unknown as { d: TerminalDeps }).d.agent = () => ignoring;
+    deps.agent = () => ignoring;
     const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24, command: "sleep 600" });
     await service.close(agentSam, "spc_vm", t.terminalId);
     expect(sent).toEqual(["SIGHUP", "SIGKILL"]);
