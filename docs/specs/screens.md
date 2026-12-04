@@ -1,6 +1,6 @@
 # Screens
 
-The new and changed screens of v2. Visual rules come from TurnPanel's `design.md` (Daylight: tone not lines, no shadows, the space's own splash colour, the motion kit, the UX psychology review gate); this spec says what each screen contains and how it behaves. Every screen works at phone width, and every new page or dialog is registered as an action (actions.md), which puts it in the command palette and lets agents link to it.
+The new and changed screens of v2. Visual rules come from TurnPanel's `design.md` (Prism Substrate: Obsidian dark by default with Luminous Pearl in light, tone-separated surfaces with hairlines and a 1px specular prism edge, one prismatic primary action, the space's own splash colour, the motion kit, the UX psychology review gate); this spec says what each screen contains and how it behaves. Every screen works at phone width, and every new page or dialog is registered as an action (actions.md), which puts it in the command palette and lets agents link to it.
 
 ## 1. The rail of spaces
 
