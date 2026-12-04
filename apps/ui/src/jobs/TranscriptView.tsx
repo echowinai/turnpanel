@@ -193,9 +193,9 @@ function SandboxRecovery({ recover }: { recover: () => Promise<void> }) {
   );
 }
 
-/** The person's bubble: splash-tinted, 20/20/6/20 corners, right-aligned, 75% wide (90% on phones). */
+/** The person's bubble: refractive sky-indigo wash, 18/18/6/18 corners, right-aligned, 75% wide (90% on phones). */
 const BUBBLE =
-  "max-w-[75%] break-words rounded-[20px_20px_6px_20px] bg-splash/10 px-4 py-3 text-ink [overflow-wrap:anywhere] max-sm:max-w-[90%]";
+  "max-w-[75%] break-words rounded-[18px_18px_6px_18px] border border-[color-mix(in_oklab,var(--color-sky)_22%,var(--color-line))] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-sky)_13%,var(--color-sheet)),color-mix(in_oklab,var(--color-indigo)_8%,var(--color-sheet)))] px-4 py-3 text-ink [overflow-wrap:anywhere] max-sm:max-w-[90%]";
 
 /**
  * A message on its way: the person's bubble, faded, with what it is waiting for under it. The transcript draws the
@@ -1083,7 +1083,7 @@ function AgentRun({
       <div className="flex h-6 w-full min-w-0 items-center gap-2">
         <span
           aria-hidden="true"
-          className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-sm bg-accent/20 text-micro leading-none text-accent-deep"
+          className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-sm border border-[color-mix(in_oklab,var(--color-accent)_32%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_14%,var(--color-sheet))] text-micro leading-none text-accent-deep"
         >
           {"✦"}
         </span>

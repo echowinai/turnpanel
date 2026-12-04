@@ -53,12 +53,14 @@ export { workdirFor };
 
 /** One row, one height, whatever state a harness is in: the sign-in need is words under the name. */
 const tileFace = (on: boolean, dim: boolean): string =>
-  `flex h-full min-w-0 items-center gap-2 rounded-md p-3 transition-colors duration-[140ms] ${
-    on ? "bg-splash/8" : "bg-well hover:bg-wash"
+  `flex h-full min-w-0 items-center gap-2 rounded-md border p-3 transition-[background-color,border-color,box-shadow] duration-[140ms] ${
+    on
+      ? "border-[color-mix(in_oklab,var(--color-accent)_48%,transparent)] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-accent)_12%,var(--color-sheet)),color-mix(in_oklab,var(--color-sky)_7%,var(--color-sheet)))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_10%,transparent)]"
+      : "border-line bg-well/80 hover:bg-wash"
   } ${dim ? "text-ink-subtle" : "text-ink"}`;
 
 const TILE_BUTTON =
-  "flex min-w-0 flex-1 items-center gap-3 rounded-sm text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-splash/40 disabled:cursor-default pointer-coarse:min-h-11";
+  "flex min-w-0 flex-1 items-center gap-3 rounded-sm text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 disabled:cursor-default pointer-coarse:min-h-11";
 
 function HarnessTile({
   harness,
@@ -83,8 +85,10 @@ function HarnessTile({
       {/* biome-ignore lint/a11y/useSemanticElements: a tile that holds a mark and two lines of text is a radio drawn as a button */}
       <button type="button" role="radio" aria-checked={on} className={TILE_BUTTON} onClick={onPick}>
         <span
-          className={`flex size-9 shrink-0 items-center justify-center rounded-sm font-display text-h3 font-semibold ${
-            on ? "bg-splash/12 text-splash-ink" : "bg-sheet text-ink-muted"
+          className={`flex size-9 shrink-0 items-center justify-center rounded-sm border font-display text-h3 font-semibold ${
+            on
+              ? "border-[color-mix(in_oklab,var(--color-accent)_34%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_14%,var(--color-sheet))] text-accent-deep"
+              : "border-line bg-sheet text-ink-muted"
           }`}
           aria-hidden="true"
         >
@@ -93,7 +97,7 @@ function HarnessTile({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2 text-ui font-semibold">
             <span className="truncate">{harness.label}</span>
-            {on ? <CheckIcon className="size-4 shrink-0 text-splash-ink" aria-hidden="true" /> : null}
+            {on ? <CheckIcon className="size-4 shrink-0 text-accent-deep" aria-hidden="true" /> : null}
           </span>
           <span className="block truncate text-micro text-ink-subtle">{subtitle}</span>
         </span>
@@ -287,7 +291,7 @@ export function NewJob() {
                 <>
                   {" "}
                   <Link
-                    className="font-medium text-splash-ink underline"
+                    className="font-medium text-sky underline underline-offset-2 hover:text-accent-deep"
                     to={`/spaces/${space.id}/settings/tools`}
                   >
                     Install more

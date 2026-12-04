@@ -1244,7 +1244,7 @@ export function JobView({
   return (
     <div data-job-page className="flex min-h-full flex-col">
       {onHost(space) ? <HostBanner space={space} /> : null}
-      <header ref={pageTop} className="sticky top-0 z-10 bg-sheet">
+      <header ref={pageTop} className="sticky top-0 z-10 border-b border-line bg-sheet/95 backdrop-blur-md">
         <FindBar
           contentRef={content}
           scrollRef={scroller}

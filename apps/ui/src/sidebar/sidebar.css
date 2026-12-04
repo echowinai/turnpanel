@@ -92,10 +92,11 @@
   width: 52px;
   height: 52px;
   border-radius: 9999px;
-  background: color-mix(in oklab, var(--color-rail-selected) 15%, transparent);
+  background: color-mix(in oklab, var(--color-rail-selected) 16%, transparent);
   box-shadow:
     0 0 0 2px var(--color-rail-selected),
-    0 0 18px color-mix(in oklab, var(--color-rail-selected) 34%, transparent);
+    0 0 0 5px color-mix(in oklab, var(--color-rail-selected) 13%, transparent),
+    0 0 20px color-mix(in oklab, var(--color-rail-selected) 36%, transparent);
 }
 @media (min-width: 640px) {
   :root:root .sidebar-nav-rail.rail-space[data-rail-selected]::before {
@@ -211,9 +212,29 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background-color: var(--panel-pill);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-splash) 26%, var(--color-line));
+  background: var(--panel-pill);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--color-sky) 30%, var(--color-line)),
+    0 4px 12px -6px rgba(20, 34, 80, 0.14);
   pointer-events: none;
+}
+:root[data-theme="dark"] .panel-row-active::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--color-sky) 15%, var(--color-sheet)),
+    color-mix(in oklab, var(--color-indigo) 7%, var(--color-sheet))
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-sky) 36%, var(--color-line));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .panel-row-active::before {
+    background: linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--color-sky) 15%, var(--color-sheet)),
+      color-mix(in oklab, var(--color-indigo) 7%, var(--color-sheet))
+    );
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-sky) 36%, var(--color-line));
+  }
 }
 
 /* A job row's title fades into the hover actions so they never cover text. */

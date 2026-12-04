@@ -90,7 +90,7 @@ export function CommandPalette({
         <Dialog.Overlay className="fade-in fixed inset-0 z-40 bg-scrim" />
         <Dialog.Content
           aria-describedby={undefined}
-          className={`${floatLayer} fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 flex-col rounded-lg p-2 max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:translate-x-0 max-sm:rounded-b-none`}
+          className={`${floatLayer} prism-sheet fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-lg p-2 max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:translate-x-0 max-sm:rounded-b-none`}
         >
           <Dialog.Title className="sr-only">
             {mode === "spaces" ? "Search spaces" : mode === "go" ? "Go to" : "Search"}
@@ -218,8 +218,10 @@ function PaletteBody({
                   const idx = resultIndex.get(item.id);
                   if (idx !== undefined && idx !== current) setActive(item.id);
                 }}
-                className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-3 py-1.5 text-ui coarse:min-h-12 ${
-                  results[current]?.id === item.id ? "bg-wash" : ""
+                className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-sm border px-3 py-1.5 text-ui coarse:min-h-12 ${
+                  results[current]?.id === item.id
+                    ? "border-[color-mix(in_oklab,var(--color-sky)_36%,transparent)] bg-[linear-gradient(90deg,color-mix(in_oklab,var(--color-sky)_14%,transparent),color-mix(in_oklab,var(--color-indigo)_7%,transparent))]"
+                    : "border-transparent"
                 }`}
               >
                 <span

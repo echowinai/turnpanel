@@ -146,9 +146,9 @@
     --prism-line: linear-gradient(
       90deg,
       transparent 0%,
-      rgba(75, 232, 210, 0.48) 28%,
-      rgba(88, 196, 255, 0.52) 55%,
-      rgba(139, 124, 255, 0.36) 80%,
+      rgba(75, 232, 210, 0.58) 26%,
+      rgba(88, 196, 255, 0.66) 54%,
+      rgba(139, 124, 255, 0.44) 80%,
       transparent 100%
     );
     --prism-text: linear-gradient(105deg, #6ff5e0 6%, #66c7ff 44%, #b5a8ff 76%, #ffd2a6 100%);
@@ -212,13 +212,26 @@
 }
 
 @layer components {
-  /* Prism Substrate: signature primary CTA, brand mark glow, specular sheet sheen, and luminous approval card. */
+  /* Prism Substrate: signature primary CTA, warm approval CTA, brand mark glow, specular sheet sheen, and luminous approval card. */
   .prism-btn {
     background-image: var(--prism-btn);
     box-shadow: var(--prism-btn-shadow);
   }
   .prism-btn:hover {
     filter: brightness(1.06);
+  }
+  .prism-btn-warm {
+    background-image: var(--prism-btn-warm);
+    box-shadow: var(--prism-btn-shadow);
+  }
+  .prism-btn-warm:hover {
+    filter: brightness(1.06);
+  }
+  .prism-text {
+    background-image: var(--prism-text);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
   .prism-brand-mark {
     box-shadow: var(--prism-brand-glow);
@@ -242,12 +255,15 @@
   .prism-approval {
     position: relative;
     overflow: hidden;
-    border: 1px solid color-mix(in oklab, var(--color-warning) 34%, var(--color-line));
+    border: 1px solid color-mix(in oklab, var(--color-warning) 36%, var(--color-line));
     background: linear-gradient(
-      135deg,
-      color-mix(in oklab, var(--color-warning) 11%, var(--color-sheet)),
-      var(--color-sheet) 60%
+      180deg,
+      color-mix(in oklab, var(--color-warning) 8.5%, var(--color-sheet)),
+      var(--color-sheet) 54%
     );
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--color-warning) 10%, transparent),
+      0 18px 42px -20px var(--prism-shadow-color);
   }
   .prism-approval::before {
     content: "";
@@ -256,12 +272,13 @@
     left: 0;
     right: 0;
     height: 1px;
+    z-index: 2;
     pointer-events: none;
     background: linear-gradient(
       90deg,
       transparent 0%,
-      color-mix(in oklab, var(--color-warning) 72%, transparent) 45%,
-      color-mix(in oklab, var(--color-indigo) 38%, transparent) 78%,
+      color-mix(in oklab, var(--color-warning) 78%, transparent) 44%,
+      color-mix(in oklab, var(--color-indigo) 42%, transparent) 78%,
       transparent 100%
     );
   }
@@ -273,13 +290,18 @@
     background-color: var(--color-rail);
     background-image:
       radial-gradient(
-        640px 260px at 14% 0%,
-        color-mix(in oklab, var(--color-sky) 12%, transparent),
+        760px 320px at 8% -4%,
+        color-mix(in oklab, var(--color-accent) 15%, transparent),
         transparent 68%
       ),
       radial-gradient(
-        520px 240px at 84% 0%,
-        color-mix(in oklab, var(--color-indigo) 9%, transparent),
+        680px 300px at 42% -6%,
+        color-mix(in oklab, var(--color-sky) 13%, transparent),
+        transparent 68%
+      ),
+      radial-gradient(
+        620px 280px at 88% -4%,
+        color-mix(in oklab, var(--color-indigo) 12%, transparent),
         transparent 68%
       );
   }

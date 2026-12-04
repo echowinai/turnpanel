@@ -210,14 +210,14 @@ export function CodeBlock({
     };
   }, [code, language, streaming, near]);
   return (
-    <div ref={box} className="group/code my-2 overflow-hidden rounded-lg bg-well">
-      <div className="flex min-h-10 items-center justify-between gap-2 pr-2 pl-4 coarse:min-h-14">
+    <div ref={box} className="group/code my-2 overflow-hidden rounded-md border border-line bg-frame/90">
+      <div className="flex min-h-9 items-center justify-between gap-2 border-b border-line pr-2 pl-4 coarse:min-h-14">
         <span className="font-mono text-micro text-ink-subtle">
           {language ? languageLabel(language) : "Code"}
         </span>
         <CopyButton text={code} label="Copy code" />
       </div>
-      <pre className="whitespace-pre-wrap px-4 pt-1 pb-3 font-mono text-ui leading-relaxed [overflow-wrap:anywhere]">
+      <pre className="whitespace-pre-wrap px-4 py-3 font-mono text-ui leading-relaxed [overflow-wrap:anywhere]">
         {html !== null ? (
           <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
         ) : (

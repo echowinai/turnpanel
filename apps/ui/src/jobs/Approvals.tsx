@@ -125,7 +125,7 @@ export function ApprovalCard({ item, responder }: { item: Approval; responder: R
         <span className="min-w-0 [overflow-wrap:anywhere]">{cleanApprovalTitle(item.title)}</span>
       </h4>
       {code ? (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-sheet p-3 font-mono text-ui">
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-line bg-frame p-3 font-mono text-ui">
           {code}
         </pre>
       ) : null}
@@ -150,12 +150,18 @@ export function ApprovalCard({ item, responder }: { item: Approval; responder: R
             </Button>
           ))}
           {once.map((o) => (
-            <Button key={o.id} variant="primary" disabled={pending !== null} onClick={() => void answer(o)}>
+            <Button
+              key={o.id}
+              variant="primary"
+              className="prism-btn-warm"
+              disabled={pending !== null}
+              onClick={() => void answer(o)}
+            >
               {o.label}
             </Button>
           ))}
           {always.map((o) => (
-            <Button key={o.id} variant="tonal" disabled={pending !== null} onClick={() => void answer(o)}>
+            <Button key={o.id} variant="neutral" disabled={pending !== null} onClick={() => void answer(o)}>
               {o.label}
             </Button>
           ))}

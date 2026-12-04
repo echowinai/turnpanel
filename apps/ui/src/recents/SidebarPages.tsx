@@ -125,7 +125,7 @@ export function SidebarPages({
   return (
     <aside
       aria-label="Right sidebar"
-      className={`group/pages relative flex h-full min-h-0 shrink-0 flex-col bg-frame ${fillWidth ? "min-w-0 grow" : width ? "" : "w-full"}`}
+      className={`group/pages relative flex h-full min-h-0 shrink-0 flex-col bg-transparent max-md:bg-frame ${fillWidth ? "min-w-0 grow" : width ? "" : "w-full"}`}
       style={fillWidth || !width ? undefined : { width }}
     >
       <div ref={viewport} className="relative min-h-0 flex-1 overflow-hidden overscroll-x-contain">

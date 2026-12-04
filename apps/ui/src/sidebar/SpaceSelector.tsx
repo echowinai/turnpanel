@@ -90,7 +90,7 @@ function OtherSpaceDots({ needsYou }: { needsYou: boolean }) {
       transition={springs.micro}
       className={`pointer-events-none flex shrink-0 items-center gap-1 ${needsYou ? "ml-2" : ""}`}
     >
-      {needsYou ? <span data-space-alert="needs-you" className="h-2 w-2 rounded-full bg-error" /> : null}
+      {needsYou ? <span data-space-alert="needs-you" className="h-2 w-2 rounded-full bg-warning" /> : null}
     </m.span>
   );
 }
@@ -107,7 +107,7 @@ function SpaceStatusDot({ attention, running }: { attention: number; running: bo
         title={label}
         className={`h-2 w-2 rounded-full ${
           attention > 0
-            ? "bg-error ring-2 ring-error/25"
+            ? "bg-warning ring-2 ring-warning/25"
             : running
               ? "bg-accent sidebar-working-dot"
               : "opacity-0"

@@ -44,8 +44,8 @@ export const composerIconButton = (state: ComposerControlState = "rest"): string
 export const COMPOSER_ICON_BUTTON = composerIconButton("rest");
 export const COMPOSER_ICON_BUTTON_LIVE = composerIconButton("live");
 
-/** The flat primary: Send, and the voice control that takes its slot. */
-export const COMPOSER_SEND_BUTTON = `${CONTROL} ${SQUARE} bg-primary text-primary-content enabled:hover:bg-[color-mix(in_oklab,var(--color-primary)_88%,black)] disabled:bg-well disabled:text-ink-subtle`;
+/** The signature prismatic primary: Send, and the voice control that takes its slot. */
+export const COMPOSER_SEND_BUTTON = `${CONTROL} ${SQUARE} prism-btn bg-primary text-primary-content disabled:bg-well disabled:bg-none disabled:shadow-none disabled:text-ink-subtle`;
 
 /**
  * Add to an icon square whose label appears once the composer is wide

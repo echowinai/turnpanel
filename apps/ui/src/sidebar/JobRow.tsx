@@ -75,8 +75,10 @@ function dotClass(
   // Waiting in the background: a hollow ring with a slow ripple, apart from working (filled, pulsing) and done.
   if (waitingOn && !job.archivedAt) return "background-wait-ring";
   const dot = statusLook(job, waiting).dot;
-  if (dot === "attention") return "bg-error ring-2 ring-error/25";
-  if (dot === "running") return "bg-accent sidebar-working-dot";
+  if (dot === "attention")
+    return "bg-warning ring-2 ring-warning/25 shadow-[0_0_8px_color-mix(in_oklab,var(--color-warning)_65%,transparent)]";
+  if (dot === "running")
+    return "bg-accent sidebar-working-dot shadow-[0_0_8px_color-mix(in_oklab,var(--color-accent)_65%,transparent)]";
   if (dot === "failed") return "bg-error/75";
   if (job.archivedAt) return "bg-ink-muted/20";
   return "bg-ink-muted/40";

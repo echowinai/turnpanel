@@ -179,13 +179,13 @@ export function JobToolbar({
           switchHarness={switchHarness}
           trigger="inline-flex min-w-0 max-w-full rounded-full hover:[&>span]:bg-wash"
         >
-          <Pill title={`${label}${model ? `, ${[model, ...options].join(", ")}` : ""}`}>
-            <HarnessLogo id={harnessId} label={label} className="size-4 text-ink" />
-            <span className="font-medium text-ink">{label}</span>
+          <Pill title={`${label}${model ? `, ${[model, ...options].join(", ")}` : ""}`} tone="accent">
+            <HarnessLogo id={harnessId} label={label} className="size-4 text-accent-deep" />
+            <span className="font-medium text-accent-deep">{label}</span>
             {model ? (
               <>
                 <Dot />
-                <span className="truncate">{model}</span>
+                <span className="truncate text-ink">{model}</span>
               </>
             ) : null}
             {options.length > 0 ? (
@@ -328,16 +328,18 @@ function Pill({
 }: {
   icon?: Icon;
   title: string;
-  tone?: "warning" | undefined;
+  tone?: "warning" | "accent" | undefined;
   children: ReactNode;
 }) {
   return (
     <span
       title={title}
-      className={`inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 sm:h-7 sm:px-2.5 ${
+      className={`inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 sm:h-7 sm:px-3 ${
         tone === "warning"
-          ? "bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-sheet))] text-warning-ink"
-          : "bg-well"
+          ? "border-[color-mix(in_oklab,var(--color-warning)_34%,transparent)] bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-sheet))] text-warning-ink"
+          : tone === "accent"
+            ? "border-[color-mix(in_oklab,var(--color-accent)_32%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_10%,var(--color-sheet))] text-accent-deep"
+            : "border-line bg-well/80"
       }`}
     >
       {I ? <I aria-hidden="true" className="size-4 shrink-0" /> : null}

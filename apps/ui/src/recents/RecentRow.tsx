@@ -30,7 +30,7 @@ const INFO = "text-[light-dark(oklch(56%_0.12_215),oklch(68%_0.1_215))]";
 
 /** The selected row's raised pill: its own `::before`, so it is always exactly the row's box. */
 const PILL =
-  "relative isolate before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:bg-well";
+  "relative isolate before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:bg-[color-mix(in_oklab,var(--color-sky)_13%,var(--color-sheet))] before:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-sky)_34%,var(--color-line))]";
 
 /**
  * A live state as a glyph AND a word, drawn at the head of the row's subline, never in the trailing slot the
@@ -59,7 +59,13 @@ export function StateMark({
   return (
     <span
       data-recent-job-status={state}
-      className={`inline-flex items-center gap-1 align-top ${state === "needs-you" ? "font-semibold text-ink" : "text-ink-muted"}`}
+      className={`inline-flex items-center gap-1 align-top ${
+        state === "needs-you"
+          ? "font-semibold text-warning-ink"
+          : state === "running"
+            ? "font-medium text-accent-deep"
+            : "text-ink-muted"
+      }`}
     >
       <span className="flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
         {glyph}
