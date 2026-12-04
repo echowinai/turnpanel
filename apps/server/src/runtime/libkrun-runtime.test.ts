@@ -55,8 +55,20 @@ const child = spawn(env.FAKE_GUEST, ["-mode", "host"], {
     TP_GUEST_IMAGE_VERSION: cfg.env.TP_GUEST_IMAGE_VERSION,
   },
 });
-child.on("exit", (code) => process.exit(code ?? 1));
-process.on("SIGTERM", () => child.kill("SIGTERM"));
+let agentDropped = false;
+child.on("exit", (code) => {
+  if (!agentDropped) process.exit(code ?? 1);
+});
+process.on("SIGUSR2", () => {
+  // Drop the agent connection while keeping the stand-in VM alive.
+  agentDropped = true;
+  setInterval(() => {}, 1000);
+  child.kill("SIGKILL");
+});
+process.on("SIGTERM", () => {
+  if (agentDropped) process.exit(0);
+  child.kill("SIGTERM");
+});
 `;
 
 // The container helper's stand-in: the same as the VM's, plus the folder operations the runtime asks of it and
@@ -476,29 +488,16 @@ describe.skipIf(!go || process.platform === "win32")("LibkrunRuntime with stand-
     await runtime.ensure(spec(spaceId));
     await runtime.start(spaceId);
     const vmm = runtime.vmmPid(spaceId) as number;
-    // The fake VM's only child is tp-guest. Frozen, it can't redial: a hung VM, as far as the host can tell.
-    const guest = Number(execFileSync("pgrep", ["-P", String(vmm)], { encoding: "utf8" }).trim());
-    process.kill(guest, "SIGSTOP");
-    try {
-      runtime.disconnectAgent(spaceId);
-      // The frozen VM ignores SIGTERM, so it is killed only after the helper's full stop time (HELPER_STOP_MS).
-      await eventually(
-        "the restart",
-        () => runtime.status(spaceId) === "running" && runtime.vmmPid(spaceId) !== vmm,
-        // Allow helper shutdown (15s), guest connection (15s), and runner scheduling.
-        45_000,
-      );
-      expect(events).toMatchObject([
-        { kind: "crash", willRestart: true, detail: expect.stringMatching(/didn't reconnect/) },
-      ]);
-      expect(await runtime.agent(spaceId).hello()).toMatchObject({ protocol: 1 });
-    } finally {
-      try {
-        process.kill(guest, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    }
+    process.kill(vmm, "SIGUSR2");
+    await eventually(
+      "the restart",
+      () => runtime.status(spaceId) === "running" && runtime.vmmPid(spaceId) !== vmm,
+      30_000,
+    );
+    expect(events).toMatchObject([
+      { kind: "crash", willRestart: true, detail: expect.stringMatching(/didn't reconnect/) },
+    ]);
+    expect(await runtime.agent(spaceId).hello()).toMatchObject({ protocol: 1 });
   }, 90_000);
 
   it("leaves a VM alone when its agent redials within the grace period, and never restarts a stopped one", async () => {
