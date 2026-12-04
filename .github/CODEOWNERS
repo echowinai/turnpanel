@@ -1,16 +1,16 @@
 # CI, review ownership, and release artifacts
-/.github/workflows/ @KSubedi @ashG1 @samD54321
-/.github/actions/ @KSubedi @ashG1 @samD54321
-/.github/CODEOWNERS @KSubedi @ashG1 @samD54321
-/config/base-image.json @KSubedi @ashG1 @samD54321
-/packaging/ @KSubedi @ashG1 @samD54321
-/scripts/*release* @KSubedi @ashG1 @samD54321
-/apps/desktop/scripts/prepare-release-config.mjs @KSubedi @ashG1 @samD54321
-/apps/vmm/entitlements.plist @KSubedi @ashG1 @samD54321
+/.github/workflows/ @KSubedi @samD54321 @nikhanal @ashG1
+/.github/actions/ @KSubedi @samD54321 @nikhanal @ashG1
+/.github/CODEOWNERS @KSubedi @samD54321 @nikhanal @ashG1
+/config/base-image.json @KSubedi @samD54321 @nikhanal @ashG1
+/packaging/ @KSubedi @samD54321 @nikhanal @ashG1
+/scripts/*release* @KSubedi @samD54321 @nikhanal @ashG1
+/apps/desktop/scripts/prepare-release-config.mjs @KSubedi @samD54321 @nikhanal @ashG1
+/apps/vmm/entitlements.plist @KSubedi @samD54321 @nikhanal @ashG1
 
 # Authentication and permissions
-/apps/server/src/identity/ @KSubedi @ashG1 @samD54321
-/apps/server/src/broker/ @KSubedi @ashG1 @samD54321
-/apps/ui/src/auth/ @KSubedi @ashG1 @samD54321
-/apps/desktop/src-tauri/capabilities/ @KSubedi @ashG1 @samD54321
-/apps/desktop/src-tauri/permissions/ @KSubedi @ashG1 @samD54321
+/apps/server/src/identity/ @KSubedi @samD54321 @nikhanal @ashG1
+/apps/server/src/broker/ @KSubedi @samD54321 @nikhanal @ashG1
+/apps/ui/src/auth/ @KSubedi @samD54321 @nikhanal @ashG1
+/apps/desktop/src-tauri/capabilities/ @KSubedi @samD54321 @nikhanal @ashG1
+/apps/desktop/src-tauri/permissions/ @KSubedi @samD54321 @nikhanal @ashG1
