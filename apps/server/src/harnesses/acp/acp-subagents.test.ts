@@ -399,7 +399,7 @@ describe("the harness's own sub-agents (subagent_update)", () => {
     await session.close();
   });
 
-  it("opens a sub-agent announced with only a description (Codex) with that, and nests its own sub-agents", async () => {
+  it("opens a sub-agent whose task Codex doesn't share with a note, not its role or name, and nests its own", async () => {
     const GRANDCHILD = "sess_grandchild";
     const launcher = new FakeAcpLauncher({
       newSession: () => ({ sessionId: ROOT }),
@@ -455,20 +455,72 @@ describe("the harness's own sub-agents (subagent_update)", () => {
     await session.send({ text: "Spawn a helper", attachments: [] }, turn);
     const events = await collect(session, parentEnded);
     const child = events.filter((e) => e.subagent?.key === CHILD);
-    expect(child[0]).toMatchObject({ kind: "message.user", data: { text: "Fix the tests" } });
+    // Codex's role ("description") and agent name ("title") are no message: nobody sent them.
+    expect(child[0]).toMatchObject({ kind: "notice", data: { code: "subagent_task_hidden" } });
+    expect(child.some((e) => e.kind === "message.user")).toBe(false);
     expect(child.at(-1)).toMatchObject({
       kind: "turn.ended",
       data: { outcome: "failed", error: { message: "model refused" } },
     });
     const grandchild = events.filter((e) => e.subagent?.key === GRANDCHILD);
     expect(grandchild[0]).toMatchObject({
-      kind: "message.user",
-      data: { text: "worker" },
+      kind: "notice",
+      data: { code: "subagent_task_hidden", text: "Codex didn't share the message it sent this sub-agent." },
       subagent: { parentKey: CHILD, title: "worker" },
     });
+    expect(grandchild.some((e) => e.kind === "message.user")).toBe(false);
     expect(grandchild.at(-1)).toMatchObject({ kind: "turn.ended", data: { outcome: "done" } });
     // The call that waits on the sub-agent links to it.
     expect(child.find((e) => e.kind === "turn.ended")?.subagent?.callId).toBe("call_wait");
+    await session.close();
+  });
+
+  it("tags a Codex sub-agent's events with the model its settings name (spawn_agent's `model`)", async () => {
+    const launcher = new FakeAcpLauncher({
+      newSession: () => ({ sessionId: ROOT }),
+      prompt: async (_params, agent) => {
+        const send = sender(agent, ROOT);
+        // codex-acp 2.12's order: announced by name, then its settings on its own session, then its work.
+        await send({ sessionUpdate: "subagent_update", sessionId: CHILD, capabilities: {}, title: "Editor" });
+        await send(
+          {
+            sessionUpdate: "config_option_update",
+            configOptions: [
+              {
+                id: "model",
+                category: "model",
+                type: "select",
+                currentValue: "gpt-6.2-astra",
+                options: [{ value: "gpt-6.2-astra", name: "6.2 Astra" }],
+              },
+              {
+                id: "reasoning_effort",
+                category: "thought_level",
+                type: "select",
+                currentValue: "low",
+                options: [],
+              },
+            ],
+          },
+          CHILD,
+        );
+        await send({ sessionUpdate: "subagent_update", sessionId: CHILD, state: { state: "running" } });
+        await send(
+          { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Reviewed." } },
+          CHILD,
+        );
+        await send({ sessionUpdate: "subagent_update", sessionId: CHILD, state: { state: "idle" } });
+        return { stopReason: "end_turn" };
+      },
+    });
+    const session = await codexAcp.start(launchFor(launcher, { permissionMode: "on-request" }));
+    await session.send({ text: "Ask an Astra helper", attachments: [] }, turn);
+    const events = await collect(session, parentEnded);
+    const child = events.filter((e) => e.subagent?.key === CHILD);
+    expect(child.length).toBeGreaterThan(0);
+    for (const e of child) expect(e.subagent).toMatchObject({ title: "Editor", model: "gpt-6.2-astra" });
+    // Its settings are no change of the job's: no notice for them.
+    expect(child.some((e) => e.kind === "notice" && e.data.code === "config_changed")).toBe(false);
     await session.close();
   });
 

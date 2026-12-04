@@ -1734,13 +1734,18 @@ export class JobService {
     if (child.origin?.kind === "harness_subagent") {
       if (
         parent.harness === "codex" &&
-        draft.kind === "message.user" &&
+        (draft.kind === "message.user" || draft.kind === "notice") &&
         ref.title &&
         this.titleSource(child.id) === "harness" &&
         child.title !== ref.title
       ) {
         this.deps.db.run("update jobs set title = ? where id = ?", [ref.title, child.id]);
         this.append(child, [{ kind: "job.title", data: { title: ref.title } }]);
+        this.publishSummary(this.get(child.id));
+      }
+      // The model the harness says it runs on, which may come after its job was made on its parent's.
+      if (ref.model && child.model !== ref.model) {
+        this.deps.db.run("update jobs set model = ? where id = ?", [ref.model, child.id]);
         this.publishSummary(this.get(child.id));
       }
       const origin = child.origin;
@@ -1770,7 +1775,8 @@ export class JobService {
       return;
     }
     if (!run.turn) {
-      if (child.status !== "running") {
+      // A sub-agent that finished and is given more work just goes on; one that was cut off says it resumed.
+      if (child.status !== "running" && child.status !== "completed") {
         const code = this.deps.db.get<{ code: string | null }>(
           "select json_extract(data, '$.error.code') as code from job_events where job_id = ? and kind = 'turn.ended' order by seq desc limit 1",
           [child.id],

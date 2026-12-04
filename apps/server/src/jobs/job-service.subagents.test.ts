@@ -134,6 +134,53 @@ describe("a harness's own sub-agent", () => {
     expect(published.some((p) => p.type === "job.updated" && p.job?.id === child.id)).toBe(true);
   });
 
+  it("runs on the model the harness names for it, also when that comes after its job was made", async () => {
+    const { parent, child, s, service } = await withHelper();
+    expect(service.get(child.id).model).toBe("fake-large");
+    // Codex says a sub-agent's model in its session's settings, which may come after its first event.
+    s.emit({
+      kind: "message.delta",
+      data: { messageId: "m_d", text: "Reading." },
+      subagent: { ...helper, model: "fake-small" },
+    });
+    await settle();
+    expect(service.get(child.id).model).toBe("fake-small");
+    expect(service.get(parent.id).model).toBe("fake-large");
+
+    // One named from its first event is made on that model.
+    const other: SubagentRef = {
+      key: "toolu_9",
+      callId: "toolu_9",
+      title: "Second opinion",
+      model: "fake-small",
+    };
+    s.emit({
+      kind: "message.user",
+      data: { messageId: "m_9", text: "Review it.", attachments: [] },
+      subagent: other,
+    });
+    await settle();
+    const second = service
+      .list({ includeArchived: false, parentJobId: parent.id, limit: 10 })
+      .items.find((k) => k.title === "Second opinion");
+    expect(second?.model).toBe("fake-small");
+  });
+
+  it("goes on without a resumed notice when a finished sub-agent is given more work", async () => {
+    const { child, s, read, service } = await withHelper();
+    s.emit({ kind: "turn.ended", data: { outcome: "done" }, subagent: helper });
+    await settle();
+    expect(service.get(child.id).status).toBe("completed");
+    s.emit({
+      kind: "message.user",
+      data: { messageId: "m_more", text: "Now check the changelog.", attachments: [] },
+      subagent: helper,
+    });
+    await settle();
+    expect(service.get(child.id).status).toBe("running");
+    expect(read(child.id).some((e) => e.kind === "notice" && e.data.code === "subagent_resumed")).toBe(false);
+  });
+
   it("records the sub-agent's work in the child and leaves one linked row in the parent", async () => {
     const { parent, child, s, read, kinds, service } = await withHelper();
     s.emit({ kind: "tool.ended", data: { callId: "toolu_2", status: "ok" }, subagent: helper });

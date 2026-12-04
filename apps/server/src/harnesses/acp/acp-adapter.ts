@@ -1419,11 +1419,24 @@ class AcpSession implements HarnessSession {
       return;
     }
     child.open = true;
-    const task = text ?? child.prompt ?? child.description ?? child.ref.title ?? "Continue.";
+    const task = text ?? child.prompt;
     child.opened = task;
     child.mapper.beginTurn(newId("turn"));
+    // Codex's newer sub-agents (multi_agent_v2) get their task encrypted, so nobody but the model can read it. Its
+    // name or role is no message from anyone: the turn opens with a note instead of a made-up message.
     this.push(
-      [{ kind: "message.user", data: { messageId: newId("message"), text: task, attachments: [] } }],
+      [
+        task
+          ? { kind: "message.user", data: { messageId: newId("message"), text: task, attachments: [] } }
+          : {
+              kind: "notice",
+              data: {
+                level: "info",
+                code: "subagent_task_hidden",
+                text: `${this.options.entry.label} didn't share the message it sent this sub-agent.`,
+              },
+            },
+      ],
       child.ref,
     );
   }
@@ -1452,6 +1465,19 @@ class AcpSession implements HarnessSession {
     this.endLaunch(child, how === "done" ? "ok" : how === "stopped" ? "cancelled" : "error");
   }
 
+  /**
+   * The model a sub-agent's settings name, kept on its ref so its job shows the model it really runs on. Claude Code
+   * names its sub-agents' models by alias (`opus`, `inherit`), not as TurnPanel's model ids, so its are left out.
+   */
+  private childModel(child: Child, update: Json): void {
+    if (this.options.entry.adapter === "claude-code") return;
+    const option = list(update, "configOptions")
+      .filter(isObject)
+      .find((o) => str(o, "category") === "model" || str(o, "id") === "model");
+    const model = str(option, "currentValue");
+    if (model && model !== HARNESS_DEFAULT_MODEL) child.ref.model = model;
+  }
+
   /** An update on a sub-agent's own session. */
   private childUpdate(child: Child, update: Json): void {
     switch (str(update, "sessionUpdate")) {
@@ -1464,6 +1490,10 @@ class AcpSession implements HarnessSession {
       // The commands, settings and title of a sub-agent's session are its parent's.
       case "available_commands_update":
       case "session_info_update":
+        return;
+      case "config_option_update":
+        // Its own model, where it runs on one other than its parent's (Codex's spawn_agent `model`).
+        this.childModel(child, update);
         return;
     }
     if (SPOKEN.has(str(update, "sessionUpdate") ?? "") && !child.open) this.openChild(child);
