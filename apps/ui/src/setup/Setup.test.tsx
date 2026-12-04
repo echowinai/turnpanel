@@ -203,6 +203,25 @@ describe("the setup pages", () => {
     expect((await heading()).textContent).toBe("Create the admin account");
   });
 
+  it("records Welcome as done when moving on, so the step list shows it passed", async () => {
+    renderPage(<p />, { routes, path: "/setup", tools: base, getJson: () => ({ needsOwner: true }) });
+    await heading();
+    await userEvent.click(screen.getByRole("button", { name: "Get started" }));
+    await heading();
+    expect(readMarks().welcome).toBe("done");
+  });
+
+  it("marks a skipped step in the step list differently from one still to do", async () => {
+    window.localStorage.setItem("turnpanel.setup.steps", JSON.stringify({ reaching: "skipped" }));
+    renderPage(<p />, { routes, path: "/setup/email", ...withOwner, tools: base });
+    await heading();
+    const list = screen.getByRole("navigation", { name: "Setup steps" });
+    expect(within(list).getByText("(skipped)").closest("li")).toHaveTextContent("Address and HTTPS");
+    expect(within(list).getByText("Invite your team").closest("li")).not.toHaveTextContent(
+      /skipped|complete/,
+    );
+  });
+
   it("offers receiving on Personal's Welcome without an owner-account page", async () => {
     renderPage(<p />, {
       routes,
