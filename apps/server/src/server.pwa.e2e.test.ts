@@ -87,7 +87,7 @@ describe("the installed app", () => {
     expect(m.icons[0]?.src).toBe("/icons/icon-192.png");
     const dark = await manifest(northwind, "/manifest-dark.webmanifest");
     expect(dark.name).toBe("Northwind Studio");
-    expect(dark.theme_color).toBe("#0e1016");
+    expect(dark.theme_color).toBe("#070a14");
   });
 
   it("takes the organization's logo, drawn at every size, and a new logo is a new address", async () => {

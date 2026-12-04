@@ -248,12 +248,16 @@ function RecentsCard({ spaces, onNavigate, onToggle }: PageContext) {
         data-recent-face={state.face}
         data-surface="sheet"
         aria-label={filterSummary ? `${label} · ${filterSummary}` : label}
-        className="relative flex min-h-0 flex-1 flex-col rounded-md bg-sheet p-2 pb-10 coarse:pb-13"
+        className="relative flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-frame/92 p-2 pb-10 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] coarse:pb-13"
       >
         <div className="flex h-7 shrink-0 items-stretch coarse:h-11">
           <h2 className={`flex h-full min-w-0 grow items-center ${SLOT_GUTTER} pr-1`}>
             <span className={`min-w-0 grow truncate ${SLOT_TEXT_PAD} ${LABEL_CLASS}`}>{label}</span>
-            <span className="shrink-0 font-mono text-micro tabular-nums text-ink-subtle">
+            <span
+              className={`shrink-0 font-mono text-micro tabular-nums ${
+                live > 0 ? "text-accent-deep" : "text-ink-subtle"
+              }`}
+            >
               {state.face === "live" ? live : live > 0 ? `${live} live` : rows.length}
             </span>
           </h2>

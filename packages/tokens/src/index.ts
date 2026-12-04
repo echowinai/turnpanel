@@ -1,37 +1,58 @@
 export * from "./title-bar.js";
 
 /**
- * The Daylight tokens (docs/design.md) as data, and the CSS that publishes them to an app. The values
- * mirror `apps/ui/src/index.css`, which is the workspace's own copy; both must change together until the
- * workspace reads this package too.
+ * TurnPanel's Prism Substrate tokens (docs/design.md) as data, and the CSS that publishes them to an app.
+ * Every theme-dependent token is one `light-dark(pearl, obsidian)` pair (Luminous Pearl in light,
+ * midnight-indigo Obsidian in dark by default), mirroring `apps/ui/src/index.css`.
  */
 
-/** A theme-dependent token: one light value and one dark value, written as a `light-dark()` pair. */
+/** A theme-dependent token: one Luminous Pearl (light) value and one Obsidian (dark) value. */
 export type ThemedValue = readonly [light: string, dark: string];
 
 export const COLORS = {
-  sheet: ["oklch(100% 0 0)", "oklch(20.5% 0.016 270)"],
-  frame: ["oklch(97% 0.009 270)", "oklch(16.5% 0.014 270)"],
-  well: ["oklch(97.2% 0.007 270)", "oklch(24% 0.018 270)"],
-  wash: ["oklch(23% 0.03 268 / 0.045)", "oklch(94% 0.008 268 / 0.06)"],
-  line: ["oklch(92.5% 0.008 270)", "oklch(29% 0.02 270)"],
-  scrim: ["oklch(23% 0.03 268 / 0.28)", "oklch(8% 0.01 270 / 0.55)"],
-  ink: ["oklch(23% 0.03 268)", "oklch(94% 0.008 268)"],
-  "ink-muted": ["oklch(45% 0.022 268)", "oklch(76% 0.014 268)"],
-  "ink-subtle": ["oklch(53.5% 0.018 268)", "oklch(66% 0.014 268)"],
-  primary: ["oklch(53% 0.21 268)", "oklch(67% 0.17 266)"],
-  "primary-content": ["oklch(98% 0.01 255)", "oklch(16% 0.03 268)"],
-  "primary-ink": ["oklch(44% 0.2 266)", "oklch(78% 0.13 262)"],
-  indigo: ["oklch(48% 0.2 290)", "oklch(66% 0.15 290)"],
-  sky: ["oklch(65% 0.12 215)", "oklch(72% 0.1 212)"],
-  accent: ["oklch(72% 0.13 172)", "oklch(74% 0.12 172)"],
-  "accent-deep": ["oklch(43% 0.1 172)", "oklch(76% 0.11 172)"],
-  nova: ["oklch(58% 0.21 340)", "oklch(70% 0.17 340)"],
-  highlight: ["oklch(77% 0.12 90)", "oklch(76% 0.1 90)"],
-  warning: ["oklch(72% 0.14 65)", "oklch(76% 0.12 65)"],
-  "warning-ink": ["oklch(45% 0.11 60)", "oklch(80% 0.1 65)"],
-  error: ["oklch(60% 0.2 18)", "oklch(66% 0.16 18)"],
-  "error-ink": ["oklch(48% 0.19 18)", "oklch(78% 0.12 18)"],
+  sheet: ["#ffffff", "#101529"],
+  frame: ["#f2f5fc", "#0b0f1e"],
+  rail: ["#e9eef8", "#070a14"],
+  well: ["#f5f7fd", "#151c34"],
+  wash: ["rgba(18, 30, 74, 0.045)", "rgba(186, 206, 255, 0.065)"],
+  line: ["rgba(20, 34, 80, 0.095)", "rgba(173, 195, 255, 0.11)"],
+  scrim: ["rgba(15, 21, 43, 0.3)", "rgba(4, 6, 14, 0.64)"],
+  ink: ["#0f152b", "#f2f5ff"],
+  "ink-muted": ["#46506e", "#a4b0ce"],
+  "ink-subtle": ["#5c6687", "#8490b3"],
+  primary: ["#10162e", "#58c4ff"],
+  "primary-content": ["#f7f9ff", "#060914"],
+  "primary-ink": ["#165db3", "#8cd6ff"],
+  indigo: ["#6246ea", "#8b7cff"],
+  sky: ["#1e74d9", "#58c4ff"],
+  accent: ["#0b9e8a", "#4be8d2"],
+  "accent-deep": ["#087a6b", "#72f7e4"],
+  nova: ["#c94c78", "#ff7b9c"],
+  highlight: ["#b88214", "#ffd27a"],
+  warning: ["#d96b27", "#ffc48c"],
+  "warning-ink": ["#a84a10", "#ffd5ad"],
+  error: ["#d93e52", "#ff7b89"],
+  "error-ink": ["#b3263a", "#ffa4ae"],
+} as const satisfies Record<string, ThemedValue>;
+
+/** Optical Prism accents: primary CTA gradient, 1px specular sheen, and subtle elevation per theme. */
+export const PRISM = {
+  btn: [
+    "linear-gradient(120deg, #10162e 0%, #1f2a56 54%, #312566 100%)",
+    "linear-gradient(118deg, #6af4df 0%, #6ccbff 52%, #c4b4ff 100%)",
+  ],
+  "btn-warm": [
+    "linear-gradient(120deg, #10162e 0%, #1f2a56 54%, #312566 100%)",
+    "linear-gradient(118deg, #6af4df 0%, #75d2ff 52%, #ffd2a6 100%)",
+  ],
+  line: [
+    "linear-gradient(90deg, transparent 0%, rgba(11, 158, 138, 0.42) 25%, rgba(30, 116, 217, 0.45) 55%, rgba(98, 70, 234, 0.35) 82%, transparent 100%)",
+    "linear-gradient(90deg, transparent 0%, rgba(75, 232, 210, 0.48) 28%, rgba(88, 196, 255, 0.52) 55%, rgba(139, 124, 255, 0.36) 80%, transparent 100%)",
+  ],
+  text: [
+    "linear-gradient(105deg, #0b9e8a 5%, #1e74d9 44%, #6246ea 76%, #d96b27 100%)",
+    "linear-gradient(105deg, #6ff5e0 6%, #66c7ff 44%, #b5a8ff 76%, #ffd2a6 100%)",
+  ],
 } as const satisfies Record<string, ThemedValue>;
 
 export const RADII = { xs: "6px", sm: "10px", md: "14px", lg: "20px", xl: "28px" } as const;
@@ -51,6 +72,7 @@ export const SPACING = {
 export const FONTS = {
   display: '"Bricolage Grotesque", "Instrument Sans", "Segoe UI", sans-serif',
   sans: '"Instrument Sans", "Segoe UI", system-ui, sans-serif',
+  serif: '"Instrument Serif", Georgia, serif',
   mono: '"IBM Plex Mono", ui-monospace, monospace',
 } as const;
 
@@ -77,6 +99,11 @@ export function tokensCss(): string {
   for (const [name, [light, dark]] of Object.entries(COLORS)) {
     lines.push(`  --tp-color-${name}: light-dark(${light}, ${dark});`);
   }
+  const darkPrism: string[] = [];
+  for (const [name, [light, dark]] of Object.entries(PRISM)) {
+    lines.push(`  --tp-prism-${name}: ${light};`);
+    darkPrism.push(`  --tp-prism-${name}: ${dark};`);
+  }
   for (const [name, value] of Object.entries(RADII)) lines.push(`  --tp-radius-${name}: ${value};`);
   for (const [name, value] of Object.entries(SPACING)) lines.push(`  --tp-space-${name}: ${value};`);
   for (const [name, value] of Object.entries(FONTS)) lines.push(`  --tp-font-${name}: ${value};`);
@@ -89,8 +116,14 @@ export function tokensCss(): string {
     "  color-scheme: light dark;",
     ...lines,
     "}",
+    '@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {',
+    ...darkPrism,
+    "} }",
     ':root[data-theme="light"] { color-scheme: light; }',
-    ':root[data-theme="dark"] { color-scheme: dark; }',
+    ':root[data-theme="dark"] {',
+    "  color-scheme: dark;",
+    ...darkPrism,
+    "}",
     "",
   ].join("\n");
 }

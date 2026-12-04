@@ -52,7 +52,7 @@ export function lintSource(files: readonly LintFile[]): LintFinding[] {
           path,
           text,
           m.index ?? 0,
-          "uses a gradient. Daylight is flat: use a flat colour or a tone.",
+          "writes a raw gradient. Use var(--tp-prism-btn) or var(--tp-prism-line) from the build-apps skill instead of custom gradients.",
           false,
         );
       }
@@ -62,7 +62,7 @@ export function lintSource(files: readonly LintFile[]): LintFinding[] {
           path,
           text,
           m.index ?? 0,
-          `casts a shadow (${m[0].slice(0, TRIM)}). Nothing floats here: use tone.`,
+          `casts a custom shadow (${m[0].slice(0, TRIM)}). Let base Prism tokens and 1px var(--tp-color-line) hairlines carry depth.`,
           false,
         );
       }

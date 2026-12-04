@@ -206,7 +206,7 @@ export function Rail({
       className={
         expanded
           ? "space-rail flex h-full w-full flex-col bg-rail px-2 py-2"
-          : "space-rail chrome-inner-corner relative flex h-full w-14 shrink-0 flex-col bg-rail sm:mb-2 sm:h-[calc(100%-0.5rem)] sm:w-18 sm:rounded-br-lg"
+          : "space-rail relative flex h-full w-14 shrink-0 flex-col bg-transparent sm:mb-2 sm:h-[calc(100%-0.5rem)] sm:w-18"
       }
     >
       {!expanded && onTogglePanel ? (

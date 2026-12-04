@@ -8,7 +8,7 @@ triggers: build an app, make an app, create an app, apps.create, apps.write, app
 
 An app is a small React app in `/space/apps/<appId>/` (`manifest.json`, `main.jsx`, optional `style.css`, `db/*.sql`). Create it with `apps.create`, edit with `apps.write` (or your own file tools), check with `apps.test` (screenshots at 390px and 1280px, light and dark), then `apps.install`.
 
-The look is TurnPanel's "Daylight": a bright, calm, precise instrument. **Plain semantic HTML already looks right.** Every app page gets the design tokens and a base stylesheet before your CSS. Your job is mostly structure and content, not styling. Write little or no CSS.
+The look is TurnPanel's **Prism Substrate**: deep midnight-indigo **Obsidian** (default) paired with **Luminous Pearl** in light mode, a calm, high-craft instrument drawn from TurnPanel's iridescent mark. **Plain semantic HTML already looks right.** Every app page gets the design tokens and a base stylesheet before your CSS. Your job is mostly structure and content, not styling. Write little or no CSS. Also read the `prism-ui` skill (`/space/skills/prism-ui/SKILL.md`) whenever you are shaping visual hierarchy, dashboards, or custom layouts.
 
 ## How to build an app
 
@@ -25,10 +25,10 @@ Work in this order. Each step has a short reference beside this file; read the o
 
 1. **Use semantic HTML first**: `main`, `h1`, `h2`, `p`, `ul`, `table`, `label`, `input`, `select`, `textarea`, `button`, `details`. They are already styled. Do not restyle them.
 2. **Use tokens, never literals.** Colours, fonts, spacing, radii and type sizes come from `var(--tp-...)`. No hex, `rgb()`, `hsl()`, `oklch()` or colour names; no `font-family` other than `var(--tp-font-*)`; no Google Fonts or any network request (the page cannot reach the network).
-3. **Flat.** No gradients, no `box-shadow`, no `text-shadow`. Surfaces are told apart by tone (`sheet`, `well`, `wash`), not lines. Avoid borders; a hairline is the last resort (`1px solid var(--tp-color-line)`).
-4. **Light and dark come for free** because the tokens switch. Never write `@media (prefers-color-scheme)` or a dark palette of your own.
-5. **One primary action per screen** (`button[type="submit"]` or `data-primary`). Everything else is neutral, `tp-tonal` or `tp-ghost`.
-6. **Colour is small and functional.** A screen at rest is white, tone and ink. Colour appears where something is actionable or has a state: one filled button, a chip, a dot. Never fill a large area with a saturated colour.
+3. **Optical craft, never noisy decoration.** Surfaces separate by tone (`sheet`, `well`, `wash`) with crisp `1px solid var(--tp-color-line)` hairlines and a subtle `1px` top specular edge (`var(--tp-prism-line)`, already built into `.tp-card`). Never write custom gradients or heavy drop shadows: let the base tokens (`--tp-prism-btn`, `--tp-prism-line`) do the work, and never put a one-sided bar down the left edge of a rounded card.
+4. **Obsidian (dark) and Luminous Pearl (light) come for free** because every token switches automatically. Never write `@media (prefers-color-scheme)` or a dark palette of your own.
+5. **One prismatic primary action per screen** (`button[type="submit"]`, `data-primary`, or `tp-primary`, automatically styled with `var(--tp-prism-btn)`). Everything else is neutral glass, `tp-tonal` or `tp-ghost`.
+6. **Colour is small, icon-native, and functional.** A screen at rest is obsidian (or pearl), hairline and ink. Colour carries operational meaning: Aurora Cyan (`accent`) = live/healthy, Sky Prism (`sky`) = active/info, Periwinkle (`indigo`) = reasoning/skills, Champagne-Peach (`warning`) = needs a person/approval, Coral Rose (`error`) = errors/destructive. Never flood large surfaces with saturated colour.
 7. **Never rely on colour alone**: pair a status colour with words ("Late", "Done").
 8. **One level of containment.** A `tp-card` on the page, never a card inside a card, never a card around a single control or around every section.
 9. **Sentence case** for headings, labels and buttons. No ALL CAPS.
@@ -46,10 +46,10 @@ All are CSS custom properties on `:root`; light and dark are handled inside each
 
 | Group | Tokens | Use |
 |---|---|---|
-| Surfaces | `--tp-color-sheet` page, `--tp-color-well` inputs, cards, code, `--tp-color-wash` hover, `--tp-color-frame`, `--tp-color-line` | Tone separates things. Hover is always `wash`. |
-| Text | `--tp-color-ink`, `-ink-muted`, `-ink-subtle` | Primary, secondary, meta and placeholders (all pass 4.5:1) |
-| Action | `--tp-color-primary` fill with `--tp-color-primary-content` text, `--tp-color-primary-ink` for links and tonal text | Actions, links, focus |
-| Status | `--tp-color-accent` (+ `-accent-deep` as text) success and healthy, `--tp-color-warning` (+ `-warning-ink`), `--tp-color-error` (+ `-error-ink`) errors and destructive only, `--tp-color-sky` info, `--tp-color-indigo`, `--tp-color-nova` rare emphasis | `accent`, `sky` and `warning` never carry text on the sheet: use the `-deep` / `-ink` variant for text |
+| Surfaces | `--tp-color-sheet` page (`#ffffff` / `#101529`), `--tp-color-well` inputs, cards, code (`#f5f7fd` / `#151c34`), `--tp-color-wash` hover, `--tp-color-frame`, `--tp-color-rail`, `--tp-color-line` | Obsidian depth in dark, Luminous Pearl in light. Hover is always `wash`. |
+| Text | `--tp-color-ink`, `-ink-muted`, `-ink-subtle` | Primary, secondary, meta and placeholders (all pass 4.5:1 in both themes) |
+| Action & Prism | `--tp-prism-btn` primary CTA fill with `--tp-color-primary-content` text, `--tp-color-primary` solid accent, `--tp-color-primary-ink` links and tonal text, `--tp-prism-line` 1px specular sheen | One prismatic primary CTA per screen; quiet glass elsewhere |
+| Status | `--tp-color-accent` (+ `-accent-deep` as text) Aurora Cyan live/healthy, `--tp-color-sky` Sky Prism active/info, `--tp-color-indigo` Periwinkle reasoning/skills, `--tp-color-warning` (+ `-warning-ink`) Champagne-Peach approvals/needs you, `--tp-color-error` (+ `-error-ink`) Coral Rose errors/destructive, `--tp-color-nova` rare emphasis | Always use `-deep` / `-ink` variants when colour carries text on `sheet` or `well` |
 | Tints | `color-mix(in oklab, var(--tp-color-accent) 12%, var(--tp-color-sheet))` | Backgrounds for a state: 7 to 12 percent |
 | Space | `--tp-space-1` 4, `-2` 8, `-3` 12, `-4` 16, `-6` 24, `-8` 32, `-12` 48, `-16` 64 | 8 between related things, 12 inside a control, 16 compact card, 24 between groups and card padding, 48 between sections. No other values. |
 | Radius | `--tp-radius-xs` 6, `-sm` 10, `-md` 14, `-lg` 20, `-xl` 28 | `sm` controls and rows, `md` cards, `lg` large panels. Nothing clickable under 10. `999px` for chips and dots. |

@@ -97,14 +97,17 @@ function JobTitle({ job, waiting }: { job: Pick<Job, "title" | "status">; waitin
         {look.rank <= 1 || job.status === "failed" ? (
           <span
             data-title-status={job.status}
-            className={`hidden shrink-0 items-center gap-1.5 rounded-full px-2 text-micro font-medium sm:inline-flex ${
+            className={`hidden shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-micro font-medium sm:inline-flex ${
               job.status === "waiting"
-                ? "bg-[color-mix(in_oklab,var(--color-warning)_16%,transparent)] text-ink"
+                ? "border border-[color-mix(in_oklab,var(--color-warning)_34%,transparent)] bg-[color-mix(in_oklab,var(--color-warning)_13%,transparent)] text-warning-ink"
                 : job.status === "failed"
-                  ? "bg-[color-mix(in_oklab,var(--color-error)_14%,transparent)] text-error-ink"
-                  : "bg-wash text-ink-muted"
+                  ? "border border-[color-mix(in_oklab,var(--color-error)_32%,transparent)] bg-[color-mix(in_oklab,var(--color-error)_13%,transparent)] text-error-ink"
+                  : "border border-line bg-well/80 text-ink-muted"
             }`}
           >
+            {job.status === "waiting" ? (
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+            ) : null}
             {look.word}
           </span>
         ) : null}
@@ -187,7 +190,9 @@ export function TitleBar({
       onMouseDown={onMouseDown}
       data-title-bar-colour={colour}
       style={{ ...titleBarVariables(colour), ...(inset ? { paddingLeft: inset } : {}) }}
-      className="title-bar relative box-content flex h-10 shrink-0 select-none items-center gap-1 bg-rail pl-[max(0.5rem,var(--safe-left,0px))] pr-[max(0.5rem,var(--safe-right,0px))] pt-[var(--safe-top,0px)]"
+      className={`title-bar relative box-content flex h-10 shrink-0 select-none items-center gap-1 ${
+        colour === "default" ? "bg-transparent" : "bg-rail"
+      } pl-[max(0.5rem,var(--safe-left,0px))] pr-[max(0.5rem,var(--safe-right,0px))] pt-[var(--safe-top,0px)]`}
     >
       {nav}
       <span className="flex items-center gap-2 px-2 max-sm:hidden">
@@ -196,10 +201,10 @@ export function TitleBar({
           srcSet="/brand/brand-icon-64.png 2x"
           alt=""
           aria-hidden="true"
-          className="size-6 rounded-[8px]"
+          className="prism-brand-mark size-6 rounded-[7px]"
         />
         <span className="font-display text-ui font-semibold tracking-tight text-title-ink">
-          TurnPanel<span className="text-accent-deep">.</span>
+          TurnPanel<span className="text-accent">.</span>
         </span>
       </span>
       <Syncing />
@@ -224,12 +229,14 @@ export function TitleBar({
         onClick={onSearch}
         aria-label="Search"
         title={searchHint ? `Search (${searchHint})` : "Search"}
-        className="relative z-10 inline-flex size-10 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink sm:h-8 sm:w-auto sm:gap-2 sm:rounded-full sm:bg-wash sm:pl-3 sm:pr-2 sm:text-ink-subtle xl:w-52 xl:justify-start xl:px-3"
+        className="relative z-10 inline-flex size-10 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink sm:h-8 sm:w-auto sm:gap-2 sm:rounded-full sm:border sm:border-line sm:bg-sheet/75 sm:pl-3 sm:pr-2 sm:text-ink-subtle sm:hover:bg-sheet xl:w-56 xl:justify-start xl:px-3"
       >
         <MagnifyingGlassIcon aria-hidden="true" className="size-6 sm:size-4" />
         <span className="hidden text-ui xl:inline">Search</span>
         {searchHint ? (
-          <kbd className="hidden font-mono text-micro sm:inline xl:ml-auto">{searchHint}</kbd>
+          <kbd className="hidden rounded-xs border border-line bg-well/80 px-1.5 py-0.5 font-mono text-[11px] leading-none text-ink-muted sm:inline xl:ml-auto">
+            {searchHint}
+          </kbd>
         ) : null}
       </button>
       {previewColour ? <UpdateIndicator /> : <TitleBarUpdate />}

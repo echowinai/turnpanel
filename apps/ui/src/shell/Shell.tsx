@@ -401,7 +401,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
       <ShellLayoutContext.Provider value={layout}>
         <ActionsProvider value={actions}>
           <NewSpaceContext.Provider value={openNewSpace}>
-            <div className="signed-in-shell fixed inset-0 flex flex-col bg-frame">
+            <div className="signed-in-shell fixed inset-0 flex flex-col">
               <ForwardRestorer />
               <NotificationsListener />
               <TitleBar

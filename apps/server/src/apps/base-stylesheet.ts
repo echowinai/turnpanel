@@ -97,30 +97,32 @@ const BASE = `
   button {
     min-height: 40px;
     padding: 0 var(--tp-space-4);
-    border: 0;
+    border: 1px solid var(--tp-color-line);
     border-radius: var(--tp-radius-sm);
     background: var(--tp-color-well);
     cursor: pointer;
-    transition: background var(--tp-motion-fast) var(--tp-motion-easeOut), transform var(--tp-motion-fast) var(--tp-motion-easeOut);
+    transition: background var(--tp-motion-fast) var(--tp-motion-easeOut), filter var(--tp-motion-fast) var(--tp-motion-easeOut), transform var(--tp-motion-fast) var(--tp-motion-easeOut);
   }
   button:hover { background: color-mix(in oklab, var(--tp-color-well) 88%, var(--tp-color-ink)); }
   button:active { transform: scale(0.97); }
   button:disabled { opacity: 0.55; cursor: default; }
   button[data-primary], button.tp-primary, button[type="submit"] {
-    background: var(--tp-color-primary);
+    border: 0;
+    background: var(--tp-prism-btn);
     color: var(--tp-color-primary-content);
+    font-weight: 600;
   }
   button[data-primary]:hover, button.tp-primary:hover, button[type="submit"]:hover {
-    background: color-mix(in oklab, var(--tp-color-primary) 88%, black);
+    filter: brightness(1.06);
   }
-  button.tp-ghost { background: transparent; }
+  button.tp-ghost { border-color: transparent; background: transparent; }
   button.tp-ghost:hover { background: var(--tp-color-wash); }
-  button.tp-danger { background: color-mix(in oklab, var(--tp-color-error) 12%, var(--tp-color-sheet)); color: var(--tp-color-error-ink); }
+  button.tp-danger { border-color: color-mix(in oklab, var(--tp-color-error) 28%, transparent); background: color-mix(in oklab, var(--tp-color-error) 12%, var(--tp-color-sheet)); color: var(--tp-color-error-ink); }
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea {
     width: 100%;
     min-height: 40px;
     padding: 0 var(--tp-space-3);
-    border: 0;
+    border: 1px solid var(--tp-color-line);
     border-radius: var(--tp-radius-sm);
     background: var(--tp-color-well);
   }
@@ -206,7 +208,8 @@ const BASE = `
   .tp-wspark polyline { fill: none; stroke: var(--tp-color-primary); stroke-width: 1.5; stroke-linejoin: round; }
   .tp-wspark[data-tone="warning"] polyline { stroke: var(--tp-color-warning); }
   .tp-wspark[data-tone="error"] polyline { stroke: var(--tp-color-error); }
-  .tp-card { background: var(--tp-color-well); border-radius: var(--tp-radius-md); padding: var(--tp-space-4); }
+  .tp-card { position: relative; overflow: hidden; background: var(--tp-color-well); border: 1px solid var(--tp-color-line); border-radius: var(--tp-radius-md); padding: var(--tp-space-4); }
+  .tp-card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--tp-prism-line); opacity: 0.6; pointer-events: none; }
   @media (min-width: 640px) { .tp-card { padding: var(--tp-space-6); } }
   .tp-label { font-size: var(--tp-text-ui); font-weight: 600; color: var(--tp-color-ink-subtle); margin: 0 0 var(--tp-space-2); }
   .tp-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--tp-space-1); }
@@ -252,15 +255,15 @@ const BASE = `
   .tp-empty > p { margin-inline: auto; }
   button.tp-tonal { background: color-mix(in oklab, var(--tp-color-primary) 11%, var(--tp-color-sheet)); color: var(--tp-color-primary-ink); }
   button.tp-tonal:hover { background: color-mix(in oklab, var(--tp-color-primary) 18%, var(--tp-color-sheet)); }
-  .tp-notice { background: color-mix(in oklab, var(--tp-color-sky) 12%, var(--tp-color-sheet)); border-radius: var(--tp-radius-md); padding: var(--tp-space-3) var(--tp-space-4); }
-  .tp-notice[data-tone="success"] { background: color-mix(in oklab, var(--tp-color-accent) 12%, var(--tp-color-sheet)); }
-  .tp-notice[data-tone="warning"] { background: color-mix(in oklab, var(--tp-color-warning) 14%, var(--tp-color-sheet)); border-left: 3px solid var(--tp-color-warning); }
-  .tp-notice[data-tone="error"] { background: color-mix(in oklab, var(--tp-color-error) 11%, var(--tp-color-sheet)); color: var(--tp-color-error-ink); }
+  .tp-notice { border: 1px solid color-mix(in oklab, var(--tp-color-sky) 24%, var(--tp-color-line)); background: color-mix(in oklab, var(--tp-color-sky) 12%, var(--tp-color-sheet)); border-radius: var(--tp-radius-md); padding: var(--tp-space-3) var(--tp-space-4); }
+  .tp-notice[data-tone="success"] { border-color: color-mix(in oklab, var(--tp-color-accent) 26%, var(--tp-color-line)); background: color-mix(in oklab, var(--tp-color-accent) 12%, var(--tp-color-sheet)); }
+  .tp-notice[data-tone="warning"] { border-color: color-mix(in oklab, var(--tp-color-warning) 32%, var(--tp-color-line)); background: color-mix(in oklab, var(--tp-color-warning) 14%, var(--tp-color-sheet)); }
+  .tp-notice[data-tone="error"] { border-color: color-mix(in oklab, var(--tp-color-error) 28%, var(--tp-color-line)); background: color-mix(in oklab, var(--tp-color-error) 11%, var(--tp-color-sheet)); color: var(--tp-color-error-ink); }
   .tp-empty { text-align: center; color: var(--tp-color-ink-muted); padding: var(--tp-space-12) var(--tp-space-4); }
   .tp-skeleton { background: var(--tp-color-wash); border-radius: var(--tp-radius-xs); min-height: 1em; animation: tp-skeleton 1.4s ease-in-out infinite alternate; }
-  .tp-segmented { display: inline-flex; background: var(--tp-color-well); border-radius: var(--tp-radius-sm); padding: var(--tp-space-1); gap: var(--tp-space-1); }
-  .tp-segmented > button { background: transparent; min-height: 32px; }
-  .tp-segmented > button[aria-pressed="true"] { background: var(--tp-color-sheet); }
+  .tp-segmented { display: inline-flex; background: var(--tp-color-well); border: 1px solid var(--tp-color-line); border-radius: var(--tp-radius-sm); padding: var(--tp-space-1); gap: var(--tp-space-1); }
+  .tp-segmented > button { border: 0; background: transparent; min-height: 32px; }
+  .tp-segmented > button[aria-pressed="true"] { background: var(--tp-color-sheet); box-shadow: inset 0 0 0 1px var(--tp-color-line); }
   .tp-mono { font-family: var(--tp-font-mono); }
   @keyframes tp-skeleton { from { opacity: 0.6; } to { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .tp-skeleton { animation: none; } button { transition: none; } .tp-wbar-fill, .tp-wring-arc, .tp-widget-toggle svg { transition: none; } }

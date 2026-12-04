@@ -10,23 +10,28 @@ beforeEach(() => {
 afterEach(() => window.localStorage.clear());
 
 describe("theme choice", () => {
-  it("defaults to System and leaves the page unpinned", () => {
-    expect(savedThemeChoice()).toBe("system");
-    applySavedTheme();
-    expect(document.documentElement.dataset.theme).toBeUndefined();
-  });
-
-  it("pins Dark, remembers it, and swaps the manifest and theme colour", () => {
-    setThemeChoice("dark");
-    expect(document.documentElement.dataset.theme).toBe("dark");
+  it("defaults to Obsidian Dark and pins dark theme", () => {
     expect(savedThemeChoice()).toBe("dark");
+    applySavedTheme();
+    expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe(
       "/manifest-dark.webmanifest",
     );
-    expect(document.head.querySelector('meta[name="theme-color"]')?.hasAttribute("media")).toBe(false);
+    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#070a14");
   });
 
-  it("going back to System removes the pin", () => {
+  it("pins Light (Luminous Pearl), remembers it, and swaps the manifest and theme colour", () => {
+    setThemeChoice("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(savedThemeChoice()).toBe("light");
+    expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe(
+      "/manifest.webmanifest",
+    );
+    expect(document.head.querySelector('meta[name="theme-color"]')?.hasAttribute("media")).toBe(false);
+    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#e9eef8");
+  });
+
+  it("choosing System removes the pin", () => {
     setThemeChoice("light");
     setThemeChoice("system");
     expect(document.documentElement.dataset.theme).toBeUndefined();
@@ -39,8 +44,8 @@ describe("theme choice", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
-  it("ignores a saved value it doesn't know", () => {
+  it("ignores a saved value it doesn't know and falls back to Obsidian Dark", () => {
     window.localStorage.setItem("turnpanel.ui.theme", "sepia");
-    expect(savedThemeChoice()).toBe("system");
+    expect(savedThemeChoice()).toBe("dark");
   });
 });

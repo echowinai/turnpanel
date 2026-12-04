@@ -288,16 +288,13 @@ export function RequestPanel({
   const KindIcon = kind.icon;
 
   const eyebrow = (
-    <div className="flex min-h-11 shrink-0 items-center gap-2 pt-2 pr-2 pl-5 coarse:min-h-14">
-      <span
-        aria-hidden="true"
-        className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm bg-warning/15 text-warning-ink"
-      >
-        <KindIcon className="size-4" />
+    <div className="flex min-h-10 shrink-0 items-center gap-2 pt-2.5 pr-2 pl-4 coarse:min-h-14">
+      <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-[color-mix(in_oklab,var(--color-warning)_34%,transparent)] bg-[color-mix(in_oklab,var(--color-warning)_13%,transparent)] px-2.5 py-0.5 text-micro font-semibold text-warning-ink">
+        <KindIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="truncate">{kind.label}</span>
       </span>
-      <span className="min-w-0 flex-1 truncate text-micro font-semibold text-warning-ink">
-        {kind.label}
-        <span className="font-normal text-ink-subtle max-sm:hidden"> · {harnessLabel} is waiting</span>
+      <span className="min-w-0 flex-1 truncate text-micro font-normal text-ink-subtle max-sm:hidden">
+        {harnessLabel} is waiting
       </span>
       {onReplyInstead ? (
         <Button
@@ -346,7 +343,7 @@ export function RequestPanel({
         animate={{ opacity: 1, y: 0 }}
         transition={{ type: "spring", stiffness: 240, damping: 28 }}
         style={{ maxHeight }}
-        className="flex max-h-[min(78dvh,48rem)] min-h-0 flex-col overflow-hidden rounded-lg bg-sheet shadow-float"
+        className="prism-approval flex max-h-[min(78dvh,48rem)] min-h-0 flex-col overflow-hidden rounded-lg"
       >
         {/* Said once when a request arrives; the heading it focuses says the rest. */}
         <p aria-live="polite" className="sr-only">
@@ -466,7 +463,7 @@ function PromptFrame({
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys are shortcuts for the controls inside, which keep their own.
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       {eyebrow}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-4">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-3">
         <h2
           ref={heading}
           id={headingId}
@@ -475,9 +472,9 @@ function PromptFrame({
         >
           {title}
         </h2>
-        {children ? <div className="mt-4 flex flex-col gap-4">{children}</div> : null}
+        {children ? <div className="mt-3 flex flex-col gap-3">{children}</div> : null}
       </div>
-      <div className="shrink-0 px-5 pt-3 pb-4">
+      <div className="shrink-0 px-4 pt-2 pb-3.5">
         {error ? (
           <div className="pb-2">
             <Outcome error={error} />
@@ -606,14 +603,14 @@ function ApprovalPrompt({
               </Button>
             ))}
             {always.map((o) => (
-              <Button key={o.id} variant="tonal" disabled={busy} onClick={() => void answer(o)}>
+              <Button key={o.id} variant="neutral" disabled={busy} onClick={() => void answer(o)}>
                 {o.label}
               </Button>
             ))}
             {once ? (
               <Button
                 variant="primary"
-                className={(reject.length + always.length) % 2 === 0 ? PRIMARY_LAST : ""}
+                className={`prism-btn-warm ${(reject.length + always.length) % 2 === 0 ? PRIMARY_LAST : ""}`}
                 disabled={busy}
                 onClick={() => void answer(once)}
               >
@@ -701,7 +698,7 @@ function ApprovalPrompt({
 }
 
 const CODE =
-  "overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-well px-4 py-3 font-mono text-ui leading-relaxed text-ink [tab-size:4]";
+  "overflow-x-auto whitespace-pre-wrap break-words rounded-sm border border-line bg-frame px-3.5 py-2.5 font-mono text-ui leading-relaxed text-ink [tab-size:4]";
 
 /** An approval's command, path, change and arguments, each where a person looks for it (ticket #80). */
 function ApprovalParts({ item, diffs }: { item: Approval; diffs: Diff[] }) {

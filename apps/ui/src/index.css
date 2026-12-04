@@ -1,6 +1,6 @@
-/* TurnPanel's Daylight tokens (docs/design.md). Every value is oklch; each theme-dependent token is one
-   light-dark() pair, so light and dark are defined side by side and can't drift apart. The theme follows
-   the OS unless <html data-theme="light|dark"> pins it. */
+/* TurnPanel's Prism Substrate tokens (docs/design.md). Each theme-dependent token is one
+   light-dark(Luminous Pearl, Obsidian) pair so light and dark cannot drift apart. Defaults to Obsidian dark
+   unless the person switches to Light or System (<html data-theme="light|dark">). */
 @import "tailwindcss";
 
 /* static: the splash swatches are only read through var() in style props, which Tailwind would otherwise drop as unused. */
@@ -13,6 +13,7 @@
 
   --font-display: "Bricolage Grotesque", "Instrument Sans", sans-serif;
   --font-sans: "Instrument Sans", "Segoe UI", sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
   /* Type scale: 1.25 ratio, 16px root, each size carries its line height. 12px is the floor. */
@@ -31,52 +32,52 @@
   --text-micro: 0.75rem;
   --text-micro--line-height: 1.4;
 
-  /* Surfaces: tone, not lines. */
-  --color-sheet: light-dark(oklch(100% 0 0), oklch(20.5% 0.016 270));
-  --color-frame: light-dark(oklch(97% 0.009 270), oklch(16.5% 0.014 270));
-  --color-well: light-dark(oklch(97.2% 0.007 270), oklch(24% 0.018 270));
-  --color-wash: light-dark(oklch(23% 0.03 268 / 0.045), oklch(94% 0.008 268 / 0.06));
-  --color-rail: light-dark(oklch(95% 0.013 270), oklch(13.5% 0.013 270));
-  --color-line: light-dark(oklch(92.5% 0.008 270), oklch(29% 0.02 270));
-  --color-scrim: light-dark(oklch(23% 0.03 268 / 0.28), oklch(8% 0.01 270 / 0.55));
+  /* Surfaces: Luminous Pearl (light) and Midnight-Indigo Obsidian (dark). */
+  --color-sheet: light-dark(#ffffff, #101529);
+  --color-frame: light-dark(#f2f5fc, #0b0f1e);
+  --color-well: light-dark(#f5f7fd, #151c34);
+  --color-wash: light-dark(rgba(18, 30, 74, 0.045), rgba(186, 206, 255, 0.065));
+  --color-rail: light-dark(#e9eef8, #070a14);
+  --color-line: light-dark(rgba(20, 34, 80, 0.095), rgba(173, 195, 255, 0.11));
+  --color-scrim: light-dark(rgba(15, 21, 43, 0.3), rgba(4, 6, 14, 0.64));
 
   /* Ink. */
-  --color-ink: light-dark(oklch(23% 0.03 268), oklch(94% 0.008 268));
-  --color-ink-muted: light-dark(oklch(45% 0.022 268), oklch(76% 0.014 268));
-  --color-ink-subtle: light-dark(oklch(53.5% 0.018 268), oklch(66% 0.014 268));
-  --color-title-ink: light-dark(oklch(23% 0.03 268), oklch(85% 0.014 250));
+  --color-ink: light-dark(#0f152b, #f2f5ff);
+  --color-ink-muted: light-dark(#46506e, #a4b0ce);
+  --color-ink-subtle: light-dark(#5c6687, #8490b3);
+  --color-title-ink: light-dark(#0f152b, #f2f5ff);
 
-  /* Spectrum v4: each hue keeps one job (docs/design.md, Color). */
-  --color-primary: light-dark(oklch(53% 0.21 268), oklch(67% 0.17 266));
-  --color-primary-content: light-dark(oklch(98% 0.01 255), oklch(16% 0.03 268));
-  --color-rail-active: light-dark(oklch(44% 0.2 266), oklch(78% 0.13 262));
-  --color-indigo: light-dark(oklch(48% 0.2 290), oklch(66% 0.15 290));
-  --color-sky: light-dark(oklch(65% 0.12 215), oklch(72% 0.1 212));
-  --color-accent: light-dark(oklch(72% 0.13 172), oklch(74% 0.12 172));
-  --color-accent-deep: light-dark(oklch(43% 0.1 172), oklch(76% 0.11 172));
-  --color-nova: light-dark(oklch(58% 0.21 340), oklch(70% 0.17 340));
-  --color-highlight: light-dark(oklch(77% 0.12 90), oklch(76% 0.1 90));
-  --color-warning: light-dark(oklch(72% 0.14 65), oklch(76% 0.12 65));
-  --color-warning-ink: light-dark(oklch(45% 0.11 60), oklch(80% 0.1 65));
-  --color-error: light-dark(oklch(60% 0.2 18), oklch(66% 0.16 18));
-  --color-error-ink: light-dark(oklch(48% 0.19 18), oklch(78% 0.12 18));
+  /* Icon-native Prism Spectrum: each hue keeps one operational job (docs/design.md). */
+  --color-primary: light-dark(#10162e, #58c4ff);
+  --color-primary-content: light-dark(#f7f9ff, #060914);
+  --color-rail-active: light-dark(#165db3, #8cd6ff);
+  --color-indigo: light-dark(#6246ea, #8b7cff);
+  --color-sky: light-dark(#1e74d9, #58c4ff);
+  --color-accent: light-dark(#0b9e8a, #4be8d2);
+  --color-accent-deep: light-dark(#087a6b, #72f7e4);
+  --color-nova: light-dark(#c94c78, #ff7b9c);
+  --color-highlight: light-dark(#b88214, #ffd27a);
+  --color-warning: light-dark(#d96b27, #ffc48c);
+  --color-warning-ink: light-dark(#a84a10, #ffd5ad);
+  --color-error: light-dark(#d93e52, #ff7b89);
+  --color-error-ink: light-dark(#b3263a, #ffa4ae);
 
-  /* The splash colours a space can own. -ink is the same hue moved in L until it carries text. */
-  --color-swatch-azure: light-dark(oklch(58% 0.18 255), oklch(70% 0.14 255));
-  --color-swatch-azure-ink: light-dark(oklch(45% 0.18 255), oklch(80% 0.1 255));
-  --color-swatch-mint: light-dark(oklch(62% 0.13 165), oklch(74% 0.11 165));
-  --color-swatch-mint-ink: light-dark(oklch(42% 0.1 165), oklch(80% 0.09 165));
-  --color-swatch-amber: light-dark(oklch(70% 0.14 85), oklch(76% 0.12 85));
-  --color-swatch-amber-ink: light-dark(oklch(46% 0.1 80), oklch(82% 0.1 85));
-  --color-swatch-coral: light-dark(oklch(62% 0.17 25), oklch(70% 0.14 25));
-  --color-swatch-coral-ink: light-dark(oklch(48% 0.17 25), oklch(80% 0.1 25));
-  --color-swatch-violet: light-dark(oklch(55% 0.16 305), oklch(68% 0.13 305));
-  --color-swatch-violet-ink: light-dark(oklch(44% 0.16 305), oklch(80% 0.09 305));
-  --color-swatch-slate: light-dark(oklch(50% 0.03 260), oklch(70% 0.025 260));
-  --color-swatch-slate-ink: light-dark(oklch(40% 0.03 260), oklch(80% 0.02 260));
+  /* The splash colours a space can own. -ink is the same hue tuned to carry text at >=4.5:1. */
+  --color-swatch-azure: light-dark(#1e74d9, #58c4ff);
+  --color-swatch-azure-ink: light-dark(#165db3, #8cd6ff);
+  --color-swatch-mint: light-dark(#0b9e8a, #4be8d2);
+  --color-swatch-mint-ink: light-dark(#087a6b, #72f7e4);
+  --color-swatch-amber: light-dark(#d96b27, #ffc48c);
+  --color-swatch-amber-ink: light-dark(#a84a10, #ffd5ad);
+  --color-swatch-coral: light-dark(#c94c78, #ff7b89);
+  --color-swatch-coral-ink: light-dark(#a32e58, #ffa4ae);
+  --color-swatch-violet: light-dark(#6246ea, #8b7cff);
+  --color-swatch-violet-ink: light-dark(#4e34cc, #b7acff);
+  --color-swatch-slate: light-dark(#56617d, #8d9ab8);
+  --color-swatch-slate-ink: light-dark(#3f4963, #c4cfe8);
 
   /* The active space's colour. The shell overrides both for the space it shows. */
-  --color-splash: var(--color-primary);
+  --color-splash: var(--color-sky);
   --color-splash-ink: var(--color-rail-active);
 
   /* Radius, ranked: rounder is bigger and further out. */
@@ -86,8 +87,8 @@
   --radius-lg: 20px;
   --radius-xl: 28px;
 
-  /* Elevation: none. A floating layer gets exactly one hairline. */
-  --shadow-float: 0 0 0 1px var(--color-line);
+  /* Refractive optical elevation for floating layers and sheets. */
+  --shadow-float: 0 0 0 1px var(--color-line), 0 20px 48px -20px var(--prism-shadow-color);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -100,12 +101,30 @@
 
 @layer base {
   :root {
-    color-scheme: light dark;
+    color-scheme: dark light;
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     /* How far below the window's top edge the UI starts: the status bar or notch inset, on every platform. */
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
+
+    /* Prism Substrate optical tokens: Luminous Pearl (light) defaults, overridden in dark. */
+    --prism-btn: linear-gradient(120deg, #10162e 0%, #1f2a56 54%, #312566 100%);
+    --prism-btn-warm: linear-gradient(120deg, #10162e 0%, #1f2a56 54%, #312566 100%);
+    --prism-btn-shadow: 0 10px 24px -10px rgba(16, 22, 46, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    --prism-line: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(11, 158, 138, 0.42) 25%,
+      rgba(30, 116, 217, 0.45) 55%,
+      rgba(98, 70, 234, 0.35) 82%,
+      transparent 100%
+    );
+    --prism-text: linear-gradient(105deg, #0b9e8a 5%, #1e74d9 44%, #6246ea 76%, #d96b27 100%);
+    --prism-shadow-color: rgba(20, 34, 80, 0.16);
+    --prism-sheet-shadow: 0 18px 44px -22px rgba(20, 34, 80, 0.14);
+    --prism-switch-on: linear-gradient(90deg, #0b9e8a, #1e74d9);
+    --prism-brand-glow: 0 4px 14px rgba(30, 116, 217, 0.25);
   }
   /* The soft keyboard is up (useKeyboardOpen): bottom bars give back the home-indicator pad. */
   html.keyboard-open {
@@ -121,6 +140,42 @@
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
+    --prism-btn: linear-gradient(118deg, #6af4df 0%, #6ccbff 52%, #c4b4ff 100%);
+    --prism-btn-warm: linear-gradient(118deg, #6af4df 0%, #75d2ff 52%, #ffd2a6 100%);
+    --prism-btn-shadow: 0 10px 26px -10px rgba(75, 232, 210, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    --prism-line: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(75, 232, 210, 0.58) 26%,
+      rgba(88, 196, 255, 0.66) 54%,
+      rgba(139, 124, 255, 0.44) 80%,
+      transparent 100%
+    );
+    --prism-text: linear-gradient(105deg, #6ff5e0 6%, #66c7ff 44%, #b5a8ff 76%, #ffd2a6 100%);
+    --prism-shadow-color: rgba(0, 0, 0, 0.78);
+    --prism-sheet-shadow: 0 22px 54px -26px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --prism-switch-on: linear-gradient(90deg, #4be8d2, #58c4ff);
+    --prism-brand-glow: 0 0 18px rgba(88, 196, 255, 0.36);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --prism-btn: linear-gradient(118deg, #6af4df 0%, #6ccbff 52%, #c4b4ff 100%);
+      --prism-btn-warm: linear-gradient(118deg, #6af4df 0%, #75d2ff 52%, #ffd2a6 100%);
+      --prism-btn-shadow: 0 10px 26px -10px rgba(75, 232, 210, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      --prism-line: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(75, 232, 210, 0.48) 28%,
+        rgba(88, 196, 255, 0.52) 55%,
+        rgba(139, 124, 255, 0.36) 80%,
+        transparent 100%
+      );
+      --prism-text: linear-gradient(105deg, #6ff5e0 6%, #66c7ff 44%, #b5a8ff 76%, #ffd2a6 100%);
+      --prism-shadow-color: rgba(0, 0, 0, 0.78);
+      --prism-sheet-shadow: 0 22px 54px -26px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --prism-switch-on: linear-gradient(90deg, #4be8d2, #58c4ff);
+      --prism-brand-glow: 0 0 18px rgba(88, 196, 255, 0.36);
+    }
   }
 
   html {
@@ -157,9 +212,103 @@
 }
 
 @layer components {
+  /* Prism Substrate: signature primary CTA, warm approval CTA, brand mark glow, specular sheet sheen, and luminous approval card. */
+  .prism-btn {
+    background-image: var(--prism-btn);
+    box-shadow: var(--prism-btn-shadow);
+  }
+  .prism-btn:hover {
+    filter: brightness(1.06);
+  }
+  .prism-btn-warm {
+    background-image: var(--prism-btn-warm);
+    box-shadow: var(--prism-btn-shadow);
+  }
+  .prism-btn-warm:hover {
+    filter: brightness(1.06);
+  }
+  .prism-text {
+    background-image: var(--prism-text);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .prism-brand-mark {
+    box-shadow: var(--prism-brand-glow);
+  }
+  .prism-sheet {
+    position: relative;
+    border: 1px solid var(--color-line);
+    box-shadow: var(--prism-sheet-shadow);
+  }
+  .prism-sheet::before {
+    content: "";
+    position: sticky;
+    top: 0;
+    display: block;
+    height: 1px;
+    margin-bottom: -1px;
+    z-index: 5;
+    pointer-events: none;
+    background: var(--prism-line);
+  }
+  .prism-approval {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid color-mix(in oklab, var(--color-warning) 36%, var(--color-line));
+    background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--color-warning) 8.5%, var(--color-sheet)),
+      var(--color-sheet) 54%
+    );
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--color-warning) 10%, transparent),
+      0 18px 42px -20px var(--prism-shadow-color);
+  }
+  .prism-approval::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    z-index: 2;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklab, var(--color-warning) 78%, transparent) 44%,
+      color-mix(in oklab, var(--color-indigo) 42%, transparent) 78%,
+      transparent 100%
+    );
+  }
+  .prism-switch[data-state="checked"] {
+    background-image: var(--prism-switch-on);
+    box-shadow: 0 0 14px color-mix(in oklab, var(--color-accent) 42%, transparent);
+  }
+  .signed-in-shell {
+    background-color: var(--color-rail);
+    background-image:
+      radial-gradient(
+        760px 320px at 8% -4%,
+        color-mix(in oklab, var(--color-accent) 15%, transparent),
+        transparent 68%
+      ),
+      radial-gradient(
+        680px 300px at 42% -6%,
+        color-mix(in oklab, var(--color-sky) 13%, transparent),
+        transparent 68%
+      ),
+      radial-gradient(
+        620px 280px at 88% -4%,
+        color-mix(in oklab, var(--color-indigo) 12%, transparent),
+        transparent 68%
+      );
+  }
+
   /* The sidebar's widget frame and its compact building blocks (the App SDK's, the same in the base stylesheet). */
   .tp-widget {
-    @apply rounded-md bg-sheet p-3;
+    @apply rounded-md border border-line bg-sheet p-3;
   }
   .tp-widget-header {
     @apply flex min-h-6 min-w-0 items-center justify-between gap-2;

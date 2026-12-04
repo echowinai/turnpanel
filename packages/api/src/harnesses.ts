@@ -335,8 +335,11 @@ export const acpProfile = z.object({
    * pinned to one runs it. A switch the running harness refuses then takes a new process (harnesses.md section 3).
    */
   modelEnv: z.string().optional(),
-  /** The harness's own skills folder, linked to the space's skills before it starts (`{home}` is the member's home). */
-  skills: z.object({ link: z.string() }).optional(),
+  /**
+   * The harness's own skills folder(s), linked to the space's skills (`/space/skills`, including TurnPanel's built-in
+   * skills) before it starts (`{home}` is the member's home, `{jobDir}` is the job's isolated config folder).
+   */
+  skills: z.object({ link: z.string(), links: z.array(z.string()).optional() }).optional(),
   /**
    * TurnPanel's MCP server is named in the launch config (a mode's `env`, with `{mcpUrl}`), not sent with the session,
    * and its token goes only in this variable: Codex reads it from there (`bearer_token_env_var`), so it is in no
@@ -837,6 +840,7 @@ const openCodeEntry: HarnessCatalogueEntry = {
         env: { OPENCODE_CONFIG_CONTENT: openCodeConfig("allow", "allow", "allow") },
       },
     },
+    skills: { link: "{home}/.config/opencode/skills" },
     keepAllowAlways: false,
   },
   connect: {
@@ -913,7 +917,7 @@ const cursorEntry: HarnessCatalogueEntry = {
     resume: true,
     rewind: false,
     images: true,
-    nativeSkills: false,
+    nativeSkills: true,
     hooks: false,
     permissionSwitch: "now",
   },
@@ -921,6 +925,7 @@ const cursorEntry: HarnessCatalogueEntry = {
     args: ["acp"],
     // The person's global approval mode could be unrestricted, so each job gets its own config folder.
     isolation: { CURSOR_CONFIG_DIR: "{jobDir}/config", CURSOR_DATA_DIR: "{jobDir}/data" },
+    skills: { link: "{home}/.cursor/skills", links: ["{home}/.cursor/skills", "{jobDir}/config/skills"] },
     modes: {
       ask: {
         sessionMode: "agent",
@@ -1074,7 +1079,7 @@ const grokEntry: HarnessCatalogueEntry = {
     resume: true,
     rewind: false,
     images: true,
-    nativeSkills: false,
+    nativeSkills: true,
     hooks: false,
     permissionSwitch: "next_turn",
   },
@@ -1091,6 +1096,7 @@ const grokEntry: HarnessCatalogueEntry = {
       GROK_DISABLE_EXPERIMENTS: "1",
       ...GROK_QUIET,
     },
+    skills: { link: `${GROK_HOME_DIR}/.grok/skills` },
     // Grok has no ACP session modes and ignores plan mode in `grok agent`. It keeps these with the session, so each
     // mode states both. Its always-approve (`yoloMode`) isn't used: turning it off again on a resume is unverified.
     // Allow edits and Always allow run as Ask first, and TurnPanel allows the requests itself (`autoApprove`), so a
@@ -1195,13 +1201,17 @@ const antigravityEntry: HarnessCatalogueEntry = {
     resume: true,
     rewind: false,
     images: true,
-    nativeSkills: false,
+    nativeSkills: true,
     hooks: false,
     permissionSwitch: "now",
   },
   acp: {
     args: ["acp", ...ANTIGRAVITY_FLAGS],
     isolation: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
+    skills: {
+      link: `{home}/${ANTIGRAVITY_DIR}/antigravity-cli/skills`,
+      links: [`{home}/${ANTIGRAVITY_DIR}/antigravity-cli/skills`, `{home}/${ANTIGRAVITY_DIR}/skills`],
+    },
     // agy's `plan` still runs commands and writes files once allowed, so it isn't offered as a plan-only mode, and
     // `--dangerously-skip-permissions` isn't used until a job leaving it is shown to ask again: Always allow runs
     // as Ask first and TurnPanel allows each request itself (`autoApprove`).

@@ -13,12 +13,11 @@ This is the visual contract for the web UI (`apps/ui`) and for anything the desk
 
 ## Design thesis
 
-**Bright lab, not dark cockpit.** Most AI tools signal "futuristic" with black backgrounds and neon. TurnPanel uses a luminous, paper-white organization with saturated colour used precisely. It is futuristic through optical clarity, vivid hue and instrument-grade detail (live readouts, monospace figures), not through darkness. Clean and readable always win; colour is the personality, never the obstacle.
+**Prism Substrate: Obsidian by default, Luminous Pearl in light.** TurnPanel's visual language is drawn directly from its iridescent mark: deep midnight-indigo obsidian depth accented by Aurora Cyan, Sky Prism, Periwinkle Violet, and Warm Champagne-Peach, paired with a crisp Luminous Pearl light mode. Clean readability always wins in Operate mode; optical craft lives in precise details rather than clutter.
 
-The visual system is called **Daylight**: structure comes from tone and whitespace, not from lines; corners are soft and ranked; the grey ramp is replaced by white on a faint cool frame; colour is flat and arrives in small, deliberate splashes; nothing casts a shadow.
-
-- **Decoration level:** minimal. No drop shadows, no glass, no noise. The organization title bar may use one of the optional identity gradients below; other surfaces have no gradients. A surface is told apart from its neighbour by its tone; a hairline is the last resort, never the first.
-- **The one-sentence test:** if a screen needs a border, a shadow or a gradient to be understood, its hierarchy is wrong. Fix the spacing or the tone first.
+- **Decoration level:** restrained and optical. Surfaces separate cleanly through midnight-indigo tone steps (`rail` → `frame` → `sheet` → `well`) backed by subtle `1px` indigo-tinted hairlines (`line`) and a whisper-thin `1px` specular prism highlight along the top edge of the main sheet, approval cards, and floating overlays. Chrome edges carry a faint ambient aurora glow; transcripts, code diffs, and dense tables stay calm and clean.
+- **Primary action:** one signature prismatic gradient button per view (`New job`, `Approve & run`, primary submits) with dark ink on Obsidian and midnight-indigo prism on Luminous Pearl. Secondary controls stay quiet glass/well surfaces.
+- **The one-sentence test:** if a screen needs loud gradients or heavy borders to be understood, its hierarchy is wrong. Fix the spacing or the tone first.
 
 ## Principles
 
@@ -98,61 +97,46 @@ Each token carries its line height: 1.25 for headings, 1.6 for body, 1.4 for UI.
 
 ## Colour
 
-All values are oklch. Tints use `color-mix(in oklab, ...)`: mixing a hue toward white or black in oklch swings through magenta because white has no hue. Every theme-dependent token is one `light-dark(light, dark)` pair in `apps/ui/src/index.css`, so the two themes sit side by side and cannot drift. The theme follows the operating system; `<html data-theme="light|dark">` pins it.
+Every theme-dependent token is one `light-dark(pearl, obsidian)` pair in `apps/ui/src/index.css` and `packages/tokens/src/index.ts`, so **Luminous Pearl (light)** and **Obsidian (dark)** sit side by side and cannot drift. New sessions default to **Obsidian (dark)**; `<html data-theme="light|dark">` pins an explicit choice, and choosing **System** in Appearance follows the OS. Tints use `color-mix(in oklab, ...)`.
 
-### Surfaces: tone, not lines
+### Surfaces: obsidian depth & luminous pearl
 
-| Token | Light | Dark | Use |
+| Token | Luminous Pearl (Light) | Obsidian (Dark, Default) | Use |
 |---|---|---|---|
-| `sheet` | `oklch(100% 0 0)` | `oklch(20.5% 0.016 270)` | The work: page bodies, the transcript, cards on the frame, menus, dialogs |
-| `frame` | `oklch(97% 0.009 270)` | `oklch(16.5% 0.014 270)` | Behind the sheet: the space panel and the window background |
-| `rail` | `oklch(95% 0.013 270)` | `oklch(13.5% 0.013 270)` | The chrome: the title bar and the rail of spaces, one tone deeper than the frame |
-| `well` | `oklch(97.2% 0.007 270)` | `oklch(24% 0.018 270)` | Inputs, chips, code and table grounds on the sheet |
-| `wash` | ink at 4.5% alpha | ink at 6% alpha | Hover on any surface; the only hover fill |
-| `line` | `oklch(92.5% 0.008 270)` | `oklch(29% 0.02 270)` | The rare hairline, a floating layer's edge, a track behind a meter |
-| `scrim` | ink at 28% alpha | black-blue at 55% alpha | Behind a dialog or drawer; never a blur |
+| `sheet` | `#ffffff` | `#101529` | The work: page bodies, transcript, floating overlays; crowned with a `1px` specular prism top line |
+| `frame` | `#f2f5fc` | `#0b0f1e` | Behind the sheet: the space panel and window background |
+| `rail` | `#e9eef8` | `#070a14` | The chrome: title bar and rail of spaces, one step deeper than the frame with whisper-quiet top aurora glow |
+| `well` | `#f5f7fd` | `#151c34` | Inputs, chips, code, cards and table grounds on the sheet |
+| `wash` | `rgba(18, 30, 74, 0.045)` | `rgba(186, 206, 255, 0.065)` | Hover on any surface; the only hover fill |
+| `line` | `rgba(20, 34, 80, 0.095)` | `rgba(173, 195, 255, 0.11)` | Crisp optical `1px` hairlines, card edges, floating layer borders, meter tracks |
+| `scrim` | `rgba(15, 21, 43, 0.30)` | `rgba(4, 6, 14, 0.64)` | Behind a dialog or drawer |
 
-| Ink token | Light | Dark | Use |
+| Ink token | Luminous Pearl (Light) | Obsidian (Dark) | Use |
 |---|---|---|---|
-| `ink` | `oklch(23% 0.03 268)` | `oklch(94% 0.008 268)` | Primary text; ink-blue-black, never pure black |
-| `ink-muted` | `oklch(45% 0.022 268)` | `oklch(76% 0.014 268)` | Secondary text |
-| `ink-subtle` | `oklch(53.5% 0.018 268)` | `oklch(66% 0.014 268)` | Meta, labels, placeholders; at least 4.5:1 on both sheet and well |
-| `title-ink` | = `ink` | `oklch(85% 0.014 250)` | The wordmark and titles in the title bar, a step below full ink in dark |
-| `rail-active` | `oklch(44% 0.2 266)` | `oklch(78% 0.13 262)` | Ink for a selected item when the splash is the default |
+| `ink` | `#0f152b` | `#f2f5ff` | Primary text; deep midnight-ink in light, luminous ice-white in dark |
+| `ink-muted` | `#46506e` | `#a4b0ce` | Secondary text |
+| `ink-subtle` | `#5c6687` | `#8490b3` | Meta, labels, placeholders; at least 4.5:1 on both sheet and well |
+| `title-ink` | `#0f152b` | `#f2f5ff` | The `TurnPanel.` wordmark (with Aurora Cyan `.`) and titles in the title bar |
+| `rail-active` | `#165db3` | `#8cd6ff` | Ink for a selected item when the splash is the default |
 
-**Frame and sheet.** The frame is everything around the work: the space panel sits directly on it with no header band and no hairline. The title bar and the rail share the deeper `rail` tone, forming an L of chrome whose rail column ends with a rounded bottom corner. The work is one rounded sheet (`radius-lg`) inset 8px from the frame's right and bottom edges. A column's surface says which of the two it is; a border does not.
+### Spectrum (icon-native; each hue owns one job)
 
-**One level of containment.** A group on the sheet uses `well`; a group on the frame uses `sheet`. Never a bordered box inside a bordered box, never a card around a single control, never a card around every section.
-
-**Selection and hover.** Hover is `wash`, nothing else. A selected row in a list on the frame is a raised `sheet` pill that travels between rows. A selected space in the rail is the splash tint. `line` is never a fill for state.
-
-### Splash: the space's own colour
-
-Every space owns a colour, exposed as `--color-splash` and `--color-splash-ink` and set on the element that holds the space. They default to `primary` and `rail-active`. The splash tints what belongs to where you are: the rail's selected pill, the space's tile, focus rings inside the space, the selected section. It never replaces a semantic colour: an error is coral in every space.
-
-The splash comes from six swatches (`azure`, `mint`, `amber`, `coral`, `violet`, `slate`), each with an `-ink` partner moved in lightness until it carries text at 4.5:1. Until the API gives a space a colour, one is derived from its id (`apps/ui/src/design/splash.ts`, the one place that decides).
-
-### Spectrum (each hue has one job; do not reassign)
-
-| Token | Light | Job |
-|---|---|---|
-| `primary` (cobalt) | `oklch(53% 0.21 268)` | Actions, links, focus, the default splash |
-| `indigo` (violet) | `oklch(48% 0.2 290)` | Depth: reasoning, a harness working |
-| `sky` (cyan) | `oklch(65% 0.12 215)` | Ambient information, unread, info |
-| `accent` (aqua) | `oklch(72% 0.13 172)` | The system alive: running work, healthy, success |
-| `nova` (magenta) | `oklch(58% 0.21 340)` | Rare emphasis only |
-| `highlight` (gold) | `oklch(77% 0.12 90)` | Document identity and active retrieval; never passive references |
-| `warning` (warm orange) | `oklch(72% 0.14 65)` | Warnings, approvals, anything that needs a person |
-| `error` (coral) | `oklch(60% 0.2 18)` | Errors and destructive actions only |
-
-Dark values keep the same jobs at higher lightness and about 20% less chroma. `-ink` and `-deep` variants carry text where the base hue is too light; `sky`, `accent`, `highlight` and `nova` never carry text on the light sheet.
+| Token | Light (Pearl) | Dark (Obsidian) | Job |
+|---|---|---|---|
+| `accent` (Aurora Cyan) | `#0b9e8a` | `#4be8d2` | Live running work, healthy status, synced skills, `TurnPanel.` mark dot |
+| `sky` (Sky Prism) | `#1e74d9` | `#58c4ff` | Active space halo, focus rings, default splash, cloud & ambient info |
+| `indigo` (Periwinkle) | `#6246ea` | `#8b7cff` | Reasoning, helper sub-agents, skills, tool traces |
+| `warning` (Champagne-Peach) | `#d96b27` | `#ffc48c` | Approvals, questions, anything waiting on a person |
+| `error` (Coral Rose) | `#d93e52` | `#ff7b89` | Errors and destructive actions only |
+| `nova` (Rose) | `#c94c78` | `#ff7b9c` | Rare emphasis only |
+| `highlight` (Gold) | `#b88214` | `#ffd27a` | Document identity and active retrieval |
 
 **Rules of use**
 
-- Colour is functional first. A screen at rest is mostly sheet, frame and ink; colour appears where something is happening or actionable.
-- **Splashes, not floods.** Full-strength colour lives on small areas: a dot, an icon, one filled button, a meter. Surfaces take 7 to 14% tints. If saturated colour covers more than about 10% of a screen, it is wrong.
-- **Flat, always.** No gradients anywhere in product UI.
-- **Signal hierarchy.** A state that needs a person is the loudest thing on the surface; work happening on its own is the quietest. Attention states stay full strength, static, and may carry a halo ring. In-progress indicators run dim and, if they animate, quick (about 0.85s, quicker than a 1.2s heartbeat). Under reduced motion an ambient dot holds the bright end of its swing. Check the ordering in dark too.
+- Colour is functional first. A screen at rest is obsidian (or pearl), hairline and ink; colour appears where something is live, active, or needs a person.
+- **Splashes, not floods.** Full-strength colour lives on small areas: a status dot, an icon, one prismatic primary button, a meter. Surfaces take 10–14% translucent tints.
+- **Prismatic primary, quiet glass everywhere else.** Only the single recommended primary action (`--prism-btn`) carries the prismatic gradient; secondary and neutral actions stay calm tinted glass/well buttons.
+- **Signal hierarchy.** A state that needs a person (Champagne-Peach) is the warmest and loudest thing on the cool obsidian/pearl canvas; autonomous running work (Aurora Cyan) breathes quietly. Under reduced motion ambient dots hold the bright end of their swing.
 
 ## Spacing
 

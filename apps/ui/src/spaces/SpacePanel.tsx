@@ -724,316 +724,316 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
   return (
     <nav
       aria-label={`${space.name} panel`}
-      className="flex h-full min-h-0 w-full flex-col bg-frame px-2 pt-2"
+      className="flex h-full min-h-0 w-full flex-col bg-transparent py-2 pr-2 pl-0 max-md:bg-frame max-md:p-2"
     >
-      <SpaceSelector
-        space={space}
-        spaces={spaces}
-        markers={markers}
-        layout={layout}
-        onLayoutChange={setLayout}
-        canCreate={can("spaces.create")}
-        menu={spaceMenu}
-        renamingId={renamingId}
-        onRenamingChange={setRenamingId}
-        onRename={renameSpace}
-        onNewSpace={() => (openNewSpace ? openNewSpace() : navigate("/setup/first-space"))}
-        onNewJobIn={(s) => {
-          navigate(`${spacePath(s.id)}/new`);
-          onNavigate?.();
-        }}
-        organizationTo={organizationTo}
-        onOrganizationOpen={onNavigate}
-        badge={<VmDot space={space} />}
-        actions={<VmActions space={space} onBusy={setVmBusy} />}
-        actionsPinned={vmBusy}
-        footer={
-          <SpaceToolbar
-            spaceId={space.id}
-            // A terminal runs in the space's VM and acts there: members of a regular space only.
-            sections={DESTINATIONS.filter(
-              (id) => id !== "terminal" || (space.kind === "regular" && can("terminal.open")),
-            )}
-            onNavigate={onNavigate}
-          />
-        }
-      >
-        <SpacePresenceLine
-          spaceId={space.id}
-          after={canInvite ? <SpaceInviteButton space={space} /> : null}
-        />
-      </SpaceSelector>
-      {waiting > 0 ? <p className="sr-only">{waiting} waiting for you</p> : null}
-      <div data-sidebar-sections="" className="flex min-h-0 grow flex-col">
-        {appItems.length > 0 ? (
-          <>
-            <PanelSectionHeader
-              id="apps"
-              label="Apps"
-              icon={Squares2X2Icon}
-              bodyId={appsBodyId}
-              collapsed={!current.appsOpen}
-              count={appItems.length}
-              onToggle={() => setState({ ...current, appsOpen: !current.appsOpen })}
-              action={
-                <Link
-                  to={spacePath(space.id, "apps")}
-                  title="All apps"
-                  aria-label="All apps"
-                  onClick={onNavigate}
-                  className="rounded-sm text-ink-muted transition-[color,background-color,transform] duration-100 hover:bg-wash hover:text-ink active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
-                >
-                  <ArrowUpRightIcon aria-hidden="true" />
-                </Link>
-              }
+      <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-frame/92 px-2 pt-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:p-0 max-md:shadow-none">
+        <SpaceSelector
+          space={space}
+          spaces={spaces}
+          markers={markers}
+          layout={layout}
+          onLayoutChange={setLayout}
+          canCreate={can("spaces.create")}
+          menu={spaceMenu}
+          renamingId={renamingId}
+          onRenamingChange={setRenamingId}
+          onRename={renameSpace}
+          onNewSpace={() => (openNewSpace ? openNewSpace() : navigate("/setup/first-space"))}
+          onNewJobIn={(s) => {
+            navigate(`${spacePath(s.id)}/new`);
+            onNavigate?.();
+          }}
+          organizationTo={organizationTo}
+          onOrganizationOpen={onNavigate}
+          badge={<VmDot space={space} />}
+          actions={<VmActions space={space} onBusy={setVmBusy} />}
+          actionsPinned={vmBusy}
+          footer={
+            <SpaceToolbar
+              spaceId={space.id}
+              // A terminal runs in the space's VM and acts there: members of a regular space only.
+              sections={DESTINATIONS.filter(
+                (id) => id !== "terminal" || (space.kind === "regular" && can("terminal.open")),
+              )}
+              onNavigate={onNavigate}
             />
-            <AnimatePresence initial={false}>
-              {current.appsOpen ? (
-                <SectionBody
-                  key={appsBodyId}
-                  id={appsBodyId}
-                  ref={appsWindow.scrollRef}
-                  role="list"
-                  aria-label="Apps"
-                  cap={{
-                    px: Math.min(
-                      (appsWindow.rows.length + nestedRows) * APP_ROW_PX + 4,
-                      nestedRows > 0 ? APPS_WITH_JOBS_CAP_PX : APPS_CAP_PX,
-                    ),
-                    fillsColumn: current.open === null,
-                  }}
-                >
-                  {appsWindow.rows.map((app) => {
-                    const startedJobs = appJobs.get(app.id) ?? [];
-                    const jobsOpen = startedJobs.length > 0 && (appJobsOpen[app.id] ?? true);
-                    return (
-                      <Fragment key={app.id}>
-                        <div className="relative">
-                          <ToolRow
-                            to={`/spaces/${space.id}/apps/${app.id}`}
-                            label={app.name}
-                            title={app.description || app.name}
-                            prominent
-                            reserveTrailing={startedJobs.length > 0}
-                            badge={
-                              homeApp.isHome(app.id)
-                                ? { icon: <HomeSolidIcon />, label: "Home app" }
-                                : undefined
-                            }
-                            subtitle={app.description || undefined}
-                            icon={
-                              <AppIcon
-                                name={app.name}
-                                iconUrl={app.iconUrl}
-                                className="size-full rounded-[8px] bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))]"
-                                letterClassName="text-ui font-semibold leading-none text-splash-ink"
-                              />
-                            }
-                            onNavigate={onNavigate}
-                            menuLabel="App actions"
-                            items={appMenu(app)}
-                          />
-                          {startedJobs.length > 0 ? (
-                            <button
-                              type="button"
-                              aria-expanded={jobsOpen}
-                              aria-label={`${jobsOpen ? "Hide" : "Show"} jobs started by ${app.name}`}
-                              title={`${startedJobs.length} ${startedJobs.length === 1 ? "job" : "jobs"} started by this app`}
-                              onClick={() => setAppJobsOpen((map) => ({ ...map, [app.id]: !jobsOpen }))}
-                              className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-ink-subtle transition-colors duration-100 hover:bg-wash hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
-                            >
-                              <ChevronRightIcon
-                                aria-hidden="true"
-                                className={`size-3.5 transition-transform duration-100 ${jobsOpen ? "rotate-90" : ""}`}
-                              />
-                            </button>
-                          ) : null}
-                        </div>
-                        {jobsOpen ? (
-                          // biome-ignore lint/a11y/useSemanticElements: a group of job rows, not a form fieldset
-                          <div
-                            role="group"
-                            aria-label={`Jobs started by ${app.name}`}
-                            data-app-jobs={app.id}
-                            className="flex flex-col"
-                          >
-                            {startedJobs.map((job, i) => (
-                              <div key={job.id} className="relative min-w-0 pb-0.5 pl-5">
-                                {renderJob(job, 1)}
-                                <ChildElbow
-                                  last={i === startedJobs.length - 1}
-                                  hasChildren={(childrenByParent.get(job.id)?.length ?? 0) > 0}
-                                />
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
-                      </Fragment>
-                    );
-                  })}
-                  <WindowMore rows={appsWindow} />
-                </SectionBody>
-              ) : null}
-            </AnimatePresence>
-          </>
-        ) : null}
-
-        <PanelSectionHeader
-          id="jobs"
-          label="Jobs"
-          icon={BriefcaseIcon}
-          bodyId={jobsBodyId}
-          collapsed={current.open !== "jobs"}
-          count={jobItems.length}
-          onToggle={() => toggleAccordion("jobs")}
-          action={
+          }
+        >
+          <SpacePresenceLine
+            spaceId={space.id}
+            after={canInvite ? <SpaceInviteButton space={space} /> : null}
+          />
+        </SpaceSelector>
+        {waiting > 0 ? <p className="sr-only">{waiting} waiting for you</p> : null}
+        <div data-sidebar-sections="" className="flex min-h-0 grow flex-col">
+          {appItems.length > 0 ? (
             <>
-              {offerMine ? (
+              <PanelSectionHeader
+                id="apps"
+                label="Apps"
+                icon={Squares2X2Icon}
+                bodyId={appsBodyId}
+                collapsed={!current.appsOpen}
+                count={appItems.length}
+                onToggle={() => setState({ ...current, appsOpen: !current.appsOpen })}
+                action={
+                  <Link
+                    to={spacePath(space.id, "apps")}
+                    title="All apps"
+                    aria-label="All apps"
+                    onClick={onNavigate}
+                    className="rounded-sm text-ink-muted transition-[color,background-color,transform] duration-100 hover:bg-wash hover:text-ink active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
+                  >
+                    <ArrowUpRightIcon aria-hidden="true" />
+                  </Link>
+                }
+              />
+              <AnimatePresence initial={false}>
+                {current.appsOpen ? (
+                  <SectionBody
+                    key={appsBodyId}
+                    id={appsBodyId}
+                    ref={appsWindow.scrollRef}
+                    role="list"
+                    aria-label="Apps"
+                    cap={{
+                      px: Math.min(
+                        (appsWindow.rows.length + nestedRows) * APP_ROW_PX + 4,
+                        nestedRows > 0 ? APPS_WITH_JOBS_CAP_PX : APPS_CAP_PX,
+                      ),
+                      fillsColumn: current.open === null,
+                    }}
+                  >
+                    {appsWindow.rows.map((app) => {
+                      const startedJobs = appJobs.get(app.id) ?? [];
+                      const jobsOpen = startedJobs.length > 0 && (appJobsOpen[app.id] ?? true);
+                      return (
+                        <Fragment key={app.id}>
+                          <div className="relative">
+                            <ToolRow
+                              to={`/spaces/${space.id}/apps/${app.id}`}
+                              label={app.name}
+                              title={app.description || app.name}
+                              prominent
+                              reserveTrailing={startedJobs.length > 0}
+                              badge={
+                                homeApp.isHome(app.id)
+                                  ? { icon: <HomeSolidIcon />, label: "Home app" }
+                                  : undefined
+                              }
+                              subtitle={app.description || undefined}
+                              icon={
+                                <AppIcon
+                                  name={app.name}
+                                  iconUrl={app.iconUrl}
+                                  className="size-full rounded-[8px] bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))]"
+                                  letterClassName="text-ui font-semibold leading-none text-splash-ink"
+                                />
+                              }
+                              onNavigate={onNavigate}
+                              menuLabel="App actions"
+                              items={appMenu(app)}
+                            />
+                            {startedJobs.length > 0 ? (
+                              <button
+                                type="button"
+                                aria-expanded={jobsOpen}
+                                aria-label={`${jobsOpen ? "Hide" : "Show"} jobs started by ${app.name}`}
+                                title={`${startedJobs.length} ${startedJobs.length === 1 ? "job" : "jobs"} started by this app`}
+                                onClick={() => setAppJobsOpen((map) => ({ ...map, [app.id]: !jobsOpen }))}
+                                className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-ink-subtle transition-colors duration-100 hover:bg-wash hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
+                              >
+                                <ChevronRightIcon
+                                  aria-hidden="true"
+                                  className={`size-3.5 transition-transform duration-100 ${jobsOpen ? "rotate-90" : ""}`}
+                                />
+                              </button>
+                            ) : null}
+                          </div>
+                          {jobsOpen ? (
+                            // biome-ignore lint/a11y/useSemanticElements: a group of job rows, not a form fieldset
+                            <div
+                              role="group"
+                              aria-label={`Jobs started by ${app.name}`}
+                              data-app-jobs={app.id}
+                              className="flex flex-col"
+                            >
+                              {startedJobs.map((job, i) => (
+                                <div key={job.id} className="relative min-w-0 pb-0.5 pl-5">
+                                  {renderJob(job, 1)}
+                                  <ChildElbow
+                                    last={i === startedJobs.length - 1}
+                                    hasChildren={(childrenByParent.get(job.id)?.length ?? 0) > 0}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+                        </Fragment>
+                      );
+                    })}
+                    <WindowMore rows={appsWindow} />
+                  </SectionBody>
+                ) : null}
+              </AnimatePresence>
+            </>
+          ) : null}
+
+          <PanelSectionHeader
+            id="jobs"
+            label="Jobs"
+            icon={BriefcaseIcon}
+            bodyId={jobsBodyId}
+            collapsed={current.open !== "jobs"}
+            count={jobItems.length}
+            onToggle={() => toggleAccordion("jobs")}
+            action={
+              <>
+                {offerMine ? (
+                  <button
+                    type="button"
+                    title="My jobs only"
+                    aria-label="My jobs only"
+                    aria-pressed={mineOnly}
+                    onClick={() => setState({ ...current, mineOnly: !current.mineOnly })}
+                    className={`rounded-sm transition-[color,background-color,transform] duration-100 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40 ${
+                      mineOnly
+                        ? "bg-splash/12 text-splash-ink hover:bg-splash/15"
+                        : "text-ink-muted hover:bg-wash hover:text-ink"
+                    }`}
+                  >
+                    <UserIcon aria-hidden="true" />
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  title="My jobs only"
-                  aria-label="My jobs only"
-                  aria-pressed={mineOnly}
-                  onClick={() => setState({ ...current, mineOnly: !current.mineOnly })}
+                  title={current.showArchived ? "Hide archived" : "Show archived"}
+                  aria-label={current.showArchived ? "Hide archived" : "Show archived"}
+                  aria-pressed={current.showArchived}
+                  onClick={() =>
+                    setState({
+                      ...current,
+                      showArchived: !current.showArchived,
+                      // Showing the archive is a request to see it; hiding it while it is open falls back to Jobs.
+                      open: !current.showArchived
+                        ? "archived"
+                        : current.open === "archived"
+                          ? "jobs"
+                          : current.open,
+                    })
+                  }
                   className={`rounded-sm transition-[color,background-color,transform] duration-100 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40 ${
-                    mineOnly
+                    current.showArchived
                       ? "bg-splash/12 text-splash-ink hover:bg-splash/15"
                       : "text-ink-muted hover:bg-wash hover:text-ink"
                   }`}
                 >
-                  <UserIcon aria-hidden="true" />
+                  <ArchiveBoxIcon aria-hidden="true" />
                 </button>
-              ) : null}
-              <button
-                type="button"
-                title={current.showArchived ? "Hide archived" : "Show archived"}
-                aria-label={current.showArchived ? "Hide archived" : "Show archived"}
-                aria-pressed={current.showArchived}
-                onClick={() =>
-                  setState({
-                    ...current,
-                    showArchived: !current.showArchived,
-                    // Showing the archive is a request to see it; hiding it while it is open falls back to Jobs.
-                    open: !current.showArchived
-                      ? "archived"
-                      : current.open === "archived"
-                        ? "jobs"
-                        : current.open,
-                  })
-                }
-                className={`rounded-sm transition-[color,background-color,transform] duration-100 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40 ${
-                  current.showArchived
-                    ? "bg-splash/12 text-splash-ink hover:bg-splash/15"
-                    : "text-ink-muted hover:bg-wash hover:text-ink"
-                }`}
-              >
-                <ArchiveBoxIcon aria-hidden="true" />
-              </button>
-              <Link
-                to={`${home}/all`}
-                title="All jobs"
-                aria-label="All jobs"
-                onClick={onNavigate}
-                className="rounded-sm text-ink-muted transition-[color,background-color,transform] duration-100 hover:bg-wash hover:text-ink active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
-              >
-                <QueueListIcon aria-hidden="true" />
-              </Link>
-              {can("jobs.start") ? (
-                <button
-                  type="button"
-                  title="New job"
-                  aria-label="New job"
-                  onClick={newJob}
+                <Link
+                  to={`${home}/all`}
+                  title="All jobs"
+                  aria-label="All jobs"
+                  onClick={onNavigate}
                   className="rounded-sm text-ink-muted transition-[color,background-color,transform] duration-100 hover:bg-wash hover:text-ink active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
                 >
-                  <PencilSquareIcon aria-hidden="true" />
-                </button>
-              ) : null}
+                  <QueueListIcon aria-hidden="true" />
+                </Link>
+                {can("jobs.start") ? (
+                  <button
+                    type="button"
+                    title="New job"
+                    aria-label="New job"
+                    onClick={newJob}
+                    className="rounded-sm text-ink-muted transition-[color,background-color,transform] duration-100 hover:bg-wash hover:text-ink active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
+                  >
+                    <PencilSquareIcon aria-hidden="true" />
+                  </button>
+                ) : null}
+              </>
+            }
+          />
+          <AnimatePresence initial={false}>
+            {current.open === "jobs" ? (
+              <SectionBody
+                key={jobsBodyId}
+                id={jobsBodyId}
+                ref={jobsWindow.scrollRef}
+                role="region"
+                aria-label="Jobs"
+                className="gap-0.5"
+              >
+                {regularJobs.isPending ? <PanelEmpty>Loading jobs</PanelEmpty> : null}
+                {regularJobs.isSuccess && jobItems.length === 0 && !showDraftRow ? (
+                  <PanelEmpty>{mineOnly ? "None of your jobs here." : "No jobs yet."}</PanelEmpty>
+                ) : null}
+                {jobsWindow.rows.slice(0, pinnedCount).map((job) => renderJob(job, 0, true))}
+                {/* The draft of a new job leads the regular rows: a new job is never pinned. */}
+                {showDraftRow ? draftRow : null}
+                {jobsWindow.rows.slice(pinnedCount).map((job) => renderJob(job, 0, true))}
+                <WindowMore rows={jobsWindow} />
+              </SectionBody>
+            ) : null}
+          </AnimatePresence>
+
+          {showArchivedSection ? (
+            <>
+              <PanelSectionHeader
+                id="archived"
+                label="Archived"
+                icon={ArchiveBoxIcon}
+                bodyId={archivedBodyId}
+                collapsed={current.open !== "archived"}
+                count={archivedItems.length}
+                onToggle={() => toggleAccordion("archived")}
+              />
+              <AnimatePresence initial={false}>
+                {current.open === "archived" ? (
+                  <SectionBody
+                    key={archivedBodyId}
+                    id={archivedBodyId}
+                    ref={archivedWindow.scrollRef}
+                    role="region"
+                    aria-label="Archived"
+                    className="gap-0.5"
+                  >
+                    {archivedWindow.rows.map((job) => (
+                      <JobRow
+                        key={job.id}
+                        job={job}
+                        to={`${home}/${job.id}`}
+                        spaceName={space.name}
+                        active={job.id === openJobId}
+                        actions={actions}
+                        can={can2}
+                        compactable={false}
+                        error={actions.errors[job.id]}
+                        onNavigate={onNavigate}
+                        owner={ownerOf(job)}
+                      />
+                    ))}
+                    <WindowMore rows={archivedWindow} />
+                    {archivedJobs.isSuccess && archivedItems.length === 0 ? (
+                      <PanelEmpty>{mineOnly ? "None of yours archived." : "Nothing archived."}</PanelEmpty>
+                    ) : null}
+                  </SectionBody>
+                ) : null}
+              </AnimatePresence>
             </>
-          }
-        />
-        <AnimatePresence initial={false}>
-          {current.open === "jobs" ? (
-            <SectionBody
-              key={jobsBodyId}
-              id={jobsBodyId}
-              ref={jobsWindow.scrollRef}
-              role="region"
-              aria-label="Jobs"
-              className="gap-0.5"
-            >
-              {regularJobs.isPending ? <PanelEmpty>Loading jobs</PanelEmpty> : null}
-              {regularJobs.isSuccess && jobItems.length === 0 && !showDraftRow ? (
-                <PanelEmpty>{mineOnly ? "None of your jobs here." : "No jobs yet."}</PanelEmpty>
-              ) : null}
-              {jobsWindow.rows.slice(0, pinnedCount).map((job) => renderJob(job, 0, true))}
-              {/* The draft of a new job leads the regular rows: a new job is never pinned. */}
-              {showDraftRow ? draftRow : null}
-              {jobsWindow.rows.slice(pinnedCount).map((job) => renderJob(job, 0, true))}
-              <WindowMore rows={jobsWindow} />
-            </SectionBody>
           ) : null}
-        </AnimatePresence>
+        </div>
 
-        {showArchivedSection ? (
-          <>
-            <PanelSectionHeader
-              id="archived"
-              label="Archived"
-              icon={ArchiveBoxIcon}
-              bodyId={archivedBodyId}
-              collapsed={current.open !== "archived"}
-              count={archivedItems.length}
-              onToggle={() => toggleAccordion("archived")}
-            />
-            <AnimatePresence initial={false}>
-              {current.open === "archived" ? (
-                <SectionBody
-                  key={archivedBodyId}
-                  id={archivedBodyId}
-                  ref={archivedWindow.scrollRef}
-                  role="region"
-                  aria-label="Archived"
-                  className="gap-0.5"
-                >
-                  {archivedWindow.rows.map((job) => (
-                    <JobRow
-                      key={job.id}
-                      job={job}
-                      to={`${home}/${job.id}`}
-                      spaceName={space.name}
-                      active={job.id === openJobId}
-                      actions={actions}
-                      can={can2}
-                      compactable={false}
-                      error={actions.errors[job.id]}
-                      onNavigate={onNavigate}
-                      owner={ownerOf(job)}
-                    />
-                  ))}
-                  <WindowMore rows={archivedWindow} />
-                  {archivedJobs.isSuccess && archivedItems.length === 0 ? (
-                    <PanelEmpty>{mineOnly ? "None of yours archived." : "Nothing archived."}</PanelEmpty>
-                  ) : null}
-                </SectionBody>
-              ) : null}
-            </AnimatePresence>
-          </>
-        ) : null}
-      </div>
-
-      <div className="shrink-0 px-3 py-2">
-        <div className="flex items-center justify-between gap-2">
-          <p className="min-w-0 truncate font-mono text-micro tabular-nums text-ink-subtle" />
+        <div className="shrink-0 px-1 pt-2 pb-2">
           {can("jobs.start") ? (
             <button
               type="button"
               title="New job"
               aria-label="New job"
               onClick={newJob}
-              className="inline-flex size-8 items-center justify-center rounded-full bg-sheet text-ink-muted transition-[color,background-color,transform] duration-100 hover:text-splash-ink active:scale-[0.97]"
+              className="prism-btn inline-flex h-10 w-full items-center justify-center gap-2 rounded-md px-3 text-ui font-semibold text-primary-content transition-[filter,transform] duration-150 active:scale-[0.98]"
             >
-              <PencilSquareIcon className="size-4" aria-hidden="true" />
+              <PencilSquareIcon className="size-4 shrink-0" aria-hidden="true" />
+              <span>New job</span>
             </button>
           ) : null}
         </div>

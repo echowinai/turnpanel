@@ -6,9 +6,9 @@ export type ThemeChoice = "system" | "light" | "dark";
 const THEME_KEY = "turnpanel.ui.theme";
 const CHANGED = "turnpanel:theme-choice";
 
-/** Browser chrome colours per theme (the title bar and frame tokens in index.css, as sRGB). */
-const CHROME = { light: "#eef0f8", dark: "#0e1016" } as const;
-const CANVAS = { light: "#f4f6fb", dark: "#14161e" } as const;
+/** Browser chrome colours per theme (the Prism Substrate rail and frame tokens in index.css, as sRGB). */
+const CHROME = { light: "#e9eef8", dark: "#070a14" } as const;
+const CANVAS = { light: "#f2f5fc", dark: "#0b0f1e" } as const;
 /** One manifest per theme, so an installed app's window chrome follows the theme (v1 did the same). */
 const MANIFEST = { light: "/manifest.webmanifest", dark: "/manifest-dark.webmanifest" } as const;
 
@@ -24,13 +24,13 @@ function current(): "light" | "dark" {
   return systemDark() ? "dark" : "light";
 }
 
-/** The saved choice in this browser; "system" when nothing is saved or storage is blocked. */
+/** The saved choice in this browser; defaults to Obsidian "dark" when nothing is saved or storage is blocked. */
 export function savedThemeChoice(): ThemeChoice {
   try {
     const saved = window.localStorage.getItem(THEME_KEY);
-    return isChoice(saved) ? saved : "system";
+    return isChoice(saved) ? saved : "dark";
   } catch {
-    return "system";
+    return "dark";
   }
 }
 

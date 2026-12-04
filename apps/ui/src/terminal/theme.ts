@@ -54,12 +54,12 @@ const TOKENS: Record<"light" | "dark", Partial<Record<keyof ITheme & string, str
   },
 };
 
-/** Used where the page can't resolve a token (tests, a browser without canvas). Close to the dark tokens. */
+/** Used where the page can't resolve a token (tests, a browser without canvas). Matches Obsidian dark tokens. */
 const FALLBACK: ITheme = {
-  background: "#1d2030",
-  foreground: "#e8eaf2",
-  cursor: "#56d4c3",
-  selectionBackground: "#6c8cff4d",
+  background: "#151c34",
+  foreground: "#f2f5ff",
+  cursor: "#4be8d2",
+  selectionBackground: "#58c4ff4d",
 };
 
 let canvasContext: CanvasRenderingContext2D | null | undefined;

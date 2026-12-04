@@ -36,9 +36,8 @@ export interface Responder {
   waitingFor?: string;
 }
 
-/** The one tinted card in a transcript: it needs a person. A warm tint and a 3px warning edge. */
-export const CARD =
-  "flex min-w-0 flex-col gap-3 rounded-md border-l-[3px] border-warning bg-[color-mix(in_oklab,var(--color-warning)_11%,var(--color-sheet))] p-4";
+/** The one tinted card in a transcript: it needs a person. Champagne-Peach glass border and specular top highlight. */
+export const CARD = "prism-approval flex min-w-0 flex-col gap-3 rounded-md p-4";
 
 export const isReject = (o: ApprovalOption) => o.kind === "reject_once" || o.kind === "reject_always";
 
@@ -126,7 +125,7 @@ export function ApprovalCard({ item, responder }: { item: Approval; responder: R
         <span className="min-w-0 [overflow-wrap:anywhere]">{cleanApprovalTitle(item.title)}</span>
       </h4>
       {code ? (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-sheet p-3 font-mono text-ui">
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-line bg-frame p-3 font-mono text-ui">
           {code}
         </pre>
       ) : null}
@@ -151,12 +150,18 @@ export function ApprovalCard({ item, responder }: { item: Approval; responder: R
             </Button>
           ))}
           {once.map((o) => (
-            <Button key={o.id} variant="primary" disabled={pending !== null} onClick={() => void answer(o)}>
+            <Button
+              key={o.id}
+              variant="primary"
+              className="prism-btn-warm"
+              disabled={pending !== null}
+              onClick={() => void answer(o)}
+            >
               {o.label}
             </Button>
           ))}
           {always.map((o) => (
-            <Button key={o.id} variant="tonal" disabled={pending !== null} onClick={() => void answer(o)}>
+            <Button key={o.id} variant="neutral" disabled={pending !== null} onClick={() => void answer(o)}>
               {o.label}
             </Button>
           ))}
