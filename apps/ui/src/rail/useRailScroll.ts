@@ -2,6 +2,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 const EDGE_SIZE = 24;
 const EDGE_TOLERANCE = 1;
+/** Room kept around a revealed tile, so its selection halo and marker glow stay inside the scroller. */
+const REVEAL_MARGIN = 8;
 
 export function useRailScroll(selectedId: string | undefined, activeIndex: number, editing: boolean) {
   const viewport = useRef<HTMLElement>(null);
@@ -24,8 +26,9 @@ export function useRailScroll(selectedId: string | undefined, activeIndex: numbe
     const { top, bottom } = el.getBoundingClientRect();
     const box = tile.getBoundingClientRect();
     // Move only the rail, even when a drawer or a surrounding page also scrolls.
-    if (box.top < top) el.scrollTop += box.top - top;
-    else if (box.bottom > bottom) el.scrollTop += box.bottom - bottom;
+    if (box.top - REVEAL_MARGIN < top)
+      el.scrollTop = Math.max(0, el.scrollTop + box.top - REVEAL_MARGIN - top);
+    else if (box.bottom + REVEAL_MARGIN > bottom) el.scrollTop += box.bottom + REVEAL_MARGIN - bottom;
   }, []);
 
   useLayoutEffect(() => {
