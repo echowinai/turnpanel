@@ -432,3 +432,13 @@ it("ships safe interactive terminal guidance in every space", () => {
   expect(skill.instructions).toContain("Never ask for a secret in chat");
   expect(skill.instructions).toContain("waitFor");
 });
+
+it("ships the Prism Substrate design skill (prism-ui) in every space and keeps it read-only", () => {
+  const { folder, store } = setup();
+  expect(existsSync(join(folder, "skills", "prism-ui", "SKILL.md"))).toBe(true);
+  expect(store.find("prism substrate obsidian").map((s) => s.name)).toContain("prism-ui");
+  const skill = store.use("prism-ui");
+  expect(skill.instructions).toContain("#101529");
+  expect(skill.instructions).toContain("Luminous Pearl");
+  expect(() => store.remove("prism-ui", sam)).toThrow(/ships with TurnPanel/);
+});

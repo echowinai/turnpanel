@@ -242,18 +242,23 @@ export class AcpAdapter implements HarnessAdapter {
     // The adapter package runs the harness the catalogue pins, not a copy of its own.
     const wrapper = this.profile.wrapper;
     if (wrapper && this.options.harnessExecutable) env[wrapper.harnessEnv] = this.options.harnessExecutable;
-    // The harness's own skills folder is the space's skills (memory-and-skills.md section 9).
+    // The harness's own skills folder(s) point at the space's skills (`/space/skills`, including TurnPanel's built-in
+    // skills; memory-and-skills.md section 9).
     const skills = this.profile.skills;
-    const moved =
-      skills && job.skillsDir && job.launcher.linkSkills
-        ? await job.launcher
-            .linkSkills({
-              user: job.user,
-              target: job.skillsDir,
-              link: fill(skills.link),
-            })
-            .catch(() => [])
-        : [];
+    const skillLinks = skills ? [...new Set([skills.link, ...(skills.links ?? [])])] : [];
+    const moved: string[] = [];
+    if (skillLinks.length > 0 && job.skillsDir && job.launcher.linkSkills) {
+      for (const template of skillLinks) {
+        const names = await job.launcher
+          .linkSkills({
+            user: job.user,
+            target: job.skillsDir,
+            link: fill(template),
+          })
+          .catch(() => []);
+        moved.push(...names);
+      }
+    }
     const process = await job.launcher.start({
       user: job.user,
       argv: [...this.options.command, ...(mode.args ?? []), ...this.profile.args],

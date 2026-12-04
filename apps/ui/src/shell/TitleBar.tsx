@@ -196,10 +196,10 @@ export function TitleBar({
           srcSet="/brand/brand-icon-64.png 2x"
           alt=""
           aria-hidden="true"
-          className="size-6 rounded-[8px]"
+          className="prism-brand-mark size-6 rounded-[7px]"
         />
         <span className="font-display text-ui font-semibold tracking-tight text-title-ink">
-          TurnPanel<span className="text-accent-deep">.</span>
+          TurnPanel<span className="text-accent">.</span>
         </span>
       </span>
       <Syncing />

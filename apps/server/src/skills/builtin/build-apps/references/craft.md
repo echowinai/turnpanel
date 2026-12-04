@@ -51,9 +51,9 @@ Part of the `build-apps` skill. Use the checklist while you build and again on t
 - Inputs use the right `type` and `inputmode` (`number`, `decimal`, `email`, `search`, `date`) so the phone shows the right keyboard.
 - Nothing depends on hover alone, and no layout needs sideways scrolling: a wide table becomes a list of rows on a phone, or scrolls inside its own container.
 
-**Dark mode**
+**Obsidian (dark) and Luminous Pearl (light)**
 
-- Check every screenshot in dark: tints made with `color-mix` stay subtle, nothing turns muddy or glares, status colours stay readable as text (use the `-deep` and `-ink` variants), SVG art uses token colours or `currentColor`, and no image has a white box around it.
+- Check every screenshot in Obsidian dark first (the default) and Luminous Pearl light: obsidian layers (`rail` → `frame` → `sheet` → `well`) stay crisp and distinct, `1px` `--tp-color-line` hairlines read cleanly without glare, tints made with `color-mix` stay subtle (10–14%), status colours stay readable as text (use `-deep` and `-ink` variants), SVG art uses token colours or `currentColor`, and no image has a white box around it.
 
 ## The generic, AI-made look (avoid)
 

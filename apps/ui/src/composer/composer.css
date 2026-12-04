@@ -2,20 +2,20 @@
    phone options sheet, the working dock's deep ground and the orb's keyframes. Plain CSS (no Tailwind
    directives) so the values stay readable next to the markup that names them. Colours are v2's tokens. */
 
-/* One floating sheet pill with a single hairline; focus-within adds the splash ring over it. */
+/* One floating refractive pill with a single hairline; focus-within adds the Prism splash glow. */
 .composer-region {
   box-shadow: 0 0 0 1px var(--color-line);
   transition: box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .composer-region:focus-within {
   box-shadow:
-    0 0 0 1px color-mix(in oklab, var(--color-splash) 45%, transparent),
-    0 0 0 4px color-mix(in oklab, var(--color-splash) 28%, transparent);
+    0 0 0 1px color-mix(in oklab, var(--color-splash) 48%, transparent),
+    0 0 0 4px color-mix(in oklab, var(--color-splash) 14%, transparent);
 }
-/* The engine dock: the one deliberately deep surface, flat indigo ink in both themes. */
+/* The engine dock: deep midnight obsidian ground in both themes. */
 .engine-dock {
-  background: oklch(27% 0.055 275);
-  border-color: transparent;
+  background: #0d1226;
+  border-color: rgba(173, 195, 255, 0.14);
   box-shadow: none;
 }
 

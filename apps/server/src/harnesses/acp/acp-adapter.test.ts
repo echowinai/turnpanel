@@ -1,6 +1,6 @@
 import { RequestError } from "@agentclientprotocol/sdk/unstable";
 import type { JobEventDraft } from "@turnpanel/api";
-import { findHarness, type HarnessCatalogueEntry } from "@turnpanel/api/harnesses";
+import { findHarness, HARNESS_CATALOGUE, type HarnessCatalogueEntry } from "@turnpanel/api/harnesses";
 import { describe, expect, it } from "vitest";
 import type { HarnessSession, JobLaunch } from "../types.js";
 import { AcpAdapter, pickedOptions } from "./acp-adapter.js";
@@ -1199,5 +1199,29 @@ describe("steering, files and ending", () => {
     const calm = await openCodeAdapter.start(launchFor(new FakeAcpLauncher(sessionNew)));
     await calm.close();
     await expect(collect(calm, () => false)).resolves.toEqual([]);
+  });
+
+  it("links /space/skills (including built-in skills) for every ACP harness in the catalogue", async () => {
+    const acpHarnesses = HARNESS_CATALOGUE.filter((h) => Boolean(h.acp));
+    expect(acpHarnesses.length).toBeGreaterThanOrEqual(6);
+    for (const entry of acpHarnesses) {
+      expect(entry.acp?.skills?.link, `${entry.id} must link /space/skills`).toBeTruthy();
+      expect(entry.capabilities.nativeSkills, `${entry.id} should advertise nativeSkills`).toBe(true);
+    }
+
+    const launcher = new FakeAcpLauncher(sessionNew);
+    const linked: { target: string; link: string }[] = [];
+    const launcherWithLinks = Object.assign(launcher, {
+      async linkSkills(opts: { target: string; link: string }) {
+        linked.push({ target: opts.target, link: opts.link });
+        return [];
+      },
+    });
+    const session = await cursorAdapter.start(launchFor(launcherWithLinks, { skillsDir: "/space/skills" }));
+    expect(linked).toEqual([
+      { target: "/space/skills", link: "/home/m-sam/.cursor/skills" },
+      { target: "/space/skills", link: "/home/m-sam/.cursor-turnpanel/job_test/config/skills" },
+    ]);
+    await session.close();
   });
 });

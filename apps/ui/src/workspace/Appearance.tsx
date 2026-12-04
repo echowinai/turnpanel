@@ -12,8 +12,8 @@ const OPTIONS = [
 
 const HINTS: Record<ThemeChoice, string> = {
   system: "Follow the operating system's setting.",
-  light: "Bright surfaces, always.",
-  dark: "Dark surfaces, always.",
+  light: "Luminous Pearl light surfaces, always.",
+  dark: "Prism Obsidian dark surfaces, always (default).",
 };
 
 /** Theme (System, Light or Dark), remembered in this browser, as v1's Settings > Appearance. */

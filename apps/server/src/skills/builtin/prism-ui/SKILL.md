@@ -1,0 +1,99 @@
+---
+name: prism-ui
+description: TurnPanel's Prism Substrate visual design system for agents building or polishing TurnPanel apps, UI views, dashboards, web pages, and interactive surfaces. Defines the Obsidian (default dark) and Luminous Pearl (light) surface ramps, icon-native semantic spectrum, 1px specular optical craft, typography pairing, Operate vs Persuade guardrails, and visual verification workflow.
+triggers: prism ui, prism substrate, ui design, design system, style refresh, dark mode, obsidian, luminous pearl, redesign ui, polish ui, frontend craft, turnpanel style
+---
+
+# Prism Substrate — TurnPanel UI Design System
+
+Use this skill whenever you design, build, or refresh a TurnPanel UI surface, custom TurnPanel app, dashboard, landing page, or interactive prototype. It encodes the visual craft shared across `turnpanel.com`, the TurnPanel desktop/web app (`apps/ui`), and `@turnpanel/tokens`.
+
+## 1. Visual Thesis
+
+**Icon-native obsidian depth in dark (default), Luminous Pearl in light.**
+
+TurnPanel's color and light language comes directly from its iridescent mark: deep midnight-indigo obsidian surfaces accented by **Aurora Cyan**, **Sky Prism**, **Periwinkle Violet**, and **Warm Champagne-Peach** — paired with a crisp porcelain **Luminous Pearl** light mode.
+
+- **Default to Obsidian Dark** unless the surface explicitly follows a user's `light` or `system` theme preference.
+- **Scale expression to the mode:**
+  - **Operate mode** (app views, transcripts, tables, settings, internal tools): precision and restraint come first. Gradients and aurora light stay strictly on chrome edges, `1px` specular highlights, and the single primary action. Dense work surfaces remain calm and ultra-readable (`>= 7:1` primary text, `>= 4.5:1` metadata).
+  - **Persuade mode** (landing pages, onboarding welcomes, hero empty states): fuller atmospheric expression with subtle obsidian aurora light fields, `Instrument Serif` italic emphasis words wearing the prism text gradient, and interactive product visuals.
+
+## 2. Surface Depth Ramp
+
+Never use flat neutral grey (`#1a1a1a`, `#222`, `#333`) in dark mode or muddy grey in light mode. Every layer carries a subtle midnight-indigo undertone:
+
+| Role | Token (`apps/ui` / `@turnpanel/tokens`) | Obsidian Dark (Default) | Luminous Pearl (Light) | Use |
+|---|---|---|---|---|
+| Chrome / Rail | `--color-rail` / `--tp-color-rail` | `#070a14` | `#e9eef8` | Title bar, outer space rail, deepest backdrop |
+| Frame / Panel | `--color-frame` / `--tp-color-frame` | `#0b0f1e` | `#f2f5fc` | Space sidebar panel, behind the floating sheet |
+| Work Sheet | `--color-sheet` / `--tp-color-sheet` | `#101529` | `#ffffff` | Primary floating work canvas, dialogs, menus |
+| Elevated Well | `--color-well` / `--tp-color-well` | `#151c34` | `#f5f7fd` | Cards on sheet, inputs, code blocks, pills |
+| Hover Wash | `--color-wash` / `--tp-color-wash` | `rgba(186, 206, 255, 0.065)` | `rgba(18, 30, 74, 0.045)` | Hover ground on any interactive row or button |
+| Optical Hairline | `--color-line` / `--tp-color-line` | `rgba(173, 195, 255, 0.11)` | `rgba(20, 34, 80, 0.095)` | `1px` refractive borders, card edges, meter tracks |
+
+### Ink Ramp (WCAG AA/AAA verified on `sheet` and `well`)
+
+| Role | Token | Obsidian Dark | Luminous Pearl |
+|---|---|---|---|
+| Primary | `--color-ink` / `--tp-color-ink` | `#f2f5ff` | `#0f152b` |
+| Secondary | `--color-ink-muted` / `--tp-color-ink-muted` | `#a4b0ce` | `#46506e` |
+| Meta / Labels | `--color-ink-subtle` / `--tp-color-ink-subtle` | `#8490b3` | `#5c6687` |
+
+## 3. Icon-Native Semantic Spectrum
+
+Each hue owns **one clear operational job** — do not reassign hues or scatter rainbow accents:
+
+| Hue | Token | Obsidian Dark | Luminous Pearl | Operational Job |
+|---|---|---|---|---|
+| **Aurora Cyan** | `--color-accent` / `-accent-deep` | `#4be8d2` / `#72f7e4` | `#0b9e8a` / `#087a6b` | Running work, healthy status, synced skills, `TurnPanel.` mark dot |
+| **Sky Prism** | `--color-sky` / `--color-primary-ink` | `#58c4ff` / `#8cd6ff` | `#1e74d9` / `#165db3` | Active space halo, focus rings, selected rows, Cloud & info |
+| **Periwinkle** | `--color-indigo` | `#8b7cff` (ink `#b7acff`) | `#6246ea` (ink `#4e34cc`) | Reasoning, helper sub-agents, skills, tool execution traces |
+| **Champagne-Peach** | `--color-warning` / `-warning-ink` | `#ffc48c` / `#ffd5ad` | `#d96b27` / `#a84a10` | **Needs a person**: approvals, questions, waiting actions |
+| **Coral Rose** | `--color-error` / `-error-ink` | `#ff7b89` / `#ffa4ae` | `#d93e52` / `#b3263a` | Errors and destructive actions only |
+
+- Use `10–14%` translucent washes (`color-mix(in oklab, var(--tp-color-accent) 13%, transparent)`) with a `25–34%` matching border for badges, chips, and approval surfaces.
+- Always use `-ink` / `-deep` variants whenever colour carries text on `sheet` or `well`.
+
+## 4. Optical Craft & Signature Details
+
+These details separate Prism Substrate from generic dark-mode UIs:
+
+1. **Refractive `1px` specular top sheen (`--tp-prism-line`):**
+   - Crown the main floating Sheet, featured cards, approval panels, and floating overlays (`⌘K` palette) with a whisper-thin `1px` top gradient edge (`transparent → cyan → sky → violet → transparent`) over a `1px` `var(--tp-color-line)` border.
+2. **One prismatic primary CTA per view (`--tp-prism-btn`):**
+   - Obsidian Dark: `linear-gradient(118deg, #6af4df 0%, #6ccbff 52%, #c4b4ff 100%)` with crisp `#060914` dark ink (`600` weight).
+   - Luminous Pearl: `linear-gradient(120deg, #10162e 0%, #1f2a56 54%, #312566 100%)` with crisp `#f7f9ff` light ink.
+   - Reserve it strictly for the screen's single primary action (`New job`, `Approve & run`, `Save`, `Create`). Every other button is calm tinted glass (`neutral`), `tonal`, or `ghost`.
+3. **TurnPanel brand lockup:**
+   - Glowing rounded TurnPanel mark (`box-shadow: 0 0 18px rgba(88, 196, 255, 0.36)` in dark) paired with `Bricolage Grotesque 600` (`-0.02em`) `TurnPanel.` where the trailing `.` wears Aurora Cyan (`#4be8d2` dark / `#0b9e8a` light).
+4. **Approval & Attention Cards:**
+   - Warm Champagne-Peach stands out unmistakably against cool obsidian/pearl without harsh red alarm noise. Use a full translucent border (`color-mix(..., var(--color-warning) 34%, var(--color-line))`) + subtle top specular highlight — **never** a thick one-sided vertical bar down the left edge of a rounded card.
+5. **Whisper-quiet chrome aurora:**
+   - Place ultra-subtle radial glows (`8–12%` sky/indigo) ONLY behind the top chrome/rail edges or welcome hero top edge — never behind long prose, transcripts, or tables.
+6. **Focus-lit inputs & composer:**
+   - On focus, shift the `1px` hairline to active splash/sky (`48%`) with a soft `4px` halo (`14%` splash). Never remove `:focus-visible` outlines.
+
+## 5. Typography Pairing (Self-Hosted & Offline Safe)
+
+- **Display & Headings:** `Bricolage Grotesque` (weights `500`, `600`, tight tracking `-0.02em` to `-0.03em`).
+- **Body & UI:** `Instrument Sans` (weights `400`, `500`, `600`; readable `13px–15px`; prose capped near `65–72ch`).
+- **Data, Telemetry & Code:** `IBM Plex Mono` (`400`, `500`, `font-variant-numeric: tabular-nums`) — for counts, durations, paths, shortcuts (`⌘K`), and code only (never decorative uppercase labels inside Operate screens).
+- **Editorial Accent (Welcome / Marketing Heroes only):** `Instrument Serif` italic (`400`) on one accented word with `--tp-prism-text` gradient clip. Never use serif italic inside dense operational transcripts or forms.
+- **No text below `12px`.** Never use Inter, Roboto, Arial, or unstyled `system-ui` as the primary face.
+
+## 6. Anti-Patterns to Refuse
+
+- Flat charcoal grey (`#18181b`, `#202024`) or generic stock blue (`#3b82f6`, `#6366f1`) primary buttons.
+- Multiple competing prismatic gradient buttons on the same screen.
+- One-sided colored bars down the left side of rounded cards.
+- Eyebrow/kicker micro-labels stacked above ordinary app page titles.
+- Emoji or Unicode glyphs standing in for a consistent SVG icon set (use crisp outline SVG icons on a 24px grid; reserve emoji for user-chosen titles/categories).
+- Hard-coded colors in TurnPanel apps instead of `var(--tp-color-*)` and `var(--tp-prism-*)` tokens.
+
+## 7. Verification Loop (Required Before Finishing)
+
+Whenever you build or update UI:
+1. Render the real UI (via `apps.test` with `theme: "both"` for TurnPanel apps, or headless browser screenshots at desktop `1440×900` and mobile `390×844` in both **Obsidian Dark** and **Luminous Pearl Light**).
+2. Open and visually inspect every screenshot before reporting done: check contrast (`>= 4.5:1`), alignment, overflow, icon crispness, truncation, and whether Obsidian and Pearl both look intentional and cohesive.
+3. Fix every visual flaw in a focused polish pass and verify once more.

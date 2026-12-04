@@ -36,9 +36,8 @@ export interface Responder {
   waitingFor?: string;
 }
 
-/** The one tinted card in a transcript: it needs a person. A warm tint and a 3px warning edge. */
-export const CARD =
-  "flex min-w-0 flex-col gap-3 rounded-md border-l-[3px] border-warning bg-[color-mix(in_oklab,var(--color-warning)_11%,var(--color-sheet))] p-4";
+/** The one tinted card in a transcript: it needs a person. Champagne-Peach glass border and specular top highlight. */
+export const CARD = "prism-approval flex min-w-0 flex-col gap-3 rounded-md p-4";
 
 export const isReject = (o: ApprovalOption) => o.kind === "reject_once" || o.kind === "reject_always";
 

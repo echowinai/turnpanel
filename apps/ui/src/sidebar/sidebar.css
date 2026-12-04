@@ -4,9 +4,9 @@
  * base-content ink, and v1's radius-lg (14px) is v2's radius-md.
  */
 
-/* The selected space on the rail: one blue for every space, whatever its own colour. */
+/* The selected space on the rail: Sky Prism luminous halo in both Obsidian and Luminous Pearl. */
 :root {
-  --color-rail-selected: light-dark(oklch(58% 0.19 258), oklch(71% 0.15 255));
+  --color-rail-selected: light-dark(#1e74d9, #58c4ff);
 }
 
 /* Rail tiles: icon over a 12px label on a 14px tile. The tile is the hit area and the hover ground; the
@@ -92,8 +92,10 @@
   width: 52px;
   height: 52px;
   border-radius: 9999px;
-  background: color-mix(in oklab, var(--color-rail-selected) 16%, transparent);
-  box-shadow: 0 0 0 2px var(--color-rail-selected);
+  background: color-mix(in oklab, var(--color-rail-selected) 15%, transparent);
+  box-shadow:
+    0 0 0 2px var(--color-rail-selected),
+    0 0 18px color-mix(in oklab, var(--color-rail-selected) 34%, transparent);
 }
 @media (min-width: 640px) {
   :root:root .sidebar-nav-rail.rail-space[data-rail-selected]::before {
@@ -210,6 +212,7 @@
   z-index: -1;
   border-radius: inherit;
   background-color: var(--panel-pill);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-splash) 26%, var(--color-line));
   pointer-events: none;
 }
 

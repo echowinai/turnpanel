@@ -199,9 +199,9 @@ export function Switch({
       checked={checked}
       disabled={disabled}
       onCheckedChange={onCheckedChange}
-      className={`relative h-6 w-10 shrink-0 rounded-full bg-[color-mix(in_oklab,var(--color-ink)_18%,var(--color-sheet))] transition-colors duration-[140ms] disabled:opacity-50 data-[state=checked]:bg-[var(--color-splash)] coarse:h-7 coarse:w-12 ${ring}`}
+      className={`prism-switch relative h-6 w-10 shrink-0 rounded-full bg-[color-mix(in_oklab,var(--color-ink)_18%,var(--color-sheet))] transition-colors duration-[140ms] disabled:opacity-50 data-[state=checked]:bg-[var(--color-accent)] coarse:h-7 coarse:w-12 ${ring}`}
     >
-      <RadixSwitch.Thumb className="block size-4 translate-x-1 rounded-full bg-sheet transition-transform duration-[140ms] ease-out data-[state=checked]:translate-x-5 coarse:size-5 coarse:data-[state=checked]:translate-x-6" />
+      <RadixSwitch.Thumb className="block size-4 translate-x-1 rounded-full bg-sheet transition-transform duration-[140ms] ease-out data-[state=checked]:translate-x-5 data-[state=checked]:bg-primary-content coarse:size-5 coarse:data-[state=checked]:translate-x-6" />
     </RadixSwitch.Root>
   );
 }

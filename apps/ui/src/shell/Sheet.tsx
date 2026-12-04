@@ -10,7 +10,7 @@ export function Sheet({ children, label }: { children: ReactNode; label: string 
   return (
     <main
       aria-label={label}
-      className="m-2 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none] rounded-lg bg-sheet group-data-[panel=on]/frame:md:ml-0 group-data-[recents=on]/frame:md:mr-0 max-sm:rounded-md"
+      className="prism-sheet m-2 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none] rounded-lg bg-sheet group-data-[panel=on]/frame:md:ml-0 group-data-[recents=on]/frame:md:mr-0 max-sm:rounded-md"
     >
       {children}
     </main>
