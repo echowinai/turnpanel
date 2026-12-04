@@ -765,7 +765,14 @@ fn desktop_updater(
     window: &tauri::WebviewWindow,
     channel: Option<ReleaseChannel>,
 ) -> Result<tauri_plugin_updater::Updater, String> {
-    let mut builder = app.updater_builder();
+    // On Windows the updater starts the installer and ends this process with `process::exit`, which skips
+    // `RunEvent::Exit`. Stop the server first so its programs don't hold files the installer replaces.
+    let handle = app.clone();
+    let mut builder = app.updater_builder().on_before_exit(move || {
+        if let Some(shell) = handle.try_state::<Shell>() {
+            server::stop_child(&shell.child);
+        }
+    });
     if let Some(channel) = channel
         && window
             .url()
