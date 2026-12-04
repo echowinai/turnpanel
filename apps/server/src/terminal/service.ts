@@ -694,18 +694,15 @@ export class TerminalService implements TerminalTopicHooks {
   private async closeSession(s: Session): Promise<void> {
     clearTimeout(s.idleTimer);
     clearTimeout(s.promptTimer);
-    if (!s.exit)
-      await this.d
-        .agent(s.spaceId)
-        ?.signal(s.proc.procId, "SIGHUP")
-        .catch(() => {});
+    if (s.exit) return;
+    const agent = this.d.agent(s.spaceId);
+    if (!agent) return;
+    await agent.signal(s.proc.procId, "SIGHUP").catch(() => {});
     if (!s.exit) {
       clearTimeout(s.killTimer);
+      // The delayed signal still targets this guest if the space lookup has shut down.
       s.killTimer = setTimeout(() => {
-        void this.d
-          .agent(s.spaceId)
-          ?.signal(s.proc.procId, "SIGKILL")
-          .catch(() => {});
+        void agent.signal(s.proc.procId, "SIGKILL").catch(() => {});
       }, STOP_GRACE_MS);
       s.killTimer.unref();
     }
