@@ -104,11 +104,24 @@ button.template {
   flex: 0 1 16rem;
 }
 .envelope {
+  position: relative;
   justify-content: space-between;
   flex-wrap: wrap;
   padding: var(--tp-space-3) var(--tp-space-4);
   background: var(--tp-color-well);
+  border: 1px solid var(--tp-color-line);
+  border-bottom: 0;
   border-radius: var(--tp-radius-md) var(--tp-radius-md) 0 0;
+}
+.envelope::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--tp-prism-line);
+  pointer-events: none;
 }
 .envelope dl {
   display: flex;
@@ -127,6 +140,7 @@ button.template {
 }
 .stage {
   background: var(--tp-color-frame);
+  border: 1px solid var(--tp-color-line);
   border-radius: 0 0 var(--tp-radius-md) var(--tp-radius-md);
   overflow: hidden;
   padding: var(--tp-space-2);

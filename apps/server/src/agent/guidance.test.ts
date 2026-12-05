@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agentGuidance, instructionsGuidance } from "./guidance.js";
 
 describe("agent guidance", () => {
-  it("teaches jobs when to use surfaces and how to reach them through the proxy", () => {
+  it("teaches jobs when to use surfaces, how to avoid duplicating them in prose, and how to reach them through the proxy", () => {
     const [line] = agentGuidance(["ui.show"]);
     expect(line).toContain("Answer normally in text or Markdown");
     expect(line).toContain("ui_describe");
@@ -10,6 +10,12 @@ describe("agent guidance", () => {
     expect(line).toContain("required output formats");
     expect(line).toContain("tools_call");
     expect(line).toContain("responsive columns, rows and grids");
+    expect(line).toContain('layout to "tiled"');
+    expect(line).toContain("map on OpenStreetMap");
+    expect(line).toContain("Hard rule (generative UI first): before sending any reply as plain text");
+    expect(line).toContain("never repeat the surface's numbers, tables, charts, or bullet lists in prose");
+    expect(line).toContain("emojis as symbols and icons");
+    expect(line).toContain("generative-ui");
     expect(agentGuidance(["jobs.list"])).toEqual([]);
   });
 

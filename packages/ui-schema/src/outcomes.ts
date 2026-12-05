@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { resolveBindings } from "./binding.js";
 import type { Surface, Unit } from "./surface.js";
-import { INPUT_UNIT_TYPES } from "./units.js";
+import { INPUT_UNIT_TYPES, INTERACTIVE_WIDGET_TYPES } from "./units.js";
 import { eachUnit, propsOf } from "./validate.js";
 
 /**
@@ -49,12 +49,24 @@ export function checkOutcome(surface: Surface, outcome: SurfaceOutcome): Outcome
   switch (outcome.kind) {
     case "action": {
       for (const unit of units) {
-        if (!INPUT_UNIT_TYPES.includes(unit.type)) continue;
+        if (!INPUT_UNIT_TYPES.includes(unit.type) && !INTERACTIVE_WIDGET_TYPES.includes(unit.type)) continue;
         const props = bound(unit, surface);
         if (props.action !== outcome.action) continue;
         if (unit.type === "choice") {
           const options = (props.options as { value: string }[] | undefined) ?? [];
           if (!options.some((o) => o.value === outcome.value)) continue;
+        }
+        if (unit.type === "compare") {
+          const options = (props.options as { id: string }[] | undefined) ?? [];
+          if (!options.some((o) => o.id === outcome.value)) continue;
+        }
+        if (unit.type === "poll") {
+          const options = (props.options as { id: string }[] | undefined) ?? [];
+          if (!options.some((o) => o.id === outcome.value)) continue;
+        }
+        if (unit.type === "map") {
+          const places = (props.places as { id: string }[] | undefined) ?? [];
+          if (!places.some((p) => p.id === outcome.value)) continue;
         }
         if (unit.type === "button" && props.submit) continue;
         return { ok: true, unit };
@@ -62,9 +74,18 @@ export function checkOutcome(surface: Surface, outcome: SurfaceOutcome): Outcome
       return { ok: false, message: `This surface has no control for the action "${outcome.action}".` };
     }
     case "form": {
-      for (const fields of units) {
-        if (fields.type !== "fields") continue;
-        const inner = [...eachUnit(fields)];
+      for (const unit of units) {
+        if (unit.type === "simulator") {
+          const props = bound(unit, surface);
+          if (props.action !== outcome.action) continue;
+          const controls = (props.controls as { name: string }[] | undefined) ?? [];
+          const names = new Set(controls.map((c) => c.name));
+          const stray = Object.keys(outcome.values).find((k) => !names.has(k));
+          if (stray) return { ok: false, message: `This simulator has no control named "${stray}".` };
+          return { ok: true, unit };
+        }
+        if (unit.type !== "fields") continue;
+        const inner = [...eachUnit(unit)];
         const submit = inner.find(
           (u) =>
             u.type === "button" && bound(u, surface).submit && bound(u, surface).action === outcome.action,
@@ -77,7 +98,7 @@ export function checkOutcome(surface: Surface, outcome: SurfaceOutcome): Outcome
         );
         const stray = Object.keys(outcome.values).find((k) => !names.has(k));
         if (stray) return { ok: false, message: `This form has no input named "${stray}".` };
-        return { ok: true, unit: fields };
+        return { ok: true, unit };
       }
       return { ok: false, message: `This surface has no form submitted by "${outcome.action}".` };
     }
@@ -102,6 +123,27 @@ export function describeOutcome(surface: Surface, outcome: SurfaceOutcome): stri
         const options = (bound(unit, surface).options as { value: string; label: string }[]) ?? [];
         const chosen = options.find((o) => o.value === outcome.value);
         return `Chose: ${chosen?.label ?? String(outcome.value)}`;
+      }
+      if (unit?.type === "compare") {
+        const options = (bound(unit, surface).options as { id: string; name: string }[]) ?? [];
+        const chosen = options.find((o) => o.id === outcome.value);
+        return `Chose option: ${chosen?.name ?? String(outcome.value)}`;
+      }
+      if (unit?.type === "poll") {
+        const options = (bound(unit, surface).options as { id: string; label: string }[]) ?? [];
+        const chosen = options.find((o) => o.id === outcome.value);
+        return `Voted: ${chosen?.label ?? String(outcome.value)}`;
+      }
+      if (unit?.type === "map") {
+        const places = (bound(unit, surface).places as { id: string; name: string }[]) ?? [];
+        const chosen = places.find((p) => p.id === outcome.value);
+        return `Selected location: ${chosen?.name ?? String(outcome.value)}`;
+      }
+      if (unit?.type === "calendar") {
+        return `Selected slot: ${String(outcome.value ?? "")}`;
+      }
+      if (unit?.type === "board") {
+        return `Updated board: ${String(outcome.value ?? "")}`;
       }
       return outcome.value === undefined
         ? `Pressed: ${labelOf(unit, outcome.action)}`

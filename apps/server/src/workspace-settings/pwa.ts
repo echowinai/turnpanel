@@ -36,7 +36,7 @@ export const iconUrl = (icon: PwaIcon, version: number): string => `${LOGO_PATH}
 /** Browser chrome colours per theme, the same as the UI's (apps/ui/src/design/theme.ts). */
 const THEMES = {
   light: { background: "#f2f5fc", theme: "#e9eef8" },
-  dark: { background: "#0b0f1e", theme: "#070a14" },
+  dark: { background: "#101010", theme: "#000000" },
 } as const;
 
 /** The web app manifest for one theme: the organization's name and icons when it has them, else TurnPanel's. */

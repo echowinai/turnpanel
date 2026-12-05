@@ -67,6 +67,7 @@ export const ComposerRegion = ({
   foldable = true,
   strip,
   phone = false,
+  embedded = false,
   attachments,
   notice,
   overlay,
@@ -84,6 +85,8 @@ export const ComposerRegion = ({
   strip?: (control: ComposerStripControl) => ReactNode;
   /** Phone form (usePhoneComposer). Server renders and tests see desktop. */
   phone?: boolean;
+  /** Embedded flush inside a host surface (New Job launch sheet) instead of a floating bordered dock. */
+  embedded?: boolean;
   attachments?: ReactNode;
   /** A refused-send line for the phone form, above its one-row input. */
   notice?: ReactNode;
@@ -104,7 +107,11 @@ export const ComposerRegion = ({
   return (
     <section
       aria-label="Message composer"
-      className="composer-region @container/composer relative isolate w-full min-w-0 rounded-lg bg-sheet"
+      className={
+        embedded
+          ? "@container/composer relative isolate w-full min-w-0 bg-transparent"
+          : "composer-region @container/composer relative isolate w-full min-w-0 rounded-lg bg-sheet"
+      }
     >
       {overlay}
       {activity || pinnedActivity ? (
@@ -165,7 +172,7 @@ export const ComposerRegion = ({
         </div>
       ) : null}
       {notice}
-      <div className="composer-input-surface relative overflow-visible">{children}</div>
+      <div className="composer-input-surface relative overflow-visible rounded-[inherit]">{children}</div>
     </section>
   );
 };
@@ -201,7 +208,7 @@ export const ComposerStatusStrip = ({
   return (
     <div
       className={`composer-status-strip flex h-11 min-w-0 shrink-0 items-center gap-1 rounded-md pr-1 ${
-        engine ? "engine-dock text-[oklch(96%_0.012_255)]" : "bg-well text-ink"
+        engine ? "engine-dock text-[#f0f0f0]" : "bg-well text-ink"
       }`}
     >
       <button
@@ -234,7 +241,7 @@ export const ComposerStatusStrip = ({
           aria-hidden
           className={`h-4 w-4 shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
             control.expanded ? "rotate-180" : ""
-          } ${engine ? "text-[oklch(82%_0.035_270)]" : "text-ink-muted"}`}
+          } ${engine ? "text-[#aeaeae]" : "text-ink-muted"}`}
         >
           <path d="M5.5 8 10 12.5 14.5 8" />
         </svg>

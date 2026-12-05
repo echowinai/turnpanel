@@ -10,8 +10,16 @@ export interface Unit {
   [prop: string]: unknown;
 }
 
+export const SURFACE_LAYOUTS = ["single", "tiled"] as const;
+export type SurfaceLayout = (typeof SURFACE_LAYOUTS)[number];
+export const surfaceLayoutSchema = z.enum(SURFACE_LAYOUTS);
+
 export interface Surface {
   version: 1;
+  /** Default container pane mode: one unified sheet or a tiled bento grid. */
+  layout?: SurfaceLayout;
+  /** Optional emoji or built-in icon name for the container pane header. */
+  icon?: string;
   root: Unit;
   data?: Record<string, unknown>;
 }
@@ -24,13 +32,16 @@ export const SURFACE_VERSION = 1;
  */
 export const surfaceEnvelope = z.object({
   version: z.literal(SURFACE_VERSION, { error: "Set version to 1." }),
+  layout: surfaceLayoutSchema.optional(),
+  icon: z.string().min(1).max(16).optional(),
   root: z.record(z.string(), z.unknown()),
   data: z.record(z.string(), z.unknown()).optional(),
 });
 
-/** What `ui.update` sends: shallow data changes and per-unit prop changes, or a whole new root. */
+/** What `ui.update` sends: shallow data changes, per-unit prop changes, layout change, or a whole new root. */
 export const surfacePatchSchema = z
   .strictObject({
+    layout: surfaceLayoutSchema.optional(),
     /** Keys to set in `data`; a `null` removes the key. */
     data: z.record(z.string(), z.unknown()).optional(),
     /**
@@ -40,7 +51,7 @@ export const surfacePatchSchema = z
     units: z.record(z.string().regex(ID_PATTERN), z.record(z.string(), z.unknown()).nullable()).optional(),
     root: z.record(z.string(), z.unknown()).optional(),
   })
-  .refine((p) => p.data || p.units || p.root, "A patch changes data, units or root.");
+  .refine((p) => p.layout || p.data || p.units || p.root, "A patch changes layout, data, units or root.");
 export type SurfacePatch = z.infer<typeof surfacePatchSchema>;
 
 export const surfaceId = z.string().regex(/^srf_[0-9a-z]{26}$/);

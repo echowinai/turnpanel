@@ -97,9 +97,24 @@ describe("ui.describe", () => {
     const job = jobToken("usr_sam", SPACE, JOB);
     const { units, examples } = uiTools.uiDescribe.output.parse(await call(job, "ui.describe", {}));
     expect(units.map(({ type }) => type)).toEqual(
-      expect.arrayContaining(["table", "chart", "disclosure", "choice", "progress"]),
+      expect.arrayContaining([
+        "pane",
+        "table",
+        "chart",
+        "map",
+        "compare",
+        "board",
+        "calendar",
+        "simulator",
+        "weather",
+        "poll",
+        "diff",
+        "disclosure",
+        "choice",
+        "progress",
+      ]),
     );
-    expect(examples).toHaveLength(7);
+    expect(examples).toHaveLength(11);
     for (const { title, surface } of examples ?? []) {
       await expect(call(job, "ui.show", { title, surface })).resolves.toMatchObject({ seen: true });
     }

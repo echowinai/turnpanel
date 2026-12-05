@@ -56,8 +56,8 @@ const TOKENS: Record<"light" | "dark", Partial<Record<keyof ITheme & string, str
 
 /** Used where the page can't resolve a token (tests, a browser without canvas). Matches Obsidian dark tokens. */
 const FALLBACK: ITheme = {
-  background: "#151c34",
-  foreground: "#f2f5ff",
+  background: "#242424",
+  foreground: "#f0f0f0",
   cursor: "#4be8d2",
   selectionBackground: "#58c4ff4d",
 };
