@@ -54,6 +54,6 @@ describe("link ink", () => {
   });
 
   it("is the default when no space colours it", () => {
-    expect(pair("color-link")).toEqual(pair("color-rail-active"));
+    expect(pair("color-link")).toEqual(pair("color-swatch-azure-link"));
   });
 });

@@ -302,11 +302,11 @@ Browser recovery (ticket #148): after one automatic reattachment, a missing live
 
 ### Organization title bar colour (ticket #150)
 
-Settings > Organization includes **Title bar colour**: Default plus Ocean, Sunset, Forest, Aurora, Berry, Ember, Lagoon, Lavender, Citrus, Slate, Rose and Midnight, in a named swatch grid. Hover or keyboard focus previews without saving; picking saves, with a pending disabled state, success or a readable failure. The live preview uses the real title bar with a long job title, Needs you and an update indicator. Default restores the existing rail background. This is shared organization configuration, not a per-browser preference.
+Settings > Organization includes **Title bar colour**: Default plus twenty-four solid shade presets (Obsidian, Graphite, Slate, Stone, Espresso, Bronze, Midnight, Cobalt, Ocean, Lagoon, Aurora, Forest, Sage, Olive, Citrus, Amber, Sunset, Ember, Crimson, Rose, Berry, Plum, Lavender and Indigo), in a named swatch grid. Hover or keyboard focus previews without saving; picking saves, with a pending disabled state, success or a readable failure. The live preview uses the real title bar on a rail backdrop with a long job title, Needs you and an update indicator. Default shows no colour strip. This is shared organization configuration, not a per-browser preference.
 
-The choice is stored in the directory's `workspace.settings.titleBarColour` and shared across members and devices. Only admins may save through `settings.set`. The public sign-in methods response includes only the preset id, so members can render it without reading admin settings. A `workspace:appearance` subscription sends the current choice on subscribe/reconnect and changes after local or replicated directory writes. Clients refetch the appearance and admin settings as appropriate. No reload is needed. The twelve light/dark variants and all foreground/control states are design tokens (design.md); contrast is sampled along the entire sRGB gradient. No animation. Browser theme-colour and native overlay tint remain theme defaults.
+The choice is stored in the directory's `workspace.settings.titleBarColour` and shared across members and devices. Only admins may save through `settings.set`. The public sign-in methods response includes only the preset id, so members can render it without reading admin settings. A `workspace:appearance` subscription sends the current choice on subscribe/reconnect and changes after local or replicated directory writes. Clients refetch the appearance and admin settings as appropriate. No reload is needed. All twenty-four light/dark solid shades are design tokens (design.md). No gradients and no animation. Browser theme-colour and native overlay tint remain theme defaults.
 
-Coloured title bars sit flush on the frame, as Default does. The bar's gradient runs on into a quarter circle at the frame's two outer top corners (at the sheet's radius), so the rail, panels and sheet below read as one rounded body under the bar (decided 2026-11-09, replacing an 8px frame-coloured gap below the bar that split the bar from the rail).
+The main title bar retains the active theme's rail surface and colours; when a colour preset is selected, a flat 10px solid colour strip sits edge-to-edge across the very top of the window above the main title bar (updated 2026-12-05).
 
 Settings > Updates also offers **Update TurnPanel and a space** for self-updating servers. An admin selects a regular space on this server and presses **Update TurnPanel and space**. The row explains that the server updates first, its matching image downloads next, then the selected space restarts and interrupts running jobs. One status card shows the durable combined step, server/image versions, space and final result or actionable error, and resumes polling after reconnect. The trigger is disabled while an installer or combined run is active. Separate server-only and image-only actions remain available.
 
@@ -371,10 +371,19 @@ A file attached in the composer but not yet sent opens a preview from its thumbn
 
 ### Moving a job
 
-The sidebar job row, Recent row and job header menus offer **Move to space…**. Its shared dialog searches
+The sidebar job row, Recent row and job header menus offer **Move to space**. Its shared dialog searches
 eligible target spaces, explains what moves and what stays behind, and lists detected workspace folders with
 estimated sizes and opt-in copying. A running tree needs a separate **Stop current turns** confirmation or
 must finish first. Errors keep the dialog open. Success opens the same job in its new space. See jobs.md §10.
+
+### Copy debug log
+
+The job header menu ends with **Copy debug log**, for anyone who can open the job. It copies a plain-text report of
+this run to send to TurnPanel's engineering team: the server, desktop and browser versions, the space's kind, sandbox,
+status and base image, the job's id, status, harness, model and options, permission mode and timestamps, token and
+cost totals, context fill, the latest turns with their timings and outcomes, background tasks, and the latest
+errors, failed tool names and warning codes. It never includes what was said: no message text, job or space names,
+people, or tool inputs and outputs. A toast confirms the copy or says the browser blocked it.
 
 ### Move receiving (ticket #183)
 

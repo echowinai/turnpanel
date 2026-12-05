@@ -32,24 +32,24 @@
   --text-micro: 0.75rem;
   --text-micro--line-height: 1.4;
 
-  /* Surfaces: Luminous Pearl (light) and Midnight-Indigo Obsidian (dark). */
-  --color-sheet: light-dark(#ffffff, #101529);
-  --color-frame: light-dark(#f2f5fc, #0b0f1e);
-  --color-well: light-dark(#f5f7fd, #151c34);
-  --color-wash: light-dark(rgba(18, 30, 74, 0.045), rgba(186, 206, 255, 0.065));
-  --color-rail: light-dark(#e9eef8, #070a14);
-  --color-line: light-dark(rgba(20, 34, 80, 0.095), rgba(173, 195, 255, 0.11));
-  --color-scrim: light-dark(rgba(15, 21, 43, 0.3), rgba(4, 6, 14, 0.64));
+  /* Surfaces: Luminous Pearl (light) and OLED-tuned blue-gray Obsidian (dark). */
+  --color-sheet: light-dark(#ffffff, #12151c);
+  --color-frame: light-dark(#f2f5fc, #0b0d12);
+  --color-well: light-dark(#f5f7fd, #1b1f29);
+  --color-wash: light-dark(rgba(18, 30, 74, 0.045), rgba(255, 255, 255, 0.07));
+  --color-rail: light-dark(#e9eef8, #000000);
+  --color-line: light-dark(rgba(20, 34, 80, 0.095), rgba(255, 255, 255, 0.12));
+  --color-scrim: light-dark(rgba(15, 21, 43, 0.3), rgba(0, 0, 0, 0.78));
 
   /* Ink. */
-  --color-ink: light-dark(#0f152b, #f2f5ff);
-  --color-ink-muted: light-dark(#46506e, #a4b0ce);
-  --color-ink-subtle: light-dark(#5c6687, #8490b3);
-  --color-title-ink: light-dark(#0f152b, #f2f5ff);
+  --color-ink: light-dark(#0f152b, #eef1f7);
+  --color-ink-muted: light-dark(#46506e, #b0b7c6);
+  --color-ink-subtle: light-dark(#5c6687, #8f97a9);
+  --color-title-ink: light-dark(#0f152b, #eef1f7);
 
   /* Icon-native Prism Spectrum: each hue keeps one operational job (docs/design.md). */
   --color-primary: light-dark(#10162e, #58c4ff);
-  --color-primary-content: light-dark(#f7f9ff, #060914);
+  --color-primary-content: light-dark(#f7f9ff, #000000);
   --color-rail-active: light-dark(#165db3, #8cd6ff);
   --color-indigo: light-dark(#6246ea, #8b7cff);
   --color-sky: light-dark(#1e74d9, #58c4ff);
@@ -73,24 +73,26 @@
   --color-swatch-coral-ink: light-dark(#a32e58, #ffa4ae);
   --color-swatch-violet: light-dark(#6246ea, #8b7cff);
   --color-swatch-violet-ink: light-dark(#4e34cc, #b7acff);
-  --color-swatch-slate: light-dark(#56617d, #8d9ab8);
-  --color-swatch-slate-ink: light-dark(#3f4963, #c4cfe8);
+  --color-swatch-slate: light-dark(#56617d, #8f97a8);
+  --color-swatch-slate-ink: light-dark(#3f4963, #c5ccda);
 
   /* Link ink per splash (the .link class). A link has to stand apart from body ink by colour as well as by its
-     underline, so each must sit at least 0.15 from ink in OKLab (design/splash.test.ts checks it). Three -ink
-     shades fall short in dark: slate is a grey (0.12), amber a pale peach (0.11) and mint 0.14. Slate links are
-     azure, and amber's and mint's dark links use the swatch itself (0.16 and 0.18, both over 10:1 on sheet). */
-  --color-swatch-azure-link: var(--color-swatch-azure-ink);
+     underline, so each must sit at least 0.15 from ink in OKLab (design/splash.test.ts checks it, so a change to
+     ink or a swatch that brings them closer fails there). Against dark ink #eef1f7, four -ink shades fall short:
+     slate is a grey (0.11), amber a pale peach (0.10), mint 0.14 and azure 0.14. Azure and mint links use the
+     swatch itself in dark (0.21, 0.17), amber a deeper peach (0.17), all over 9:1 on sheet, and slate links are
+     azure. Light ink is far enough from every -ink shade. */
+  --color-swatch-azure-link: light-dark(#165db3, #58c4ff);
   --color-swatch-mint-link: light-dark(#087a6b, #4be8d2);
-  --color-swatch-amber-link: light-dark(#a84a10, #ffc48c);
+  --color-swatch-amber-link: light-dark(#a84a10, #ffbb7a);
   --color-swatch-coral-link: var(--color-swatch-coral-ink);
   --color-swatch-violet-link: var(--color-swatch-violet-ink);
-  --color-swatch-slate-link: var(--color-swatch-azure-ink);
+  --color-swatch-slate-link: var(--color-swatch-azure-link);
 
   /* The active space's colour. The shell overrides both for the space it shows. */
   --color-splash: var(--color-sky);
   --color-splash-ink: var(--color-rail-active);
-  --color-link: var(--color-rail-active);
+  --color-link: var(--color-swatch-azure-link);
 
   /* Radius, ranked: rounder is bigger and further out. */
   --radius-xs: 6px;
@@ -142,6 +144,18 @@
   html.keyboard-open {
     --safe-bottom: 0px;
   }
+  /* Hide scrollbars across every scrollable container while preserving wheel, trackpad, touch and keyboard scrolling. */
+  *,
+  *::before,
+  *::after {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
   /* iOS: no rubber-band on the installed app or its scrollers, and no text-size jumps on rotate. */
   html {
     overscroll-behavior: none;
@@ -154,39 +168,39 @@
     color-scheme: dark;
     --prism-btn: linear-gradient(118deg, #6af4df 0%, #6ccbff 52%, #c4b4ff 100%);
     --prism-btn-warm: linear-gradient(118deg, #6af4df 0%, #75d2ff 52%, #ffd2a6 100%);
-    --prism-btn-shadow: 0 10px 26px -10px rgba(75, 232, 210, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    --prism-btn-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.45);
     --prism-line: linear-gradient(
       90deg,
       transparent 0%,
-      rgba(75, 232, 210, 0.58) 26%,
-      rgba(88, 196, 255, 0.66) 54%,
-      rgba(139, 124, 255, 0.44) 80%,
+      rgba(255, 255, 255, 0.12) 26%,
+      rgba(255, 255, 255, 0.22) 50%,
+      rgba(255, 255, 255, 0.12) 74%,
       transparent 100%
     );
     --prism-text: linear-gradient(105deg, #6ff5e0 6%, #66c7ff 44%, #b5a8ff 76%, #ffd2a6 100%);
     --prism-shadow-color: rgba(0, 0, 0, 0.78);
     --prism-sheet-shadow: 0 22px 54px -26px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     --prism-switch-on: linear-gradient(90deg, #4be8d2, #58c4ff);
-    --prism-brand-glow: 0 0 18px rgba(88, 196, 255, 0.36);
+    --prism-brand-glow: 0 2px 10px rgba(0, 0, 0, 0.55);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --prism-btn: linear-gradient(118deg, #6af4df 0%, #6ccbff 52%, #c4b4ff 100%);
       --prism-btn-warm: linear-gradient(118deg, #6af4df 0%, #75d2ff 52%, #ffd2a6 100%);
-      --prism-btn-shadow: 0 10px 26px -10px rgba(75, 232, 210, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      --prism-btn-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.45);
       --prism-line: linear-gradient(
         90deg,
         transparent 0%,
-        rgba(75, 232, 210, 0.48) 28%,
-        rgba(88, 196, 255, 0.52) 55%,
-        rgba(139, 124, 255, 0.36) 80%,
+        rgba(255, 255, 255, 0.12) 26%,
+        rgba(255, 255, 255, 0.22) 50%,
+        rgba(255, 255, 255, 0.12) 74%,
         transparent 100%
       );
       --prism-text: linear-gradient(105deg, #6ff5e0 6%, #66c7ff 44%, #b5a8ff 76%, #ffd2a6 100%);
       --prism-shadow-color: rgba(0, 0, 0, 0.78);
       --prism-sheet-shadow: 0 22px 54px -26px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
       --prism-switch-on: linear-gradient(90deg, #4be8d2, #58c4ff);
-      --prism-brand-glow: 0 0 18px rgba(88, 196, 255, 0.36);
+      --prism-brand-glow: 0 2px 10px rgba(0, 0, 0, 0.55);
     }
   }
 
@@ -329,6 +343,14 @@
         color-mix(in oklab, var(--color-indigo) 12%, transparent),
         transparent 68%
       );
+  }
+  :root[data-theme="dark"] .signed-in-shell {
+    background-image: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .signed-in-shell {
+      background-image: none;
+    }
   }
 
   /* The sidebar's widget frame and its compact building blocks (the App SDK's, the same in the base stylesheet). */
@@ -631,8 +653,8 @@
         color-mix(in oklab, var(--toast-accent) 20%, var(--color-line))
       );
     box-shadow:
-      0 16px 40px -14px light-dark(oklch(20% 0.03 265 / 0.16), oklch(4% 0.02 265 / 0.76)),
-      0 4px 12px -4px light-dark(oklch(20% 0.03 265 / 0.07), oklch(4% 0.02 265 / 0.45)),
+      0 16px 40px -14px light-dark(oklch(20% 0.03 265 / 0.16), rgba(0, 0, 0, 0.76)),
+      0 4px 12px -4px light-dark(oklch(20% 0.03 265 / 0.07), rgba(0, 0, 0, 0.45)),
       inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.07));
     color: var(--color-ink);
   }
@@ -727,6 +749,13 @@
     outline: 2px solid Highlight !important;
     outline-offset: 2px;
   }
+}
+
+/* Hide xterm.js's custom DOM scrollbar (unlayered so it overrides @xterm/xterm/css/xterm.css). */
+.xterm .xterm-scrollable-element > .scrollbar {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Reduced motion: transforms stop, fades stay short, and ambient pulses hold still at their bright end. */
@@ -929,71 +958,12 @@
   }
 }
 
-/* Organization identity is the one optional gradient in Daylight. Only the bar owns these overrides. */
-.title-bar[data-title-bar-colour]:not([data-title-bar-colour="default"]),
-.title-bar-preview[data-title-bar-colour]:not([data-title-bar-colour="default"]) {
-  background: var(--title-bar-background);
-  --color-ink: var(--title-bar-ink);
-  --color-title-ink: var(--title-bar-ink);
-  --color-ink-muted: var(--title-bar-muted);
-  --color-ink-subtle: var(--title-bar-muted);
-  --color-wash: var(--title-bar-well);
-  --color-accent-deep: var(--title-bar-ink);
-  --color-accent: var(--title-bar-online);
-  --color-warning: var(--title-bar-warning);
-  --color-warning-ink: var(--title-bar-warning);
-  --color-error-ink: var(--title-bar-error);
-  --color-error: var(--title-bar-close);
-  --color-error-content: var(--title-bar-closeInk);
-  color: var(--title-bar-ink);
+/* Organization title bar identity: flat 10px solid colour strip across the very top; the main bar keeps theme colours. */
+.title-bar-strip {
+  background-color: var(--title-bar-background);
 }
-.title-bar:not([data-title-bar-colour="default"]) :is(button, a):hover,
-.title-bar-preview:not([data-title-bar-colour="default"]) :is(button, a):hover {
-  background-color: var(--title-bar-hover);
-  color: var(--title-bar-ink);
-}
-.title-bar:not([data-title-bar-colour="default"]) button[aria-label="Close"]:hover {
-  background-color: var(--title-bar-close);
-  color: var(--title-bar-closeInk);
-}
-.title-bar:not([data-title-bar-colour="default"]) :focus-visible,
-.title-bar-preview:not([data-title-bar-colour="default"]) :focus-visible {
-  outline: 2px solid var(--title-bar-focus);
-  outline-offset: -3px;
-}
-.title-bar:not([data-title-bar-colour="default"]) [data-title-status="waiting"],
-.title-bar-preview:not([data-title-bar-colour="default"]) [data-title-status="waiting"] {
-  color: var(--title-bar-warning);
-  background: var(--title-bar-warningSurface);
-}
-.title-bar:not([data-title-bar-colour="default"]) [data-title-status="failed"] {
-  color: var(--title-bar-error);
-  background: var(--title-bar-errorSurface);
-}
-
-/*
- * Coloured chrome sits flush on the frame. The gradient runs on into a quarter circle at each of the frame's top
- * corners, so everything under the bar reads as one rounded body at the sheet's radius. The gradient runs left to
- * right, so a strip as wide as the bar paints the same colours. Above the rail and its inner corner, under floating
- * layers.
- */
-.title-bar:not([data-title-bar-colour="default"])::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  height: var(--radius-lg);
-  background: var(--title-bar-background);
-  --corner: transparent calc(var(--radius-lg) - 0.5px), #000 var(--radius-lg);
-  -webkit-mask:
-    radial-gradient(circle at 100% 100%, var(--corner)) left top / var(--radius-lg) 100% no-repeat,
-    radial-gradient(circle at 0 100%, var(--corner)) right top / var(--radius-lg) 100% no-repeat;
-  mask:
-    radial-gradient(circle at 100% 100%, var(--corner)) left top / var(--radius-lg) 100% no-repeat,
-    radial-gradient(circle at 0 100%, var(--corner)) right top / var(--radius-lg) 100% no-repeat;
-  pointer-events: none;
+:root:has(.signed-in-shell > .title-bar > .title-bar-strip) {
+  --title-bar-strip-h: 10px;
 }
 
 /* Diagram colors follow the same tokens as the surrounding Markdown, including live theme changes. */

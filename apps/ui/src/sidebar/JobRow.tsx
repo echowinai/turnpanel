@@ -437,7 +437,7 @@ export const JobRow = memo(function JobRow({
       can.rename && {
         kind: "action",
         id: "move",
-        label: "Move to space…",
+        label: "Move to space",
         icon: ArrowTopRightOnSquareIcon,
         onSelect: () => setMoving(true),
       },

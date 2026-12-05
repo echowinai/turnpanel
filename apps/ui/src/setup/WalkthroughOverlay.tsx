@@ -20,7 +20,7 @@ import {
 const SETTLE_MS = 1200;
 /** Padding the cutout adds around the control's own box. */
 const CUTOUT_PAD = 6;
-const SCRIM = "oklch(22% 0.03 260 / 0.55)";
+const SCRIM = "rgba(0, 0, 0, 0.6)";
 const INTERACTIVE = "button, a, input, select, textarea, [role='button']";
 
 /** The first match that is actually on screen; a hidden twin (a phone-only copy) doesn't count. */

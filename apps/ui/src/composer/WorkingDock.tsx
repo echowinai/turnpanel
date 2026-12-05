@@ -12,7 +12,7 @@ import {
 
 /** Instrument chip on the dock's deep ground: one shape for every readout. */
 const DOCK_CHIP_CLASS =
-  "inline-flex h-[22px] min-w-0 items-center gap-1 rounded-full bg-[oklch(100%_0_0/0.1)] px-2 font-mono text-micro leading-none text-[oklch(82%_0.035_270)]";
+  "inline-flex h-[22px] min-w-0 items-center gap-1 rounded-full bg-[rgba(255,255,255,0.1)] px-2 font-mono text-micro leading-none text-[#aab1c0]";
 
 function useElapsed(startedAt: number | null | undefined): number | null {
   const active = typeof startedAt === "number";
@@ -28,7 +28,7 @@ function RunElapsed({ startedAt, bare = false }: { startedAt: number; bare?: boo
       role="timer"
       className={
         bare
-          ? "shrink-0 font-mono text-micro tabular-nums text-[oklch(82%_0.035_270)]"
+          ? "shrink-0 font-mono text-micro tabular-nums text-[#aab1c0]"
           : `${DOCK_CHIP_CLASS} shrink-0 tabular-nums`
       }
       dateTime={`PT${Math.max(0, Math.floor(elapsedMs / 1000))}S`}
@@ -107,7 +107,7 @@ export function WorkingDock({
         label={`${harnessLabel}, ${label}. ${strip.expanded ? "Hide" : "Show"} what's happening`}
         lead={
           <span
-            className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[oklch(36%_0.06_275)]"
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#222222]"
             aria-hidden="true"
           >
             <span className="composer-breathe h-2 w-2 rounded-full bg-accent" />
@@ -143,7 +143,7 @@ export function WorkingDock({
           {!compact && <AgentOrb size={40} state="working" className="shrink-0" />}
           <div className="min-w-0 flex-1">
             {!compact && (
-              <p className="min-w-0 truncate text-ui font-semibold text-[oklch(96%_0.012_255)]">
+              <p className="min-w-0 truncate text-ui font-semibold text-[#eef1f7]">
                 {harnessLabel} · <span className="font-medium text-[oklch(84%_0.09_180)]">{label}</span>
               </p>
             )}
@@ -171,7 +171,7 @@ export function WorkingDock({
                 onClick={() => void onStop()}
                 aria-label="Stop"
                 title="Stop"
-                className="inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-sm bg-[oklch(100%_0_0/0.1)] px-3 text-micro font-semibold text-[oklch(96%_0.012_255)] transition-[background-color,transform] duration-[140ms] hover:bg-[oklch(100%_0_0/0.18)] active:scale-[.97]"
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-sm bg-[rgba(255,255,255,0.1)] px-3 text-micro font-semibold text-[#eef1f7] transition-[background-color,transform] duration-[140ms] hover:bg-[rgba(255,255,255,0.18)] active:scale-[.97]"
               >
                 <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[oklch(70%_0.19_15)]" />
                 Stop

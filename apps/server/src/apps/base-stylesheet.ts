@@ -37,7 +37,8 @@ function fontFacesCss(): string {
  */
 const BASE = `
 @layer tp-base {
-  *, *::before, *::after { box-sizing: border-box; }
+  *, *::before, *::after { box-sizing: border-box; scrollbar-width: none; -ms-overflow-style: none; }
+  *::-webkit-scrollbar { display: none; width: 0; height: 0; }
   html {
     -webkit-text-size-adjust: 100%;
     background: var(--tp-color-sheet);
