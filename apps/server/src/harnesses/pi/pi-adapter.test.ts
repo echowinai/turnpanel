@@ -45,6 +45,30 @@ const adapter = new PiAdapter({
   models: () => [],
 });
 
+it("runs background Pi without extensions, tools or a retained native session", async () => {
+  const launcher = piLauncher([]);
+  const session = await adapter.start(
+    launchFor(launcher, {
+      backgroundCompletion: true,
+      env: { TURNPANEL_TOKEN: "model-only-fixture" },
+    }),
+  );
+  expect(launcher.starts[0]?.argv).toEqual(
+    expect.arrayContaining([
+      "--no-session",
+      "--no-tools",
+      "--no-extensions",
+      "--no-mcp",
+      "--no-context-files",
+    ]),
+  );
+  expect(launcher.starts[0]?.argv).not.toContain("--session-id");
+  expect(launcher.starts[0]?.argv).not.toContain("-e");
+  expect(launcher.starts[0]?.env).toMatchObject({ TURNPANEL_TOKEN: "model-only-fixture" });
+  expect(launcher.starts[0]?.env.TURNPANEL_URL).toBeUndefined();
+  await session.close();
+});
+
 describe("pi's permission mode switch", () => {
   it("sends the extension's command as a prompt pi runs at once", async () => {
     const launcher = piLauncher([{ name: "turnpanel-permission-mode", source: "extension" }]);

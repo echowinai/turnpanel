@@ -1,6 +1,7 @@
 import type { Space } from "@turnpanel/api";
 import { useMemo } from "react";
 import { Link, Navigate, Outlet, useLocation, useOutletContext, useParams } from "react-router";
+import { useCan } from "../api/capabilities";
 import { useSpaceStream, useTool } from "../api/hooks";
 import { type HomeAppState, opensHomeApp, usableHomeApp } from "../apps/home";
 import { WarmAppPages } from "../apps/WarmAppPages";
@@ -9,6 +10,7 @@ import { AppSkeleton, ChatSkeleton, PageSkeleton } from "../design/kit";
 import { splashStyle, swatchFor } from "../design/splash";
 import { PresenceReporter } from "../people/PresenceViews";
 import { PortWatcher } from "../ports/PortWatcher";
+import { backgroundAgentSettingsPath } from "../settings/background-agent-link";
 import { useShellSpaces } from "../shell/context";
 import { Sheet } from "../shell/Sheet";
 import { QuickTerminal } from "../terminal/QuickTerminal";
@@ -60,6 +62,7 @@ export function SpaceLayout() {
         {me ? <PlaceKeeper personId={me.id} spaceId={space.id} /> : null}
         <OfflineBanner space={space} />
         <MigrationBanner space={space} />
+        <BackgroundAgentBanner space={space} />
         <PreparingBanner space={space} />
         <ResourceBanner space={space} />
         {/* App pages opened in any space stay warm here, beside the routes, while the person is elsewhere. */}
@@ -68,6 +71,27 @@ export function SpaceLayout() {
         </WarmAppPages>
       </Sheet>
       <QuickTerminal space={space} />
+    </div>
+  );
+}
+
+function BackgroundAgentBanner({ space }: { space: Space }) {
+  const mayEdit = useCan(space)("space.settings.set");
+  const settings = useTool("space.settings.get", {}, { space: space.id, enabled: mayEdit });
+  const location = useLocation();
+  if (
+    !mayEdit ||
+    !settings.data ||
+    settings.data.backgroundAgent !== undefined ||
+    location.pathname.endsWith("/settings/models")
+  )
+    return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-line bg-well px-4 py-2 text-ui">
+      <span>Choose a background agent to maintain shared memories and skills in {space.name}.</span>
+      <Link to={backgroundAgentSettingsPath(space.id)} className="font-medium text-splash-ink underline">
+        Set up background agent
+      </Link>
     </div>
   );
 }

@@ -187,6 +187,8 @@ export const uiTools = {
   "memory.list": memoryTools.memoryList,
   "memory.archive": memoryTools.memoryArchive,
   "memory.restore": memoryTools.memoryRestore,
+  "memory.history": memoryTools.memoryHistory,
+  "memory.maintenance.history": memoryTools.memoryMaintenanceHistory,
   "memory.settings.get": memoryTools.memorySettingsGet,
   "memory.settings.set": memoryTools.memorySettingsSet,
 

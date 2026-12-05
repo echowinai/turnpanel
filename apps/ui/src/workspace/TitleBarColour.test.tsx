@@ -6,7 +6,7 @@ import { OrganizationSection } from "./Organization";
 
 const settings = { name: "Northwind Studio", logoUrl: null, managed: [], titleBarColour: "default" };
 describe("Title bar colour settings", () => {
-  it("offers 12 named swatches plus Default, previews on focus and saves then restores", async () => {
+  it("offers 24 named solid shades plus Default, previews on focus and saves then restores", async () => {
     let colour = "default";
     const { callTool } = renderPage(<OrganizationSection />, {
       tools: {
@@ -20,7 +20,7 @@ describe("Title bar colour settings", () => {
     });
     const ocean = await screen.findByRole("button", { name: "Ocean" });
     expect(screen.getByRole("group", { name: "Title bar colour" }).querySelectorAll("button")).toHaveLength(
-      13,
+      25,
     );
     act(() => ocean.focus());
     expect(screen.getByLabelText("Title bar preview").querySelector("header")).toHaveAttribute(

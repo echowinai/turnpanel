@@ -7,10 +7,16 @@
 
 export type BindingResult = { found: true; value: unknown } | { found: false };
 
-/** The path of a binding string, or undefined when the string is a plain value (including an escaped `$$`). */
+const BINDING_PATH = /^\$([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_-]+)*)$/;
+
+/**
+ * The path of a binding string (`$rows.0.name`), or undefined when the string is a plain value
+ * (including currency values like `$48` or an escaped `$$`).
+ */
 export function bindingPath(value: unknown): string | undefined {
   if (typeof value !== "string" || !value.startsWith("$") || value.startsWith("$$")) return undefined;
-  return value.slice(1);
+  const m = BINDING_PATH.exec(value);
+  return m ? m[1] : undefined;
 }
 
 export function lookup(data: unknown, path: string): BindingResult {

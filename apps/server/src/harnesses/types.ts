@@ -157,6 +157,8 @@ import type { HarnessInstallRecipe } from "../runtime/types.js";
 import type { SkillsLink } from "./skills-link.js";
 
 export interface JobLaunch {
+  /** A text-only turn for server-owned background work. */
+  backgroundCompletion?: boolean;
   /** Actual isolation boundary, supplied by the space owner. */
   spaceRuntime?: "container" | "vm" | "host";
   /** The space's base image version, for diagnostics (a space on an older image lacks what a newer one has). */

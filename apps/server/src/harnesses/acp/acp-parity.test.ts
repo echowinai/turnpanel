@@ -1,6 +1,7 @@
 import { RequestError } from "@agentclientprotocol/sdk/unstable";
 import { findHarness, type HarnessCatalogueEntry } from "@turnpanel/api/harnesses";
 import { describe, expect, it } from "vitest";
+import { completeWithAgent } from "../background-completion.js";
 import { FakeProcess } from "../fake-process.js";
 import type { HarnessEvent, HarnessSession, JobLaunch } from "../types.js";
 import { AcpAdapter } from "./acp-adapter.js";
@@ -231,6 +232,79 @@ describe("questions asked as a form", () => {
     await session.close();
   });
 });
+
+it.each([
+  ["Claude Code", claudeAcp, "plan"],
+  ["Codex", codexAcp, "untrusted"],
+  ...(
+    [
+      ["opencode", "plan"],
+      ["cursor", "plan"],
+      ["grok", "ask"],
+      ["antigravity", "ask"],
+    ] as const
+  ).map(
+    ([id, mode]) =>
+      [
+        id,
+        new AcpAdapter({
+          entry: findHarness(id) as HarnessCatalogueEntry,
+          command: [id],
+          killAfterMs: 500,
+        }),
+        mode,
+      ] as const,
+  ),
+] as const)(
+  "runs %s background completions without granting tool permissions",
+  async (_name, adapter, permissionMode) => {
+    let permission: unknown;
+    const launcher = new FakeAcpLauncher((start) => {
+      if (start.label === "Codex user namespace probe") return { stderr: "" };
+      return {
+        newSession: () => ({ sessionId: ROOT }),
+        prompt: async (_params, agent) => {
+          permission = await agent.client.request("session/request_permission", {
+            sessionId: ROOT,
+            toolCall: { toolCallId: "write", kind: "edit" },
+            options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+          });
+          await update(agent, {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "A curated result" },
+          });
+          return { stopReason: "end_turn" };
+        },
+      };
+    });
+    const start = launcher.start.bind(launcher);
+    launcher.start = async (options) => {
+      if (options.label !== "Codex user namespace probe") return start(options);
+      const probe = new FakeProcess();
+      probe.exit(0);
+      return probe;
+    };
+    const launch = launchFor(launcher, { permissionMode });
+    await expect(completeWithAgent(adapter, launch, "Summarize this.")).resolves.toBe("A curated result");
+    expect(permission).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(lastOf(launcher).of("session/new")[0]?.mcpServers).toEqual([]);
+    const env = launcher.starts[0]?.env ?? {};
+    expect(env.TURNPANEL_MCP_TOKEN).toBeUndefined();
+    if (adapter === codexAcp)
+      expect(JSON.parse(env.CODEX_CONFIG ?? "{}")).toMatchObject({
+        mcp_servers: {},
+        sandbox_mode: "read-only",
+        approval_policy: "never",
+      });
+    else if (adapter === claudeAcp)
+      expect(lastOf(launcher).of("session/new")[0]?._meta).toMatchObject({
+        claudeCode: { options: { tools: [], settingSources: [], strictMcpConfig: true } },
+      });
+    if (adapter.id === "opencode")
+      expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? "{}")).toMatchObject({ permission: { "*": "deny" } });
+    if (adapter.id === "grok") expect(env.GROK_SANDBOX).toBe("strict");
+  },
+);
 
 describe("Claude Code's approvals through claude-agent-acp", () => {
   const permission = (agent: Agent, toolCall: Record<string, unknown>, options: Record<string, unknown>[]) =>

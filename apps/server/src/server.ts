@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, statfsSync } from "node:fs";
 import { cpus, homedir, networkInterfaces, totalmem } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join, posix } from "node:path";
 import type { AuditAction } from "@turnpanel/api";
 import {
   ApiError,
@@ -81,6 +82,7 @@ import { prepareGithubTerminal } from "./github/terminal.js";
 import { registerGithubTools } from "./github/tools.js";
 import { CredentialBroker } from "./harnesses/accounts/broker.js";
 import { EVERY_SPACE, HarnessAccounts } from "./harnesses/accounts/store.js";
+import { completeWithAgent } from "./harnesses/background-completion.js";
 import { listProjectCommands } from "./harnesses/claude-code/project-commands.js";
 import { ClaudeUsageApi } from "./harnesses/claude-usage-api.js";
 import { HostLauncher } from "./harnesses/host-launcher.js";
@@ -114,11 +116,11 @@ import { JobBlobs } from "./jobs/blobs.js";
 import { registerJobMoves } from "./jobs/move.js";
 import { JobMoveFolders } from "./jobs/move-folders.js";
 import { SPACE_OWNER, SPACE_RUNNER_USER } from "./jobs/space-owner.js";
-import { titleModelFor } from "./jobs/titles.js";
 import { registerJobTools } from "./jobs/tools.js";
 import { withHostCpuCount } from "./machine/vitals.js";
 import { mountMcp } from "./mcp/mcp.js";
 import { readMemorySettings } from "./memory/tools.js";
+import type { BackgroundUsage } from "./models/background.js";
 import { chooseJobModel, mountModelEndpoint } from "./models/index.js";
 import { receiveEligibility } from "./move/eligibility.js";
 import { mountMoveRoutes } from "./move/routes.js";
@@ -203,6 +205,8 @@ export interface ServerOptions {
   /** Replaces the harness adapters of every space (tests). Normally pi and the installed harnesses. */
   adapters?: (spaceId: string) => ReadonlyMap<string, HarnessAdapter>;
   uiDir?: string;
+  /** Test override for the background evidence batching window. */
+  learningDebounceMs?: number;
   /** Replaces the speech engines and the job layer of voice (tests). */
   voice?: Pick<CreateVoiceOptions, "jobs" | "socket">;
   /** Overrides the configured listener, e.g. 127.0.0.1:0 in tests. */
@@ -1342,6 +1346,96 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     notifications: notifications.service,
     log: (line) => nodeLog.warn(line),
   });
+  const backgroundModelTokens = new Map<
+    string,
+    { spaceId: string; personId: string; model: string; expiresAt: number }
+  >();
+  const canRunBackgroundAgent = (spaceId: string, agent: spaceTools.BackgroundAgent): boolean => {
+    const entry = findHarness(agent.harness);
+    if (!entry || broker.effectiveSpaceRole(agent.personId, spaceId) !== "admin") return false;
+    if (entry.id === "pi") return true;
+    if (!installedHarnesses(spaceCtx(spaceId).db).has(entry.id)) return false;
+    const account = harnessAccounts.get(
+      agent.personId,
+      entry.id,
+      accountScopeOf(entry) === "person" ? EVERY_SPACE : spaceId,
+    );
+    return account?.state === "signed_in" && (!entry.login.credential || account.hasCredential);
+  };
+  const agentModel = (spaceId: string, agent: spaceTools.BackgroundAgent, timeoutMs?: number) => ({
+    complete: async (prompt: string, onUsage?: (usage: BackgroundUsage) => void) => {
+      const entry = findHarness(agent.harness);
+      const adapter = harnesses.adapters(spaceId).get(agent.harness);
+      if (!entry || !adapter || !canRunBackgroundAgent(spaceId, agent))
+        throw new ApiError(
+          "unavailable",
+          "The background agent needs an installed agent and an authorized space admin.",
+        );
+      const user = linuxUserOf(agent.personId);
+      const path = onHost(spaceId) ? join : posix.join;
+      const memberHome = layout.home(spaceId, user);
+      const home = path(memberHome, ".turnpanel-background");
+      const launcher = credentialBroker.wrap(manager.launcher(spaceId), {
+        personId: agent.personId,
+        spaceId,
+        entry,
+        user,
+        home,
+      });
+      const workdir = path(home, "work");
+      const env: Record<string, string> = { HOME: home };
+      if (entry.id === "codex") env.CODEX_HOME = path(home, ".codex");
+      if (entry.id === "opencode") {
+        // OpenCode keeps its subscription in the space's data directory.
+        env.XDG_DATA_HOME = path(memberHome, ".local", "share");
+        env.XDG_CONFIG_HOME = path(home, ".config");
+        env.XDG_STATE_HOME = path(home, ".local", "state");
+        env.XDG_CACHE_HOME = path(home, ".cache");
+      }
+      let model = agent.model;
+      if (entry.id === "pi" && !model) {
+        const { items } = await models.service.list({ spaceId });
+        model = items.find((item) => item.state === "available" || item.state === "loaded")?.id ?? null;
+        if (!model) throw new ApiError("unavailable", "Pi needs an available model for background work.");
+      }
+      await launcher.writeFile({ user, path: path(workdir, ".keep"), bytes: new Uint8Array(), mode: 0o600 });
+      const credential = entry.id === "pi" && model ? randomUUID() : undefined;
+      if (credential && model) {
+        backgroundModelTokens.set(credential, {
+          spaceId,
+          personId: agent.personId,
+          model,
+          expiresAt: Date.now() + (timeoutMs ?? 90_000),
+        });
+        env.TURNPANEL_TOKEN = credential;
+      }
+      try {
+        const reply = await completeWithAgent(
+          adapter,
+          {
+            spaceId,
+            user,
+            home,
+            launcher,
+            workdir,
+            env,
+            spaceRuntime: onHost(spaceId) ? "host" : (store.get(spaceId)?.sandbox ?? "vm"),
+            permissionMode: ["claude-code", "cursor", "opencode"].includes(entry.id)
+              ? "plan"
+              : entry.defaultPermissionMode,
+            ...(model ? { model } : {}),
+            ...(agent.modelOptions ? { modelOptions: agent.modelOptions } : {}),
+          },
+          prompt,
+          timeoutMs,
+          onUsage,
+        );
+        return createRedactor(credentialBroker.redactions(agent.personId, entry)).redactText(reply).text;
+      } finally {
+        if (credential) backgroundModelTokens.delete(credential);
+      }
+    },
+  });
   const knowledge = composeKnowledge({
     registry,
     hub,
@@ -1350,8 +1444,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     audit,
     spaceSecrets: secrets.spaceSecrets,
     models,
+    agentModel,
+    ...(opts.learningDebounceMs !== undefined ? { learningDebounceMs: opts.learningDebounceMs } : {}),
     space: (id) => spaceCtx(id),
     transcript: (spaceId, jobId) => spaceCtx(spaceId).events.read(jobId, 0, 100_000).events,
+    learningTurn: (spaceId, jobId, seq) => spaceCtx(spaceId).events.learningTurn(jobId, seq),
     linuxUser: (principal, _spaceId) =>
       principal.personId ? linuxUserOf(principal.personId) : SPACE_RUNNER_USER,
     personUser: linuxUserOf,
@@ -1554,33 +1651,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       });
       return chooseJobModel(job.model, items, fallback);
     },
-    titleModel: (spaceId, job) => {
-      const setting = (key: string): string | undefined => {
-        const row = spaceCtx(spaceId).db.get<{
-          value: string;
-        }>("select value from space_settings where key = ?", [key]);
-        const value = row ? (JSON.parse(row.value) as unknown) : undefined;
-        return typeof value === "string" ? value : undefined;
-      };
-      return titleModelFor({
-        backgroundModel: setting("background_model"),
-        // A TurnPanel model only when pi (which takes any) is the default harness.
-        defaultModel: (() => {
-          const byDefault = readDefaultHarnessModel(spaceCtx(spaceId).db);
-          return byDefault?.harness === "pi" ? (byDefault.model ?? undefined) : undefined;
-        })(),
-        job,
-        loadedModel: async () =>
-          (
-            await models.service.list({
-              spaceId,
-              kind: "local",
-            })
-          ).items.find((m) => m.state === "loaded")?.id,
-        complete: (model, prompt) => models.backgroundModel(spaceId, () => model).complete(prompt),
-      });
-    },
-    instructions: (spaceId) => knowledge.knowledge.instructions(spaceId),
+    instructions: (spaceId) => knowledge.knowledge.instructions(spaceId, false),
     prepare: async ({ job, spaceId, user, launcher }) => {
       // A harness behind this TurnPanel's pins (an ACP package it never had) is updated before it starts.
       await bringHarnessesCurrent?.(spaceId, job.harness);
@@ -2230,6 +2301,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           ? `Everything in ${space.name}: its jobs, files, memory, skills, apps, automations, secrets, and its folders on this computer (/space, /work and its people's homes). Files its jobs wrote elsewhere on the computer stay. Nothing can be recovered afterwards.`
           : `Everything in ${space.name}: its jobs, files, memory, skills, apps, automations, secrets and the VM's disk. Nothing can be recovered afterwards.`,
       harnessInstalled: (id, harness) => harness === "pi" || installedHarnesses(spaceCtx(id).db).has(harness),
+      canRunBackgroundAgent,
     });
     registerTerminalTools(registry, {
       terminals,
@@ -3071,7 +3143,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         cli: githubCli,
         resolveToken: (spaceId, personId) => secrets.delivery.githubToken(spaceId, personId),
       });
-      mountModelEndpoint(a, models.endpoint);
+      mountModelEndpoint(a, {
+        ...models.endpoint,
+        backgroundCaller: (authorization) => {
+          const token = /^Bearer (\S+)$/i.exec(authorization)?.[1];
+          const lease = token ? backgroundModelTokens.get(token) : undefined;
+          return lease && lease.expiresAt > Date.now() ? lease : undefined;
+        },
+      });
       automations.mountWebhooks(a);
       integrations.mountCallback(a);
       apps.mountRoutes(a);

@@ -24,6 +24,13 @@ const DEFAULT = "__default__";
 const ring =
   "focus-visible:outline-none focus-visible:shadow-[0_0_0_1px_var(--color-splash),0_0_0_4px_color-mix(in_oklab,var(--color-splash)_28%,transparent)]";
 
+const TILE_FACE = (selected: boolean): string =>
+  `flex h-full min-w-0 flex-col justify-between gap-1 rounded-md border p-3 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 disabled:cursor-default disabled:opacity-60 pointer-coarse:min-h-11 ${
+    selected
+      ? "border-[color-mix(in_oklab,var(--color-accent)_48%,transparent)] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-accent)_12%,var(--color-sheet)),color-mix(in_oklab,var(--color-sky)_7%,var(--color-sheet)))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_10%,transparent)]"
+      : "border-line bg-well/80 hover:bg-wash"
+  }`;
+
 /**
  * The one model picker (models.md §8): one compact control that shows the chosen model and opens the list,
  * Local models with their node and live state, Online models from the person's and space's providers and
@@ -51,17 +58,20 @@ export function ModelPicker({
   className?: string;
   /**
    * `field` is the full-width input; `chip` is the composer's model control (v1's chip in the controls row, an
-   * icon square until the composer is 640px wide); `row` is the phone options sheet's full-width row.
+   * icon square until the composer is 640px wide); `row` is the phone options sheet's full-width row;
+   * `tiles` renders inline button-style choice rectangles directly on the page.
    */
-  presentation?: "field" | "chip" | "row";
+  presentation?: "field" | "chip" | "row" | "tiles";
   /** What the control says while no model is chosen. */
   defaultLabel?: string;
 }) {
   const groupId = useId();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const sheet = useModelPickerSheet(presentation);
+  const inlineTiles = presentation === "tiles";
+  const sheet = useModelPickerSheet(inlineTiles ? "row" : presentation);
   const [filtering, setFiltering] = useState(false);
+  const [query, setQuery] = useState("");
   const [capabilities, setCapabilities] = useState<string[]>([...requireCapabilities]);
   // A filter can hide the chosen model from the list; its name is kept so the control still says what is chosen.
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
@@ -94,6 +104,101 @@ export function ModelPicker({
     value === null ? defaultLabel : (chosen?.name ?? (picked?.id === value ? picked.name : value));
   const Indicator = chosen && chosen.kind !== "local" ? CloudIcon : CpuChipIcon;
   const filterCount = capabilities.length;
+
+  if (inlineTiles) {
+    const q = query.trim().toLowerCase();
+    const visibleOnline = q
+      ? online.filter((m) =>
+          `${m.name} ${m.providerLabel ?? ""} ${m.provider ?? ""}`.toLowerCase().includes(q),
+        )
+      : online;
+    const showSearch = online.length > 9;
+    return (
+      <div className="@container flex min-w-0 flex-col gap-2.5">
+        {showSearch ? (
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter models..."
+            aria-label="Filter models"
+            className="h-9 w-full max-w-xs rounded-sm border border-line bg-well px-3 text-ui text-ink placeholder:text-ink-subtle focus:bg-sheet focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40"
+          />
+        ) : null}
+        {models.isPending ? (
+          <RowsSkeleton label="Loading models" rows={2} />
+        ) : models.isError ? (
+          <ErrorBlock error={models.error} onRetry={() => void models.refetch()} />
+        ) : (
+          <RadioGroup.Root
+            aria-label={label}
+            aria-describedby={`${groupId}-note`}
+            value={value ?? DEFAULT}
+            onValueChange={(id) => {
+              if (id === DEFAULT) {
+                onChange(null);
+                return;
+              }
+              const model = items.find((m) => m.id === id);
+              if (model) choose(model);
+            }}
+            className="grid auto-rows-fr grid-cols-1 gap-2 @[24rem]:grid-cols-2 @[38rem]:grid-cols-3"
+          >
+            {allowDefault && !q ? (
+              <RadioGroup.Item value={DEFAULT} className={TILE_FACE(value === null)}>
+                <span className="flex w-full items-center gap-2 text-ui font-semibold text-ink">
+                  <span className="min-w-0 flex-1 truncate">The space's default</span>
+                  {value === null ? (
+                    <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-accent-deep" />
+                  ) : null}
+                </span>
+                <span className="block truncate text-micro text-ink-subtle">Configured default</span>
+              </RadioGroup.Item>
+            ) : null}
+            {visibleOnline.map((m) => {
+              const a = availability(m);
+              const selected = value === m.id;
+              const sub =
+                m.kind === "provider"
+                  ? (m.providerLabel ?? m.provider ?? "Custom")
+                  : (m.provider ?? "TurnPanel-hosted");
+              return (
+                <RadioGroup.Item
+                  key={m.id}
+                  value={m.id}
+                  disabled={!a.selectable}
+                  className={TILE_FACE(selected)}
+                >
+                  <span className="flex w-full items-center gap-1.5 text-ui font-semibold text-ink">
+                    <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                    {selected ? (
+                      <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-accent-deep" />
+                    ) : null}
+                  </span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-micro text-ink-subtle">{sub}</span>
+                    <Capabilities model={m} />
+                  </span>
+                  {a.why ? <span className="block text-micro text-ink-muted">{a.why}</span> : null}
+                </RadioGroup.Item>
+              );
+            })}
+          </RadioGroup.Root>
+        )}
+        {online.length === 0 && !models.isPending && !models.isError ? (
+          <p className="text-micro text-ink-muted">
+            No online or custom providers yet. An organization admin can add one in Models.
+          </p>
+        ) : null}
+        <p id={`${groupId}-note`} className="sr-only">
+          Choose a provider model for this job.
+        </p>
+        {models.isSuccess && !models.data.hostedModels.available ? (
+          <p className="text-micro text-ink-subtle">{hostedReason(models.data.hostedModels.reason)}</p>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-2">

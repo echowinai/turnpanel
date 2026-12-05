@@ -1,5 +1,5 @@
 import type { ActionIcon } from "@turnpanel/api";
-import type { Surface as SurfaceDocument, SurfaceOutcome, Unit } from "@turnpanel/ui-schema";
+import type { Surface as SurfaceDocument, SurfaceLayout, SurfaceOutcome, Unit } from "@turnpanel/ui-schema";
 import { createContext, type ReactNode, useContext } from "react";
 
 export type FormValue = string | number | boolean;
@@ -10,6 +10,8 @@ export interface SurfaceHost {
   onOutcome(outcome: SurfaceOutcome): Promise<void> | void;
   /** A reply chip: sends the text as the person's message. */
   onReply?(text: string): Promise<void> | void;
+  /** Air-gapped mode: skip external map tile fetches and render the offline coordinate grid. */
+  airGap?: boolean;
   /** Where a file in the space can be loaded from, for image and video units; `download` saves it instead. */
   fileUrl?(path: string, o?: { download?: boolean }): string;
   /** Opens a TurnPanel page (a button's `route`). */
@@ -48,6 +50,8 @@ export interface SurfaceHost {
 export interface SurfaceState {
   surface: SurfaceDocument;
   host: SurfaceHost;
+  /** Current container pane layout mode (single sheet vs tiled bento grid). */
+  layout: SurfaceLayout;
   /** Inputs are off: the job is archived, or someone already answered. */
   disabled: boolean;
   /** An outcome is on its way to the host. */

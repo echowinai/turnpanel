@@ -20,6 +20,7 @@ These documents are the contracts TurnPanel v2 is built against. Each one is sho
 | [Audit](audit.md) | The one append-only, tamper-evident record of every action; Activity views; export to OCSF and SIEMs |
 | [Automations](automations.md) | Schedules, webhooks and events that belong to a space; who a run acts as |
 | [Services](services.md) | Long-lived processes a space keeps running: restarts, start on boot, health checks, logs |
+| [Interactive terminals](terminal.md) | Personal shells and job terminals: ownership, viewers, control handoff, lifecycle and transport |
 | [Screens](screens.md) | The new and changed screens, including the rail of spaces |
 | [Space runtime](space-runtime.md) | The host side of a space VM: `turnpanel-vmm`, libkrun, lifecycle, resources, shared folders, the fake runtime for tests |
 | [Space migration](space-migration.md) | Copying a space into a new one (another runtime, node or resources): what comes along, what stays behind |
@@ -27,6 +28,7 @@ These documents are the contracts TurnPanel v2 is built against. Each one is sho
 | [Identity](identity.md) | Better Auth, the owner, invites, sign-in methods by origin, sessions, recovery, SMTP |
 | [Reaching the organization](reaching.md) | Listeners, HTTPS, trusted proxies, the front door, the tunnel |
 | [Cluster](cluster.md) | Discovery, pairing, the Raft directory, node links, routing, space moves and backups |
+| [Organization move](migration.md) | Moving an organization to another machine: states, the transfer engine, undo |
 | [Models](models.md) | The model manager, memory planner, cluster model endpoint, hosted models, the one picker |
 | [Memory and skills](memory-and-skills.md) | File formats, the watcher and index, search, `skills.edit`, revisions, the curator |
 | [Secrets](secrets.md) | Owners, precedence, write-only rules, encryption and keys |

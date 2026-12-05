@@ -3,25 +3,25 @@ export * from "./title-bar.js";
 /**
  * TurnPanel's Prism Substrate tokens (docs/design.md) as data, and the CSS that publishes them to an app.
  * Every theme-dependent token is one `light-dark(pearl, obsidian)` pair (Luminous Pearl in light,
- * midnight-indigo Obsidian in dark by default), mirroring `apps/ui/src/index.css`.
+ * OLED-tuned blue-gray Obsidian in dark by default), mirroring `apps/ui/src/index.css`.
  */
 
 /** A theme-dependent token: one Luminous Pearl (light) value and one Obsidian (dark) value. */
 export type ThemedValue = readonly [light: string, dark: string];
 
 export const COLORS = {
-  sheet: ["#ffffff", "#101529"],
-  frame: ["#f2f5fc", "#0b0f1e"],
-  rail: ["#e9eef8", "#070a14"],
-  well: ["#f5f7fd", "#151c34"],
-  wash: ["rgba(18, 30, 74, 0.045)", "rgba(186, 206, 255, 0.065)"],
-  line: ["rgba(20, 34, 80, 0.095)", "rgba(173, 195, 255, 0.11)"],
-  scrim: ["rgba(15, 21, 43, 0.3)", "rgba(4, 6, 14, 0.64)"],
-  ink: ["#0f152b", "#f2f5ff"],
-  "ink-muted": ["#46506e", "#a4b0ce"],
-  "ink-subtle": ["#5c6687", "#8490b3"],
+  sheet: ["#ffffff", "#12151c"],
+  frame: ["#f2f5fc", "#0b0d12"],
+  rail: ["#e9eef8", "#000000"],
+  well: ["#f5f7fd", "#1b1f29"],
+  wash: ["rgba(18, 30, 74, 0.045)", "rgba(255, 255, 255, 0.07)"],
+  line: ["rgba(20, 34, 80, 0.095)", "rgba(255, 255, 255, 0.12)"],
+  scrim: ["rgba(15, 21, 43, 0.3)", "rgba(0, 0, 0, 0.78)"],
+  ink: ["#0f152b", "#eef1f7"],
+  "ink-muted": ["#46506e", "#b0b7c6"],
+  "ink-subtle": ["#5c6687", "#8f97a9"],
   primary: ["#10162e", "#58c4ff"],
-  "primary-content": ["#f7f9ff", "#060914"],
+  "primary-content": ["#f7f9ff", "#000000"],
   "primary-ink": ["#165db3", "#8cd6ff"],
   indigo: ["#6246ea", "#8b7cff"],
   sky: ["#1e74d9", "#58c4ff"],
@@ -47,7 +47,7 @@ export const PRISM = {
   ],
   line: [
     "linear-gradient(90deg, transparent 0%, rgba(11, 158, 138, 0.42) 25%, rgba(30, 116, 217, 0.45) 55%, rgba(98, 70, 234, 0.35) 82%, transparent 100%)",
-    "linear-gradient(90deg, transparent 0%, rgba(75, 232, 210, 0.48) 28%, rgba(88, 196, 255, 0.52) 55%, rgba(139, 124, 255, 0.36) 80%, transparent 100%)",
+    "linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.12) 26%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0.12) 74%, transparent 100%)",
   ],
   text: [
     "linear-gradient(105deg, #0b9e8a 5%, #1e74d9 44%, #6246ea 76%, #d96b27 100%)",

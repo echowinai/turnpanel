@@ -85,6 +85,7 @@ export function skillWarnings(text: string, files: readonly string[]): string[] 
 export function authorText(author: string): string {
   try {
     const a = JSON.parse(author) as { person?: string; job?: string; via?: string };
+    if (a.via === "curator") return "background maintenance";
     if (a.via === "watcher") return "a file edit";
     if (a.job) return "a job";
     if (a.via === "key") return "an API key";

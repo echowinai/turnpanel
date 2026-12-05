@@ -20,12 +20,13 @@
 // Data and the node secret key live in .dev/, so a development server never touches ~/.turnpanel or
 // the OS keychain. Flags: --no-vm skips the VM setup; --reset deletes .dev/ first.
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   utimesSync,
@@ -158,21 +159,16 @@ function setUpVms() {
   }
 
   const image = baseImagePath();
-  // The image carries the guest agent, the turnpanel CLI (with the registry it was built from) and pi's TurnPanel
-  // extension, so a newer one of them, or a newer recipe, means a new image.
-  if (
-    stale(
-      image,
-      join(root, "apps/guest-agent"),
-      join(root, "apps/cli/src"),
-      join(root, "packages/api/src"),
-      join(root, "packages/pi-extension/src"),
-      join(root, "images/base/build.sh"),
-      join(root, "images/base/recipe.env"),
-      join(root, "images/base/packages.txt"),
-      join(root, "images/base/guest"),
-    )
-  ) {
+  // Rebuilt only when what goes into it changed, by content: an edit, a pull or a branch switch that leaves the
+  // bundled CLI, the guest agent and the recipe byte-for-byte the same keeps the image.
+  const stamp = image.replace(/\.img$/, ".inputs");
+  const inputs = baseImageInputs();
+  const built = existsSync(stamp) ? readFileSync(stamp, "utf8").trim() : undefined;
+  // An image built before the stamp existed is kept when it is newer than its inputs.
+  const fresh = existsSync(image) && (built === undefined ? !staleByTime(image) : built === inputs);
+  if (fresh) {
+    if (built === undefined && inputs) writeFileSync(stamp, `${inputs}\n`);
+  } else {
     say(
       "Building the base image (downloads Alpine and npm packages; about a minute). Spaces pick it up when they next restart.",
     );
@@ -184,9 +180,69 @@ function setUpVms() {
       env.TURNPANEL_BASE_IMAGE = join(root, "images/base/out", older);
       return undefined;
     }
+    // build.sh rebuilt the CLI and the guest agent itself, so take the fingerprint again.
+    const after = baseImageInputs();
+    if (after) writeFileSync(stamp, `${after}\n`);
+    else rmSync(stamp, { force: true });
   }
   env.TURNPANEL_BASE_IMAGE = image;
   return undefined;
+}
+
+/**
+ * A fingerprint of everything images/base/build.sh copies into the image: the guest agent binary, the bundled
+ * turnpanel CLI (which carries the registry from packages/api), pi's TurnPanel extension without its tests, the
+ * recipe and the GitHub CLI pins. Both builds are reproducible, so unchanged sources give the same bytes. Undefined
+ * when the CLI doesn't bundle, which makes the caller build (and report the failure).
+ */
+function baseImageInputs() {
+  // The guest agent binary is already current: setUpVms builds it before asking.
+  const goarch = arch() === "arm64" ? "arm64" : "amd64";
+  if (!pn(["-C", join(root, "apps/cli"), "--silent", "bundle"], { optional: true })) return undefined;
+  const files = [
+    `apps/guest-agent/dist/tp-guest-linux-${goarch}`,
+    "apps/cli/dist/turnpanel.mjs",
+    "packages/pi-extension/package.json",
+    ...filesUnder("packages/pi-extension/src").filter((f) => !/\.test\./.test(f)),
+    "images/base/build.sh",
+    "images/base/recipe.env",
+    "images/base/packages.txt",
+    ...filesUnder("images/base/guest"),
+    "packaging/github-cli.lock.json",
+    "scripts/bundle-github-cli.mjs",
+  ];
+  const hash = createHash("sha256");
+  for (const file of files) {
+    const path = join(root, file);
+    hash.update(
+      `${file}\0${existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : "-"}\0`,
+    );
+  }
+  return hash.digest("hex");
+}
+
+/** Every file under a repository path, relative to the root, in a stable order. */
+function filesUnder(dir) {
+  if (!existsSync(join(root, dir))) return [];
+  return readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && !e.name.startsWith("."))
+    .map((e) => join(e.parentPath, e.name).slice(root.length))
+    .sort();
+}
+
+/** The check before the fingerprint existed: any of the image's sources modified after it was built. */
+function staleByTime(image) {
+  return stale(
+    image,
+    join(root, "apps/guest-agent"),
+    join(root, "apps/cli/src"),
+    join(root, "packages/api/src"),
+    join(root, "packages/pi-extension/src"),
+    join(root, "images/base/build.sh"),
+    join(root, "images/base/recipe.env"),
+    join(root, "images/base/packages.txt"),
+    join(root, "images/base/guest"),
+  );
 }
 
 /** The newest image images/base/build.sh left for this machine's architecture, by file name. */
