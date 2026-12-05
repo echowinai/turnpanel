@@ -23,6 +23,7 @@ import { HarnessLogo } from "../harnesses/HarnessLogo";
 import { needsSignIn } from "../harnesses/harness";
 import { HarnessModelPicker } from "../models/HarnessModelPicker";
 import { ModelPicker } from "../models/ModelPicker";
+import { backgroundAgentSettingsPath } from "../settings/background-agent-link";
 
 const TILE_BASE =
   "flex h-full min-w-0 items-center gap-3 rounded-md border p-3 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 disabled:cursor-default disabled:opacity-60 pointer-coarse:min-h-11";
@@ -42,7 +43,7 @@ const tileFace = (selected: boolean, tone: "accent" | "neutral" = "accent"): str
  */
 export function BackgroundAgentSummary({ spaceId }: { spaceId: string }) {
   const settings = useTool("space.settings.get", {}, { space: spaceId });
-  const managePath = `/settings/models?tab=background&space=${encodeURIComponent(spaceId)}`;
+  const managePath = backgroundAgentSettingsPath(spaceId);
 
   return (
     <Loaded query={settings} label="Loading background agent status" rows={1}>

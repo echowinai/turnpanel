@@ -1,7 +1,7 @@
 import { ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router";
 import { useCan } from "../api/capabilities";
 import { toolKey, useTool, useToolMutation } from "../api/hooks";
 import type { ToolOutput } from "../api/tools";
@@ -23,6 +23,7 @@ import { HarnessModelPicker } from "../models/HarnessModelPicker";
 import { ModelPicker } from "../models/ModelPicker";
 import { BackgroundAgentSummary } from "../models-page/BackgroundAgentPicker";
 import { useSpace } from "../spaces/SpaceLayout";
+import { BACKGROUND_AGENT_SECTION } from "./background-agent-link";
 import { SubAgentSettings } from "./SubAgentSettings";
 
 type SpaceSettings = ToolOutput<"space.settings.get">;
@@ -39,7 +40,7 @@ const sameDefault = (a: ByDefault, b: ByDefault) =>
 
 /**
  * The space's default harness and model (where a job starts when it names neither), a fallback for when a model's
- * node is offline, and the background model memory uses.
+ * node is offline.
  */
 function DefaultModels({ settings }: { settings: SpaceSettings }) {
   const space = useSpace();
@@ -99,15 +100,15 @@ function DefaultModels({ settings }: { settings: SpaceSettings }) {
         save.mutate({ ...rest, defaultHarnessModel: sameDefault(byDefault, PI) ? null : byDefault });
       }}
     >
-      <SettingsList label="Default models">
+      <SettingsList label="Chat defaults">
         <SettingRow
-          label="Default harness and model"
-          hint="Where a new job starts, and on what, when it doesn't say. Each job can still pick its own."
+          label="Chat agent and model"
+          hint="New chats use your last available selection first, then this space default. You can choose an agent and model for each chat."
         >
           <div className="flex w-full flex-col gap-2 sm:w-56">
             <Select
               className={rowSelect}
-              label="Default harness"
+              label="Default chat agent"
               value={form.byDefault.harness}
               options={harnessOptions}
               disabled={!mayEdit}
@@ -118,7 +119,7 @@ function DefaultModels({ settings }: { settings: SpaceSettings }) {
               harness.capabilities.anyModel ? (
                 <ModelPicker
                   className="!bg-sheet"
-                  label="Default model"
+                  label="Default chat model"
                   spaceId={space.id}
                   value={form.byDefault.model}
                   defaultLabel={`${harness.label}'s default`}
@@ -127,7 +128,7 @@ function DefaultModels({ settings }: { settings: SpaceSettings }) {
               ) : mayEdit ? (
                 <HarnessModelPicker
                   presentation="row"
-                  label="Default model"
+                  label="Default chat model"
                   spaceId={space.id}
                   harness={harness}
                   value={form.byDefault.model}
@@ -168,6 +169,13 @@ function DefaultModels({ settings }: { settings: SpaceSettings }) {
 /** Models in a space: the default harness and model, the fallback and background model, and permission modes per harness. */
 export function ModelsSettings() {
   const space = useSpace();
+  const { hash } = useLocation();
+  const backgroundSection = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (hash !== `#${BACKGROUND_AGENT_SECTION}`) return;
+    backgroundSection.current?.focus({ preventScroll: true });
+    backgroundSection.current?.scrollIntoView?.({ block: "nearest" });
+  }, [hash, space.id]);
   const client = useQueryClient();
   const can = useCan(space);
   const harnesses = useTool("harnesses.list", {}, { space: space.id });
@@ -194,9 +202,16 @@ export function ModelsSettings() {
   };
   return (
     <>
+      <div id={BACKGROUND_AGENT_SECTION} ref={backgroundSection} tabIndex={-1}>
+        <Group
+          title="Background agent"
+          note="Runs automatic upkeep for shared memories and skills in this space. Managed across all spaces in Settings > Models."
+        >
+          <BackgroundAgentSummary spaceId={space.id} />
+        </Group>
+      </div>
       <Group
-        title="Defaults"
-        note="Each job can still pick its own on the new job page."
+        title="Chat defaults"
         actions={
           <Link
             to="/settings/models?tab=providers"
@@ -214,12 +229,6 @@ export function ModelsSettings() {
         >
           {(d) => <DefaultModels settings={d} />}
         </Loaded>
-      </Group>
-      <Group
-        title="Background agent"
-        note="Reviews corrections and verified fixes for shared memories and skills. Managed across all spaces in Settings > Models."
-      >
-        <BackgroundAgentSummary spaceId={space.id} />
       </Group>
       <Group
         title="Sub-agents"

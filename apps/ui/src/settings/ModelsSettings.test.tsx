@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Outlet } from "react-router";
 import { describe, expect, it } from "vitest";
+import { SpaceLayout } from "../spaces/SpaceLayout";
 import { marketing } from "../testing/fixtures";
 import { renderPage } from "../testing/harness";
 import { ModelsSettings } from "./ModelsSettings";
@@ -39,6 +41,36 @@ const settings = {
 };
 
 describe("the space's default harness and model", () => {
+  it("links the space banner directly to the canonical Background agents page", async () => {
+    const { router } = renderPage(<ModelsSettings />, {
+      space,
+      path: `/spaces/${space.id}/jobs/example`,
+      routes: [
+        {
+          element: <Outlet context={{ spaces: [space] }} />,
+          children: [
+            {
+              path: "/spaces/:spaceId",
+              element: <SpaceLayout />,
+              children: [{ path: "jobs/:jobId", element: <p>Example chat</p> }],
+            },
+            { path: "/settings/models", element: <p>Organization models</p> },
+          ],
+        },
+      ],
+      tools: {
+        "space.settings.get": () => settings,
+        "models.list": () => ({ items: [], hostedModels: { available: false } }),
+        "harnesses.list": () => ({ items: [] }),
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "Set up background agent" }));
+    expect(await screen.findByText("Organization models")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/settings/models");
+    expect(router.state.location.search).toBe(`?tab=background&space=${space.id}`);
+  });
+
   it("picks a harness, then that harness's own model, and saves them together", async () => {
     const saved: unknown[] = [];
     renderPage(<ModelsSettings />, {
@@ -66,11 +98,14 @@ describe("the space's default harness and model", () => {
       },
     });
     const user = userEvent.setup();
-    expect(await screen.findByText("Default harness and model")).toBeInTheDocument();
-    await user.click(screen.getByRole("combobox", { name: "Default harness" }));
+    expect(await screen.findByText("Chat agent and model")).toBeInTheDocument();
+    const background = screen.getByRole("region", { name: "Background agent" });
+    const chatDefaults = screen.getByRole("region", { name: "Chat defaults" });
+    expect(background.compareDocumentPosition(chatDefaults)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await user.click(screen.getByRole("combobox", { name: "Default chat agent" }));
     await user.click(await screen.findByRole("option", { name: "Claude Code" }));
-    await user.click(await screen.findByRole("button", { name: /^Default model: / }));
-    const list = await screen.findByRole("radiogroup", { name: "Default model" });
+    await user.click(await screen.findByRole("button", { name: /^Default chat model: / }));
+    const list = await screen.findByRole("radiogroup", { name: "Default chat model" });
     await user.click(within(list).getByRole("radio", { name: "Sonnet 5.5" }));
     await user.keyboard("{Escape}");
     await user.click(screen.getAllByRole("button", { name: "Save" })[0] as HTMLElement);

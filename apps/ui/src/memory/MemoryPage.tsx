@@ -34,6 +34,7 @@ import { RowMenu } from "../design/row-menu";
 import { SearchField } from "../design/search-field";
 import { Segmented } from "../design/segmented";
 import { type FuzzyMatch, fuzzySearch } from "../palette/fuzzy";
+import { backgroundAgentSettingsPath } from "../settings/background-agent-link";
 import { useSpace } from "../spaces/SpaceLayout";
 
 type MemoryKind = memoryTools.MemoryKind;
@@ -511,7 +512,7 @@ function MemorySettings({ spaceId }: { spaceId: string }) {
               hint="Choose which signed-in agent handles background work for this space."
             >
               <Link
-                to={`/settings/models?tab=background&space=${encodeURIComponent(spaceId)}`}
+                to={backgroundAgentSettingsPath(spaceId)}
                 className="text-ui font-medium text-splash-ink hover:underline"
               >
                 Configure
