@@ -7,6 +7,7 @@ import { Broker } from "../broker/broker.js";
 import { SpaceFiles } from "../files/space-files.js";
 import { registerFileTools } from "../files/tools.js";
 import { Curator } from "../memory/curator.js";
+import { applySkillCorrections, repairSkillLinks } from "../memory/skill-upkeep.js";
 import { registerMemoryTools } from "../memory/tools.js";
 import { ToolRegistry } from "../registry/registry.js";
 import { builtinSkills } from "../skills/builtin.js";
@@ -502,6 +503,28 @@ describe("context and MCP providers", () => {
       description: "Writes release notes",
     });
     expect(getPrompt(knowledge, S, "release-notes").messages[0]?.text).toContain("Collect merged changes");
+  });
+
+  it("publishes exact prose corrections and unambiguous local link repairs without a model", () => {
+    const { knowledge } = setup();
+    const skills = knowledge.skills(S);
+    const original = `${skillMd("release-notes")}\n[Checklist](references/old/checklist.md)\n`;
+    skills.edit({ skill: "release-notes", path: "SKILL.md", content: original }, {}, { direct: true });
+    skills.edit(
+      { skill: "release-notes", path: "references/new/checklist.md", content: "# Checklist" },
+      {},
+      { direct: true },
+    );
+    const quoted =
+      "Correction: In skill `release-notes`, replace `Collect merged changes.` with `Collect published changes.`.";
+    expect(applySkillCorrections(skills, `Job job_example, event 2: Job result: ${quoted}`)).toEqual([]);
+    expect(
+      applySkillCorrections(skills, `Job job_example, event 2: User correction: ${quoted}`),
+    ).toHaveLength(1);
+    expect(repairSkillLinks(skills)).toHaveLength(1);
+    expect(skills.use("release-notes").instructions).toContain("Collect published changes.");
+    expect(skills.use("release-notes").instructions).toContain("](references/new/checklist.md)");
+    expect(repairSkillLinks(skills)).toEqual([]);
   });
 
   it("limits hybrid recall to the requesting working folder while keeping existing shared memories", async () => {

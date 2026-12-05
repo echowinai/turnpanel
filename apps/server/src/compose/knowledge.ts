@@ -17,6 +17,7 @@ import type { BackgroundModel } from "../memory/curator.js";
 import type { Embedder } from "../memory/embedder.js";
 import { HashingEmbedder } from "../memory/embedder.js";
 import { learningEvidence } from "../memory/learning-evidence.js";
+import { applySkillCorrections, repairSkillLinks } from "../memory/skill-upkeep.js";
 import { registerMemoryTools } from "../memory/tools.js";
 import type { Models } from "../models/index.js";
 import type { ToolRegistry } from "../registry/registry.js";
@@ -212,6 +213,7 @@ export function composeKnowledge(o: {
     attempts: number;
     prompt?: string | null;
     reply?: string | null;
+    changes?: string | null;
   };
 
   function evidenceFor(spaceId: string, row: MaintenanceRow): string[] {
@@ -248,7 +250,7 @@ export function composeKnowledge(o: {
         [week, now, now],
       );
       const row = db.get<MaintenanceRow>(
-        "select rowid as runId, job_id, seq, attempts, prompt, reply from memory_maintenance where status = 'pending' and next_attempt_at <= ? order by next_attempt_at, rowid limit 1",
+        "select rowid as runId, job_id, seq, attempts, prompt, reply, changes from memory_maintenance where status = 'pending' and next_attempt_at <= ? order by next_attempt_at, rowid limit 1",
         [now],
       );
       if (!row) return;
@@ -295,8 +297,15 @@ export function composeKnowledge(o: {
             sourceLines.push(cited);
           }
         }
+        const automatic = row.job_id
+          ? applySkillCorrections(knowledge.skills(spaceId), sourceLines.join("\n"))
+          : repairSkillLinks(knowledge.skills(spaceId));
+        const prior = JSON.parse(row.changes ?? "{}") as { skillsPublished?: string[] };
+        const published = [...new Set([...(prior.skillsPublished ?? []), ...automatic])];
+        let changes = published.length ? JSON.stringify({ skillsPublished: published }) : null;
+        if (changes)
+          db.run("update memory_maintenance set changes = ? where rowid = ?", [changes, row.runId]);
         const text = row.job_id ? sourceLines.join("\n") : brokenSkillReferences(spaceId);
-        let changes: string | null = null;
         let estimate: number | null = null;
         if (text) {
           const result = await knowledge.curator(spaceId).capture(text, {
@@ -331,7 +340,11 @@ export function composeKnowledge(o: {
               );
             },
           });
-          changes = JSON.stringify({ memories: result.saved, skillProposals: result.skillProposals ?? [] });
+          changes = JSON.stringify({
+            memories: result.saved,
+            skillProposals: result.skillProposals ?? [],
+            ...(published.length ? { skillsPublished: published } : {}),
+          });
         }
         db.transaction(() => {
           for (const hash of seen.keys())

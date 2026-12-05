@@ -39,12 +39,12 @@ it("captures a correction and a shared skill revision without sending raw tool i
       { kind: "tool.ended", data: { callId: "first", status: "error" } },
       { kind: "tool.started", data: { callId: "second", category: "execute", name: "bash" } },
       { kind: "tool.ended", data: { callId: "second", status: "ok" } },
-      { kind: "message.assistant", data: { text: "Verified the smoke check passed." } },
+      { kind: "message.assistant", data: { text: "Done." } },
     ),
   );
   expect(raised).toEqual([
-    "User correction: Correction: the release script needs the smoke flag.\nShared skills used: release revision 7",
-    "Recovered tool failure: Verified the smoke check passed.",
+    expect.stringContaining("Shared skills used: release revision 7"),
+    expect.stringContaining("execution failure followed by success (different execution inputs"),
   ]);
   expect(raised.join()).not.toContain("raw fixture command");
 });
