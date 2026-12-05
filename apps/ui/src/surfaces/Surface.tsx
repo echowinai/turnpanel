@@ -2,17 +2,20 @@ import { ArrowDownTrayIcon, ChevronRightIcon } from "@heroicons/react/24/outline
 import {
   eachUnit,
   INPUT_UNIT_TYPES,
+  INTERACTIVE_WIDGET_TYPES,
   type Surface as SurfaceDocument,
+  type SurfaceLayout,
   type Unit,
   unitProps,
   validateSurface,
 } from "@turnpanel/ui-schema";
 import { Dialog, Tabs } from "radix-ui";
-import { type CSSProperties, useId, useMemo, useState } from "react";
+import { type CSSProperties, useMemo, useState } from "react";
 import { Button, floatLayer } from "../design/button";
 import { Lightbox } from "../design/Lightbox";
 import { Tip } from "../design/tip";
 import { CodeBlock } from "../jobs/markdown";
+import { ChartUnit, Sparkline } from "./Charts";
 import {
   FormProvider,
   type FormState,
@@ -35,6 +38,18 @@ import {
   ToggleUnit,
   TrustedUnit,
 } from "./inputs";
+import { MapUnit } from "./MapUnit";
+import { SurfacePane } from "./SurfacePane";
+import {
+  BoardUnit,
+  CalendarUnit,
+  CompareUnit,
+  DiffUnit,
+  PollUnit,
+  SimulatorUnit,
+  TableUnit,
+  WeatherUnit,
+} from "./Widgets";
 
 export type { SurfaceHost } from "./context";
 
@@ -78,10 +93,32 @@ const tone = (t: unknown) => TONE[str(t)] ?? TONE.neutral;
 export interface SurfaceProps {
   surface: SurfaceDocument;
   host: SurfaceHost;
+  /** Wrap the surface in TurnPanel's default Generative UI container pane (true for ui.show, false for inline tags). */
+  framed?: boolean;
+  /** Title displayed in the default container pane header. */
+  title?: string | undefined;
+  /** Optional surface id shown in the container pane footer. */
+  surfaceId?: string | undefined;
   /** The job is archived, so inputs are off and the surface shows its final state. */
   archived?: boolean;
   /** Who answered, when someone already did; the first answer wins. */
   answeredBy?: string | null;
+}
+
+function hasMultiplePanes(root: Unit): boolean {
+  const kids = root.children ?? [];
+  if (kids.length < 2) return false;
+  if (root.type === "stack" || root.type === "column" || root.type === "grid") {
+    return kids.some((c) => c.type === "pane") || kids.length >= 2;
+  }
+  return false;
+}
+
+function defaultLayoutOf(surface: SurfaceDocument): SurfaceLayout {
+  if (surface.layout) return surface.layout;
+  const kids = surface.root.children ?? [];
+  if (kids.filter((c) => c.type === "pane").length >= 2) return "tiled";
+  return "single";
 }
 
 /**
@@ -89,16 +126,28 @@ export interface SurfaceProps {
  * there is no colour or CSS to set. It validates first and says plainly when a document can't be shown, and it
  * reports only declared outcomes to the host.
  */
-export function Surface({ surface, host, archived = false, answeredBy = null }: SurfaceProps) {
+export function Surface({
+  surface,
+  host,
+  framed = false,
+  title,
+  surfaceId,
+  archived = false,
+  answeredBy = null,
+}: SurfaceProps) {
   const checked = useMemo(() => validateSurface(surface), [surface]);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const initialLayout: SurfaceLayout = checked.ok ? defaultLayoutOf(checked.surface) : "single";
+  const [layoutOverride, setLayoutOverride] = useState<SurfaceLayout | null>(null);
+  const layout: SurfaceLayout = layoutOverride ?? initialLayout;
 
   const state = useMemo<SurfaceState | null>(() => {
     if (!checked.ok) return null;
     return {
       surface: checked.surface,
       host,
+      layout,
       disabled: archived || answeredBy !== null,
       pending,
       send: (outcome) => {
@@ -111,7 +160,7 @@ export function Surface({ surface, host, archived = false, answeredBy = null }: 
           .finally(() => setPending(false));
       },
     };
-  }, [checked, host, archived, answeredBy, pending]);
+  }, [checked, host, layout, archived, answeredBy, pending]);
 
   const form = useRootForm();
 
@@ -126,7 +175,9 @@ export function Surface({ surface, host, archived = false, answeredBy = null }: 
 
   // A button that opens a link, a file, a page or an action sends nothing, so it needs no status line under it.
   const interactive = [...eachUnit(state.surface.root)].some(
-    (u) => INPUT_UNIT_TYPES.includes(u.type) && !(u.type === "button" && u.action === undefined),
+    (u) =>
+      (INPUT_UNIT_TYPES.includes(u.type) && !(u.type === "button" && u.action === undefined)) ||
+      (INTERACTIVE_WIDGET_TYPES.includes(u.type) && typeof u.action === "string"),
   );
   const status = failure
     ? failure
@@ -138,21 +189,42 @@ export function Surface({ surface, host, archived = false, answeredBy = null }: 
           ? "Sending"
           : "";
 
+  const canSwitchLayout = framed && hasMultiplePanes(state.surface.root);
+  const rootUnit = <UnitView unit={state.surface.root} isRoot={framed} />;
+
   return (
     <SurfaceProvider value={state}>
       <FormProvider value={form}>
-        <div data-surface className="flex min-w-0 flex-col gap-2 wrap-anywhere text-body text-ink">
-          <UnitView unit={state.surface.root} />
-          {/* A reserved line, so a status appearing never moves what the person is looking at. */}
-          {interactive ? (
-            <p
-              role={failure ? "alert" : "status"}
-              className={`h-5 text-micro ${failure ? "text-error-ink" : "text-ink-subtle"}`}
+        {framed ? (
+          <div data-surface className="min-w-0 wrap-anywhere text-body text-ink">
+            <SurfacePane
+              title={title}
+              surfaceId={surfaceId}
+              surface={state.surface}
+              layout={layout}
+              canSwitchLayout={canSwitchLayout}
+              onLayoutChange={setLayoutOverride}
+              status={status}
+              isError={Boolean(failure)}
+              interactive={interactive}
             >
-              {status}
-            </p>
-          ) : null}
-        </div>
+              {rootUnit}
+            </SurfacePane>
+          </div>
+        ) : (
+          <div data-surface className="flex min-w-0 flex-col gap-2 wrap-anywhere text-body text-ink">
+            {rootUnit}
+            {/* A reserved line, so a status appearing never moves what the person is looking at. */}
+            {interactive ? (
+              <p
+                role={failure ? "alert" : "status"}
+                className={`h-5 text-micro ${failure ? "text-error-ink" : "text-ink-subtle"}`}
+              >
+                {status}
+              </p>
+            ) : null}
+          </div>
+        )}
       </FormProvider>
     </SurfaceProvider>
   );
@@ -166,7 +238,7 @@ function useRootForm(): FormState {
   );
 }
 
-export function UnitView({ unit }: { unit: Unit }) {
+export function UnitView({ unit, isRoot = false }: { unit: Unit; isRoot?: boolean }) {
   const { surface } = useSurface();
   let props: Props;
   try {
@@ -174,7 +246,7 @@ export function UnitView({ unit }: { unit: Unit }) {
   } catch {
     return <p className="text-ui text-error-ink">A {unit.type} couldn't be drawn.</p>;
   }
-  return <Dispatch unit={unit} props={props} />;
+  return <Dispatch unit={unit} props={props} isRoot={isRoot} />;
 }
 
 function Kids({ unit }: { unit: Unit }) {
@@ -188,10 +260,62 @@ function Kids({ unit }: { unit: Unit }) {
   );
 }
 
-function Dispatch({ unit, props }: { unit: Unit; props: Props }) {
+function defaultSpanFor(child: Unit): number {
+  if (child.type === "metric") return 4;
+  if (child.type === "poll" || child.type === "timeline") return 6;
+  return 12;
+}
+
+function Dispatch({ unit, props, isRoot }: { unit: Unit; props: Props; isRoot: boolean }) {
   switch (unit.type) {
+    case "pane": {
+      const span = typeof props.span === "number" ? props.span : 12;
+      return (
+        <section data-pane data-span={span} className="tp-surface-tile min-w-0">
+          {props.title || props.badge ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                {props.title ? (
+                  <h4 className="font-display text-ui font-semibold text-ink">{str(props.title)}</h4>
+                ) : null}
+                {props.subtitle ? <p className="text-micro text-ink-subtle">{str(props.subtitle)}</p> : null}
+              </div>
+              {props.badge ? (
+                <span
+                  className={`inline-flex h-6 items-center rounded-full px-2.5 text-micro font-medium ${tone(props.badgeTone)}`}
+                >
+                  {str(props.badge)}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          <Kids unit={unit} />
+        </section>
+      );
+    }
     case "stack":
-    case "column":
+    case "column": {
+      const children = unit.children ?? [];
+      const hasPaneKids = children.some((c) => c.type === "pane");
+      if (hasPaneKids || (isRoot && children.length >= 2)) {
+        return (
+          <div className="tp-surface-pane-group min-w-0">
+            {children.map((child, i) =>
+              child.type === "pane" ? (
+                <UnitView key={child.id ?? `${child.type}-${i}`} unit={child} />
+              ) : (
+                <div
+                  key={child.id ?? `${child.type}-${i}`}
+                  data-span={defaultSpanFor(child)}
+                  className="tp-surface-tile min-w-0"
+                >
+                  <UnitView unit={child} />
+                </div>
+              ),
+            )}
+          </div>
+        );
+      }
       return (
         <div
           className={`flex min-w-0 flex-col gap-(--surface-gap) [&>*]:max-w-full ${GAP[str(props.gap) || "md"]} ${ALIGN[str(props.align)] ?? ""}`}
@@ -199,6 +323,7 @@ function Dispatch({ unit, props }: { unit: Unit; props: Props }) {
           <Kids unit={unit} />
         </div>
       );
+    }
     case "columns":
       return (
         <div className="@container/surface-columns w-full min-w-0">
@@ -244,7 +369,7 @@ function Dispatch({ unit, props }: { unit: Unit; props: Props }) {
       );
     case "card":
       return (
-        <div className="flex flex-col gap-3 rounded-md bg-well p-4">
+        <div className="flex flex-col gap-3 rounded-md border border-line bg-well p-4">
           {props.title ? <h3 className="font-display text-body font-semibold">{str(props.title)}</h3> : null}
           <Kids unit={unit} />
         </div>
@@ -285,6 +410,8 @@ function Dispatch({ unit, props }: { unit: Unit; props: Props }) {
       );
     case "code":
       return <CodeBlock code={str(props.code)} language={str(props.language)} streaming={false} />;
+    case "diff":
+      return <DiffUnit props={props} />;
     case "quote":
       return (
         <figure className="max-w-[72ch] space-y-2 rounded-md bg-well px-4 py-3">
@@ -319,24 +446,27 @@ function Dispatch({ unit, props }: { unit: Unit; props: Props }) {
         </span>
       );
     case "metric":
-      return (
-        <div className="flex flex-col gap-1">
-          <span className="text-micro font-semibold text-ink-subtle">{str(props.label)}</span>
-          <span className="font-mono text-h3">
-            {String(props.value)}
-            {props.unit ? <span className="ml-1 text-ui text-ink-muted">{str(props.unit)}</span> : null}
-          </span>
-          {props.change ? (
-            <span className={`text-micro ${props.tone ? "" : "text-ink-subtle"}`}>{str(props.change)}</span>
-          ) : null}
-        </div>
-      );
+      return <MetricUnit props={props} />;
     case "list":
       return <ListUnit props={props} />;
     case "table":
       return <TableUnit props={props} />;
     case "chart":
       return <ChartUnit props={props} />;
+    case "map":
+      return <MapUnit props={props} />;
+    case "compare":
+      return <CompareUnit props={props} />;
+    case "board":
+      return <BoardUnit props={props} />;
+    case "calendar":
+      return <CalendarUnit props={props} />;
+    case "simulator":
+      return <SimulatorUnit props={props} />;
+    case "weather":
+      return <WeatherUnit props={props} />;
+    case "poll":
+      return <PollUnit props={props} />;
     case "fields":
       return <FieldsUnit unit={unit} props={props} />;
     case "tooltip":
@@ -529,11 +659,58 @@ function ListUnit({ props }: { props: Props }) {
 }
 
 const MILESTONE_STATUS = {
-  planned: { label: "Planned", tone: "neutral" },
-  in_progress: { label: "In progress", tone: "info" },
-  done: { label: "Done", tone: "success" },
-  blocked: { label: "Blocked", tone: "warning" },
+  planned: { label: "Planned", tone: "neutral", dot: "bg-ink-subtle" },
+  in_progress: {
+    label: "In progress",
+    tone: "info",
+    dot: "bg-sky shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-sky)_22%,transparent)]",
+  },
+  done: { label: "Done", tone: "success", dot: "bg-accent" },
+  blocked: { label: "Blocked", tone: "warning", dot: "bg-warning" },
 } as const;
+
+function MetricUnit({ props }: { props: Props }) {
+  const sparkline = props.sparkline as number[] | undefined;
+  const sparklineLabels = props.sparklineLabels as string[] | undefined;
+  const [hover, setHover] = useState<{ value: number; label: string } | null>(null);
+  const sparkColor =
+    props.tone === "success"
+      ? "var(--color-accent)"
+      : props.tone === "warning"
+        ? "var(--color-warning)"
+        : props.tone === "danger"
+          ? "var(--color-error)"
+          : props.tone === "info"
+            ? "var(--color-sky)"
+            : "var(--color-splash)";
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-micro font-semibold text-ink-subtle">{str(props.label)}</span>
+        {props.change ? (
+          <span
+            className={`inline-flex h-5 items-center rounded-full px-2 text-micro font-medium ${tone(props.tone)}`}
+          >
+            {str(props.change)}
+          </span>
+        ) : null}
+      </div>
+      <div className="flex items-baseline gap-1.5">
+        <span className="font-mono text-h3 font-semibold text-ink tabular-nums">
+          {hover ? String(hover.value) : String(props.value)}
+        </span>
+        {hover ? (
+          <span className="font-mono text-micro text-ink-subtle">{hover.label}</span>
+        ) : props.unit ? (
+          <span className="font-mono text-micro text-ink-muted">{str(props.unit)}</span>
+        ) : null}
+      </div>
+      {sparkline && sparkline.length >= 2 ? (
+        <Sparkline values={sparkline} labels={sparklineLabels} color={sparkColor} onHover={setHover} />
+      ) : null}
+    </div>
+  );
+}
 
 function TimelineUnit({ props }: { props: Props }) {
   const items = props.items as {
@@ -544,117 +721,36 @@ function TimelineUnit({ props }: { props: Props }) {
   }[];
   return (
     <ol className="min-w-0 max-w-[72ch]">
-      {items.map(({ title, when, detail, status }, index) => (
-        <li key={index} className="group/milestone relative min-w-0 pb-4 pl-6 last:pb-0">
-          <span
-            aria-hidden="true"
-            className="absolute top-2 bottom-0 left-1 w-px bg-line group-last/milestone:hidden"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute top-1.5 left-0 size-[9px] rounded-full bg-ink-subtle"
-          />
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-ui">
-            <span className="min-w-0 wrap-anywhere font-semibold">{title}</span>
-            {when ? <span className="min-w-0 wrap-anywhere text-ink-muted">{when}</span> : null}
-            {status ? (
-              <span className={`rounded-full px-2 py-0.5 text-micro ${tone(MILESTONE_STATUS[status].tone)}`}>
-                {MILESTONE_STATUS[status].label}
-              </span>
-            ) : null}
-          </div>
-          {detail ? (
-            <p className="mt-1 whitespace-pre-wrap break-words text-ui text-ink-muted">{detail}</p>
-          ) : null}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function ChartUnit({ props }: { props: Props }) {
-  const titleId = useId();
-  const items = props.items as { label: string; value: number }[];
-  const values = items.map(({ value }) => value);
-  const scale = Math.max(...values.map(Math.abs)) || 1;
-  const min = Math.min(0, ...values) / scale;
-  const max = Math.max(0, ...values) / scale;
-  const span = max - min || 1;
-  const position = (value: number) => ((value / scale - min) / span) * 100;
-  const zero = position(0);
-  const suffix = props.unit ? ` ${str(props.unit)}` : "";
-  return (
-    <figure aria-labelledby={titleId} className="min-w-0 max-w-[72ch] space-y-3">
-      <figcaption id={titleId} className="wrap-anywhere text-ui font-semibold">
-        {str(props.title)}
-      </figcaption>
-      <ul className="space-y-3">
-        {items.map(({ label, value }, index) => {
-          const end = position(value);
-          return (
-            <li key={index} className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-ui">
-                <span className="min-w-0 wrap-anywhere">{label}</span>
-                <span className="min-w-0 wrap-anywhere font-mono tabular-nums">
-                  {value}
-                  {suffix}
+      {items.map(({ title, when, detail, status }, index) => {
+        const meta = status ? MILESTONE_STATUS[status] : undefined;
+        return (
+          <li key={index} className="group/milestone relative min-w-0 pb-4 pl-7 last:pb-0">
+            <span
+              aria-hidden="true"
+              className="absolute top-3 bottom-0 left-[6px] w-px bg-line group-last/milestone:hidden"
+            />
+            <span
+              aria-hidden="true"
+              className={`absolute top-1.5 left-0 size-[13px] rounded-full border-2 border-sheet ${meta?.dot ?? "bg-ink-subtle"}`}
+            />
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-ui">
+              <span className="min-w-0 font-semibold wrap-anywhere">{title}</span>
+              {when ? (
+                <span className="min-w-0 font-mono text-micro text-ink-muted wrap-anywhere">{when}</span>
+              ) : null}
+              {meta ? (
+                <span className={`rounded-full px-2 py-0.5 text-micro font-medium ${tone(meta.tone)}`}>
+                  {meta.label}
                 </span>
-              </div>
-              <div aria-hidden="true" className="relative h-2 overflow-hidden rounded-full bg-well">
-                <div
-                  className="absolute inset-y-0 bg-accent"
-                  style={{ left: `${Math.min(zero, end)}%`, width: `${Math.abs(end - zero)}%` }}
-                />
-                {min < 0 && max > 0 ? (
-                  <div className="absolute inset-y-0 w-px bg-ink-muted" style={{ left: `${zero}%` }} />
-                ) : null}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </figure>
-  );
-}
-
-function TableUnit({ props }: { props: Props }) {
-  const columns = (props.columns as { key: string; label: string; align?: string; mono?: boolean }[]) ?? [];
-  const rows = (props.rows as Record<string, string | number | boolean | null>[]) ?? [];
-  return (
-    <div className="min-w-0 overflow-x-auto rounded-md bg-well">
-      <table className="w-full text-left text-ui">
-        {props.caption ? (
-          <caption className="px-3 pt-3 text-left text-micro text-ink-subtle">{str(props.caption)}</caption>
-        ) : null}
-        <thead>
-          <tr>
-            {columns.map((c) => (
-              <th
-                key={c.key}
-                scope="col"
-                className={`px-3 py-3 text-micro font-semibold text-ink-subtle ${c.align === "end" ? "text-right" : ""}`}
-              >
-                {c.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={`row-${i}`}>
-              {columns.map((c) => (
-                <td
-                  key={c.key}
-                  className={`px-3 py-2 align-top ${c.align === "end" ? "text-right" : ""} ${c.mono ? "font-mono" : ""}`}
-                >
-                  {String(row[c.key] ?? "")}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+              ) : null}
+            </div>
+            {detail ? (
+              <p className="mt-1 whitespace-pre-wrap break-words text-ui text-ink-muted">{detail}</p>
+            ) : null}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

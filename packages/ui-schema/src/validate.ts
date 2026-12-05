@@ -48,7 +48,7 @@ export function validateSurface(input: unknown): SurfaceValidation {
     for (const i of envelope.error.issues) add(i.path.join(".") || "surface", i.message);
     return { ok: false, issues, stats };
   }
-  const { data, root } = envelope.data;
+  const { data, layout, root } = envelope.data;
   if (dataSize(data) > L.maxDataBytes) add("data", TOO_BIG);
 
   const ids = new Set<string>();
@@ -162,7 +162,12 @@ export function validateSurface(input: unknown): SurfaceValidation {
   walk(root, "root", 1, false);
 
   if (issues.length > 0) return { ok: false, issues, stats };
-  const surface: Surface = { version: 1, root: root as unknown as Unit, ...(data ? { data } : {}) };
+  const surface: Surface = {
+    version: 1,
+    ...(layout ? { layout } : {}),
+    root: root as unknown as Unit,
+    ...(data ? { data } : {}),
+  };
   return { ok: true, surface, stats };
 }
 

@@ -166,6 +166,149 @@ const surfaceExamples = [
       root: { type: "progress", id: "import", label: "Importing files", value: 0.25 },
     },
   },
+  {
+    title: "Tiled KPI and charts dashboard",
+    surface: {
+      version: SURFACE_VERSION,
+      layout: "tiled",
+      root: {
+        type: "stack",
+        children: [
+          {
+            type: "pane",
+            span: 4,
+            children: [
+              {
+                type: "metric",
+                label: "Jobs completed",
+                value: "1,428",
+                unit: "7d",
+                change: "+14%",
+                tone: "success",
+                sparkline: [148, 172, 165, 204, 219, 241, 279],
+              },
+            ],
+          },
+          {
+            type: "pane",
+            title: "Throughput",
+            span: 8,
+            children: [
+              {
+                type: "chart",
+                variant: "area",
+                title: "Tokens by runtime",
+                unit: "k tok",
+                categories: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+                series: [
+                  { id: "local", label: "Local", values: [420, 480, 510, 590, 640] },
+                  { id: "cloud", label: "Hosted", values: [290, 260, 245, 230, 210] },
+                ],
+              },
+            ],
+          },
+          {
+            type: "pane",
+            title: "Spend split",
+            span: 6,
+            children: [
+              {
+                type: "chart",
+                variant: "donut",
+                title: "Monthly runtime cost",
+                unit: "USD",
+                items: [
+                  { id: "hosted", label: "Hosted Models", value: 184 },
+                  { id: "vm", label: "MicroVM Nodes", value: 96 },
+                  { id: "backup", label: "Offsite Backups", value: 42 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  },
+  {
+    title: "Explore locations on OpenStreetMap",
+    surface: {
+      version: SURFACE_VERSION,
+      layout: "single",
+      root: {
+        type: "map",
+        title: "Offsite Venues",
+        places: [
+          {
+            id: "p1",
+            name: "Loomworks Co-op",
+            category: "Workspace",
+            address: "412 NW Alder Way",
+            lat: 45.5262,
+            lng: -122.6814,
+            walkMin: 4,
+            note: "Primary studio with fiber and quiet rooms.",
+          },
+          {
+            id: "p2",
+            name: "Harborline Roasters",
+            category: "Food",
+            address: "218 NW Dockside Ave",
+            lat: 45.5245,
+            lng: -122.6742,
+            walkMin: 7,
+            note: "Morning briefing spot with group tables.",
+          },
+        ],
+        route: ["p1", "p2"],
+        action: "choose_venue",
+      },
+    },
+  },
+  {
+    title: "Compare runtime options side by side",
+    surface: {
+      version: SURFACE_VERSION,
+      layout: "single",
+      root: {
+        type: "compare",
+        options: [
+          {
+            id: "local",
+            name: "Local Apple Silicon",
+            price: "$0 / mo",
+            tag: "Private default",
+            recommended: true,
+            specs: { Latency: "28 ms", Privacy: "On-device", AirGap: "Yes" },
+          },
+          {
+            id: "team",
+            name: "Team Linux Node",
+            price: "$48 / mo",
+            tag: "Shared",
+            specs: { Latency: "42 ms", Privacy: "Self-hosted VPC", AirGap: "Yes" },
+          },
+        ],
+        action: "select_runtime",
+      },
+    },
+  },
+  {
+    title: "Pick a meeting slot on a calendar",
+    surface: {
+      version: SURFACE_VERSION,
+      layout: "single",
+      root: {
+        type: "calendar",
+        year: 2026,
+        month: 12,
+        timezone: "America/Chicago",
+        selectedDay: 9,
+        events: [{ day: 9, time: "09:30", title: "Release sign-off", who: "Nadia" }],
+        slots: ["10:30", "13:00", "15:30"],
+        action: "book_slot",
+      },
+    },
+  },
 ];
 
 function describeUnit(type: UnitType) {

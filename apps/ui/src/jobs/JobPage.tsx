@@ -807,6 +807,7 @@ export function JobView({
       // A surface's answer is recorded through ui.respond, which checks the outcome is one the surface offers.
       surfaceHost: (surfaceId) => ({
         ...host,
+        airGap: client.getQueryData<{ airGap?: boolean }>(["tool", "settings.get"])?.airGap === true,
         onOutcome: async (outcome) => {
           await uiRespondAsync({
             jobId,

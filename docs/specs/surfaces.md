@@ -21,9 +21,9 @@ Both produce the same surface document and render the same way.
   A tag sits where it is written. The message is read as one Markdown document with each tag in its place, so a tag in a table cell, a list item or the middle of a sentence is drawn there as a compact chip, and the table or list stays whole. Tags on lines of their own, or ending a line of prose, form a block after the text: buttons in a run share a row, and a picture, video, set of choices or app has a row of its own. (Decided 2026-11-14: the message used to be cut at every tag, which broke a table with a button in it into loose cells.)
 
   A `<button>` whose target can't be used (not `https://`, a path that climbs out of the space, no target or two) is still drawn, as a dimmed, inert chip with the reason as its tooltip, the way an `<action>` with a problem is, so the person never sees the markup.
-- **The `ui.show` tool,** for anything richer: `ui.show { surface, title? }` → `{ surfaceId }`, and `ui.update { surfaceId, patch }`. The surface appears in the job as a `surface.shown` event (job-events.md) and updates in place.
+- **The `ui.show` tool,** for anything richer: `ui.show { surface, title? }` -> `{ surfaceId }`, and `ui.update { surfaceId, patch }`. The surface appears in the job as a `surface.shown` event (job-events.md) inside a default **container pane** styled in TurnPanel's Prism Substrate design language, and updates in place.
 
-Agents reply in text or Markdown and prefer adding a surface when a visual, interactive or live view helps. The text should make sense on its own without repeating the surface. Call `ui.describe {}` for the component catalog and examples, or `ui.describe { type }` for a component's prop schema and allowed children. The catalog is generated from the same definitions used for validation. Harnesses with the short tool list can call these tools through `tools.call`.
+Agents proactively use `ui.show` when structured data, trends, maps, comparisons, schedules, checklists, calculators, polls, or interactive choices make the reply clearer or actionable. Write one concise framing sentence in the text reply and never repeat the surface's metrics, tables, or bullet lists in prose. Call `ui.describe {}` for the component catalog and examples, or `ui.describe { type }` for a component's prop schema and allowed children. The catalog is generated from the same definitions used for validation. Harnesses also receive the built-in `generative-ui` skill (`/space/skills/generative-ui/SKILL.md`). Harnesses with the short tool list can call these tools through `tools.call`.
 
 Every harness can use both: inline tags need nothing but text, and `ui.show` is a registry tool. Harnesses whose output TurnPanel doesn't render as Markdown (a connected harness in someone's terminal) see only the tool, and its result says whether anyone saw the surface.
 
@@ -32,25 +32,40 @@ Every harness can use both: inline tags need nothing but text, and `ui.show` is 
 ```ts
 interface Surface {
   version: 1;
-  root: Unit;                  // a tree of units
+  layout?: "single" | "tiled";     // container pane mode: unified single pane or tiled bento grid
+  root: Unit;                      // a tree of units
   data?: Record<string, unknown>;  // values units bind to with "$path"
 }
 type Unit = { type: UnitType; id?: string; [prop: string]: unknown; children?: Unit[] };
 ```
 
-**Units** (carried over from v1's `ui-schema`):
-- Layout: `stack`, `column`, `columns`, `row`, `grid`, `section`, `card`, `divider`, `tabs`, `dialog`, `disclosure`
-- Content: `heading`, `text`, `code`, `quote`, `timeline`, `icon`, `link`, `badge`, `metric`, `list`, `table`, `chart`, `fields`, `tooltip`, `banner`, and the media the inline tags stand for: `image`, `video`, `app`
+**Container pane & layout modes.** Tool-emitted surfaces render inside a default Prism Substrate container pane with a compact header (title, optional live indicator, **Tiled / Single** layout toggle when multiple panes or sections are present, **Copy**, and **Expand** into a focused wide dialog) and a reserved status footer. Inline tags (`<button>`, `<options>`, `<image>`, `<video>`, `<app>`, `<action>`) render unframed in prose. `layout: "tiled"` arranges `pane` units in a responsive 12-column bento grid; `layout: "single"` (the default) stacks them in one continuous sheet separated by `1px` hairlines.
+
+**Units** (extended from v1's `ui-schema`):
+- Layout: `pane`, `stack`, `column`, `columns`, `row`, `grid`, `section`, `card`, `divider`, `tabs`, `dialog`, `disclosure`
+- Content & Interactive Widgets: `heading`, `text`, `code`, `diff`, `quote`, `timeline`, `icon`, `link`, `badge`, `metric`, `list`, `table`, `chart`, `map`, `compare`, `board`, `calendar`, `simulator`, `weather`, `poll`, `fields`, `tooltip`, `banner`, and the media the inline tags stand for: `image`, `video`, `app`
 - State: `progress`, `spinner`, `skeleton`, `empty`, `error`, `retry`
 - Input: `button`, `confirm`, `input`, `textarea`, `select`, `choice`, `toggle`, `slider`
 
-A `column` is a vertical group like `stack`. `columns` places two children side by side when its own width allows, with `ratio: "equal" | "wide-start" | "wide-end"`. The children stack in document order below 36rem. A `row` wraps, with optional `justify: "start" | "center" | "end" | "between"` and `stackOnNarrow: true` to arrange its children vertically below 28rem. `grid` treats `columns` as a maximum and reduces the number of tracks to fit the available width.
+A `pane` is a titled modular container (`title?`, `subtitle?`, `badge?`, `span?: 3 | 4 | 5 | 6 | 7 | 8 | 12`) that renders as a distinct elevated tile in `tiled` mode and as a cleanly divided section in `single` mode. A `column` is a vertical group like `stack`. `columns` places two children side by side when its own width allows, with `ratio: "equal" | "wide-start" | "wide-end"`. The children stack in document order below 36rem. A `row` wraps, with optional `justify: "start" | "center" | "end" | "between"` and `stackOnNarrow: true` to arrange its children vertically below 28rem. `grid` treats `columns` as a maximum and reduces the number of tracks to fit the available width.
 
-`chart` accepts a title, an optional unit and up to 24 labelled numeric values. Bars share a zero baseline and exact values are visible. `disclosure` is a labelled, keyboard-accessible group for supporting detail. It starts collapsed and opening it does not submit an answer.
+`chart` supports interactive visualizations bound to TurnPanel's semantic Prism Spectrum tokens, with hover tooltips, clickable legend filtering, and optional `action` callbacks:
+- Default (`variant` omitted or `"bar"`): signed horizontal bar chart with a shared zero baseline (`items`).
+- `"bar-grouped"` and `"bar-stacked"`: multi-series column bars (`categories`, `series`) with a live grouped/stacked toggle.
+- `"area"` and `"line"`: multi-series smooth or linear curves (`categories`, `series`) with hover crosshair and fill toggle.
+- `"pie"` and `"donut"`: proportional slices (`items`) with interactive hover expansion, center KPI readout, and pie/donut toggle.
+- `"scatter"`: bubble/scatter plot (`points` with `x`, `y`, optional `size` and `group`, `xLabel`, `yLabel`).
+- `"radar"`: multi-entity spider comparison (`axes`, `series`).
+- `"heatmap"`: 2D activity matrix (`days`, `hours`, `matrix`).
+- `"funnel"`: conversion stages (`items`) with step-to-step conversion badges.
+- `"gauge"`: radial KPI rings (`items` with `value` 0..100 and optional `detail`).
+- `"range"`: percentile/range band curve (`bands` with `label`, `low`, `mid`, `high`).
 
-`timeline` shows up to 24 milestones in the supplied order with optional dates, details and statuses. `code` displays a raw snippet with copy and optional syntax highlighting. `quote` displays a plain-text excerpt with optional attribution and an HTTPS source link.
+`map` renders an interactive OpenStreetMap explorer (`places`, optional `center`, `zoom`, `route`, `action`). People can pan, zoom, switch between theme-matched and standard tiles, filter places by category, search the companion list, inspect popups, and optionally select a place back to the agent. In air-gapped mode (config-and-air-gap.md) or when tiles cannot load, `map` makes no external tile requests and renders its crisp vector coordinate grid with pins and routes intact.
 
-A string prop that starts with `$` reads from `data` (`"$rows.0.name"`; write `$$` for a literal `$`). `fields` holds labelled values (`items`) and/or a form: input units inside it and a `button` with `submit: true`, which reports the values of the inputs in that `fields` unit. A `button` has an `action`, or opens an `href` (https only), a file `path` or a TurnPanel `route`, or does a registered action, `run: { id, params? }` (actions.md; an empty `label` takes the action's own, and the UI decides whether the id and params are good). A `choice` with `reply: true` sends its value as the person's message (this is what `<options>` becomes).
+`table` supports live search, column sorting, optional status pill filters (`filterKey`), multi-row selection, expandable row detail (`detailKey`), and CSV export. `compare` shows side-by-side option cards with a "Differences only" toggle and an optional selection `action`. `board` provides a switchable Kanban and Checklist task tracker with live progress, inline add, status movement, and optional `action`. `calendar` renders a month grid with event markers, day agenda, and selectable time slots (`action`). `simulator` pairs interactive sliders and switches with deterministic declarative linear formulas (no arbitrary code execution) for live what-if calculations and an optional apply `action`. `weather` shows a multi-day clickable forecast with an interactive hourly temperature curve. `poll` renders an interactive live vote bar widget (`action`). `diff` displays tabbed code and line diffs with copy and wrap controls. `metric` optionally accepts a `sparkline` array for scrubbable KPI cards. `timeline` supports up to 24 clickable milestones with expandable details and step navigation. `disclosure` is a labelled, keyboard-accessible group for supporting detail. It starts collapsed and opening it does not submit an answer. `code` displays a raw snippet with copy and optional syntax highlighting. `quote` displays a plain-text excerpt with optional attribution and an HTTPS source link.
+
+A string prop matching `$key` or `$rows.0.name` reads from `data` (currency strings like `$5` or `$48 / mo` stay literal, and `$$` escapes a literal `$` before a key). `fields` holds labelled values (`items`) and/or a form: input units inside it and a `button` with `submit: true`, which reports the values of the inputs in that `fields` unit. A `button` has an `action`, or opens an `href` (https only), a file `path` or a TurnPanel `route`, or does a registered action, `run: { id, params? }` (actions.md; an empty `label` takes the action's own, and the UI decides whether the id and params are good). A `choice` with `reply: true` sends its value as the person's message (this is what `<options>` becomes).
 
 `ui.update`'s `patch` is `{ data?, units?, root? }`: `data` sets keys (a `null` removes one), `units` maps a unit id to props to merge (`null` removes a prop) or to `null` to remove the unit, and `root` replaces the whole tree. The result is validated like a new surface. Ids are `srf_<ulid>`.
 

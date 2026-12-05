@@ -111,7 +111,25 @@ interface UnitSpec {
 
 const none = z.strictObject({});
 
+export const CHART_VARIANTS = [
+  "bar",
+  "bar-grouped",
+  "bar-stacked",
+  "area",
+  "line",
+  "pie",
+  "donut",
+  "scatter",
+  "radar",
+  "heatmap",
+  "funnel",
+  "gauge",
+  "range",
+] as const;
+export type ChartVariant = (typeof CHART_VARIANTS)[number];
+
 export const UNIT_TYPES = [
+  "pane",
   "stack",
   "column",
   "columns",
@@ -126,6 +144,7 @@ export const UNIT_TYPES = [
   "heading",
   "text",
   "code",
+  "diff",
   "quote",
   "timeline",
   "icon",
@@ -135,6 +154,13 @@ export const UNIT_TYPES = [
   "list",
   "table",
   "chart",
+  "map",
+  "compare",
+  "board",
+  "calendar",
+  "simulator",
+  "weather",
+  "poll",
   "fields",
   "tooltip",
   "banner",
@@ -164,7 +190,55 @@ export type UnitType = (typeof UNIT_TYPES)[number];
 
 const columnProps = z.strictObject({ gap: gap.optional(), align: align.optional() });
 
+const chartItem = z.strictObject({
+  id: id.optional(),
+  label: label.min(1),
+  value: z.number(),
+  detail: text(120).optional(),
+});
+const chartSeries = z.strictObject({
+  id: id.optional(),
+  label: label.min(1),
+  values: z.array(z.number()).min(1).max(64),
+});
+const chartPoint = z.strictObject({
+  label: label.min(1),
+  group: text(60).optional(),
+  x: z.number(),
+  y: z.number(),
+  size: z.number().positive().optional(),
+});
+const chartBand = z.strictObject({
+  label: text(60).min(1),
+  low: z.number(),
+  mid: z.number(),
+  high: z.number(),
+});
+
+const paneSpan = z.union([
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+  z.literal(6),
+  z.literal(7),
+  z.literal(8),
+  z.literal(12),
+]);
+
 export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
+  pane: {
+    category: "layout",
+    summary:
+      "A modular titled pane inside a surface container. In tiled mode it sits on a 12-column bento grid using span (3 to 12); in single mode it flows as a divided section.",
+    props: z.strictObject({
+      title: label.optional(),
+      subtitle: text(180).optional(),
+      badge: text(40).optional(),
+      badgeTone: tone.optional(),
+      span: paneSpan.optional(),
+    }),
+    children: "any",
+  },
   stack: {
     category: "layout",
     summary: "Children in a vertical column.",
@@ -251,6 +325,33 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
     summary: "A copyable code or command snippet. Supply raw code without Markdown fences.",
     props: z.strictObject({ code: text().min(1), language: text(30).optional() }),
   },
+  diff: {
+    category: "content",
+    summary: "A tabbed code and diff viewer with copy and wrap toggles.",
+    props: z.strictObject({
+      title: label.optional(),
+      tabs: z
+        .array(
+          z.strictObject({
+            label: label.min(1),
+            language: text(30).optional(),
+            code: text().optional(),
+            lines: z
+              .array(
+                z.strictObject({
+                  type: z.enum(["ctx", "add", "del"]),
+                  num: text(16).optional(),
+                  text: text(1000),
+                }),
+              )
+              .max(400)
+              .optional(),
+          }),
+        )
+        .min(1)
+        .max(12),
+    }),
+  },
   quote: {
     category: "content",
     summary: "A verbatim excerpt with optional attribution and an HTTPS source link.",
@@ -299,13 +400,15 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
   },
   metric: {
     category: "content",
-    summary: "One number with its label, unit and change.",
+    summary: "One number with its label, unit, change, tone and optional scrubbable sparkline.",
     props: z.strictObject({
       label,
       value: z.union([z.string().max(60), z.number()]),
       unit: text(20).optional(),
       change: text(40).optional(),
       tone: tone.optional(),
+      sparkline: z.array(z.number()).min(2).max(60).optional(),
+      sparklineLabels: z.array(text(40)).max(60).optional(),
     }),
   },
   list: {
@@ -327,7 +430,8 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
   },
   table: {
     category: "content",
-    summary: "Rows and columns. Each row's cells are keyed by column key.",
+    summary:
+      "Interactive rows and columns with search, column sorting, optional filter pills, expandable detail, CSV export, and optional selection action.",
     props: z.strictObject({
       columns: z
         .array(
@@ -336,24 +440,242 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
             label,
             align: z.enum(["start", "end"]).optional(),
             mono: z.boolean().optional(),
+            badge: z.boolean().optional(),
           }),
         )
         .min(1)
         .max(L.maxColumns),
       rows: z.array(z.record(z.string(), cell)).max(L.maxRows),
       caption: label.optional(),
+      searchable: z.boolean().optional(),
+      sortable: z.boolean().optional(),
+      filterKey: id.optional(),
+      detailKey: id.optional(),
+      selectable: z.boolean().optional(),
+      exportable: z.boolean().optional(),
+      action: action.optional(),
+      actionLabel: label.optional(),
     }),
   },
   chart: {
     category: "content",
-    summary: "A horizontal bar chart for comparing numeric values. Signed values share a zero baseline.",
+    summary:
+      "Interactive chart in TurnPanel's palette. Supports bar (default signed horizontal), bar-grouped, bar-stacked, area, line, pie, donut, scatter, radar, heatmap, funnel, gauge and range.",
+    props: z
+      .strictObject({
+        title: label.min(1),
+        variant: z.enum(CHART_VARIANTS).optional(),
+        unit: text(40).optional(),
+        items: z.array(chartItem).min(1).max(32).optional(),
+        categories: z.array(text(60)).min(1).max(64).optional(),
+        series: z.array(chartSeries).min(1).max(8).optional(),
+        points: z.array(chartPoint).min(1).max(120).optional(),
+        xLabel: label.optional(),
+        yLabel: label.optional(),
+        axes: z.array(text(40)).min(3).max(12).optional(),
+        days: z.array(text(20)).min(1).max(14).optional(),
+        hours: z.array(text(20)).min(1).max(24).optional(),
+        matrix: z.array(z.array(z.number()).min(1).max(24)).min(1).max(14).optional(),
+        bands: z.array(chartBand).min(2).max(64).optional(),
+        action: action.optional(),
+      })
+      .refine((p) => {
+        const v = p.variant ?? "bar";
+        if (v === "bar" || v === "pie" || v === "donut" || v === "funnel" || v === "gauge")
+          return Array.isArray(p.items) && p.items.length > 0;
+        if (v === "bar-grouped" || v === "bar-stacked" || v === "area" || v === "line")
+          return Array.isArray(p.categories) && Array.isArray(p.series) && p.series.length > 0;
+        if (v === "scatter") return Array.isArray(p.points) && p.points.length > 0;
+        if (v === "radar") return Array.isArray(p.axes) && Array.isArray(p.series) && p.series.length > 0;
+        if (v === "heatmap")
+          return Array.isArray(p.days) && Array.isArray(p.hours) && Array.isArray(p.matrix);
+        if (v === "range") return Array.isArray(p.bands) && p.bands.length >= 2;
+        return false;
+      }, "Provide the data fields matching the chart variant (items for bar/pie/donut/funnel/gauge, categories+series for area/line/bar-grouped/bar-stacked, points for scatter, axes+series for radar, days+hours+matrix for heatmap, bands for range)."),
+  },
+  map: {
+    category: "content",
+    summary:
+      "Interactive OpenStreetMap explorer with pan, zoom, theme-matched tiles, category filters, optional route polyline, searchable list, popups, and optional location selection action.",
     props: z.strictObject({
-      title: label.min(1),
-      unit: text(40).optional(),
-      items: z
-        .array(z.strictObject({ label: label.min(1), value: z.number() }))
+      title: label.optional(),
+      center: z
+        .strictObject({ lat: z.number().min(-85).max(85), lng: z.number().min(-180).max(180) })
+        .optional(),
+      zoom: z.number().int().min(2).max(18).optional(),
+      places: z
+        .array(
+          z.strictObject({
+            id: text(64).min(1),
+            name: label.min(1),
+            lat: z.number().min(-85).max(85),
+            lng: z.number().min(-180).max(180),
+            category: text(40).optional(),
+            address: text(180).optional(),
+            note: text(300).optional(),
+            walkMin: z.number().nonnegative().optional(),
+          }),
+        )
         .min(1)
-        .max(24),
+        .max(100),
+      route: z.array(text(64)).max(50).optional(),
+      action: action.optional(),
+      selectLabel: label.optional(),
+    }),
+  },
+  compare: {
+    category: "content",
+    summary:
+      "Side-by-side comparison cards with a Differences-only toggle, recommended highlight, and optional choice action.",
+    props: z.strictObject({
+      options: z
+        .array(
+          z.strictObject({
+            id: text(64).min(1),
+            name: label.min(1),
+            price: text(40).optional(),
+            tag: text(40).optional(),
+            recommended: z.boolean().optional(),
+            specs: z.record(z.string().max(60), text(200)),
+          }),
+        )
+        .min(2)
+        .max(6),
+      selected: text(64).optional(),
+      action: action.optional(),
+    }),
+  },
+  board: {
+    category: "content",
+    summary:
+      "Interactive task board that switches between Kanban columns and Checklist view, with progress bar, moving items, optional inline add, and optional action.",
+    props: z.strictObject({
+      items: z
+        .array(
+          z.strictObject({
+            id: text(64).min(1),
+            title: label.min(1),
+            status: z.enum(["todo", "in_progress", "done"]),
+            priority: z.enum(["Low", "Medium", "High"]).optional(),
+          }),
+        )
+        .max(100),
+      defaultView: z.enum(["kanban", "checklist"]).optional(),
+      allowAdd: z.boolean().optional(),
+      action: action.optional(),
+    }),
+  },
+  calendar: {
+    category: "content",
+    summary:
+      "Interactive month calendar with event indicators, day agenda, and selectable time slots that report action when confirmed.",
+    props: z.strictObject({
+      year: z.number().int().min(1970).max(2100),
+      month: z.number().int().min(1).max(12),
+      timezone: text(60).optional(),
+      selectedDay: z.number().int().min(1).max(31).optional(),
+      events: z
+        .array(
+          z.strictObject({
+            day: z.number().int().min(1).max(31),
+            time: text(24),
+            title: label.min(1),
+            who: text(120).optional(),
+          }),
+        )
+        .max(120)
+        .optional(),
+      slots: z.array(text(24)).max(24).optional(),
+      action: action.optional(),
+      confirmLabel: label.optional(),
+    }),
+  },
+  simulator: {
+    category: "content",
+    summary:
+      "Interactive what-if calculator pairing sliders and toggles with live linear cost or capacity outputs and an optional apply action.",
+    props: z.strictObject({
+      controls: z
+        .array(
+          z.strictObject({
+            name,
+            label: label.min(1),
+            kind: z.enum(["slider", "toggle"]),
+            min: z.number().optional(),
+            max: z.number().optional(),
+            step: z.number().positive().optional(),
+            value: z.union([z.number(), z.boolean()]),
+            unit: text(24).optional(),
+            hint: text(160).optional(),
+          }),
+        )
+        .min(1)
+        .max(12),
+      outputs: z
+        .array(
+          z.strictObject({
+            label: label.min(1),
+            base: z.number().optional(),
+            terms: z.array(
+              z.strictObject({
+                control: name,
+                multiplier: z.number(),
+                when: z.boolean().optional(),
+              }),
+            ),
+            prefix: text(12).optional(),
+            unit: text(24).optional(),
+            primary: z.boolean().optional(),
+          }),
+        )
+        .min(1)
+        .max(8),
+      action: action.optional(),
+      submitLabel: label.optional(),
+    }),
+  },
+  weather: {
+    category: "content",
+    summary:
+      "Interactive multi-day weather forecast where clicking a day updates its hourly curve and conditions.",
+    props: z.strictObject({
+      location: label.min(1),
+      unit: z.enum(["F", "C"]).optional(),
+      hourlyLabels: z.array(text(16)).max(24).optional(),
+      days: z
+        .array(
+          z.strictObject({
+            day: text(20).min(1),
+            condition: text(60).min(1),
+            high: z.number(),
+            low: z.number(),
+            humidity: text(20).optional(),
+            wind: text(30).optional(),
+            rain: text(20).optional(),
+            hourly: z.array(z.number()).min(2).max(24).optional(),
+          }),
+        )
+        .min(1)
+        .max(10),
+    }),
+  },
+  poll: {
+    category: "content",
+    summary:
+      "Interactive vote bar poll. Clicking an option updates percentages and optionally reports action.",
+    props: z.strictObject({
+      question: label.optional(),
+      options: z
+        .array(
+          z.strictObject({
+            id: text(64).min(1),
+            label: label.min(1),
+            votes: z.number().int().nonnegative().default(0),
+          }),
+        )
+        .min(2)
+        .max(10),
+      action: action.optional(),
     }),
   },
   fields: {
@@ -569,3 +891,15 @@ export const unitTypeSchema = z.enum(UNIT_TYPES);
 export const INPUT_UNIT_TYPES: readonly UnitType[] = UNIT_TYPES.filter(
   (t) => UNIT_SPECS[t].category === "input" || UNIT_SPECS[t].category === "trusted",
 );
+
+/** Rich interactive content units that report an action or form outcome when given an `action` prop. */
+export const INTERACTIVE_WIDGET_TYPES: readonly UnitType[] = [
+  "chart",
+  "table",
+  "map",
+  "compare",
+  "board",
+  "calendar",
+  "simulator",
+  "poll",
+];

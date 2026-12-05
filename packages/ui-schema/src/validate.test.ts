@@ -371,3 +371,220 @@ describe("inline tags", () => {
     expect(parseInlineTags(five).every((s) => s.kind === "text")).toBe(true);
   });
 });
+
+describe("generative UI pane layouts and rich widgets", () => {
+  it("validates tiled pane layouts and preserves layout through patches", () => {
+    const doc: Surface = {
+      version: 1,
+      layout: "tiled",
+      root: {
+        type: "stack",
+        children: [
+          {
+            type: "pane",
+            title: "Throughput",
+            span: 8,
+            children: [
+              {
+                type: "chart",
+                variant: "area",
+                title: "Requests",
+                categories: ["Mon", "Tue", "Wed"],
+                series: [{ id: "local", label: "Local", values: [10, 20, 30] }],
+              },
+            ],
+          },
+          {
+            type: "pane",
+            title: "Spend",
+            span: 4,
+            children: [
+              {
+                type: "chart",
+                variant: "donut",
+                title: "Cost split",
+                items: [
+                  { id: "vm", label: "Nodes", value: 80 },
+                  { id: "bkp", label: "Backups", value: 20 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const res = validateSurface(doc);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.surface.layout).toBe("tiled");
+      const patched = applyPatch(res.surface, { layout: "single" });
+      expect(patched.ok && patched.surface.layout).toBe("single");
+    }
+  });
+
+  it("refuses chart variants missing their required data shape", () => {
+    expect(validateSurface({ version: 1, root: { type: "chart", variant: "area", title: "Empty" } }).ok).toBe(
+      false,
+    );
+    expect(
+      validateSurface({
+        version: 1,
+        root: {
+          type: "chart",
+          variant: "scatter",
+          title: "Models",
+          points: [{ label: "Local", x: 1, y: 80, size: 50 }],
+        },
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSurface({
+        version: 1,
+        root: {
+          type: "chart",
+          variant: "radar",
+          title: "Profiles",
+          axes: ["Speed", "Cost", "Privacy"],
+          series: [{ label: "Local", values: [90, 95, 100] }],
+        },
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSurface({
+        version: 1,
+        root: {
+          type: "chart",
+          variant: "heatmap",
+          title: "Activity",
+          days: ["Mon", "Tue"],
+          hours: ["08h", "12h"],
+          matrix: [
+            [2, 5],
+            [1, 9],
+          ],
+        },
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSurface({
+        version: 1,
+        root: {
+          type: "chart",
+          variant: "range",
+          title: "Latency",
+          bands: [
+            { label: "00h", low: 100, mid: 140, high: 260 },
+            { label: "12h", low: 140, mid: 210, high: 420 },
+          ],
+        },
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("validates map, compare, board, calendar, simulator, weather, poll and diff units with outcomes", () => {
+    const rich: Surface = {
+      version: 1,
+      layout: "tiled",
+      root: {
+        type: "stack",
+        children: [
+          {
+            type: "map",
+            places: [
+              { id: "p1", name: "Loomworks Co-op", lat: 45.5262, lng: -122.6814, category: "Workspace" },
+              { id: "p2", name: "Harborline Roasters", lat: 45.5245, lng: -122.6742, category: "Food" },
+            ],
+            route: ["p1", "p2"],
+            action: "pick_place",
+          },
+          {
+            type: "compare",
+            options: [
+              { id: "local", name: "Local Node", price: "$0", specs: { Privacy: "On-device" } },
+              { id: "team", name: "Team Node", price: "$48", specs: { Privacy: "VPC" } },
+            ],
+            action: "pick_node",
+          },
+          {
+            type: "board",
+            items: [{ id: "t1", title: "Ship charts", status: "in_progress", priority: "High" }],
+            action: "sync_board",
+          },
+          {
+            type: "calendar",
+            year: 2026,
+            month: 12,
+            slots: ["09:00", "13:00"],
+            action: "book_slot",
+          },
+          {
+            type: "simulator",
+            controls: [
+              { name: "spaces", label: "Spaces", kind: "slider", min: 1, max: 20, value: 4 },
+              { name: "backups", label: "Backups", kind: "toggle", value: true },
+            ],
+            outputs: [
+              {
+                label: "Monthly cost",
+                base: 10,
+                terms: [
+                  { control: "spaces", multiplier: 5 },
+                  { control: "backups", multiplier: 15, when: true },
+                ],
+                prefix: "$",
+                primary: true,
+              },
+            ],
+            action: "apply_sim",
+          },
+          {
+            type: "weather",
+            location: "Portland Harbor",
+            days: [{ day: "Fri", condition: "Clear", high: 64, low: 47, hourly: [50, 60, 64] }],
+          },
+          {
+            type: "poll",
+            options: [
+              { id: "fri", label: "Ship Friday", votes: 4 },
+              { id: "mon", label: "Ship Monday", votes: 7 },
+            ],
+            action: "vote_release",
+          },
+          {
+            type: "diff",
+            tabs: [{ label: "Surface.tsx", lines: [{ type: "add", num: "1", text: "+layout?: string;" }] }],
+          },
+        ],
+      },
+    };
+    const checked = validateSurface(rich);
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) return;
+
+    expect(checkOutcome(checked.surface, { kind: "action", action: "pick_place", value: "p2" }).ok).toBe(
+      true,
+    );
+    expect(checkOutcome(checked.surface, { kind: "action", action: "pick_place", value: "nope" }).ok).toBe(
+      false,
+    );
+    expect(describeOutcome(checked.surface, { kind: "action", action: "pick_place", value: "p2" })).toBe(
+      "Selected location: Harborline Roasters",
+    );
+    expect(describeOutcome(checked.surface, { kind: "action", action: "pick_node", value: "local" })).toBe(
+      "Chose option: Local Node",
+    );
+    expect(describeOutcome(checked.surface, { kind: "action", action: "vote_release", value: "mon" })).toBe(
+      "Voted: Ship Monday",
+    );
+    expect(
+      checkOutcome(checked.surface, {
+        kind: "form",
+        action: "apply_sim",
+        values: { spaces: 8, backups: true },
+      }).ok,
+    ).toBe(true);
+    expect(
+      checkOutcome(checked.surface, { kind: "form", action: "apply_sim", values: { unknown: 1 } }).ok,
+    ).toBe(false);
+  });
+});
