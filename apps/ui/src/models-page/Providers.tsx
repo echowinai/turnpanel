@@ -209,7 +209,7 @@ function HostedCard({ available, reason }: { available: boolean; reason: string 
             Billed by usage through your TurnPanel account. Your prompts go to TurnPanel.
           </p>
         </div>
-        <Link className="text-ui font-medium text-splash-ink hover:underline" to="/settings/account">
+        <Link className="text-ui font-medium link" to="/settings/account">
           Account
         </Link>
       </div>

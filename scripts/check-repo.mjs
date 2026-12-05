@@ -85,6 +85,18 @@ for (const file of files) {
         `${where}: crypto.randomUUID is missing on http origins; use randomId() from design/random-id`,
       );
     }
+    // A text link is the `.link` class (design.md, "Links"): its ink keeps clear of body text in every space
+    // colour and its underline is always there. A link put together from the splash ink and an underline isn't.
+    if (
+      file.startsWith("apps/ui/src/") &&
+      isCode(file) &&
+      /\btext-splash-ink\b/.test(line) &&
+      /(^|[\s"'`:])underline\b/.test(line)
+    ) {
+      problems.push(
+        `${where}: a text link uses the link class, not text-splash-ink with an underline (design.md, "Links")`,
+      );
+    }
     if (
       !HOSTS_ALLOWED.includes(file) &&
       !HOSTS_ALLOWED_PREFIXES.some((p) => file.startsWith(p)) &&

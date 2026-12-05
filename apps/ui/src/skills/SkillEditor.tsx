@@ -187,7 +187,7 @@ function NativeAsset({ path, encoded }: { path: string; encoded: string }) {
   return url ? (
     <div className="flex flex-col items-start gap-2">
       {kind ? <FileMediaPreview src={url} path={path} /> : null}
-      <a className="text-ui text-splash-ink underline" href={url} download={path.split("/").at(-1)}>
+      <a className="text-ui link" href={url} download={path.split("/").at(-1)}>
         Download file
       </a>
     </div>

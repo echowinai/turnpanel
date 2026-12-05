@@ -282,7 +282,7 @@ export function FirstSpacePage() {
           )}
           {busy ? null : (
             <details className="group flex flex-col gap-2">
-              <summary className="w-fit cursor-pointer rounded-xs text-ui font-medium text-splash-ink underline underline-offset-2">
+              <summary className="w-fit cursor-pointer rounded-xs text-ui font-medium link">
                 Change the icon
               </summary>
               <div className="mt-2 flex flex-col gap-2">
@@ -311,7 +311,7 @@ export function FirstSpacePage() {
               {host ? (
                 <button
                   type="button"
-                  className="self-start rounded-xs px-1 text-ui font-medium text-splash-ink underline underline-offset-2"
+                  className="self-start rounded-xs px-1 text-ui font-medium link"
                   onClick={() => setOther(true)}
                 >
                   Run it on this computer instead

@@ -379,7 +379,7 @@ function components({ streaming, embeds }: Mode): Components {
           target="_blank"
           rel="noreferrer noopener"
           title={href}
-          className="text-splash-ink hover:underline focus-visible:underline"
+          className="link"
         >
           {children}
         </a>
@@ -388,7 +388,7 @@ function components({ streaming, embeds }: Mode): Components {
     // A reply's image would load from wherever its URL points, so it is shown as a link to it.
     img: ({ src, alt }) =>
       src ? (
-        <a href={src} target="_blank" rel="noreferrer noopener" className="text-splash-ink hover:underline">
+        <a href={src} target="_blank" rel="noreferrer noopener" className="link">
           {alt || "Image"}
         </a>
       ) : null,

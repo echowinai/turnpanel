@@ -204,10 +204,7 @@ function DiagnosticsGroup() {
   };
   return (
     <Group title="Diagnostics">
-      <Link
-        to={settingsPath("health")}
-        className="self-start text-ui font-medium text-splash-ink underline underline-offset-2"
-      >
+      <Link to={settingsPath("health")} className="self-start text-ui font-medium link">
         Open Health and logs
       </Link>
       <form

@@ -206,10 +206,7 @@ function MachinesGroup() {
     >
       <p className="text-ui text-ink-muted">
         {count === undefined ? "Counting the machines." : `Runs on ${pluralise(count, "machine")}.`}{" "}
-        <Link
-          to={settingsPath("resources")}
-          className="font-medium text-splash-ink underline underline-offset-2"
-        >
+        <Link to={settingsPath("resources")} className="font-medium link">
           Resources and cluster
         </Link>
       </p>

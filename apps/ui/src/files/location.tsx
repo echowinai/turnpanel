@@ -30,7 +30,7 @@ export function ReferenceLink({
   return (
     <a
       href={href}
-      className="text-splash-ink hover:underline focus-visible:underline"
+      className="link"
       onClick={(event) => {
         if (
           !host.openPath ||

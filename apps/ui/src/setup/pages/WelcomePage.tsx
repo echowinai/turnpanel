@@ -135,7 +135,7 @@ function WelcomeBack({ onNext }: { onNext: () => void }) {
             <div className="flex flex-col gap-6 rounded-lg border border-line bg-sheet p-4 sm:p-5">
               <NameGroup settings={s} />
               <details className="group flex flex-col gap-4">
-                <summary className="w-fit cursor-pointer rounded-xs text-ui font-medium text-splash-ink underline underline-offset-2">
+                <summary className="w-fit cursor-pointer rounded-xs text-ui font-medium link">
                   More options: logo and title bar colour
                 </summary>
                 <div className="mt-4 flex flex-col gap-6">

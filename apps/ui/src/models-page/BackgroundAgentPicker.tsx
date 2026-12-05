@@ -295,7 +295,7 @@ export function BackgroundAgentPicker({
                 <span>No signed-in agents are ready in this space yet.</span>
                 <Link
                   to={`/spaces/${spaceId}/settings/tools`}
-                  className="inline-flex items-center gap-1 font-medium text-splash-ink hover:underline"
+                  className="inline-flex items-center gap-1 font-medium link"
                 >
                   <WrenchScrewdriverIcon className="size-3.5" aria-hidden="true" />
                   <span>Connect an agent in Tools</span>

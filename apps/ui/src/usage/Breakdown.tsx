@@ -97,7 +97,7 @@ export function Breakdown({
                       </span>
                     )}
                     {group === "job" && r.space ? (
-                      <Link to={`/spaces/${r.space}/jobs/${r.key}`} className="text-splash-ink underline">
+                      <Link to={`/spaces/${r.space}/jobs/${r.key}`} className="link">
                         {r.name}
                       </Link>
                     ) : (

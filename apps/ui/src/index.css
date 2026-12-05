@@ -76,9 +76,23 @@
   --color-swatch-slate: light-dark(#56617d, #8f97a8);
   --color-swatch-slate-ink: light-dark(#3f4963, #c5ccda);
 
+  /* Link ink per splash (the .link class). A link has to stand apart from body ink by colour as well as by its
+     underline, so each must sit at least 0.15 from ink in OKLab (design/splash.test.ts checks it, so a change to
+     ink or a swatch that brings them closer fails there). Against dark ink #eef1f7, four -ink shades fall short:
+     slate is a grey (0.11), amber a pale peach (0.10), mint 0.14 and azure 0.14. Azure and mint links use the
+     swatch itself in dark (0.21, 0.17), amber a deeper peach (0.17), all over 9:1 on sheet, and slate links are
+     azure. Light ink is far enough from every -ink shade. */
+  --color-swatch-azure-link: light-dark(#165db3, #58c4ff);
+  --color-swatch-mint-link: light-dark(#087a6b, #4be8d2);
+  --color-swatch-amber-link: light-dark(#a84a10, #ffbb7a);
+  --color-swatch-coral-link: var(--color-swatch-coral-ink);
+  --color-swatch-violet-link: var(--color-swatch-violet-ink);
+  --color-swatch-slate-link: var(--color-swatch-azure-link);
+
   /* The active space's colour. The shell overrides both for the space it shows. */
   --color-splash: var(--color-sky);
   --color-splash-ink: var(--color-rail-active);
+  --color-link: var(--color-swatch-azure-link);
 
   /* Radius, ranked: rounder is bigger and further out. */
   --radius-xs: 6px;
@@ -224,6 +238,19 @@
 }
 
 @layer components {
+  /* A text link (design.md, "Links"): link ink and an underline that is always there, quiet at rest and full
+     strength on hover and keyboard focus, so a link never depends on colour alone (WCAG 1.4.1). */
+  .link {
+    color: var(--color-link);
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+  }
+  .link:hover,
+  .link:focus-visible {
+    text-decoration-color: currentColor;
+  }
   /* Prism Substrate: signature primary CTA, warm approval CTA, brand mark glow, specular sheet sheen, and luminous approval card. */
   .prism-btn {
     background-image: var(--prism-btn);

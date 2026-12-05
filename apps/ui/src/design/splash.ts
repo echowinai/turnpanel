@@ -21,6 +21,7 @@ export function splashStyle(swatch: Swatch): CSSProperties {
   return {
     "--color-splash": `var(--color-swatch-${swatch})`,
     "--color-splash-ink": `var(--color-swatch-${swatch}-ink)`,
+    "--color-link": `var(--color-swatch-${swatch}-link)`,
   } as CSSProperties;
 }
 

@@ -511,10 +511,7 @@ function MemorySettings({ spaceId }: { spaceId: string }) {
               label="Background agent"
               hint="Choose which signed-in agent handles background work for this space."
             >
-              <Link
-                to={backgroundAgentSettingsPath(spaceId)}
-                className="text-ui font-medium text-splash-ink hover:underline"
-              >
+              <Link to={backgroundAgentSettingsPath(spaceId)} className="text-ui font-medium link">
                 Configure
               </Link>
             </SettingRow>
@@ -551,7 +548,7 @@ function MaintenanceHistory({ spaceId }: { spaceId: string }) {
                       </summary>
                       {run.jobId ? (
                         <Link
-                          className="mt-2 block text-micro text-splash-ink hover:underline"
+                          className="mt-2 block text-micro link"
                           to={`/spaces/${spaceId}/jobs/${run.jobId}`}
                         >
                           Source job

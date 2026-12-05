@@ -135,7 +135,7 @@ function DeviceFlow({ onConnected, startLabel = "Connect a TurnPanel account" }:
         <div className="flex flex-col gap-2 rounded-md bg-well p-4">
           <p className="text-ui text-ink-muted">Open this address and enter the code.</p>
           <a
-            className="break-all font-mono text-ui text-splash-ink underline"
+            className="break-all font-mono text-ui link"
             href={pending.verificationUriComplete ?? pending.verificationUri}
             target="_blank"
             rel="noreferrer noopener"

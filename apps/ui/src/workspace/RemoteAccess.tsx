@@ -521,7 +521,7 @@ function PointDomain({ domain, https }: { domain: string; https: Settings["https
         </>
       )}
       {https.front ? " Ports 80 and 443 must be open." : ""}{" "}
-      <a className="font-medium text-splash-ink underline" href={help} target="_blank" rel="noreferrer">
+      <a className="font-medium link" href={help} target="_blank" rel="noreferrer">
         How to add the DNS record
       </a>
     </Callout>

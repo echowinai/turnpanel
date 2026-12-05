@@ -59,10 +59,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 function actorWords(a: serviceTools.ServiceActor, spaceId: string): ReactNode {
   if (a.type === "job")
     return (
-      <Link
-        className="text-splash-ink underline-offset-2 hover:underline"
-        to={`/spaces/${spaceId}/jobs/${a.id}`}
-      >
+      <Link className="link" to={`/spaces/${spaceId}/jobs/${a.id}`}>
         {a.name ?? "A job"}
       </Link>
     );
@@ -437,7 +434,7 @@ export function ServiceDetail() {
                 href={s.previewPath}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-splash-ink underline-offset-2 hover:underline"
+                className="inline-flex items-center gap-1 link"
               >
                 {s.port} <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-3.5" />
               </a>
