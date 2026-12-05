@@ -505,6 +505,30 @@ describe("context and MCP providers", () => {
     expect(getPrompt(knowledge, S, "release-notes").messages[0]?.text).toContain("Collect merged changes");
   });
 
+  it("retries a malformed background reply once and keeps the library unchanged", async () => {
+    const { knowledge } = setup();
+    let calls = 0;
+    const curator = new Curator({
+      memory: knowledge.memory(S),
+      skills: knowledge.skills(S),
+      model: () => ({
+        complete: async () => {
+          calls++;
+          return "I cannot produce JSON.";
+        },
+      }),
+    });
+    const result = await curator.capture("A source correction.", {
+      jobId: "job_example",
+      seq: 4,
+      queued: true,
+    });
+    expect(calls).toBe(2);
+    expect(result.skipped).toEqual([{ name: "curator", reason: "invalid response after one retry" }]);
+    expect(result.saved).toEqual([]);
+    expect(result.skillProposals).toBeUndefined();
+  });
+
   it("publishes exact prose corrections and unambiguous local link repairs without a model", () => {
     const { knowledge } = setup();
     const skills = knowledge.skills(S);

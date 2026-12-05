@@ -143,16 +143,26 @@ export class Curator {
       periodic,
     );
     if (findSecret(prompt, secrets)) return result;
-    let reply = source?.cachedReply?.(prompt);
-    if (reply === undefined) {
-      source?.log?.(prompt, null);
-      reply = await model.complete(prompt, source?.onUsage);
+    const request = async (input: string) => {
+      source?.log?.(input, null);
+      const reply = await model.complete(input, source?.onUsage);
       source?.log?.(
-        prompt,
+        input,
         findSecret(reply, secrets)
           ? "[Reply withheld because it contained a secret]"
           : reply.slice(0, 32_000),
       );
+      return reply;
+    };
+    let reply = source?.cachedReply?.(prompt) ?? (await request(prompt));
+    if (source?.queued && !validReply(reply)) {
+      reply = await request(
+        `${prompt}\nReturn a JSON object with a memories or skills array, even when it is empty.`,
+      );
+      if (!validReply(reply)) {
+        result.skipped.push({ name: "curator", reason: "invalid response after one retry" });
+        return result;
+      }
     }
     for (const p of periodic ? [] : parseProposals(reply).slice(0, MAX_PROPOSALS)) {
       if (this.deps.memory.blocksAutomaticSave(p.name)) {
@@ -307,6 +317,18 @@ interface SkillProposal {
   old?: string;
   new?: string;
   evidence: string;
+}
+
+function validReply(reply: string): boolean {
+  try {
+    const value = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1)) as {
+      memories?: unknown;
+      skills?: unknown;
+    } | null;
+    return Array.isArray(value?.memories) || Array.isArray(value?.skills);
+  } catch {
+    return false;
+  }
 }
 
 function parseSkillProposals(reply: string): SkillProposal[] {

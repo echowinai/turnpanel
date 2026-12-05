@@ -343,6 +343,7 @@ export function composeKnowledge(o: {
           changes = JSON.stringify({
             memories: result.saved,
             skillProposals: result.skillProposals ?? [],
+            ...(result.skipped.length ? { skipped: result.skipped } : {}),
             ...(published.length ? { skillsPublished: published } : {}),
           });
         }
