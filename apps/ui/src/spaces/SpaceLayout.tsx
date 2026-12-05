@@ -10,6 +10,7 @@ import { AppSkeleton, ChatSkeleton, PageSkeleton } from "../design/kit";
 import { splashStyle, swatchFor } from "../design/splash";
 import { PresenceReporter } from "../people/PresenceViews";
 import { PortWatcher } from "../ports/PortWatcher";
+import { backgroundAgentSettingsPath } from "../settings/background-agent-link";
 import { useShellSpaces } from "../shell/context";
 import { Sheet } from "../shell/Sheet";
 import { QuickTerminal } from "../terminal/QuickTerminal";
@@ -87,9 +88,9 @@ function BackgroundAgentBanner({ space }: { space: Space }) {
     return null;
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line bg-well px-4 py-2 text-ui">
-      <span>Choose an agent for background work in {space.name}.</span>
-      <Link to={`/spaces/${space.id}/settings/models`} className="font-medium text-splash-ink underline">
-        Choose agent
+      <span>Choose a background agent to maintain shared memories and skills in {space.name}.</span>
+      <Link to={backgroundAgentSettingsPath(space.id)} className="font-medium text-splash-ink underline">
+        Set up background agent
       </Link>
     </div>
   );
