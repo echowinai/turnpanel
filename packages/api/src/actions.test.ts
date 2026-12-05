@@ -78,3 +78,35 @@ it("redirects the old GitHub action through the current space's Integrations act
   expect(checked.action.id).toBe("integrations.open");
   expect(actionLink(checked.action, checked.params, SPACE)).toBe(`/spaces/${SPACE}/settings/integrations`);
 });
+
+it("opens the custom server form for service custom, filled in with everything but the secret", () => {
+  const checked = checkAction("integrations.connect", {
+    service: "custom",
+    url: "https://mcp.outreach.example.org/mcp",
+    transport: "http",
+    name: "founder-outreach",
+    header: "Authorization",
+    owner: "person",
+  });
+  if (!checked.ok) throw Error(checked.reason);
+  const link = actionLink(checked.action, checked.params, SPACE) ?? "";
+  const [path, search] = link.split("?");
+  expect(path).toBe(`/spaces/${SPACE}/settings/integrations`);
+  expect(Object.fromEntries(new URLSearchParams(search))).toEqual({
+    view: "custom",
+    url: "https://mcp.outreach.example.org/mcp",
+    transport: "http",
+    name: "founder-outreach",
+    header: "Authorization",
+    owner: "person",
+  });
+  // A catalogue service still opens its tile.
+  const notes = checkAction("integrations.connect", { service: "notes" });
+  if (!notes.ok) throw Error(notes.reason);
+  expect(actionLink(notes.action, notes.params, SPACE)).toBe(
+    `/spaces/${SPACE}/settings/integrations?target=notes`,
+  );
+  // Only an address, a known transport and a header name fill the form in.
+  expect(checkAction("integrations.connect", { service: "custom", url: "not an address" }).ok).toBe(false);
+  expect(checkAction("integrations.connect", { service: "custom", header: "Bad Header" }).ok).toBe(false);
+});

@@ -15,7 +15,7 @@ import {
   summarise,
   type Target,
 } from "./model";
-import { TargetTile, TILE_GRID, TileSkeleton } from "./parts";
+import { CustomTile, TargetTile, TILE_GRID, TileSkeleton } from "./parts";
 import { RouteCard } from "./RouteCard";
 
 const chip = (on: boolean) =>
@@ -134,6 +134,9 @@ export function Catalogue({
               }}
             />
           ))}
+          {catalogue.data.targets.some((t) => t.id === "custom") ? (
+            <CustomTile onSelect={onAddCustom} />
+          ) : null}
         </div>
       )}
       {target ? (

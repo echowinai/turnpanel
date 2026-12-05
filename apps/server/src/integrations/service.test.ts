@@ -672,8 +672,8 @@ describe("naming and renaming", () => {
       message: expect.stringContaining("Give the connection a name"),
     });
     await expect(
-      call(sam, "integrations.update", { connectionId: other.id, settings: { name: "Not OK" } }),
-    ).rejects.toMatchObject({ code: "invalid_input" });
+      call(sam, "integrations.update", { connectionId: other.id, settings: { name: "42 !" } }),
+    ).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("no letters") });
 
     await call(sam, "integrations.update", { connectionId: notes.id, settings: { name: "papers" } });
     const taken = (await call(sam, "integrations.update", {
@@ -749,6 +749,111 @@ describe("headers, editing and turning off", () => {
         secretHeaders: { "X-Api-Key": "nope" },
       }),
     ).rejects.toThrow("can't pass a key");
+  });
+
+  it("hands a job's secret to the person: nothing saved, and the form filled in with everything else", async () => {
+    fake = await startFakeMcp();
+    const err = await call(priyaJob, "integrations.connect", {
+      target: "custom",
+      route: "remote",
+      owner: "person",
+      settings: { url: fake.url, transport: "http", name: "founder-outreach" },
+      secretHeaders: { Authorization: "Bearer nope" },
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({
+      code: "invalid_input",
+      details: {
+        reason: "person_enters_secret",
+        action: {
+          id: "integrations.connect",
+          params: {
+            service: "custom",
+            owner: "person",
+            url: fake.url,
+            transport: "http",
+            name: "founder-outreach",
+            header: "Authorization",
+          },
+        },
+      },
+    });
+    const link = (err as { details: { link: string } }).details.link;
+    const q = new URL(link, "http://turnpanel.test").searchParams;
+    expect(link.startsWith("/spaces/spc_alpha/settings/integrations?")).toBe(true);
+    expect(Object.fromEntries(q)).toMatchObject({ view: "custom", url: fake.url, header: "Authorization" });
+    expect(JSON.stringify(err)).not.toContain("nope");
+    expect(service.connections("spc_alpha", "usr_priya")).toHaveLength(0);
+  });
+
+  it("names Authorization as the header for a key passed as credential, and hands an update to the connection's page", async () => {
+    const err = await call(priyaJob, "integrations.connect", {
+      target: "custom",
+      route: "remote",
+      owner: "person",
+      settings: { url: "https://mcp.outreach.example.org/mcp" },
+      credential: "k",
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({
+      details: { action: { params: { service: "custom", header: "Authorization" } } },
+    });
+    const update = await call(priyaJob, "integrations.update", {
+      connectionId: "int_missing",
+      owner: "person",
+      credential: "k",
+    }).catch((e: unknown) => e);
+    expect(update).toMatchObject({
+      code: "invalid_input",
+      details: {
+        reason: "person_enters_secret",
+        action: { id: "integrations.open", params: { connectionId: "int_missing" } },
+        link: "/spaces/spc_alpha/settings/integrations?connection=int_missing",
+      },
+    });
+  });
+
+  it("makes a name other MCP configs use into a connection name, and refuses one with no letters", async () => {
+    fake = await startFakeMcp();
+    const info = (await call(priyaJob, "integrations.connect", {
+      target: "custom",
+      route: "remote",
+      owner: "person",
+      settings: { url: fake.url, name: "TurnPanel-Founder_Outreach" },
+    })) as Info;
+    expect(info.name).toBe("turnpanelfounderoutreach");
+    expect(info.state).toBe("connected");
+    const renamed = (await call(priya, "integrations.update", {
+      connectionId: info.id,
+      owner: "person",
+      settings: { name: "outreach-v2" },
+    })) as Info;
+    expect(renamed.name).toBe("outreachv2");
+    await expect(
+      call(priyaJob, "integrations.connect", {
+        target: "custom",
+        route: "remote",
+        owner: "person",
+        settings: { url: fake.url, name: "--42--" },
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("no letters") });
+  });
+
+  it("says a server asks for a sign-in or a key, not that it refused one, when no key was given", async () => {
+    fake = await startFakeMcp({ requireHeader: { name: "authorization", value: "Bearer key-123" } });
+    const info = (await call(priyaJob, "integrations.connect", {
+      target: "custom",
+      route: "remote",
+      owner: "person",
+      settings: { url: fake.url, name: "outreach" },
+    })) as Info;
+    expect(info.state).toBe("needs_authorization");
+    expect(info.keyRefused).toBeUndefined();
+    expect(info.lastError).toContain("asks for a sign-in or a key");
+    const fixed = (await call(priya, "integrations.update", {
+      connectionId: info.id,
+      owner: "person",
+      credential: "key-123",
+    })) as Info;
+    expect(fixed.state).toBe("connected");
   });
 
   it("changes a connection in place: a new key reconnects it, off hides its tools, on brings them back", async () => {

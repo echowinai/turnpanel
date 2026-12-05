@@ -49,7 +49,7 @@ An **action** is one thing a person can do in TurnPanel's window: go to a page (
 | `ports.open` | The space's Ports, with one forward's controls (sharing, a request to answer) in view when `port` is given (ticket #140) | `spaceId?`, `port?` |
 | `spaces.settings` | Space settings, on a page | `spaceId?`, `section?`: the space settings pages (screens.md §5) |
 | `integrations.open` | The space's integrations, or one connection | `spaceId?`, `connectionId?` |
-| `integrations.connect` | The form that connects a service, for one catalogue entry if given, so the person types any key themselves | `spaceId?`, `service?` |
+| `integrations.connect` | The form that connects a service, for one catalogue entry if given, so the person types any key themselves. `service` `custom` opens the custom server form, filled in with the rest (integrations.md §5) | `spaceId?`, `service?`, `url?`, `transport?`, `name?`, `header?`, `owner?` |
 | `shortcuts.show` | The keyboard shortcuts sheet | |
 | `panel.toggle`, `recents.toggle`, `terminal.toggle`, `theme.toggle`, `session.signOut`, `setup.replay` | This window only (`remote: false`) | |
 

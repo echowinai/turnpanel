@@ -581,14 +581,38 @@ const list = [
     id: "integrations.connect",
     label: "Connect a service",
     description:
-      "Open the form that connects a service to the space, for catalogue entry `service` when given (integrations_catalogue lists them), so the person types any key themselves.",
+      'Open the form that connects a service to the space, for catalogue entry `service` when given (integrations_catalogue lists them), so the person types any key themselves. With `service` "custom" it opens the form for an MCP server added by hand, filled in with `url`, `transport`, `name`, `header` (the secret header, such as Authorization, whose value the person types) and `owner` when given.',
     icon: "integrations",
-    params: z.object({ ...inSpace, service: z.string().max(100).optional() }),
+    params: z.object({
+      ...inSpace,
+      service: z.string().max(100).optional(),
+      /** The rest fill in the custom server form (`service` "custom"); none of them is a secret. */
+      url: z.string().url().max(2000).optional(),
+      transport: z.enum(["http", "sse"]).optional(),
+      name: z.string().max(128).optional(),
+      header: z
+        .string()
+        .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/)
+        .optional(),
+      owner: z.enum(["space", "person"]).optional(),
+    }),
     kind: "dialog",
     space: true,
     needs: integrationsCatalogue,
     remote: true,
-    path: (p, s) => `${sp(s)}/settings/integrations${query({ target: p.service })}`,
+    path: (p, s) =>
+      `${sp(s)}/settings/integrations${
+        p.service === "custom"
+          ? query({
+              view: "custom",
+              url: p.url,
+              transport: p.transport,
+              name: p.name,
+              header: p.header,
+              owner: p.owner,
+            })
+          : query({ target: p.service })
+      }`,
     keywords: "connect integration mcp service",
   }),
 ] as const;
