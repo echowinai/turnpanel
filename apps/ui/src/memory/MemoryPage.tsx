@@ -3,6 +3,7 @@ import {
   ArrowUturnLeftIcon,
   BookmarkIcon,
   ClipboardDocumentIcon,
+  ClockIcon,
   PencilIcon,
   PlusIcon,
   TrashIcon,
@@ -216,6 +217,16 @@ function MemoryRow({
   const archive = useToolMutation("memory.archive", { space: space.id });
   const restore = useToolMutation("memory.restore", { space: space.id });
   const forget = useToolMutation("memory.forget", { space: space.id });
+  const mayReadHistory = useCan(space)("memory.history");
+  const [showHistory, setShowHistory] = useState(false);
+  const versions = useTool(
+    "memory.history",
+    { name: entry.name },
+    {
+      space: space.id,
+      enabled: showHistory && mayReadHistory,
+    },
+  );
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const failure = archive.error ?? restore.error ?? forget.error ?? save.error;
@@ -295,6 +306,13 @@ function MemoryRow({
                 icon: ArchiveBoxArrowDownIcon,
                 onSelect: () => archive.mutate({ name: entry.name }, done),
               }),
+        mayReadHistory && {
+          kind: "action",
+          id: "history",
+          label: showHistory ? "Hide version history" : "Show version history",
+          icon: ClockIcon,
+          onSelect: () => setShowHistory((value) => !value),
+        },
         mayForget && { kind: "separator" },
         mayForget && {
           kind: "action",
@@ -332,6 +350,27 @@ function MemoryRow({
           </div>
           {showBody ? (
             <p className="mt-2 whitespace-pre-wrap break-words text-ui text-ink-muted">{entry.body}</p>
+          ) : null}
+          {showHistory && mayReadHistory ? (
+            <Loaded query={versions} label="Loading version history">
+              {({ items }) => (
+                <div className="my-2 flex flex-col gap-2">
+                  {items.length === 0 ? (
+                    <p className="text-micro text-ink-muted">No saved versions.</p>
+                  ) : null}
+                  {items.map((item, index) => (
+                    <details key={`${item.savedAt}:${index}`} className="rounded-md bg-well p-2">
+                      <summary className="cursor-pointer text-micro">
+                        {new Date(item.savedAt).toLocaleString()}
+                      </summary>
+                      <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap text-micro">
+                        {item.content}
+                      </pre>
+                    </details>
+                  ))}
+                </div>
+              )}
+            </Loaded>
           ) : null}
           {confirming ? (
             <div
@@ -457,19 +496,19 @@ function MemorySettings({ spaceId }: { spaceId: string }) {
               />
             </SettingRow>
             <SettingRow
-              label="Save memories after a job"
-              hint="A model reads each finished job and keeps facts worth remembering. It never keeps secrets."
+              label="Review completed turns"
+              hint="Batch corrections and verified fixes for shared memory and skill updates."
             >
               <Switch
-                label="Save memories after a job"
+                label="Review completed turns"
                 checked={s.curator}
                 disabled={!mayChange || set.isPending}
                 onCheckedChange={(curator) => set.mutate({ curator })}
               />
             </SettingRow>
             <SettingRow
-              label="Background model"
-              hint="The model that reads finished jobs and improves skills. Memory itself needs none."
+              label="Background agent"
+              hint="Choose which signed-in agent handles background work for this space."
             >
               <Link
                 to={`/spaces/${spaceId}/settings/models`}
@@ -482,6 +521,107 @@ function MemorySettings({ spaceId }: { spaceId: string }) {
         )}
       </Loaded>
       <Outcome error={set.error} />
+      {can("memory.maintenance.history") ? <MaintenanceHistory spaceId={spaceId} /> : null}
+    </div>
+  );
+}
+
+function MaintenanceHistory({ spaceId }: { spaceId: string }) {
+  const [offset, setOffset] = useState(0);
+  const limit = 10;
+  const history = useTool("memory.maintenance.history", { offset, limit }, { space: spaceId });
+  return (
+    <SettingsList label="Background maintenance history">
+      <div className="flex flex-col gap-3 p-3 sm:p-4">
+        <h3 className="text-ui font-semibold">Background maintenance history</h3>
+        <p className="text-micro text-ink-subtle">Chat logs are available for 30 days.</p>
+        <Loaded query={history} label="Loading maintenance history">
+          {({ items }) =>
+            items.length === 0 ? (
+              <p className="text-ui text-ink-muted">No maintenance runs on this page.</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {items.map((run) => (
+                  <li key={`${run.jobId}:${run.seq}`}>
+                    <details className="rounded-md bg-well p-3">
+                      <summary className="cursor-pointer text-ui">
+                        {run.jobId ? "Job review" : "Scheduled review"} ·{" "}
+                        {new Date(run.createdAt).toLocaleString()} · {runLabel(run.status, run.reason)}
+                      </summary>
+                      {run.jobId ? (
+                        <Link
+                          className="mt-2 block text-micro text-splash-ink hover:underline"
+                          to={`/spaces/${spaceId}/jobs/${run.jobId}`}
+                        >
+                          Source job
+                        </Link>
+                      ) : null}
+                      {run.inputTokens != null || run.outputTokens != null ? (
+                        <p className="mt-2 text-micro text-ink-muted">
+                          {[
+                            run.inputTokens != null
+                              ? `${run.inputTokens.toLocaleString()} input tokens`
+                              : null,
+                            run.outputTokens != null
+                              ? `${run.outputTokens.toLocaleString()} output tokens`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}{" "}
+                          reported
+                        </p>
+                      ) : null}
+                      {run.estimatedTokens ? (
+                        <p className="mt-2 text-micro text-ink-muted">
+                          Estimated tokens {run.estimatedTokens.toLocaleString()}
+                        </p>
+                      ) : null}
+                      {run.changes && run.changes !== '{"memories":[],"skillProposals":[]}' ? (
+                        <MaintenanceMessage title="Changes" text={run.changes} />
+                      ) : null}
+                      {run.prompt || run.reply ? (
+                        <div className="mt-3 flex flex-col gap-3">
+                          {run.prompt ? <MaintenanceMessage title="Prompt" text={run.prompt} /> : null}
+                          {run.reply ? <MaintenanceMessage title="Reply" text={run.reply} /> : null}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-micro text-ink-subtle">No chat log available.</p>
+                      )}
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            )
+          }
+        </Loaded>
+        {offset > 0 || history.data?.items.length === limit ? (
+          <div className="flex gap-2">
+            <Button disabled={offset === 0} onClick={() => setOffset(offset - limit)}>
+              Previous
+            </Button>
+            <Button disabled={history.data?.items.length !== limit} onClick={() => setOffset(offset + limit)}>
+              Next
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </SettingsList>
+  );
+}
+
+function runLabel(status: "pending" | "done" | "failed", reason?: string | null): string {
+  if (status === "pending") return "Queued";
+  if (status === "failed") return "Failed";
+  if (reason === "batched") return "Included in a batch";
+  if (reason === "no_signal") return "No new evidence";
+  return "Complete";
+}
+
+function MaintenanceMessage({ title, text }: { title: string; text: string }) {
+  return (
+    <div>
+      <h4 className="text-micro font-semibold">{title}</h4>
+      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-micro">{text}</pre>
     </div>
   );
 }

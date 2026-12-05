@@ -79,7 +79,6 @@ describe("the space's default harness and model", () => {
         {
           defaultHarnessModel: { harness: "claude-code", model: "claude-sonnet-5-5" },
           fallbackModel: null,
-          backgroundModel: null,
         },
       ]),
     );

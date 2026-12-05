@@ -19,12 +19,13 @@ import {
 import type { HarnessInfo } from "../harnesses/harness";
 import { HarnessModelPicker } from "../models/HarnessModelPicker";
 import { ModelPicker } from "../models/ModelPicker";
+import { BackgroundAgentPicker } from "../models-page/BackgroundAgentPicker";
 import { useSpace } from "../spaces/SpaceLayout";
 import { SubAgentSettings } from "./SubAgentSettings";
 
 type SpaceSettings = ToolOutput<"space.settings.get">;
 type ByDefault = NonNullable<SpaceSettings["defaultHarnessModel"]>;
-type ModelFields = Pick<SpaceSettings, "fallbackModel" | "backgroundModel"> & { byDefault: ByDefault };
+type ModelFields = Pick<SpaceSettings, "fallbackModel"> & { byDefault: ByDefault };
 
 const rowSelect = "!bg-sheet sm:!w-56";
 const PI: ByDefault = { harness: "pi", model: null };
@@ -51,16 +52,14 @@ function DefaultModels({ settings }: { settings: SpaceSettings }) {
   const saved: ModelFields = {
     byDefault: settings.defaultHarnessModel ?? PI,
     fallbackModel: settings.fallbackModel,
-    backgroundModel: settings.backgroundModel,
   };
   const [form, setForm] = useState<ModelFields>(saved);
   const mayEdit = can("space.settings.set");
   const dirty =
     !sameDefault(form.byDefault, saved.byDefault) ||
-    (form.fallbackModel ?? null) !== (saved.fallbackModel ?? null) ||
-    (form.backgroundModel ?? null) !== (saved.backgroundModel ?? null);
+    (form.fallbackModel ?? null) !== (saved.fallbackModel ?? null);
   const available = (models.data?.items ?? []).filter((m) => m.state !== "download_failed");
-  const modelOptions = (key: "fallbackModel" | "backgroundModel") => [
+  const modelOptions = (key: "fallbackModel") => [
     { value: "", label: "None" },
     ...available.map((m) => ({ value: m.id, label: m.nodeName ? `${m.name} on ${m.nodeName}` : m.name })),
     ...(form[key] && !available.some((m) => m.id === form[key])
@@ -76,7 +75,7 @@ function DefaultModels({ settings }: { settings: SpaceSettings }) {
       : [{ value: form.byDefault.harness, label: form.byDefault.harness }]),
   ];
   const setByDefault = (byDefault: ByDefault) => setForm({ ...form, byDefault });
-  const pick = (key: "fallbackModel" | "backgroundModel", label: string, hint: string) => (
+  const pick = (key: "fallbackModel", label: string, hint: string) => (
     <SettingRow label={label} hint={hint}>
       <Select
         className={rowSelect}
@@ -146,11 +145,6 @@ function DefaultModels({ settings }: { settings: SpaceSettings }) {
           </div>
         </SettingRow>
         {pick("fallbackModel", "Fallback model", "Used when a job's model is on an offline node.")}
-        {pick(
-          "backgroundModel",
-          "Background model",
-          "Titles finished jobs and curates memory and skills after them.",
-        )}
       </SettingsList>
       {mayEdit ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -206,6 +200,12 @@ export function ModelsSettings() {
         >
           {(d) => <DefaultModels settings={d} />}
         </Loaded>
+      </Group>
+      <Group
+        title="Background agent"
+        note="Reviews corrections and verified fixes for shared memories and skills. The selected account's usage limits apply."
+      >
+        <BackgroundAgentPicker spaceId={space.id} mayEdit={can("space.settings.set")} />
       </Group>
       <Group
         title="Sub-agents"

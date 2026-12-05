@@ -105,6 +105,7 @@ export function registerSkillTools(registry: ToolRegistry, deps: SkillToolsDeps)
     return {
       ...s,
       raw: s.instructions,
+      revision: store.currentRevision(s.name),
       folders: store
         .entries(s.name)
         .filter((entry) => entry.folder)
@@ -172,7 +173,7 @@ export function registerSkillTools(registry: ToolRegistry, deps: SkillToolsDeps)
     const spaceId = ctx.spaceId as string;
     const store = deps.skills(spaceId);
     if (input.decision === "list") {
-      return { items: store.revisions({ skill: input.skill, status: "proposed" }) };
+      return { items: store.revisions({ skill: input.skill, status: "proposed", preview: true }) };
     }
     if (input.decision === "trust") {
       if (!input.skill) {

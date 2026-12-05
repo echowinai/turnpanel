@@ -14,6 +14,7 @@ const KEYS = {
   subagentHarnesses: "subagent_harnesses",
   fallbackModel: "fallback_model",
   backgroundModel: "background_model",
+  backgroundAgent: "background_agent",
   idleTimeoutMinutes: "idle_timeout_minutes",
   concurrentJobLimit: "concurrent_job_limit",
   maxSubagents: "max_subagents",
@@ -71,6 +72,11 @@ export function readSubAgentHarnesses(db: Database): View["subagentHarnesses"] {
   return parsed.success ? parsed.data : null;
 }
 
+export function readBackgroundAgent(db: Database): View["backgroundAgent"] {
+  const parsed = spaceTools.backgroundAgent.nullable().safeParse(read(db, KEYS.backgroundAgent));
+  return parsed.success ? parsed.data : undefined;
+}
+
 export function readSpaceSettings(db: Database): View {
   const str = (k: string) => (read(db, k) as string | undefined) ?? null;
   return {
@@ -82,6 +88,7 @@ export function readSpaceSettings(db: Database): View {
     subagentHarnesses: readSubAgentHarnesses(db),
     fallbackModel: str(KEYS.fallbackModel),
     backgroundModel: str(KEYS.backgroundModel),
+    backgroundAgent: readBackgroundAgent(db),
     idleTimeoutMinutes: (read(db, KEYS.idleTimeoutMinutes) as number | undefined) ?? DEFAULT_IDLE_MINUTES,
     concurrentJobLimit: (read(db, KEYS.concurrentJobLimit) as number | undefined) ?? DEFAULT_CONCURRENT_JOBS,
     maxSubagents: (read(db, KEYS.maxSubagents) as number | undefined) ?? 0,
@@ -104,6 +111,7 @@ export interface SpaceSettingsToolsDeps {
   harnessInstalled?(spaceId: string, harness: string): boolean;
   /** Runs when a model setting changes, so the model manager can warm or release. */
   modelChanged?(spaceId: string): void;
+  canRunBackgroundAgent?(spaceId: string, agent: spaceTools.BackgroundAgent): boolean;
   nodeId: string;
   destroy(space: SpaceRecord): Promise<string[]>;
   retryCleanup(spaceId: string, sandbox?: SpaceRecord["sandbox"]): Promise<string[]>;
@@ -182,6 +190,16 @@ export function registerSpaceSettingsTools(registry: ToolRegistry, deps: SpaceSe
           `${entry.harness} isn't installed in this space. Install it from Tools first.`,
         );
     }
+    const backgroundAgent = input.backgroundAgent;
+    const chosenAgent =
+      backgroundAgent && ctx.principal.personId
+        ? { ...backgroundAgent, personId: ctx.principal.personId }
+        : null;
+    if (backgroundAgent && (!chosenAgent || !deps.canRunBackgroundAgent?.(spaceId, chosenAgent)))
+      throw new ApiError(
+        "invalid_input",
+        "Install the agent and sign in with your account before choosing it.",
+      );
     const map: [keyof typeof input, string][] = [
       ["description", KEYS.description],
       ["automationStartupGraceSeconds", KEYS.automationStartupGraceSeconds],
@@ -200,6 +218,19 @@ export function registerSpaceSettingsTools(registry: ToolRegistry, deps: SpaceSe
     ];
     db.transaction(() => {
       for (const [field, key] of map) if (input[field] !== undefined) write(db, key, input[field]);
+      if (backgroundAgent !== undefined) {
+        // A JSON null is an explicit Off choice. An absent row is eligible for migration.
+        db.run(
+          "insert into space_settings (key, value) values (?, ?) on conflict (key) do update set value = excluded.value",
+          [KEYS.backgroundAgent, JSON.stringify(chosenAgent)],
+        );
+      }
+      if (
+        input.backgroundModel !== undefined &&
+        backgroundAgent === undefined &&
+        input.backgroundModel !== null
+      )
+        write(db, KEYS.backgroundAgent, undefined);
     });
     if (
       input.defaultHarnessModel !== undefined ||
