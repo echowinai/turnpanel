@@ -59,7 +59,7 @@ export const SETTINGS_SECTIONS = [
     label: "Models",
     group: "Agents",
     icon: CpuChipIcon,
-    description: "Which harness and model new jobs start with, and what sub-agents may use.",
+    description: "Background upkeep, chat defaults, and agent permissions.",
   },
   {
     id: "runtime",
