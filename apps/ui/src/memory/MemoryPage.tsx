@@ -511,7 +511,7 @@ function MemorySettings({ spaceId }: { spaceId: string }) {
               hint="Choose which signed-in agent handles background work for this space."
             >
               <Link
-                to={`/spaces/${spaceId}/settings/models`}
+                to={`/settings/models?tab=background&space=${encodeURIComponent(spaceId)}`}
                 className="text-ui font-medium text-splash-ink hover:underline"
               >
                 Configure

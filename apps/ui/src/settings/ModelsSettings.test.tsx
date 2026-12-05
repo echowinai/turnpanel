@@ -83,4 +83,28 @@ describe("the space's default harness and model", () => {
       ]),
     );
   });
+
+  it("crosslinks to the canonical Background agents page instead of duplicating the picker", async () => {
+    renderPage(<ModelsSettings />, {
+      space,
+      tools: {
+        "space.settings.get": () => ({
+          ...settings,
+          backgroundAgent: { harness: "claude-code", model: "claude-sonnet-5-5", personId: "usr_sam" },
+        }),
+        "models.list": () => ({ items: [], hostedModels: { available: false } }),
+        "harnesses.list": () => ({ items: [harness("claude-code", "Claude Code", false)] }),
+        "harnesses.models": () => ({
+          harness: "claude-code",
+          items: [],
+          defaultModel: null,
+          source: "reported",
+          note: null,
+        }),
+      },
+    });
+    const link = await screen.findByRole("link", { name: "Configure in Models" });
+    expect(link).toHaveAttribute("href", "/settings/models?tab=background&space=spc_marketing");
+    expect(screen.queryByRole("radiogroup", { name: "Background agent" })).toBeNull();
+  });
 });

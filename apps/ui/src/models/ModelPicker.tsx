@@ -114,7 +114,7 @@ export function ModelPicker({
       : online;
     const showSearch = online.length > 9;
     return (
-      <div className="flex min-w-0 flex-col gap-2.5">
+      <div className="@container flex min-w-0 flex-col gap-2.5">
         {showSearch ? (
           <input
             type="search"
@@ -142,7 +142,7 @@ export function ModelPicker({
               const model = items.find((m) => m.id === id);
               if (model) choose(model);
             }}
-            className="grid auto-rows-fr grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:grid-cols-3"
+            className="grid auto-rows-fr grid-cols-1 gap-2 @[24rem]:grid-cols-2 @[38rem]:grid-cols-3"
           >
             {allowDefault && !q ? (
               <RadioGroup.Item value={DEFAULT} className={TILE_FACE(value === null)}>

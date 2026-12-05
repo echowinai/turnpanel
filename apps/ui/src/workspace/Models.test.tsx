@@ -270,6 +270,50 @@ describe("online providers", () => {
     );
   });
 
+  it("prefills an OpenAI-compatible provider from a quick preset and edits per-model capabilities and reasoning format", async () => {
+    const set = vi.fn((i: unknown) => ({ ...provider, ...(i as object) }));
+    renderPage(<ModelsPage />, {
+      ...shell(),
+      path: "/?tab=providers",
+      tools: {
+        ...baseTools(),
+        "providers.list": () => ({ items: [] }),
+        "providers.set": set,
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Add OpenAI-compatible provider" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Ollama/ }));
+    expect(screen.getByLabelText(/^Display name/)).toHaveValue("Ollama");
+    expect(screen.getByLabelText(/^Id/)).toHaveValue("ollama");
+    expect(screen.getByLabelText(/^Base URL/)).toHaveValue("http://localhost:11434/v1");
+
+    await userEvent.type(screen.getByLabelText("Add a model name"), "qwen3:32b{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Settings for qwen3:32b" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Sees images/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Reasons/ }));
+    const reasoningGroup = screen.getByRole("radiogroup", { name: "How it reasons" });
+    await userEvent.click(within(reasoningGroup).getByRole("radio", { name: /<think> tags/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save provider" }));
+
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "ollama",
+        label: "Ollama",
+        kind: "openai_compatible",
+        baseUrl: "http://localhost:11434/v1",
+        models: [
+          expect.objectContaining({
+            id: "qwen3:32b",
+            vision: true,
+            reasoning: true,
+            reasoningFormat: "think_tags",
+          }),
+        ],
+      }),
+      expect.anything(),
+    );
+  });
+
   it("says why hosted models are off, and lets an admin choose the spaces when they are on", async () => {
     renderPage(<ModelsPage />, {
       ...shell(),
@@ -298,7 +342,7 @@ describe("online providers", () => {
 });
 
 describe("the background agent", () => {
-  it("asks existing spaces to choose an agent and saves choices per space", async () => {
+  it("asks existing spaces to choose an agent via choice tiles and saves choices per space", async () => {
     const set = vi.fn(() => ({}));
     renderPage(<ModelsPage />, {
       ...shell(),
@@ -323,21 +367,41 @@ describe("the background agent", () => {
     expect(marketing).toBeDefined();
     expect(field).toBeDefined();
     const first = within(marketing as HTMLElement);
-    await userEvent.click(await first.findByRole("combobox", { name: "Background agent" }));
+    const firstChoices = await first.findByRole("radiogroup", { name: "Background agent" });
     for (const { label } of HARNESS_CATALOGUE)
-      expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("option", { name: "Grok Build" }));
+      expect(within(firstChoices).getByRole("radio", { name: new RegExp(label) })).toBeInTheDocument();
+    await userEvent.click(within(firstChoices).getByRole("radio", { name: /Grok Build/ }));
     expect(set).toHaveBeenCalledWith(
       { backgroundAgent: { harness: "grok", model: null } },
       expect.objectContaining({ space: "spc_marketing" }),
     );
-    await userEvent.click(
-      await within(field as HTMLElement).findByRole("combobox", { name: "Background agent" }),
-    );
-    await userEvent.click(await screen.findByRole("option", { name: "Off" }));
+    const secondChoices = await within(field as HTMLElement).findByRole("radiogroup", {
+      name: "Background agent",
+    });
+    await userEvent.click(within(secondChoices).getByRole("radio", { name: /^Off/ }));
     expect(set).toHaveBeenCalledWith(
       { backgroundAgent: null },
       expect.objectContaining({ space: "spc_fieldnotes" }),
+    );
+  });
+
+  it("highlights and orders the space passed via ?space= with crosslinks to space settings", async () => {
+    renderPage(<ModelsPage />, {
+      ...shell(),
+      path: "/?tab=background&space=spc_fieldnotes",
+      tools: {
+        ...baseTools(),
+        "space.settings.get": () => ({ backgroundAgent: null }),
+        "harnesses.list": () => ({ items: [] }),
+      },
+    });
+    const list = await screen.findByRole("list", { name: "Background agent by space" });
+    const [first] = [...list.children];
+    expect(within(first as HTMLElement).getByRole("heading", { name: "Field notes" })).toBeInTheDocument();
+    expect(within(first as HTMLElement).getByText("Selected space")).toBeInTheDocument();
+    expect(within(first as HTMLElement).getByRole("link", { name: "Space models" })).toHaveAttribute(
+      "href",
+      "/spaces/spc_fieldnotes/settings/models",
     );
   });
 });

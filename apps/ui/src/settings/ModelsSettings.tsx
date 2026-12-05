@@ -1,5 +1,7 @@
+import { ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 import { useCan } from "../api/capabilities";
 import { toolKey, useTool, useToolMutation } from "../api/hooks";
 import type { ToolOutput } from "../api/tools";
@@ -19,7 +21,7 @@ import {
 import type { HarnessInfo } from "../harnesses/harness";
 import { HarnessModelPicker } from "../models/HarnessModelPicker";
 import { ModelPicker } from "../models/ModelPicker";
-import { BackgroundAgentPicker } from "../models-page/BackgroundAgentPicker";
+import { BackgroundAgentSummary } from "../models-page/BackgroundAgentPicker";
 import { useSpace } from "../spaces/SpaceLayout";
 import { SubAgentSettings } from "./SubAgentSettings";
 
@@ -192,7 +194,19 @@ export function ModelsSettings() {
   };
   return (
     <>
-      <Group title="Defaults" note="Each job can still pick its own on the new job page.">
+      <Group
+        title="Defaults"
+        note="Each job can still pick its own on the new job page."
+        actions={
+          <Link
+            to="/settings/models?tab=providers"
+            className="inline-flex items-center gap-1 text-micro font-medium text-splash-ink hover:underline"
+          >
+            <span>Providers & custom models</span>
+            <ArrowTopRightOnSquareIcon className="size-3.5" aria-hidden="true" />
+          </Link>
+        }
+      >
         <Loaded
           query={settings}
           label="Loading model settings"
@@ -203,9 +217,9 @@ export function ModelsSettings() {
       </Group>
       <Group
         title="Background agent"
-        note="Reviews corrections and verified fixes for shared memories and skills. The selected account's usage limits apply."
+        note="Reviews corrections and verified fixes for shared memories and skills. Managed across all spaces in Settings > Models."
       >
-        <BackgroundAgentPicker spaceId={space.id} mayEdit={can("space.settings.set")} />
+        <BackgroundAgentSummary spaceId={space.id} />
       </Group>
       <Group
         title="Sub-agents"

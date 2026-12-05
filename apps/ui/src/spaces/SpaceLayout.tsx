@@ -88,7 +88,10 @@ function BackgroundAgentBanner({ space }: { space: Space }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line bg-well px-4 py-2 text-ui">
       <span>Choose an agent for background work in {space.name}.</span>
-      <Link to={`/spaces/${space.id}/settings/models`} className="font-medium text-splash-ink underline">
+      <Link
+        to={`/settings/models?tab=background&space=${encodeURIComponent(space.id)}`}
+        className="font-medium text-splash-ink underline"
+      >
         Choose agent
       </Link>
     </div>

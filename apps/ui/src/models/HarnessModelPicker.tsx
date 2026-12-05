@@ -175,7 +175,7 @@ export function HarnessModelPicker({
 
   if (inlineTiles) {
     return (
-      <div className="flex flex-col gap-2.5">
+      <div className="@container flex flex-col gap-2.5">
         {models.isPending || asking ? (
           <RowsSkeleton label="Loading models" rows={2} />
         ) : models.isError ? (
@@ -189,7 +189,7 @@ export function HarnessModelPicker({
             aria-label={label}
             value={current ?? ""}
             onValueChange={pickModel}
-            className="grid auto-rows-fr grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:grid-cols-3"
+            className="grid auto-rows-fr grid-cols-1 gap-2 @[24rem]:grid-cols-2 @[38rem]:grid-cols-3"
           >
             {items.map((m) => {
               const selected = m.id === current;
