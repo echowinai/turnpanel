@@ -27,7 +27,9 @@ export default function App() {
 | Import | For |
 |---|---|
 | `@turnpanel/app-sdk` | The client: `connect`, `createClient`, types such as `AppToolInput<"memory.search">` |
-| `@turnpanel/app-sdk/react` | `turnpanel`, `useContext`, `useProfile`, `useStorage`, `useQuery`, `useDb`, `useLive`, `useAction`, `useJobLink`, `JobChat`, the built-in `Icon` set, and the sidebar widget building blocks below. A hook's `loading` is the first load only; refreshes keep the last value (`refreshing`) |
+| `@turnpanel/app-sdk/react` | `turnpanel`, `useContext`, `useProfile`, `useStorage`, `useQuery`, `useDb`, `useLive`, `useAction`, `useJobLink`, `JobChat`, the built-in `Icon` set, the sidebar widget building blocks, and the unified Prism Substrate UI components (`SurfacePane`, `Pane`, `MetricCard`, `Chart`, `DataTable`, `CompareMatrix`, `KanbanBoard`, `CalendarPicker`, `Simulator`, `WeatherCard`, `PollCard`, `DiffViewer`, `MapView`). A hook's `loading` is the first load only; refreshes keep the last value (`refreshing`) |
+| `@turnpanel/app-sdk/components` | Direct import for the unified Prism Substrate layout & interactive widget components |
+| `@turnpanel/app-sdk/charts` | Direct import for `Chart` (13 SVG variants) and `MetricCard` |
 | `@turnpanel/app-sdk/protocol` | The bridge messages, shared with the host page (`AppFrame`) |
 | `@turnpanel/app-sdk/runtime` | `start(App)`, which the server's build wraps around an app's entry |
 
@@ -62,6 +64,45 @@ export default function App() {
   default browser, from a click only. The runtime sends clicks on links that would leave the app (`target="_blank"`,
   another site) the same way, since the sandboxed frame can't open them itself.
 - `ui.token("color-ink")` reads a design token; the host injects the tokens and a base stylesheet.
+
+## Unified Prism Substrate components
+
+`@turnpanel/app-sdk/react` exports the same Prism Substrate interactive component suite used across TurnPanel's Generative UI surfaces, pre-styled by the host's base stylesheet in Obsidian Dark and Luminous Pearl Light with zero network requests:
+
+```jsx
+import { Chart, DataTable, MetricCard, Pane, SurfacePane } from "@turnpanel/app-sdk/react";
+
+export function Pulse({ rows }) {
+  return (
+    <SurfacePane title="Cluster Pulse" icon="📊" defaultLayout="tiled">
+      <Pane title="Throughput" icon="zap" span={4}>
+        <MetricCard label="Completed" value={42} delta="+14%" tone="success" sparkline={[12, 24, 31, 42]} />
+      </Pane>
+      <Pane title="Trend" icon="chart-line" span={8}>
+        <Chart variant="area" categories={["Mon", "Tue", "Wed"]} series={[{ id: "local", label: "Local", values: [12, 24, 36] }]} />
+      </Pane>
+      <Pane title="Jobs" icon="list" span={12}>
+        <DataTable columns={[{ key: "name", label: "Name" }, { key: "runs", label: "Runs", align: "end", mono: true }]} rows={rows} />
+      </Pane>
+    </SurfacePane>
+  );
+}
+```
+
+| Component | Purpose |
+|---|---|
+| `SurfacePane`, `Pane` | Prism Substrate container with 1px top specular sheen and **Tiled** (12-col bento grid, `span: 3..12`) / **Single** hairline sheet toggle |
+| `MetricCard` | KPI value with emoji or `Icon` anchor, delta tone pill, and hover-scrubbable SVG sparkline |
+| `Chart` | 13 interactive SVG chart variants (`bar`, `bar-grouped`, `bar-stacked`, `area`, `line`, `pie`, `donut`, `scatter`, `radar`, `heatmap`, `funnel`, `gauge`, `range`) with tooltips and series toggles |
+| `DataTable` | Searchable, sortable, filterable, expandable, selectable table with CSV export |
+| `CompareMatrix` | Side-by-side comparison cards with recommended highlight and "Show differences only" toggle |
+| `KanbanBoard` | Board / Checklist switcher with inline quick-add and accessible status progression |
+| `CalendarPicker` | Month grid and time-slot selector with confirm callback |
+| `Simulator` | Reactive sliders, numbers, and toggles with live-computed KPI outputs |
+| `WeatherCard` | Multi-day forecast cards with active day selection |
+| `PollCard` | Interactive voting options with animated percentage share bars |
+| `DiffViewer` | Multi-tab diff & code viewer with line numbers, Prism token tints, and copy button |
+| `MapView` | Offline CSP-safe Prism coordinate map with pan, damped trackpad zoom, category filters, searchable place list, route line, and popups |
 
 ## Sidebar widgets
 

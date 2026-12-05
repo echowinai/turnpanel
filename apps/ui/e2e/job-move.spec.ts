@@ -14,12 +14,12 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(`${arg("base")}/e2e/job-move.html`);
     await page.getByRole("button", { name: "Job actions" }).click();
-    const move = page.getByRole("menuitem", { name: "Move to space…" });
+    const move = page.getByRole("menuitem", { name: "Move to space" });
     await move.waitFor();
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${shots}/${width}-menu.png` });
     await move.click();
-    await page.getByRole("dialog", { name: "Move to space…" }).waitFor();
+    await page.getByRole("dialog", { name: "Move to space" }).waitFor();
     await page.getByRole("combobox").selectOption("spc_beta");
     await page.getByText("Also copy these folders").waitFor();
     await page.waitForTimeout(500);

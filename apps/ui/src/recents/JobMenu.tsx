@@ -74,7 +74,7 @@ export function JobMenu({
     can("jobs.move") && {
       kind: "action",
       id: "move",
-      label: "Move to space…",
+      label: "Move to space",
       icon: ArrowTopRightOnSquareIcon,
       onSelect: onMove,
     },

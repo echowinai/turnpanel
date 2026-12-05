@@ -93,7 +93,7 @@ function Strip({ onToggle }: { onToggle?: () => void }) {
   return (
     <aside
       aria-label="Recent jobs, folded"
-      className="flex h-full shrink-0 flex-col items-center bg-frame pt-2"
+      className="flex h-full shrink-0 flex-col items-center bg-transparent pt-2"
       style={{ width: RECENTS_COLLAPSED_WIDTH_PX }}
     >
       {/* Same top-row height as the sidebar columns, so every column's first control sits on one line. */}

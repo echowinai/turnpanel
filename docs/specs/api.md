@@ -224,6 +224,8 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `memory.archive`, `memory.restore` | manage | ✔ | | | | |
 | `memory.settings.get` | read | ✔ | | | | |
 | `memory.settings.set` (give memory to jobs, past-job search, the curator) | space_admin | ✔ | | | | |
+| `memory.history` (prior accepted snapshots of a shared memory, memory-and-skills.md §2) | manage | ✔ | | | | |
+| `memory.maintenance.history` (background memory and skill maintenance runs and their recent chat logs, memory-and-skills.md §6) | space_admin | ✔ | | | | |
 | `skills.find`, `skills.use` | read | ✔ | ✔ | ✔ | ✔ | |
 | `skills.history` (a skill's revisions) | read | ✔ | ✔ | | | |
 | `skills.edit` | manage | ✔ | ✔ | ✔ | ✔ | |

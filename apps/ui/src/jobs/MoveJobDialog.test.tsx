@@ -47,7 +47,7 @@ function show(options: { running?: boolean; fail?: boolean } = {}) {
 describe("move job confirmation", () => {
   it("filters targets by create rights, searches, explains effects and submits selected folders", async () => {
     const t = show();
-    const dialog = await screen.findByRole("dialog", { name: "Move to space…" });
+    const dialog = await screen.findByRole("dialog", { name: "Move to space" });
     await screen.findByRole("option", { name: "Beta" });
     expect(screen.queryByRole("option", { name: "Read only" })).toBeNull();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Search spaces" }), "beta");
@@ -82,6 +82,6 @@ describe("move job confirmation", () => {
     await screen.findByText("Secrets stay behind. The target space's settings apply.");
     await userEvent.click(screen.getByRole("button", { name: "Move job" }));
     expect(await screen.findByText("A target file already exists.")).toBeVisible();
-    expect(screen.getByRole("dialog", { name: "Move to space…" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Move to space" })).toBeVisible();
   });
 });
