@@ -46,8 +46,10 @@ describe("the job page", () => {
       },
     });
 
-    expect(await screen.findByText("Context ~120k / 200k tokens")).toBeInTheDocument();
-    expect(screen.getByText("Cache likely expired")).toBeInTheDocument();
+    // The header carries the reading in a few characters, the rest in its tooltip.
+    const reading = await screen.findByText("60% context");
+    expect(reading).toHaveAttribute("title", expect.stringContaining("Context ~120k / 200k tokens"));
+    expect(reading).toHaveAttribute("title", expect.stringContaining("Cache likely expired"));
     const field = screen.getByRole("textbox", { name: /claude-code/ });
     await userEvent.type(field, "Continue the review{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "Continue this job?" });
@@ -68,7 +70,8 @@ describe("the job page", () => {
   it("brings back the composer when an open job is restored", async () => {
     const id = "job_restore";
     const by = { type: "person", id: owner.id } as const;
-    const archivedNotice = /restore it to continue/i;
+    // The notice in the composer's place, with Restore beside it.
+    const archivedNotice = /Restore it to send a message/i;
     renderPage(<JobPage />, {
       route: "/jobs/:jobId",
       path: `/jobs/${id}`,
@@ -82,6 +85,7 @@ describe("the job page", () => {
       },
     });
     expect(await screen.findByText(archivedNotice)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: /Message/ })).not.toBeInTheDocument();
 
     const thread = threadCache.peek(owner.id, marketing.id, id);

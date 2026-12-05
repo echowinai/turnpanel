@@ -54,7 +54,7 @@ import { BackgroundTasks, useJobTasks } from "./BackgroundTasks";
 import { backgroundWait } from "./background";
 import { FindBar } from "./FindBar";
 import { JobComposer } from "./JobComposer";
-import { JobToolbar } from "./JobToolbar";
+import { JobStats, JobToolbar } from "./JobToolbar";
 import { AppViewContext } from "./McpApp";
 import type { MessageActions } from "./MessageActions";
 import { type Outgoing, stillOutgoing, userMessageCount } from "./outgoing";
@@ -1063,6 +1063,23 @@ export function JobView({
       Latest
     </button>
   ) : null;
+  const mayArchive = can("jobs.archive") && (mayWrite || isAdmin);
+  const toggleArchive = () =>
+    archive.mutate(
+      {
+        space: space.id,
+        jobId,
+        restore: archived,
+      },
+      {
+        onError: (error) =>
+          toast({
+            title: archived ? "Couldn't restore the job" : "Couldn't archive the job",
+            body: error.message,
+            tone: "error",
+          }),
+      },
+    );
   const composer = (bare: boolean) => (
     <TypingReporter spaceId={space.id} jobId={jobId}>
       <JobComposer
@@ -1084,6 +1101,7 @@ export function JobView({
           })
         }
         onSignIn={() => setSigningIn(true)}
+        onRestore={mayArchive ? { run: toggleArchive, pending: pendingArchive !== undefined } : undefined}
         bare={bare}
       />
     </TypingReporter>
@@ -1252,13 +1270,13 @@ export function JobView({
           onNavigate={stopFollowing}
           onOpenChange={setFinding}
         />
-        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-1 px-4 pt-2 pb-1 sm:px-8 sm:pt-4 sm:pb-3">
+        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-0.5 px-4 pt-1.5 pb-1.5 sm:px-8 sm:pt-2">
           <div className="flex items-center gap-2">
             {!panelInline ? (
               <Link
                 to={`/spaces/${space.id}/jobs`}
                 aria-label="Back to jobs"
-                className="-ml-2 inline-flex size-9 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink coarse:size-11"
+                className="-ml-2 inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink coarse:size-11"
               >
                 <ChevronLeftIcon aria-hidden="true" className="size-5" />
               </Link>
@@ -1293,16 +1311,14 @@ export function JobView({
                 </Button>
               </form>
             ) : (
-              <h1
-                className="min-w-0 flex-1 truncate font-display text-body font-semibold sm:text-h3"
-                title={shownTitle}
-              >
+              <h1 className="min-w-0 flex-1 truncate font-display text-body font-semibold" title={shownTitle}>
                 {shownTitle}
               </h1>
             )}
+            {phone || renaming ? null : <JobStats snapshot={snapshot} harnessId={harnessId} />}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
-                <IconButton label="Job actions" className="!size-9 coarse:!size-11">
+                <IconButton label="Job actions" className="!size-8 coarse:!size-11">
                   <EllipsisHorizontalIcon aria-hidden="true" className="size-5" />
                 </IconButton>
               </DropdownMenu.Trigger>
@@ -1339,27 +1355,11 @@ export function JobView({
                       Take over
                     </DropdownMenu.Item>
                   ) : null}
-                  {can("jobs.archive") && (mayWrite || isAdmin) ? (
+                  {mayArchive ? (
                     <DropdownMenu.Item
                       className={menuItem}
                       disabled={pendingArchive !== undefined}
-                      onSelect={() =>
-                        archive.mutate(
-                          {
-                            space: space.id,
-                            jobId,
-                            restore: archived,
-                          },
-                          {
-                            onError: (error) =>
-                              toast({
-                                title: archived ? "Couldn't restore the job" : "Couldn't archive the job",
-                                body: error.message,
-                                tone: "error",
-                              }),
-                          },
-                        )
-                      }
+                      onSelect={toggleArchive}
                     >
                       <ArchiveBoxIcon aria-hidden="true" className="size-5 text-ink-muted" />
                       {archived ? "Restore" : "Archive"}
@@ -1370,7 +1370,8 @@ export function JobView({
             </DropdownMenu.Root>
           </div>
           {toolbar}
-          {archived ? (
+          {/* Where the composer would be, its notice says it with Restore; only a job without one says it here. */}
+          {archived && (readOnlyForYou || subagent) ? (
             <p className="text-ui text-ink-muted">
               This job is archived. Its transcript stays; restore it to continue.
             </p>

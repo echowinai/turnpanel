@@ -1,7 +1,15 @@
 import { CheckIcon, ChevronDownIcon, FolderIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
 import type { Job } from "@turnpanel/api";
 import { DropdownMenu } from "radix-ui";
-import type { ComponentType, ReactNode, SVGProps } from "react";
+import {
+  type ComponentType,
+  type ReactNode,
+  type SVGProps,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { PersonAvatar } from "../design/avatar";
 import { floatLayer, menuItem } from "../design/button";
 import { formatTokens, pluralise } from "../design/format";
@@ -10,6 +18,7 @@ import type { HarnessInfo } from "../harnesses/harness";
 import { useModelName } from "../models/useModelName";
 import type { JobOwner } from "../sidebar/JobRow";
 import { between, formatDuration } from "./format";
+import { resumeContext } from "./resume-context";
 import type { Snapshot } from "./transcript";
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -24,9 +33,12 @@ export interface HarnessSwitch {
 }
 
 /**
- * The bar under a job's title (screens.md §2, the job view): what the job runs on as a few pills (the harness with
- * its model and options, whose account, the permission mode, the folder) and, at the right, what it has used so far
- * (turns, time worked, tokens, cost) as one quiet line. Anything with nothing to say is left out.
+ * The bar under a job's title (screens.md §2, the job view): one line that never wraps, with what the job runs on as
+ * a few small pills (the harness with its model and options, whose account, the permission mode, the folder). The
+ * account and folder truncate; the harness (its model capped in length) and the permission mode keep their words. Past that the line scrolls
+ * sideways (`ScrollLine`). What the job has used
+ * sits in the title row (`JobStats`), except in the compact form, which ends with it. Anything with nothing to say
+ * is left out.
  */
 export function JobToolbar({
   job,
@@ -64,72 +76,23 @@ export function JobToolbar({
   const modeId = snapshot.permissionMode ?? job?.permissionMode ?? null;
   const mode = modeId ? (harness?.permissionModes?.find((m) => m.id === modeId) ?? null) : null;
   const account = accountOf(harness, owner, personId);
-  // What the view holds, and what came before it when only the latest part is loaded (ticket #112).
-  const earlier = snapshot.earlier;
-  const turnCount = Object.keys(snapshot.turns).length + (earlier?.turns ?? 0);
-  const worked = Object.values(snapshot.turns).reduce(
-    (sum, t) => sum + Math.max(0, between(t.startedAt, t.endedAt ?? new Date().toISOString()) ?? 0),
-    earlier?.workedMs ?? 0,
-  );
-  const usage = earlier
-    ? {
-        inputTokens: snapshot.usage.inputTokens + earlier.inputTokens,
-        outputTokens: snapshot.usage.outputTokens + earlier.outputTokens,
-        cachedInputTokens: snapshot.usage.cachedInputTokens + earlier.cachedInputTokens,
-        costUsd:
-          snapshot.usage.costUsd === null && earlier.costUsd === null
-            ? null
-            : (snapshot.usage.costUsd ?? 0) + (earlier.costUsd ?? 0),
-      }
-    : snapshot.usage;
-  const tokens = [
-    usage.inputTokens ? `${formatTokens(usage.inputTokens)} in` : null,
-    usage.outputTokens ? `${formatTokens(usage.outputTokens)} out` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  const stats = [
-    turnCount > 0 ? { key: "turns", text: pluralise(turnCount, "turn"), title: "Turns so far" } : null,
-    worked > 0
-      ? { key: "time", text: formatDuration(worked), title: "Time the harness spent working" }
-      : null,
-    tokens
-      ? {
-          key: "tokens",
-          text: tokens,
-          title: `Tokens: ${usage.inputTokens} in, ${usage.outputTokens} out${usage.cachedInputTokens ? `, ${usage.cachedInputTokens} of the input cached` : ""}`,
-        }
-      : null,
-    usage.costUsd !== null
-      ? { key: "cost", text: `$${usage.costUsd.toFixed(2)}`, title: "Cost so far, as the harness reports it" }
-      : null,
-  ].filter((x) => x !== null);
+  const stats = useJobStats(snapshot, harnessId);
 
   if (compact) {
-    const total = usage.inputTokens + usage.outputTokens;
-    const line = [
-      turnCount > 0 ? pluralise(turnCount, "turn") : null,
-      worked > 0 ? formatDuration(worked) : null,
-      total > 0 ? `${formatTokens(total)} tok` : null,
-      usage.costUsd !== null ? `$${usage.costUsd.toFixed(2)}` : null,
-    ].filter(Boolean);
+    const line = stats.map((st) => st.text);
     return (
-      <section
-        aria-label="Job details"
-        className="flex h-6 min-w-0 flex-nowrap items-center gap-2 overflow-hidden text-micro text-ink-muted"
-      >
+      <ScrollLine className="gap-2">
         {lead}
         {harnessId ? (
           <HarnessMenu
             label={label}
             model={model}
             switchHarness={switchHarness}
-            trigger="inline-flex min-w-0 items-center gap-1 rounded-sm hover:text-ink"
+            trigger="inline-flex min-w-[3.5rem] shrink items-center gap-1 rounded-sm hover:text-ink"
           >
             <span
               title={`${label}${model ? `, ${[model, ...options].join(", ")}` : ""}`}
-              className="inline-flex min-w-0 items-center gap-1"
+              className="inline-flex min-w-[3.5rem] shrink items-center gap-1 whitespace-nowrap"
             >
               <HarnessLogo id={harnessId} label={label} className="size-3.5 shrink-0 text-ink" />
               <span className="truncate">{model ?? label}</span>
@@ -157,41 +120,38 @@ export function JobToolbar({
         {line.length > 0 ? (
           <span
             title={stats.map((st) => st.title).join(". ")}
-            className="ml-auto shrink-0 text-ink-subtle tabular-nums"
+            className="ml-auto min-w-[3rem] shrink-[3] truncate whitespace-nowrap text-ink-subtle tabular-nums"
           >
             {line.join(" · ")}
           </span>
         ) : null}
-      </section>
+      </ScrollLine>
     );
   }
 
   return (
-    <section
-      aria-label="Job details"
-      className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-micro text-ink-muted sm:gap-x-2 sm:gap-y-2 sm:text-ui"
-    >
+    <ScrollLine className="gap-1.5">
       {lead}
       {harnessId ? (
         <HarnessMenu
           label={label}
           model={model}
           switchHarness={switchHarness}
-          trigger="inline-flex min-w-0 max-w-full rounded-full hover:[&>span]:bg-wash"
+          trigger="inline-flex shrink-0 rounded-full hover:[&>span]:bg-wash"
         >
-          <Pill title={`${label}${model ? `, ${[model, ...options].join(", ")}` : ""}`} tone="accent">
-            <HarnessLogo id={harnessId} label={label} className="size-4 text-accent-deep" />
-            <span className="font-medium text-accent-deep">{label}</span>
+          <Pill title={`${label}${model ? `, ${[model, ...options].join(", ")}` : ""}`} tone="accent" fixed>
+            <HarnessLogo id={harnessId} label={label} className="size-3.5 shrink-0 text-accent-deep" />
+            <span className="shrink-0 font-medium text-accent-deep">{label}</span>
             {model ? (
               <>
                 <Dot />
-                <span className="truncate text-ink">{model}</span>
+                <span className="min-w-0 max-w-[16ch] truncate text-ink">{model}</span>
               </>
             ) : null}
             {options.length > 0 ? (
               <>
                 <Dot />
-                <span className="text-ink-subtle">{options.join(" · ")}</span>
+                <span className="shrink-0 text-ink-subtle">{options.join(" · ")}</span>
               </>
             ) : null}
             {switchHarness ? <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0" /> : null}
@@ -199,7 +159,11 @@ export function JobToolbar({
         </HarnessMenu>
       ) : null}
       {account ? (
-        <Pill title={account.title} tone={account.signedOut ? "warning" : undefined}>
+        <Pill
+          title={account.title}
+          tone={account.signedOut ? "warning" : undefined}
+          className="min-w-[4.5rem] shrink"
+        >
           {owner ? <PersonAvatar name={owner.name} id={owner.id} image={owner.image} size="2xs" /> : null}
           <span className="truncate">{account.text}</span>
           {account.signedOut && onSignIn ? (
@@ -218,32 +182,163 @@ export function JobToolbar({
           icon={ShieldCheckIcon}
           title={`Permission mode: ${mode.label}. ${mode.description}`}
           tone={mode.risk === "high" ? "warning" : undefined}
+          fixed
         >
           <span>{mode.label}</span>
         </Pill>
       ) : null}
       {job?.workdir ? (
         <Pill icon={FolderIcon} title={`Folder: ${job.workdir}`}>
-          <span className="max-w-[28ch] truncate font-mono text-micro">{job.workdir}</span>
+          <span className="max-w-[24ch] truncate font-mono">{job.workdir}</span>
         </Pill>
       ) : null}
-      {stats.length > 0 ? (
-        <span className="ml-auto inline-flex flex-wrap items-center gap-x-1.5 text-ink-subtle tabular-nums">
-          {stats.map((stat, i) => (
-            <span key={stat.key} className="inline-flex items-center gap-1.5">
-              {i > 0 ? <Dot /> : null}
-              <span title={stat.title}>{stat.text}</span>
-            </span>
-          ))}
-        </span>
-      ) : null}
+    </ScrollLine>
+  );
+}
+
+/**
+ * The toolbar's one line. Once its pills have shrunk as far as they go, it scrolls sideways (a swipe, a trackpad, or
+ * a mouse wheel, which turns sideways here while there is somewhere to go) with no bar, and fades out at each edge
+ * that has more beyond it.
+ */
+function ScrollLine({ className, children }: { className: string; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+  const measure = () => {
+    const el = ref.current;
+    if (!el) return;
+    const start = el.scrollLeft > 1;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setEdges((was) => (was.start === start && was.end === end ? was : { start, end }));
+  };
+  // What the line holds changes with the job (a model's name, a signed-out account), so it measures on every render.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    resize?.observe(el);
+    const wheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      const room = e.deltaY > 0 ? el.scrollWidth - el.clientWidth - el.scrollLeft : el.scrollLeft;
+      if (room <= 1) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener("scroll", measure, { passive: true });
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      resize?.disconnect();
+      el.removeEventListener("scroll", measure);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, []);
+  const fade = (on: boolean) => (on ? "transparent, black 1.5rem" : "black, black");
+  const mask =
+    edges.start || edges.end
+      ? `linear-gradient(to right, ${fade(edges.start)}, black calc(100% - 1.5rem), ${edges.end ? "transparent" : "black"})`
+      : undefined;
+  return (
+    <section
+      ref={ref}
+      aria-label="Job details"
+      data-overflow-start={edges.start || undefined}
+      data-overflow-end={edges.end || undefined}
+      style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
+      className={`flex h-6 min-w-0 flex-nowrap items-center overflow-x-auto overflow-y-hidden overscroll-x-contain text-micro text-ink-muted [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${className}`}
+    >
+      {children}
     </section>
   );
 }
 
+/**
+ * What a job has used so far, as short words with the detail in each one's tooltip: the context reading, turns,
+ * time worked, tokens and cost. Anything with nothing to say is left out.
+ */
+function useJobStats(snapshot: Snapshot, harnessId: string) {
+  const context = useContextReading(harnessId, snapshot);
+  // What the view holds, and what came before it when only the latest part is loaded (ticket #112).
+  const earlier = snapshot.earlier;
+  const turnCount = Object.keys(snapshot.turns).length + (earlier?.turns ?? 0);
+  const worked = Object.values(snapshot.turns).reduce(
+    (sum, t) => sum + Math.max(0, between(t.startedAt, t.endedAt ?? new Date().toISOString()) ?? 0),
+    earlier?.workedMs ?? 0,
+  );
+  const usage = earlier
+    ? {
+        inputTokens: snapshot.usage.inputTokens + earlier.inputTokens,
+        outputTokens: snapshot.usage.outputTokens + earlier.outputTokens,
+        cachedInputTokens: snapshot.usage.cachedInputTokens + earlier.cachedInputTokens,
+        costUsd:
+          snapshot.usage.costUsd === null && earlier.costUsd === null
+            ? null
+            : (snapshot.usage.costUsd ?? 0) + (earlier.costUsd ?? 0),
+      }
+    : snapshot.usage;
+  const totalTokens = usage.inputTokens + usage.outputTokens;
+
+  return [
+    context?.short ? { key: "context", text: context.short, title: context.title } : null,
+    turnCount > 0 ? { key: "turns", text: pluralise(turnCount, "turn"), title: "Turns so far" } : null,
+    worked > 0
+      ? { key: "time", text: formatDuration(worked), title: "Time the harness spent working" }
+      : null,
+    totalTokens > 0
+      ? {
+          key: "tokens",
+          text: `${formatTokens(totalTokens)} tok`,
+          title: `Tokens: ${usage.inputTokens} in, ${usage.outputTokens} out${usage.cachedInputTokens ? `, ${usage.cachedInputTokens} of the input cached` : ""}`,
+        }
+      : null,
+    usage.costUsd !== null
+      ? { key: "cost", text: `$${usage.costUsd.toFixed(2)}`, title: "Cost so far, as the harness reports it" }
+      : null,
+  ].filter((x) => x !== null);
+}
+
+/**
+ * The stats as one quiet run, for the job's title row on a wide screen, where there is room the toolbar's line
+ * doesn't have. It takes at most half the row, so the title always keeps the rest, and truncates past that.
+ */
+export function JobStats({ snapshot, harnessId }: { snapshot: Snapshot; harnessId: string }) {
+  const stats = useJobStats(snapshot, harnessId);
+  if (stats.length === 0) return null;
+  return (
+    <span className="min-w-0 max-w-[50%] shrink truncate whitespace-nowrap text-micro text-ink-subtle tabular-nums">
+      {stats.map((stat, i) => (
+        <span key={stat.key}>
+          {i > 0 ? <Dot /> : null}
+          <span title={stat.title}>{stat.text}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The last reported context fill (Claude Code and Codex), with its cache estimate and age in the tooltip. Read
+ * again every 15 seconds, so the age and the cache estimate keep up while the job sits idle.
+ */
+function useContextReading(harnessId: string, snapshot: Snapshot) {
+  const [clock, setClock] = useState(Date.now);
+  const shows = harnessId === "claude-code" || harnessId === "codex";
+  useEffect(() => {
+    if (!shows) return;
+    const timer = setInterval(() => setClock(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [shows]);
+  const reading = resumeContext(harnessId, snapshot, clock);
+  if (!reading) return null;
+  const idle = reading.idle
+    ? `Model activity ${reading.idle === "less than 1 min" ? "just now" : `${reading.idle} ago`}`
+    : null;
+  return { short: reading.short, title: [reading.size, reading.cache, idle].filter(Boolean).join(". ") };
+}
+
 function Dot() {
   return (
-    <span aria-hidden="true" className="text-ink-subtle/70">
+    <span aria-hidden="true" className="px-1 text-ink-subtle/70">
       ·
     </span>
   );
@@ -324,17 +419,23 @@ function Pill({
   icon: I,
   title,
   tone,
+  fixed = false,
+  className,
   children,
 }: {
   icon?: Icon;
   title: string;
   tone?: "warning" | "accent" | undefined;
+  /** Keeps its size when the line runs out of room; the others truncate to their icon and a few letters first. */
+  fixed?: boolean;
+  /** Overrides how it shrinks. */
+  className?: string;
   children: ReactNode;
 }) {
   return (
     <span
       title={title}
-      className={`inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 sm:h-7 sm:px-3 ${
+      className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full border px-2 ${className ?? (fixed ? "shrink-0" : "min-w-[4.5rem] shrink")} ${
         tone === "warning"
           ? "border-[color-mix(in_oklab,var(--color-warning)_34%,transparent)] bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-sheet))] text-warning-ink"
           : tone === "accent"
@@ -342,7 +443,7 @@ function Pill({
             : "border-line bg-well/80"
       }`}
     >
-      {I ? <I aria-hidden="true" className="size-4 shrink-0" /> : null}
+      {I ? <I aria-hidden="true" className="size-3.5 shrink-0" /> : null}
       {children}
     </span>
   );
