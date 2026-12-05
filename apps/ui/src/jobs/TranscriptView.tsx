@@ -237,7 +237,7 @@ function SenderFace({ ctx, by }: { ctx: TranscriptContext; by: ActorRef | undefi
       role="img"
       aria-label={name}
       data-sender-face=""
-      className="mt-2.5 inline-flex shrink-0"
+      className="inline-flex shrink-0 self-end"
     >
       <PersonAvatar name={name} id={who.id} image={who.image ?? null} size="sm" className="!size-6" />
     </span>
@@ -305,7 +305,7 @@ function UserMessage({
 
   return (
     // On a phone the actions are one row under the bubble; wider, a row beside it that shows on hover.
-    <div className="group flex min-w-0 flex-col items-end gap-1 sm:flex-row sm:items-start sm:justify-end sm:gap-2">
+    <div className="group flex min-w-0 flex-col items-end gap-1 sm:flex-row sm:items-end sm:justify-end sm:gap-2">
       <div className={`flex flex-row max-sm:order-last sm:self-center ${editing ? "hidden" : REVEAL}`}>
         <CopyButton text={item.text} label="Copy message" />
         {a.canAct ? (
@@ -339,102 +339,106 @@ function UserMessage({
           )
         ) : null}
       </div>
-      <div className={`${BUBBLE} ${editing ? "w-full min-w-0" : ""}`}>
-        {item.attachments.length > 0 ? (
-          <div className={item.text || editing ? "mb-2" : ""}>
-            <SentAttachments spaceId={a.spaceId} attachments={item.attachments} />
-          </div>
-        ) : null}
-        {editing ? (
-          <div>
-            <textarea
-              ref={editor}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  if (confirming) setConfirming(false);
-                  else cancel();
-                } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  void submit();
-                }
-              }}
-              aria-label="Edit message"
-              rows={Math.max(3, Math.min(10, draft.split("\n").length))}
-              className="block w-full min-w-0 resize-y rounded-sm bg-sheet px-3 py-2 text-body leading-relaxed text-ink outline-none transition-shadow duration-200 focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-splash)_28%,transparent)]"
-            />
-            {confirming ? (
-              <div
-                role="alertdialog"
-                aria-label="Run this edit from here?"
-                className="mt-2 flex min-h-9 items-center gap-1 rounded-sm bg-sheet px-1"
-              >
-                <span className="min-w-0 flex-1 truncate text-micro text-ink">
-                  {following === 1 ? "Remove the next message?" : `Remove the next ${following} messages?`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setConfirming(false)}
-                  disabled={pending}
-                  className="h-7 shrink-0 rounded-sm px-3 text-micro font-medium text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40"
+      <div
+        className={`flex min-w-0 items-end justify-end gap-2 ${editing ? "w-full" : "max-w-[75%] max-sm:max-w-[90%]"}`}
+      >
+        <div className={`${BUBBLE} !max-w-full ${editing ? "w-full min-w-0" : ""}`}>
+          {item.attachments.length > 0 ? (
+            <div className={item.text || editing ? "mb-2" : ""}>
+              <SentAttachments spaceId={a.spaceId} attachments={item.attachments} />
+            </div>
+          ) : null}
+          {editing ? (
+            <div>
+              <textarea
+                ref={editor}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    if (confirming) setConfirming(false);
+                    else cancel();
+                  } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+                aria-label="Edit message"
+                rows={Math.max(3, Math.min(10, draft.split("\n").length))}
+                className="block w-full min-w-0 resize-y rounded-sm bg-sheet px-3 py-2 text-body leading-relaxed text-ink outline-none transition-shadow duration-200 focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-splash)_28%,transparent)]"
+              />
+              {confirming ? (
+                <div
+                  role="alertdialog"
+                  aria-label="Run this edit from here?"
+                  className="mt-2 flex min-h-9 items-center gap-1 rounded-sm bg-sheet px-1"
                 >
-                  Keep
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void submit()}
-                  disabled={pending}
-                  className="inline-flex h-7 shrink-0 items-center rounded-sm bg-error px-3 text-micro font-semibold text-primary-content hover:opacity-90 disabled:opacity-40"
-                >
-                  Remove
-                </button>
-              </div>
-            ) : (
-              <div className="mt-2 flex min-h-9 items-center justify-end gap-1">
-                <span className="mr-auto min-w-0 truncate font-mono text-micro text-ink-subtle">
-                  {following > 0
-                    ? `runs again from here, removes ${following} ${following === 1 ? "message" : "messages"} after`
-                    : "runs again from here"}
-                </span>
-                <button
-                  type="button"
-                  onClick={cancel}
-                  disabled={pending}
-                  className="h-7 shrink-0 rounded-sm px-3 text-micro font-medium text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void submit()}
-                  disabled={!canSubmit || pending}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-sm bg-primary px-3 text-micro font-semibold text-primary-content hover:opacity-90 disabled:opacity-40"
-                >
-                  <PaperAirplaneIcon aria-hidden="true" className="size-3" />
-                  Submit
-                </button>
-              </div>
-            )}
-            {failure ? (
-              <p role="alert" className="mt-1 text-micro text-error-ink">
-                {failure.message}
-              </p>
-            ) : null}
-          </div>
-        ) : (
-          <>
-            {item.text ? (
-              <div className="whitespace-pre-wrap break-words text-body [overflow-wrap:anywhere]">
-                {item.text}
-              </div>
-            ) : null}
-            <Timestamp value={item.at} className="mt-1.5 block text-right" />
-          </>
-        )}
+                  <span className="min-w-0 flex-1 truncate text-micro text-ink">
+                    {following === 1 ? "Remove the next message?" : `Remove the next ${following} messages?`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setConfirming(false)}
+                    disabled={pending}
+                    className="h-7 shrink-0 rounded-sm px-3 text-micro font-medium text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40"
+                  >
+                    Keep
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void submit()}
+                    disabled={pending}
+                    className="inline-flex h-7 shrink-0 items-center rounded-sm bg-error px-3 text-micro font-semibold text-primary-content hover:opacity-90 disabled:opacity-40"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-2 flex min-h-9 items-center justify-end gap-1">
+                  <span className="mr-auto min-w-0 truncate font-mono text-micro text-ink-subtle">
+                    {following > 0
+                      ? `runs again from here, removes ${following} ${following === 1 ? "message" : "messages"} after`
+                      : "runs again from here"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={cancel}
+                    disabled={pending}
+                    className="h-7 shrink-0 rounded-sm px-3 text-micro font-medium text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void submit()}
+                    disabled={!canSubmit || pending}
+                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-sm bg-primary px-3 text-micro font-semibold text-primary-content hover:opacity-90 disabled:opacity-40"
+                  >
+                    <PaperAirplaneIcon aria-hidden="true" className="size-3" />
+                    Submit
+                  </button>
+                </div>
+              )}
+              {failure ? (
+                <p role="alert" className="mt-1 text-micro text-error-ink">
+                  {failure.message}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              {item.text ? (
+                <div className="whitespace-pre-wrap break-words text-body [overflow-wrap:anywhere]">
+                  {item.text}
+                </div>
+              ) : null}
+              <Timestamp value={item.at} className="mt-1.5 block text-right" />
+            </>
+          )}
+        </div>
+        <SenderFace ctx={ctx} by={item.by} />
       </div>
-      <SenderFace ctx={ctx} by={item.by} />
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -577,7 +581,7 @@ const Thinking = memo(function Thinking({
             const el = e.currentTarget;
             follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
           }}
-          className="mt-1 mb-2 h-48 min-w-0 overflow-y-auto overscroll-contain break-words border-l-2 border-indigo/25 pl-4 text-ui text-ink-muted [overflow-wrap:anywhere] [scrollbar-gutter:stable] focus-visible:outline-2 focus-visible:outline-primary sm:ml-7"
+          className="mt-1 mb-2 h-48 min-w-0 overflow-y-auto overscroll-contain break-words border-l-2 border-indigo/25 pl-4 text-ui text-ink-muted [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-primary sm:ml-7"
         >
           {text.trim() ? <MessageMarkdown streaming={live}>{dedent(text)}</MessageMarkdown> : "..."}
         </section>

@@ -1,64 +1,39 @@
-/** Organization title bar tokens. sRGB interpolation makes sampled contrast match the painted gradient. */
+/** Organization title bar identity shades: flat 10px solid accent strip across the very top of the window. */
 export const TITLE_BAR_PRESETS = {
-  ocean: { name: "Ocean", light: ["#8fcdff", "#69e1ce"], dark: ["#174d78", "#126051"] },
-  sunset: { name: "Sunset", light: ["#ffd070", "#ff9fc5"], dark: ["#78431b", "#792b55"] },
-  forest: { name: "Forest", light: ["#b4df71", "#6cddb0"], dark: ["#405b20", "#146044"] },
-  aurora: { name: "Aurora", light: ["#79e4d7", "#c4acff"], dark: ["#0c5b58", "#54377d"] },
-  berry: { name: "Berry", light: ["#f6a1df", "#c0a3ff"], dark: ["#792d66", "#543087"] },
-  ember: { name: "Ember", light: ["#ffac91", "#ffe078"], dark: ["#81392c", "#6d5018"] },
-  lagoon: { name: "Lagoon", light: ["#83e8f1", "#96bfff"], dark: ["#09616d", "#244d88"] },
-  lavender: { name: "Lavender", light: ["#dfb7ff", "#abb9ff"], dark: ["#65427c", "#3c4586"] },
-  citrus: { name: "Citrus", light: ["#ffed7a", "#c9ef70"], dark: ["#645518", "#43601d"] },
-  slate: { name: "Slate", light: ["#b6c4d5", "#d7e5ef"], dark: ["#394858", "#536175"] },
-  rose: { name: "Rose", light: ["#ffb2cc", "#ffd1a6"], dark: ["#7d354c", "#78502e"] },
-  midnight: { name: "Midnight", light: ["#a4baf5", "#c4a8fa"], dark: ["#253d73", "#49337d"] },
-} as const;
-
-/** Shared foreground and control tokens are deliberately neutral so status hues keep their meaning. */
-export const TITLE_BAR_CONTENT = {
-  light: {
-    ink: "#172130",
-    muted: "#394352",
-    well: "#ffffffb3",
-    hover: "#ffffffcc",
-    focus: "#172130",
-    warning: "#854000",
-    warningSurface: "#fff1d6",
-    online: "#176044",
-    error: "#922d36",
-    errorSurface: "#ffe9eb",
-    close: "#a82030",
-    closeInk: "#ffffff",
-  },
-  dark: {
-    ink: "#ffffff",
-    muted: "#e0e6ee",
-    well: "#0a102980",
-    hover: "#0a1029cc",
-    focus: "#ffffff",
-    warning: "#ffd095",
-    warningSurface: "#452b10",
-    online: "#82e0b4",
-    error: "#ffc4cb",
-    errorSurface: "#471d29",
-    close: "#a82030",
-    closeInk: "#ffffff",
-  },
+  obsidian: { name: "Obsidian", light: "#525866", dark: "#424246" },
+  graphite: { name: "Graphite", light: "#737a8c", dark: "#5c5e66" },
+  slate: { name: "Slate", light: "#4b617d", dark: "#556b87" },
+  stone: { name: "Stone", light: "#7a7267", dark: "#787168" },
+  espresso: { name: "Espresso", light: "#6e4732", dark: "#7c533c" },
+  bronze: { name: "Bronze", light: "#8f662e", dark: "#9c7238" },
+  midnight: { name: "Midnight", light: "#2d468c", dark: "#3b559c" },
+  cobalt: { name: "Cobalt", light: "#215bc7", dark: "#2b6be0" },
+  ocean: { name: "Ocean", light: "#1871a3", dark: "#1e82b8" },
+  lagoon: { name: "Lagoon", light: "#118294", dark: "#1496a8" },
+  aurora: { name: "Aurora", light: "#148c7b", dark: "#1aa390" },
+  forest: { name: "Forest", light: "#1e7348", dark: "#268555" },
+  sage: { name: "Sage", light: "#41735a", dark: "#4e8268" },
+  olive: { name: "Olive", light: "#61702c", dark: "#708036" },
+  citrus: { name: "Citrus", light: "#8f7f14", dark: "#b5a224" },
+  amber: { name: "Amber", light: "#b87316", dark: "#d18824" },
+  sunset: { name: "Sunset", light: "#c25529", dark: "#d66538" },
+  ember: { name: "Ember", light: "#b8372d", dark: "#cf453a" },
+  crimson: { name: "Crimson", light: "#a62340", dark: "#bd2d4c" },
+  rose: { name: "Rose", light: "#ad3c6b", dark: "#c44d7e" },
+  berry: { name: "Berry", light: "#883694", dark: "#9c44a8" },
+  plum: { name: "Plum", light: "#6a378a", dark: "#7c469e" },
+  lavender: { name: "Lavender", light: "#5f50b0", dark: "#7364c4" },
+  indigo: { name: "Indigo", light: "#3f43b5", dark: "#4e52c9" },
 } as const;
 
 export type TitleBarPreset = keyof typeof TITLE_BAR_PRESETS;
 const pair = (light: string, dark: string) => `light-dark(${light}, ${dark})`;
 
-/** CSS variables for the real bar, swatches and preview, all reading exactly the same tokens. */
+/** CSS variable for the flat 10px identity strip, swatches and preview. */
 export function titleBarVariables(preset: string): Record<string, string> {
   if (!Object.hasOwn(TITLE_BAR_PRESETS, preset)) return {};
   const p = TITLE_BAR_PRESETS[preset as TitleBarPreset];
-  const light = TITLE_BAR_CONTENT.light;
-  const dark = TITLE_BAR_CONTENT.dark;
-  const vars: Record<string, string> = {
-    "--title-bar-background": `linear-gradient(to right in srgb, ${pair(p.light[0], p.dark[0])}, ${pair(p.light[1], p.dark[1])})`,
+  return {
+    "--title-bar-background": pair(p.light, p.dark),
   };
-  for (const key of Object.keys(light) as (keyof typeof light)[])
-    vars[`--title-bar-${key}`] = pair(light[key], dark[key]);
-  return vars;
 }

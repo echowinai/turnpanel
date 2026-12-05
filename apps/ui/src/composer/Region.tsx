@@ -208,7 +208,7 @@ export const ComposerStatusStrip = ({
   return (
     <div
       className={`composer-status-strip flex h-11 min-w-0 shrink-0 items-center gap-1 rounded-md pr-1 ${
-        engine ? "engine-dock text-[oklch(96%_0.012_255)]" : "bg-well text-ink"
+        engine ? "engine-dock text-[#f0f0f0]" : "bg-well text-ink"
       }`}
     >
       <button
@@ -241,7 +241,7 @@ export const ComposerStatusStrip = ({
           aria-hidden
           className={`h-4 w-4 shrink-0 transition-transform duration-[240ms] ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
             control.expanded ? "rotate-180" : ""
-          } ${engine ? "text-[oklch(82%_0.035_270)]" : "text-ink-muted"}`}
+          } ${engine ? "text-[#aeaeae]" : "text-ink-muted"}`}
         >
           <path d="M5.5 8 10 12.5 14.5 8" />
         </svg>

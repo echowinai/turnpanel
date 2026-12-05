@@ -32,7 +32,7 @@ function ControlButton({
       title={label}
       data-no-drag=""
       onClick={onClick}
-      className={`inline-flex h-10 w-12 items-center justify-center text-ink-muted transition-colors duration-100 ${
+      className={`inline-flex h-8 w-11 items-center justify-center rounded-sm text-ink-muted transition-colors duration-100 ${
         danger ? "hover:bg-error hover:text-error-content" : "hover:bg-wash hover:text-ink"
       }`}
     >
@@ -46,7 +46,7 @@ const stroke = { stroke: "currentColor", strokeWidth: 1.2, fill: "none" } as con
 /** Minimize, maximize or restore, and close: drawn by the page where the desktop shell has no native frame. */
 function WindowControls({ maximized }: { maximized: boolean }) {
   return (
-    <div className="-mr-2 flex items-center" data-no-drag="">
+    <div className="flex items-center gap-0.5" data-no-drag="">
       <ControlButton label="Minimize" onClick={() => void windowControl("minimize")}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <line x1="0" y1="5" x2="10" y2="5" {...stroke} />
@@ -190,10 +190,20 @@ export function TitleBar({
       onMouseDown={onMouseDown}
       data-title-bar-colour={colour}
       style={{ ...titleBarVariables(colour), ...(inset ? { paddingLeft: inset } : {}) }}
-      className={`title-bar relative box-content flex h-10 shrink-0 select-none items-center gap-1 ${
-        colour === "default" ? "bg-transparent" : "bg-rail"
-      } pl-[max(0.5rem,var(--safe-left,0px))] pr-[max(0.5rem,var(--safe-right,0px))] pt-[var(--safe-top,0px)]`}
+      className={`title-bar relative box-content flex h-10 shrink-0 select-none items-center gap-1 bg-transparent pl-[max(0.5rem,var(--safe-left,0px))] pr-[max(0.5rem,var(--safe-right,0px))] sm:h-8 ${
+        colour === "default"
+          ? "pt-[var(--safe-top,0px)] sm:pt-[calc(var(--safe-top,0px)+0.5rem)]"
+          : "pt-[calc(var(--safe-top,0px)+10px)] sm:pt-[calc(var(--safe-top,0px)+18px)]"
+      }`}
     >
+      {colour !== "default" ? (
+        <div
+          data-title-bar-strip=""
+          aria-hidden="true"
+          className="title-bar-strip pointer-events-none absolute inset-x-0 top-0"
+          style={{ height: "calc(10px + var(--safe-top, 0px))" }}
+        />
+      ) : null}
       {nav}
       <span className="flex items-center gap-2 px-2 max-sm:hidden">
         <img

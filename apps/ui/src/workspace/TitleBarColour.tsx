@@ -15,9 +15,9 @@ export function TitleBarColourGroup({ settings }: { settings: Settings }) {
   return (
     <Group
       title="Title bar colour"
-      note={`${settings.variant === "personal" ? "Shared across this instance." : "Shared by everyone in this organization."} Preview a colour, then pick it to save.`}
+      note={`${settings.variant === "personal" ? "Shared across this instance." : "Shared by everyone in this organization."} Preview a shade, then pick it to save.`}
     >
-      <fieldset className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Title bar colour">
+      <fieldset className="grid grid-cols-3 gap-1.5 sm:grid-cols-5" aria-label="Title bar colour">
         {settingsTools.TITLE_BAR_COLOURS.map((value) => (
           <button
             type="button"
@@ -32,21 +32,27 @@ export function TitleBarColourGroup({ settings }: { settings: Settings }) {
               setPreview(null);
               save.mutate({ titleBarColour: value });
             }}
-            className="flex min-h-16 flex-col gap-1 rounded-sm p-2 text-ui hover:bg-wash aria-pressed:ring-2 aria-pressed:ring-primary"
+            className="flex min-h-14 flex-col items-start gap-1.5 rounded-sm p-2 text-micro font-medium text-ink transition-colors duration-100 hover:bg-wash aria-pressed:bg-well aria-pressed:ring-2 aria-pressed:ring-primary"
           >
             <span
               aria-hidden="true"
-              className="h-6 w-full rounded-xs bg-rail"
-              style={{
-                ...titleBarVariables(value),
-                background: value === "default" ? undefined : "var(--title-bar-background)",
-              }}
-            />
-            {value === "default" ? "Default" : TITLE_BAR_PRESETS[value].name}
+              className="flex h-6 w-full flex-col overflow-hidden rounded-xs border border-line bg-rail"
+              style={titleBarVariables(value)}
+            >
+              {value === "default" ? null : (
+                <span className="h-2 w-full shrink-0" style={{ background: "var(--title-bar-background)" }} />
+              )}
+            </span>
+            <span className="truncate">
+              {value === "default" ? "Default" : TITLE_BAR_PRESETS[value].name}
+            </span>
           </button>
         ))}
       </fieldset>
-      <section aria-label="Title bar preview" className="overflow-hidden rounded-sm">
+      <section
+        aria-label="Title bar preview"
+        className="overflow-hidden rounded-md border border-line bg-rail pb-2"
+      >
         <TitleBarPreview colour={colour} />
       </section>
       <Outcome error={save.error} done={save.isSuccess ? "Title bar colour saved." : undefined} />
