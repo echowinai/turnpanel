@@ -39,7 +39,6 @@ export function personEntersSecret(spaceId: string, input: ConnectInput): ApiErr
   const custom = input.target === "custom";
   const header = input.secretHeaders ? Object.keys(input.secretHeaders)[0] : undefined;
   const wanted: Record<string, string | undefined> = {
-    spaceId,
     service: input.target,
     owner: input.owner,
     ...(custom && input.route === "remote"
@@ -55,21 +54,32 @@ export function personEntersSecret(spaceId: string, input: ConnectInput): ApiErr
   for (const [k, v] of Object.entries(wanted)) if (v) params[k] = v;
   // A value the form wouldn't take (an address that isn't one) is left for the person to type.
   let check = checkAction("integrations.connect", params);
-  for (const k of ["url", "name", "header", "transport"]) {
+  for (const k of ["url", "name", "header", "transport", "owner", "service"]) {
     if (check.ok) break;
     delete params[k];
     check = checkAction("integrations.connect", params);
   }
-  const link = check.ok ? actionLink(check.action, check.params, spaceId) : undefined;
+  const action = handoff("integrations.connect", check.ok ? check.params : {}, spaceId);
   return new ApiError(
     "invalid_input",
     "A job can't pass a key, so nothing was saved. Open the setup form for the person instead: call actions.run with details.action (or show them details.link). It is filled in with everything but the secret, so they check the address and type the key. Once they have saved it, integrations.list shows the connection, its state and its tools.",
-    {
-      reason: "person_enters_secret",
-      action: { id: "integrations.connect", params: check.ok ? check.params : { spaceId } },
-      ...(link ? { link } : {}),
-    },
+    { reason: "person_enters_secret", ...action },
   );
+}
+
+/**
+ * An action for a job to open in the person's window, and its link. The space is checked on its own: the link is
+ * built for it either way, and it rides along in the params when it is one the action takes.
+ */
+function handoff(
+  id: string,
+  params: Record<string, string>,
+  spaceId: string,
+): { action: { id: string; params: Record<string, string> }; link?: string } {
+  const check = checkAction(id, params);
+  const link = check.ok ? actionLink(check.action, check.params, spaceId) : undefined;
+  const withSpace = checkAction(id, { ...params, spaceId }).ok ? { spaceId, ...params } : params;
+  return { action: { id, params: withSpace }, ...(link ? { link } : {}) };
 }
 
 /**
@@ -110,17 +120,12 @@ export function registerIntegrationTools(registry: ToolRegistry, deps: Integrati
       ctx.principal.caller === "job" &&
       (input.credential || input.secretHeaders || input.oauthClientSecret)
     ) {
-      const space = spaceOf(ctx.spaceId);
-      const params = { spaceId: space, connectionId: input.connectionId };
-      const check = checkAction("integrations.open", params);
-      const link = check.ok ? actionLink(check.action, check.params, space) : undefined;
       throw new ApiError(
         "invalid_input",
         "A job can't pass a key or a secret header, so nothing was changed. Open the connection's page for the person: call actions.run with details.action (or show them details.link), where they type it.",
         {
           reason: "person_enters_secret",
-          action: { id: "integrations.open", params },
-          ...(link ? { link } : {}),
+          ...handoff("integrations.open", { connectionId: input.connectionId }, spaceOf(ctx.spaceId)),
         },
       );
     }

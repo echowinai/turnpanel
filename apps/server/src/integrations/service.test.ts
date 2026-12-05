@@ -672,8 +672,8 @@ describe("naming and renaming", () => {
       message: expect.stringContaining("Give the connection a name"),
     });
     await expect(
-      call(sam, "integrations.update", { connectionId: other.id, settings: { name: "Not OK" } }),
-    ).rejects.toMatchObject({ code: "invalid_input" });
+      call(sam, "integrations.update", { connectionId: other.id, settings: { name: "42 !" } }),
+    ).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("no letters") });
 
     await call(sam, "integrations.update", { connectionId: notes.id, settings: { name: "papers" } });
     const taken = (await call(sam, "integrations.update", {
@@ -767,7 +767,6 @@ describe("headers, editing and turning off", () => {
         action: {
           id: "integrations.connect",
           params: {
-            spaceId: "spc_alpha",
             service: "custom",
             owner: "person",
             url: fake.url,
