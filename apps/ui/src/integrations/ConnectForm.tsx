@@ -49,6 +49,18 @@ export const TRANSPORT_OPTIONS = [
   { value: "sse", label: "SSE" },
 ];
 
+/** Values for the custom server form, none of them secret: what the person still types is the key. */
+export interface Prefill {
+  url?: string | undefined;
+  transport?: "http" | "sse" | undefined;
+  name?: string | undefined;
+  /** The header the key goes in. Authorization is the key field (sent as Bearer); another is a secret header row. */
+  header?: string | undefined;
+  owner?: "space" | "person" | undefined;
+}
+
+const isAuthorization = (header: string | undefined) => header?.toLowerCase() === "authorization";
+
 export interface HeaderRow {
   key: number;
   name: string;
@@ -87,12 +99,21 @@ export function splitHeaders(rows: readonly HeaderRow[]): {
 }
 
 /** Rows of header name, value and a Secret switch, with a button to add one. */
-export function HeaderRows({ rows, onChange }: { rows: HeaderRow[]; onChange: (rows: HeaderRow[]) => void }) {
+export function HeaderRows({
+  rows,
+  onChange,
+  focusFirstValue = false,
+}: {
+  rows: HeaderRow[];
+  onChange: (rows: HeaderRow[]) => void;
+  /** A prefilled secret header: its value is what the person types next. */
+  focusFirstValue?: boolean;
+}) {
   const set = (key: number, patch: Partial<HeaderRow>) =>
     onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   return (
     <div className="flex flex-col gap-2">
-      {rows.map((r) => (
+      {rows.map((r, i) => (
         <div key={r.key} className="flex flex-wrap items-center gap-2">
           <input
             className={`${field} min-w-0 flex-1 font-mono`}
@@ -105,6 +126,8 @@ export function HeaderRows({ rows, onChange }: { rows: HeaderRow[]; onChange: (r
           <input
             className={`${field} min-w-0 flex-1`}
             aria-label="Header value"
+            // biome-ignore lint/a11y/noAutofocus: a prefilled form opened for the person leaves only this value to type.
+            autoFocus={focusFirstValue && i === 0}
             type={r.secret ? "password" : "text"}
             autoComplete="off"
             value={r.value}
@@ -195,6 +218,7 @@ export function ConnectForm({
   spaceId,
   target,
   initialRoute,
+  prefill,
   mayConnectSpace,
   mayConnectPerson,
   submitLabel = "Connect",
@@ -204,6 +228,7 @@ export function ConnectForm({
   spaceId: string;
   target: Target;
   initialRoute?: string;
+  prefill?: Prefill;
   mayConnectSpace: boolean;
   mayConnectPerson: boolean;
   submitLabel?: string;
@@ -216,17 +241,23 @@ export function ConnectForm({
   const templates = useTool("integrations.templates.list", {}, { space: spaceId });
   const [routeId, setRouteId] = useState(initialRoute ?? target.routes[0]?.id ?? "");
   const route: Route | undefined = target.routes.find((r) => r.id === routeId) ?? target.routes[0];
-  const [url, setUrl] = useState("");
-  const [name, setName] = useState("");
+  const [url, setUrl] = useState(prefill?.url ?? "");
+  const [name, setName] = useState(prefill?.name?.toLowerCase() ?? "");
   const [command, setCommand] = useState("");
   const [args, setArgs] = useState("");
   const [envText, setEnvText] = useState("");
   const [credential, setCredential] = useState("");
-  const [personal, setPersonal] = useState(!mayConnectSpace);
+  const [personal, setPersonal] = useState(
+    !mayConnectSpace || (prefill?.owner === "person" && mayConnectPerson),
+  );
   const [templateId, setTemplateId] = useState("");
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [transport, setTransport] = useState("auto");
-  const [headerRows, setHeaderRows] = useState<HeaderRow[]>([]);
+  // A secret header other than Authorization waits in More options, open, with its name filled in.
+  const customHeader = prefill?.header && !isAuthorization(prefill.header) ? prefill.header : undefined;
+  const [moreOpen, setMoreOpen] = useState(Boolean(customHeader || prefill?.transport));
+  const [transport, setTransport] = useState<string>(prefill?.transport ?? "auto");
+  const [headerRows, setHeaderRows] = useState<HeaderRow[]>(() =>
+    customHeader ? [newHeaderRow({ name: customHeader, secret: true })] : [],
+  );
   const [oauth, setOauth] = useState({ scope: "", clientId: "", clientSecret: "" });
   const [problem, setProblem] = useState<{ field: string; text: string } | null>(null);
 
@@ -257,8 +288,9 @@ export function ConnectForm({
     if (keyRequired && !credential) return fail("credential", "Paste the API key or token.");
     const env = parseEnv(envText);
     if (env.bad) return fail("env", `"${env.bad}" isn't NAME=value.`);
-    if (name && !integrationTools.CONNECTION_NAME.test(name))
-      return fail("name", integrationTools.CONNECTION_NAME_RULE);
+    // A name other configs use, such as founder-outreach, is saved as founderoutreach (the server does the same).
+    const saved = name ? integrationTools.toConnectionName(name) : undefined;
+    if (name && !saved) return fail("name", integrationTools.CONNECTION_NAME_RULE);
     const headers = remote ? splitHeaders(headerRows) : null;
     if (headers?.bad) {
       setMoreOpen(true);
@@ -278,7 +310,7 @@ export function ConnectForm({
         route: route.id,
         owner: personal ? "person" : "space",
         settings: {
-          ...(name ? { name } : {}),
+          ...(saved ? { name: saved } : {}),
           ...(needsUrl && url.trim() ? { url: url.trim() } : {}),
           ...(needsCommand ? { command: command.trim() } : {}),
           ...(needsCommand && lines(args).length ? { args: lines(args) } : {}),
@@ -403,13 +435,19 @@ export function ConnectForm({
       {wantsKey && route?.kind !== "stdio_mcp" ? (
         <Labeled
           label={keyRequired ? "API key or token" : "API key or token (optional)"}
-          hint="Write-only: it can't be shown again."
+          hint={
+            target.id === "custom"
+              ? "Sent as Authorization: Bearer <key>, so paste the key alone. Write-only: it can't be shown again."
+              : "Write-only: it can't be shown again."
+          }
           error={err("credential")}
         >
           <input
             className={field}
             type="password"
             autoComplete="off"
+            // biome-ignore lint/a11y/noAutofocus: a prefilled form opened for the person leaves only the key to type.
+            autoFocus={isAuthorization(prefill?.header)}
             value={credential}
             onChange={(e) => {
               setCredential(e.target.value);
@@ -421,9 +459,11 @@ export function ConnectForm({
       <Labeled
         label="Name"
         hint={
-          suggested
-            ? `Its tools are called int.<name>.<tool>. Leave empty to use ${suggested}.`
-            : "Its tools are called int.<name>.<tool>. Leave empty to use the service's name."
+          name && integrationTools.toConnectionName(name) && integrationTools.toConnectionName(name) !== name
+            ? `Saved as ${integrationTools.toConnectionName(name)}: its tools are called int.<name>.<tool>.`
+            : suggested
+              ? `Its tools are called int.<name>.<tool>. Leave empty to use ${suggested}.`
+              : "Its tools are called int.<name>.<tool>. Leave empty to use the service's name."
         }
         error={err("name")}
       >
@@ -479,6 +519,7 @@ export function ConnectForm({
                   Sent with every request. Mark a header Secret when it carries a token.
                 </p>
                 <HeaderRows
+                  focusFirstValue={Boolean(customHeader)}
                   rows={headerRows}
                   onChange={(rows) => {
                     setHeaderRows(rows);

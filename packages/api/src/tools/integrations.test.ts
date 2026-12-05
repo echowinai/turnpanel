@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { connectionName, suggestConnectionName } from "./integrations.js";
+import {
+  connectionName,
+  integrationSettings,
+  integrationsConnect,
+  suggestConnectionName,
+  toConnectionName,
+} from "./integrations.js";
 
 describe("suggestConnectionName", () => {
   it("names a remote server after its host", () => {
@@ -46,5 +52,22 @@ describe("connectionName", () => {
     expect(connectionName.safeParse("").error?.issues[0]?.message).toBe("Give the connection a name.");
     expect(connectionName.safeParse("Notes").error?.issues[0]?.message).toContain("lowercase letters");
     expect(connectionName.safeParse("notes").success).toBe(true);
+  });
+});
+
+describe("toConnectionName", () => {
+  it("makes the names other MCP configs use into connection names", () => {
+    expect(toConnectionName("turnpanel-founder-outreach")).toBe("turnpanelfounderoutreach");
+    expect(toConnectionName("Notes_API")).toBe("notesapi");
+    expect(toConnectionName("2fa-helper")).toBe("fahelper");
+    expect(toConnectionName("a-very-long-server-name-for-outreach")).toBe("averylongservernameforou");
+    expect(toConnectionName("notes")).toBe("notes");
+    expect(toConnectionName("--42--")).toBeUndefined();
+  });
+
+  it("lets connect and update take such a name, and keeps it strict on a connection", () => {
+    const input = { target: "custom", route: "remote", settings: { name: "founder-outreach" } };
+    expect(integrationsConnect.input.safeParse(input).success).toBe(true);
+    expect(integrationSettings.safeParse({ name: "founder-outreach" }).success).toBe(false);
   });
 });

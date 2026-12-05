@@ -1,4 +1,4 @@
-import { ApiError, type Principal, integrationTools as tools } from "@turnpanel/api";
+import { ApiError, actionLink, checkAction, type Principal, integrationTools as tools } from "@turnpanel/api";
 import type { ToolRegistry } from "../registry/registry.js";
 import { CATALOGUE } from "./catalogue.js";
 import type { IntegrationService } from "./service.js";
@@ -19,6 +19,67 @@ export interface IntegrationToolsDeps {
 function spaceOf(id: string | undefined): string {
   if (!id) throw new ApiError("invalid_input", "This tool works on a space. Say which one.");
   return id;
+}
+
+type ConnectInput = {
+  target: string;
+  route: string;
+  owner: "space" | "person";
+  settings: { name?: string | undefined; url?: string | undefined; transport?: "http" | "sse" | undefined };
+  credential?: string | undefined;
+  secretHeaders?: Record<string, string> | undefined;
+};
+
+/**
+ * What a job is told when it tried to pass a secret (integrations.md section 5): nothing is saved, and the
+ * setup form comes filled in with everything but the secret, as an action the job can open in the person's
+ * window (`actions.run`) or a link to show. The person checks the address and types the key.
+ */
+export function personEntersSecret(spaceId: string, input: ConnectInput): ApiError {
+  const custom = input.target === "custom";
+  const header = input.secretHeaders ? Object.keys(input.secretHeaders)[0] : undefined;
+  const wanted: Record<string, string | undefined> = {
+    service: input.target,
+    owner: input.owner,
+    ...(custom && input.route === "remote"
+      ? {
+          url: input.settings.url,
+          transport: input.settings.transport,
+          name: input.settings.name,
+          header: header ?? (input.credential ? "Authorization" : undefined),
+        }
+      : {}),
+  };
+  const params: Record<string, string> = {};
+  for (const [k, v] of Object.entries(wanted)) if (v) params[k] = v;
+  // A value the form wouldn't take (an address that isn't one) is left for the person to type.
+  let check = checkAction("integrations.connect", params);
+  for (const k of ["url", "name", "header", "transport", "owner", "service"]) {
+    if (check.ok) break;
+    delete params[k];
+    check = checkAction("integrations.connect", params);
+  }
+  const action = handoff("integrations.connect", check.ok ? check.params : {}, spaceId);
+  return new ApiError(
+    "invalid_input",
+    "A job can't pass a key, so nothing was saved. Open the setup form for the person instead: call actions.run with details.action (or show them details.link). It is filled in with everything but the secret, so they check the address and type the key. Once they have saved it, integrations.list shows the connection, its state and its tools.",
+    { reason: "person_enters_secret", ...action },
+  );
+}
+
+/**
+ * An action for a job to open in the person's window, and its link. The space is checked on its own: the link is
+ * built for it either way, and it rides along in the params when it is one the action takes.
+ */
+function handoff(
+  id: string,
+  params: Record<string, string>,
+  spaceId: string,
+): { action: { id: string; params: Record<string, string> }; link?: string } {
+  const check = checkAction(id, params);
+  const link = check.ok ? actionLink(check.action, check.params, spaceId) : undefined;
+  const withSpace = checkAction(id, { ...params, spaceId }).ok ? { spaceId, ...params } : params;
+  return { action: { id, params: withSpace }, ...(link ? { link } : {}) };
 }
 
 /**
@@ -49,10 +110,7 @@ export function registerIntegrationTools(registry: ToolRegistry, deps: Integrati
       ctx.principal.caller === "job" &&
       (input.credential || input.secretHeaders || input.oauthClientSecret)
     ) {
-      throw new ApiError(
-        "invalid_input",
-        "A job can't pass a key. Ask the person to connect this server in the space's Settings, Integrations, where the key is typed into a form.",
-      );
+      throw personEntersSecret(spaceOf(ctx.spaceId), input);
     }
     return service.connect(spaceOf(ctx.spaceId), { personId: ctx.principal.personId }, input, ctx.audit);
   });
@@ -64,7 +122,11 @@ export function registerIntegrationTools(registry: ToolRegistry, deps: Integrati
     ) {
       throw new ApiError(
         "invalid_input",
-        "A job can't pass a key or a secret header. Ask the person to change it in the space's Settings, Integrations.",
+        "A job can't pass a key or a secret header, so nothing was changed. Open the connection's page for the person: call actions.run with details.action (or show them details.link), where they type it.",
+        {
+          reason: "person_enters_secret",
+          ...handoff("integrations.open", { connectionId: input.connectionId }, spaceOf(ctx.spaceId)),
+        },
       );
     }
     return service.update(spaceOf(ctx.spaceId), { personId: ctx.principal.personId }, input, ctx.audit);
