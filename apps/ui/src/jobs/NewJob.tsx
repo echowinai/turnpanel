@@ -1,4 +1,4 @@
-import { CheckIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, Cog6ToothIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ModelOptions, spaceTools } from "@turnpanel/api";
 
@@ -18,6 +18,7 @@ import {
 import { requestComposerFocus } from "../composer/focus";
 import { useNewJobCommands } from "../composer/job-commands";
 import { PermissionControl } from "../composer/PermissionControl";
+import { Button } from "../design/button";
 import { Callout, ErrorBlock, SettingsSkeleton } from "../design/kit";
 import { HarnessSignInButton } from "../harnesses/HarnessLogin";
 import { HarnessLogo } from "../harnesses/HarnessLogo";
@@ -214,7 +215,7 @@ export function NewJob() {
   const mounts = (shares.data?.entries ?? []).filter((e) => e.kind === "dir").map((e) => e.path);
 
   /** pi takes TurnPanel's models; every other harness lists its own (harnesses.md section 3, Models). */
-  const modelPicker = (h: HarnessInfo, presentation: "chip" | "row") =>
+  const modelPicker = (h: HarnessInfo, presentation: "chip" | "row" | "tiles") =>
     h.capabilities.anyModel ? (
       <ModelPicker
         presentation={presentation}
@@ -237,7 +238,11 @@ export function NewJob() {
       />
     );
 
-  const permissionControl = (h: HarnessInfo, presentation: "icon" | "field", side?: "top" | "bottom") => (
+  const permissionControl = (
+    h: HarnessInfo,
+    presentation: "icon" | "field" | "tiles",
+    side?: "top" | "bottom",
+  ) => (
     <PermissionControl
       {...(side ? { side } : {})}
       modes={h.permissionModes}
@@ -347,15 +352,27 @@ export function NewJob() {
 
           {chosen && !blocked ? (
             <div className="flex flex-col gap-2">
-              <p className="text-ui font-semibold text-ink-subtle">Model</p>
-              {modelPicker(chosen, "row")}
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-ui font-semibold text-ink-subtle">Model</p>
+                {can("providers.set") ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => navigate("/settings/models?tab=providers")}
+                  >
+                    <Cog6ToothIcon className="size-3.5" aria-hidden="true" />
+                    <span>Custom models</span>
+                  </Button>
+                ) : null}
+              </div>
+              {modelPicker(chosen, "tiles")}
             </div>
           ) : null}
 
           {chosen && !blocked ? (
             <div className="flex flex-col gap-2">
               <p className="text-ui font-semibold text-ink-subtle">Permissions</p>
-              {permissionControl(chosen, "field", "bottom")}
+              {permissionControl(chosen, "tiles")}
             </div>
           ) : null}
 

@@ -22,6 +22,15 @@ export interface PermissionOption {
 /** Ink for the high-risk state: warning ink, never the raw fill hue on text (design.md). */
 const RISK_INK = "text-warning-ink";
 
+const PERMISSION_TILE = (selected: boolean, risky: boolean): string =>
+  `flex h-full min-w-0 flex-col justify-between gap-1.5 rounded-md border p-3 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 disabled:cursor-default disabled:opacity-60 pointer-coarse:min-h-11 ${
+    selected
+      ? risky
+        ? "border-[color-mix(in_oklab,var(--color-warning)_52%,transparent)] bg-[color-mix(in_oklab,var(--color-warning)_13%,var(--color-sheet))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-warning)_12%,transparent)]"
+        : "border-[color-mix(in_oklab,var(--color-accent)_48%,transparent)] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-accent)_12%,var(--color-sheet)),color-mix(in_oklab,var(--color-sky)_7%,var(--color-sheet)))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_10%,transparent)]"
+      : "border-line bg-well/80 hover:bg-wash"
+  }`;
+
 /**
  * The shield in the controls row (v1's ComposerApprovalSlider and engine permission control): what the job asks
  * before it acts. The modes are the harness's own; one that acts without asking is marked, tints the shield, and
@@ -46,7 +55,7 @@ export function PermissionControl({
   value: string;
   /** Absent when the person may not change the mode, or the harness can't change it now. */
   onChange?: ((id: string) => void) | undefined;
-  presentation?: "icon" | "field";
+  presentation?: "icon" | "field" | "tiles";
   /** A short reason shown under the list when the mode can't be changed. */
   locked?: string | undefined;
   /** A short line under the list when it can be changed ("Applies from the next turn."). */
@@ -73,6 +82,113 @@ export function PermissionControl({
     onChange?.(mode.id);
     setConfirming(null);
   };
+
+  const confirmationUi = (
+    <>
+      {inlineConfirmation && confirming ? (
+        <fieldset
+          aria-label="Confirm permission mode"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setConfirming(null);
+            }
+          }}
+          className="flex flex-col gap-2 rounded-md bg-warning/15 p-3"
+        >
+          <p role="status" className="text-ui text-warning-ink">
+            {ALWAYS_ALLOW_WARNING}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" autoFocus onClick={() => setConfirming(null)}>
+              Cancel
+            </Button>
+            <Button variant="neutral" onClick={() => confirm(confirming)}>
+              Use {confirming.label}
+            </Button>
+          </div>
+        </fieldset>
+      ) : null}
+      <ConfirmDialog
+        open={!inlineConfirmation && confirming !== null}
+        onOpenChange={(o) => {
+          if (!o) setConfirming(null);
+        }}
+        title="Let the harness act without asking?"
+        confirmLabel="Use this mode"
+        onConfirm={() => {
+          if (confirming) confirm(confirming);
+        }}
+      >
+        {confirming ? (
+          <p className="text-ui text-ink">
+            {confirming.label}: {confirming.description}
+          </p>
+        ) : null}
+        <p className={`rounded-md px-3 py-2 text-ui ${TONES.warning}`}>
+          {ALWAYS_ALLOW_WARNING} Nothing asks for your approval until you switch back.
+        </p>
+      </ConfirmDialog>
+    </>
+  );
+
+  if (presentation === "tiles") {
+    return (
+      <div className="flex flex-col gap-2">
+        <div
+          role="radiogroup"
+          aria-label="Permissions"
+          className="grid auto-rows-fr grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:grid-cols-3"
+        >
+          {modes.map((m) => {
+            const selected = m.id === value;
+            const risky = m.risk === "high";
+            const ModeIcon = risky ? ShieldExclamationIcon : ShieldCheckIcon;
+            return (
+              /* biome-ignore lint/a11y/useSemanticElements: a choice tile holding an icon, title and description is a radio drawn as a button */
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={!onChange && !selected}
+                onClick={() => choose(m)}
+                className={PERMISSION_TILE(selected, risky)}
+              >
+                <span className="flex w-full items-center gap-2">
+                  <ModeIcon
+                    className={`size-4 shrink-0 ${risky ? RISK_INK : selected ? "text-accent-deep" : "text-ink-muted"}`}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={`min-w-0 flex-1 truncate text-ui font-semibold ${risky ? RISK_INK : "text-ink"}`}
+                  >
+                    {m.label}
+                  </span>
+                  {selected ? (
+                    <CheckIcon
+                      className={`size-4 shrink-0 ${risky ? RISK_INK : "text-accent-deep"}`}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </span>
+                <span className="block text-micro leading-snug text-ink-muted">{m.description}</span>
+                {risky ? (
+                  <span
+                    className={`mt-0.5 inline-flex h-5 w-fit items-center rounded-full px-2 text-micro font-medium ${TONES.warning}`}
+                  >
+                    Acts without asking
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+        {locked || note ? <p className="text-micro text-ink-subtle">{locked ?? note}</p> : null}
+        {confirmationUi}
+      </div>
+    );
+  }
 
   return (
     <>
@@ -159,50 +275,7 @@ export function PermissionControl({
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      {inlineConfirmation && confirming ? (
-        <fieldset
-          aria-label="Confirm permission mode"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              setConfirming(null);
-            }
-          }}
-          className="flex flex-col gap-2 rounded-md bg-warning/15 p-3"
-        >
-          <p role="status" className="text-ui text-warning-ink">
-            {ALWAYS_ALLOW_WARNING}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" autoFocus onClick={() => setConfirming(null)}>
-              Cancel
-            </Button>
-            <Button variant="neutral" onClick={() => confirm(confirming)}>
-              Use {confirming.label}
-            </Button>
-          </div>
-        </fieldset>
-      ) : null}
-      <ConfirmDialog
-        open={!inlineConfirmation && confirming !== null}
-        onOpenChange={(o) => {
-          if (!o) setConfirming(null);
-        }}
-        title="Let the harness act without asking?"
-        confirmLabel="Use this mode"
-        onConfirm={() => {
-          if (confirming) confirm(confirming);
-        }}
-      >
-        {confirming ? (
-          <p className="text-ui text-ink">
-            {confirming.label}: {confirming.description}
-          </p>
-        ) : null}
-        <p className={`rounded-md px-3 py-2 text-ui ${TONES.warning}`}>
-          {ALWAYS_ALLOW_WARNING} Nothing asks for your approval until you switch back.
-        </p>
-      </ConfirmDialog>
+      {confirmationUi}
     </>
   );
 }
