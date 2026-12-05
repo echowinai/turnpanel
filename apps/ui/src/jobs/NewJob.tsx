@@ -323,7 +323,7 @@ export function NewJob() {
   const disabledReason = !chosen ? "Install a harness in this space first." : undefined;
 
   return (
-    <div className="min-h-full bg-[radial-gradient(680px_240px_at_50%_0%,color-mix(in_oklab,var(--color-sky)_10%,transparent),transparent_72%)]">
+    <div className="min-h-full">
       <h1 className="sr-only">New job in {space.name}</h1>
       <div className="composer-fade-in mx-auto flex w-full max-w-[54rem] flex-col gap-5 px-4 py-5 motion-reduce:animate-none sm:px-6 md:py-8">
         <GettingStarted space={space} />
