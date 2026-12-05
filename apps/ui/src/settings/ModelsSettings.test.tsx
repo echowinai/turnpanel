@@ -41,9 +41,8 @@ const settings = {
 };
 
 describe("the space's default harness and model", () => {
-  it("picks a harness, then that harness's own model, and saves them together", async () => {
-    const saved: unknown[] = [];
-    renderPage(<ModelsSettings />, {
+  it("links the space banner directly to the canonical Background agents page", async () => {
+    const { router } = renderPage(<ModelsSettings />, {
       space,
       path: `/spaces/${space.id}/jobs/example`,
       routes: [
@@ -53,14 +52,29 @@ describe("the space's default harness and model", () => {
             {
               path: "/spaces/:spaceId",
               element: <SpaceLayout />,
-              children: [
-                { path: "jobs/:jobId", element: <p>Example chat</p> },
-                { path: "settings/models", element: <ModelsSettings /> },
-              ],
+              children: [{ path: "jobs/:jobId", element: <p>Example chat</p> }],
             },
+            { path: "/settings/models", element: <p>Organization models</p> },
           ],
         },
       ],
+      tools: {
+        "space.settings.get": () => settings,
+        "models.list": () => ({ items: [], hostedModels: { available: false } }),
+        "harnesses.list": () => ({ items: [] }),
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "Set up background agent" }));
+    expect(await screen.findByText("Organization models")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/settings/models");
+    expect(router.state.location.search).toBe(`?tab=background&space=${space.id}`);
+  });
+
+  it("picks a harness, then that harness's own model, and saves them together", async () => {
+    const saved: unknown[] = [];
+    renderPage(<ModelsSettings />, {
+      space,
       tools: {
         "space.settings.get": () => settings,
         "space.settings.set": (input) => {
@@ -84,12 +98,10 @@ describe("the space's default harness and model", () => {
       },
     });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("link", { name: "Set up background agent" }));
     expect(await screen.findByText("Chat agent and model")).toBeInTheDocument();
     const background = screen.getByRole("region", { name: "Background agent" });
     const chatDefaults = screen.getByRole("region", { name: "Chat defaults" });
     expect(background.compareDocumentPosition(chatDefaults)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(document.activeElement).toContainElement(background);
     await user.click(screen.getByRole("combobox", { name: "Default chat agent" }));
     await user.click(await screen.findByRole("option", { name: "Claude Code" }));
     await user.click(await screen.findByRole("button", { name: /^Default chat model: / }));
@@ -105,5 +117,29 @@ describe("the space's default harness and model", () => {
         },
       ]),
     );
+  });
+
+  it("crosslinks to the canonical Background agents page instead of duplicating the picker", async () => {
+    renderPage(<ModelsSettings />, {
+      space,
+      tools: {
+        "space.settings.get": () => ({
+          ...settings,
+          backgroundAgent: { harness: "claude-code", model: "claude-sonnet-5-5", personId: "usr_sam" },
+        }),
+        "models.list": () => ({ items: [], hostedModels: { available: false } }),
+        "harnesses.list": () => ({ items: [harness("claude-code", "Claude Code", false)] }),
+        "harnesses.models": () => ({
+          harness: "claude-code",
+          items: [],
+          defaultModel: null,
+          source: "reported",
+          note: null,
+        }),
+      },
+    });
+    const link = await screen.findByRole("link", { name: "Configure in Models" });
+    expect(link).toHaveAttribute("href", "/settings/models?tab=background&space=spc_marketing");
+    expect(screen.queryByRole("radiogroup", { name: "Background agent" })).toBeNull();
   });
 });

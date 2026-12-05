@@ -22,6 +22,7 @@ function removeUnit(parent: Unit, id: string): boolean {
  */
 export function applyPatch(surface: Surface, patch: SurfacePatch): SurfaceValidation {
   const next = clone(surface);
+  if (patch.layout) next.layout = patch.layout;
   if (patch.root) next.root = clone(patch.root) as Unit;
   if (patch.data) {
     const data = { ...(next.data ?? {}) };

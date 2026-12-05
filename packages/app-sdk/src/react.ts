@@ -23,6 +23,8 @@ import { getTurnpanel } from "./current.js";
 import type { JobChatHandle } from "./embed.js";
 import type { AppContext, JobLink } from "./protocol.js";
 
+export * from "./charts.js";
+export * from "./components.js";
 export { openExternal } from "./current.js";
 export * from "./icons.js";
 export * from "./widgets.js";

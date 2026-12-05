@@ -2,6 +2,8 @@ import {
   ArchiveBoxIcon,
   ArrowDownIcon,
   ArrowsRightLeftIcon,
+  ArrowTopRightOnSquareIcon,
+  BugAntIcon,
   ChevronLeftIcon,
   EllipsisHorizontalIcon,
   PencilIcon,
@@ -32,11 +34,13 @@ import { rememberAlwaysAllow } from "../composer/always-allow";
 import { JobPermissionControl } from "../composer/job-slots";
 import { usePhoneComposer } from "../composer/Region";
 import { Button, field, floatLayer, IconButton, menuItem } from "../design/button";
+import { copyText } from "../design/clipboard";
 import { ErrorBlock } from "../design/kit";
 import { randomId } from "../design/random-id";
 import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
 import { toast } from "../design/toast";
+import { useServerBuild } from "../developer/build";
 import { downloadSpaceFile, FilePreviewDialog } from "../files/FilePreviewDialog";
 import { previewableKind, rawFileUrl } from "../files/raw";
 import { HarnessSignInDialog } from "../harnesses/HarnessLogin";
@@ -44,6 +48,7 @@ import { HarnessLogo } from "../harnesses/HarnessLogo";
 import { TypingIndicator, TypingReporter } from "../people/PresenceViews";
 import { useJobOwners } from "../people/useJobOwners";
 import { ShellLayoutContext } from "../shell/context";
+import { shellInfo } from "../shell/desktop";
 import { HostBanner, onHost } from "../spaces/HostMarker";
 import { useResumedPlace } from "../spaces/resume";
 import { useSpace } from "../spaces/SpaceLayout";
@@ -52,6 +57,7 @@ import { useVoiceSession } from "../voice/VoicePanel";
 import { usePreferences } from "../workspace/preferences";
 import { BackgroundTasks, useJobTasks } from "./BackgroundTasks";
 import { backgroundWait } from "./background";
+import { jobDebugLog } from "./debug-log";
 import { FindBar } from "./FindBar";
 import { JobComposer } from "./JobComposer";
 import { JobStats, JobToolbar } from "./JobToolbar";
@@ -278,6 +284,7 @@ export function JobView({
     space: space.id,
   });
   const [movingJob, setMovingJob] = useState(false);
+  const serverBuild = useServerBuild();
   useEffect(() => {
     if (!embed && params.get("move") === "1") {
       setMovingJob(true);
@@ -807,6 +814,7 @@ export function JobView({
       // A surface's answer is recorded through ui.respond, which checks the outcome is one the surface offers.
       surfaceHost: (surfaceId) => ({
         ...host,
+        airGap: client.getQueryData<{ airGap?: boolean }>(["tool", "settings.get"])?.airGap === true,
         onOutcome: async (outcome) => {
           await uiRespondAsync({
             jobId,
@@ -1064,6 +1072,27 @@ export function JobView({
     </button>
   ) : null;
   const mayArchive = can("jobs.archive") && (mayWrite || isAdmin);
+  const copyDebugLog = () => {
+    // The desktop shell answers at once when there is one; a browser has none, so it never holds the copy up.
+    void shellInfo()
+      .catch(() => null)
+      .then((shell) =>
+        copyText(
+          jobDebugLog({
+            job,
+            jobId,
+            space,
+            snapshot,
+            build: serverBuild.data,
+            desktop: shell ? `${shell.version} (${shell.platform})` : null,
+            now: new Date(),
+            userAgent: navigator.userAgent,
+            path: window.location.pathname,
+          }),
+          "Debug log",
+        ),
+      );
+  };
   const toggleArchive = () =>
     archive.mutate(
       {
@@ -1342,7 +1371,8 @@ export function JobView({
                   ) : null}
                   {can("jobs.move") && (mayWrite || isAdmin) ? (
                     <DropdownMenu.Item className={menuItem} onSelect={() => setMovingJob(true)}>
-                      Move to space…
+                      <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-5 text-ink-muted" />
+                      Move to space
                     </DropdownMenu.Item>
                   ) : null}
                   {mayTakeOver ? (
@@ -1365,6 +1395,11 @@ export function JobView({
                       {archived ? "Restore" : "Archive"}
                     </DropdownMenu.Item>
                   ) : null}
+                  <DropdownMenu.Separator className="my-1 h-px bg-line" />
+                  <DropdownMenu.Item className={menuItem} onSelect={copyDebugLog}>
+                    <BugAntIcon aria-hidden="true" className="size-5 text-ink-muted" />
+                    Copy debug log
+                  </DropdownMenu.Item>
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>

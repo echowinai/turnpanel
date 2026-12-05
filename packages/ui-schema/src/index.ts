@@ -13,20 +13,26 @@ export { applyPatch } from "./patch.js";
 export { unitProps } from "./props.js";
 export {
   dataSize,
+  SURFACE_LAYOUTS,
   SURFACE_VERSION,
   type Surface,
+  type SurfaceLayout,
   type SurfacePatch,
   surfaceEnvelope,
   surfaceId,
+  surfaceLayoutSchema,
   surfacePatchSchema,
   type Unit,
 } from "./surface.js";
 export { type InlineSegment, type InlineTag, parseInlineTags, tagToSurface } from "./tags.js";
 export {
+  CHART_VARIANTS,
+  type ChartVariant,
   hrefSchema,
   ICONS,
   type IconName,
   INPUT_UNIT_TYPES,
+  INTERACTIVE_WIDGET_TYPES,
   routeSchema,
   spacePathSchema,
   UNIT_SPECS,

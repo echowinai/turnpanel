@@ -186,7 +186,14 @@ export function lintSource(files: readonly LintFile[]): LintFinding[] {
         );
       }
       for (const m of text.matchAll(/<(?:linearGradient|radialGradient)\b/g)) {
-        add("gradient", path, text, m.index ?? 0, "uses an SVG gradient. Daylight is flat.", false);
+        add(
+          "gradient",
+          path,
+          text,
+          m.index ?? 0,
+          "uses an SVG gradient. Use Prism Substrate tokens (var(--tp-color-*)) instead.",
+          false,
+        );
       }
       for (const m of text.matchAll(/style=\{\{[^}]*(?:boxShadow|textShadow)\s*:/g)) {
         add(
@@ -194,7 +201,7 @@ export function lintSource(files: readonly LintFile[]): LintFinding[] {
           path,
           text,
           m.index ?? 0,
-          "casts a shadow in an inline style. Nothing floats here: use tone.",
+          "casts a shadow in an inline style. Let Prism Substrate tone and 1px var(--tp-color-line) hairlines carry depth.",
           false,
         );
       }

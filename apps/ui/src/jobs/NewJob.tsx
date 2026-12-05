@@ -1,7 +1,14 @@
-import { CheckIcon } from "@heroicons/react/24/outline";
+import {
+  CheckIcon,
+  Cog6ToothIcon,
+  CpuChipIcon,
+  FolderOpenIcon,
+  ShieldCheckIcon,
+  ShieldExclamationIcon,
+  Squares2X2Icon,
+} from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ModelOptions, spaceTools } from "@turnpanel/api";
-
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useCan } from "../api/capabilities";
@@ -18,6 +25,7 @@ import {
 import { requestComposerFocus } from "../composer/focus";
 import { useNewJobCommands } from "../composer/job-commands";
 import { PermissionControl } from "../composer/PermissionControl";
+import { Button } from "../design/button";
 import { Callout, ErrorBlock, SettingsSkeleton } from "../design/kit";
 import { HarnessSignInButton } from "../harnesses/HarnessLogin";
 import { HarnessLogo } from "../harnesses/HarnessLogo";
@@ -106,11 +114,41 @@ function HarnessTile({
   );
 }
 
+function SectionLabel({
+  icon: Icon,
+  label,
+  aside,
+  tone = "default",
+}: {
+  icon: typeof CpuChipIcon;
+  label: string;
+  aside?: React.ReactNode;
+  tone?: "default" | "warning";
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className={`flex size-6 shrink-0 items-center justify-center rounded-xs border ${
+            tone === "warning"
+              ? "border-[color-mix(in_oklab,var(--color-warning)_36%,transparent)] bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-sheet))] text-warning-ink"
+              : "border-line bg-well text-ink-muted"
+          }`}
+        >
+          <Icon className="size-3.5" />
+        </span>
+        <p className="text-ui font-semibold text-ink">{label}</p>
+      </div>
+      {aside}
+    </div>
+  );
+}
+
 /**
- * The new job page (screens.md §4), laid out as v1's new chat screen: choose who does it (the harnesses
- * installed in this space), then the model, then the working folder, with the composer at the bottom, so
- * whatever is typed starts the job on the highlighted choice. The permission mode is the composer's shield,
- * which anyone who may start a job can change.
+ * The new job page (screens.md §4): one cohesive Prism Substrate launch surface with the hero composer
+ * embedded directly at the top, live launch context pills, and one-click choice tiles underneath for
+ * harness, model (with inline options and Custom models link), permissions, and working folder.
  */
 export function NewJob() {
   const space = useSpace();
@@ -211,10 +249,13 @@ export function NewJob() {
       : null;
   const startMode = mode ?? rememberedMode;
   const shownMode = startMode ?? chosen?.permissionMode ?? "";
+  const activePermission = chosen?.permissionModes.find((m) => m.id === shownMode);
+  const highRiskMode = activePermission?.risk === "high";
   const mounts = (shares.data?.entries ?? []).filter((e) => e.kind === "dir").map((e) => e.path);
+  const activePath = workdirFor(folder.base, folder.sub);
 
   /** pi takes TurnPanel's models; every other harness lists its own (harnesses.md section 3, Models). */
-  const modelPicker = (h: HarnessInfo, presentation: "chip" | "row") =>
+  const modelPicker = (h: HarnessInfo, presentation: "chip" | "row" | "tiles") =>
     h.capabilities.anyModel ? (
       <ModelPicker
         presentation={presentation}
@@ -237,7 +278,11 @@ export function NewJob() {
       />
     );
 
-  const permissionControl = (h: HarnessInfo, presentation: "icon" | "field", side?: "top" | "bottom") => (
+  const permissionControl = (
+    h: HarnessInfo,
+    presentation: "icon" | "field" | "tiles",
+    side?: "top" | "bottom",
+  ) => (
     <PermissionControl
       {...(side ? { side } : {})}
       modes={h.permissionModes}
@@ -271,27 +316,51 @@ export function NewJob() {
   const commands = useNewJobCommands({
     space,
     harness: chosen?.id,
-    workdir: workdirFor(folder.base, folder.sub),
+    workdir: activePath,
   });
 
   // A harness that needs a sign-in shows its sign-in instead of the composer, so only a missing harness is left.
   const disabledReason = !chosen ? "Install a harness in this space first." : undefined;
 
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="min-h-full">
       <h1 className="sr-only">New job in {space.name}</h1>
-      <div className="flex-1">
-        <div className="composer-fade-in mx-auto flex w-full max-w-[40rem] flex-col gap-6 px-4 py-6 motion-reduce:animate-none md:px-6">
-          <GettingStarted space={space} />
-          <header className="flex flex-col gap-1">
-            <h2 className="font-display text-h3 font-semibold text-ink">Who should do this job?</h2>
+      <div className="composer-fade-in mx-auto flex w-full max-w-[54rem] flex-col gap-5 px-4 py-5 motion-reduce:animate-none sm:px-6 md:py-8">
+        <GettingStarted space={space} />
+
+        {/* Page header: concise context and direct install shortcut */}
+        <header className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-well px-2.5 text-micro font-medium text-ink-muted">
+                <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+                <span>{space.name}</span>
+              </span>
+              {chosen && !blocked ? (
+                <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-sheet px-2.5 font-mono text-micro text-ink-subtle">
+                  <HarnessLogo id={chosen.id} label={chosen.label} className="size-3.5" />
+                  <span>{chosen.label}</span>
+                  {activePermission ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className={highRiskMode ? "text-warning-ink" : undefined}>
+                        {activePermission.label}
+                      </span>
+                    </>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+            <h2 className="font-display text-h2 font-semibold tracking-[-0.02em] text-ink">
+              Who should do this job?
+            </h2>
             <p className="text-ui text-ink-muted">
               Pick one, or just start typing. This is the default.
               {can("harnesses.install") ? (
                 <>
                   {" "}
                   <Link
-                    className="font-medium text-sky underline underline-offset-2 hover:text-accent-deep"
+                    className="font-medium text-sky underline-offset-2 hover:text-accent-deep hover:underline"
                     to={`/spaces/${space.id}/settings/tools`}
                   >
                     Install more
@@ -299,86 +368,168 @@ export function NewJob() {
                 </>
               ) : null}
             </p>
-          </header>
+          </div>
+        </header>
 
-          {harnesses.isPending ? (
-            <SettingsSkeleton label="Loading harnesses" rows={2} />
-          ) : harnesses.isError ? (
-            <ErrorBlock error={harnesses.error} onRetry={() => void harnesses.refetch()} />
-          ) : installed.length === 0 ? (
-            <div className="flex flex-col gap-2">
-              <Callout tone="warning">
-                No harness is installed in this space yet.{" "}
-                {can("harnesses.install") ? (
-                  <Link className="font-medium underline" to={`/spaces/${space.id}/settings/tools`}>
-                    Install one
-                  </Link>
-                ) : (
-                  "A space admin can install one."
-                )}
-              </Callout>
-              <AddHarness />
-            </div>
-          ) : (
-            <div
-              role="radiogroup"
-              aria-label="Who should do this job?"
-              className="grid auto-rows-fr grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:grid-cols-3"
-            >
-              {installed.map((h) => (
-                <HarnessTile
-                  key={h.id}
-                  harness={h}
-                  on={h.id === chosen?.id}
-                  blocked={needsSignIn(h, personId)}
-                  personId={personId}
-                  onPick={() => {
-                    setHarnessId(h.id);
-                    setMode(null);
-                    // The default harness starts on the space's default model, another on its own.
-                    setModel(undefined);
-                    setModelOptions(undefined);
-                  }}
+        {/* Unified Prism Substrate Launch Sheet: flush hero prompt canvas integrated directly with every setup control */}
+        <div className="@container/launch relative rounded-xl border border-line bg-sheet shadow-[0_20px_50px_-28px_var(--prism-shadow-color)] transition-[border-color,box-shadow] duration-[180ms] focus-within:border-[color-mix(in_oklab,var(--color-sky)_45%,var(--color-line))] focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-sky)_10%,transparent),0_20px_50px_-28px_var(--prism-shadow-color)] before:pointer-events-none before:absolute before:inset-x-6 before:top-0 before:z-10 before:h-px before:bg-(--prism-line) before:content-['']">
+          {/* 1. Seamless Hero Prompt Canvas (or Sign-in gate when harness is signed out) */}
+          <div className="rounded-t-[calc(var(--radius-xl)-1px)] bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-sheet)_94%,var(--color-sky)_6%),var(--color-sheet)_58%)]">
+            {chosen && blocked ? (
+              <div className="p-5">
+                <SignInFirst
+                  harnessLabel={chosen.label}
+                  where={accountWhere(chosen)}
+                  action={
+                    <HarnessSignInButton
+                      variant="primary"
+                      label={`Sign in to ${chosen.label}`}
+                      spaceId={space.id}
+                      spaceName={space.name}
+                      harness={chosen}
+                    />
+                  }
                 />
-              ))}
-              <AddHarness />
-            </div>
-          )}
+              </div>
+            ) : (
+              <Composer
+                key={composerRun}
+                variant="inline"
+                spaceId={space.id}
+                harnessLabel={chosen?.label ?? "a harness"}
+                capabilities={capabilities}
+                turnActive={false}
+                archived={false}
+                canAct={can("jobs.start")}
+                draftKey={newJobDraftKey(space.id)}
+                preserveAttachments
+                slots={slots}
+                placeholder="What would you like to do?"
+                sendLabel="Start job"
+                harnessCommands={commands.harnessCommands}
+                commandsKnown={commands.known}
+                turnpanelCommands={commands.turnpanel}
+                disabledReason={disabledReason}
+                onStop={async () => undefined}
+                onSend={async (message) => {
+                  if (!chosen) throw new Error("Install a harness in this space first.");
+                  const job = await start.mutateAsync({
+                    message: { text: message.text, attachments: message.attachments },
+                    harness: chosen.id,
+                    ...(model && (chosen.capabilities.anyModel || model !== "default") ? { model } : {}),
+                    ...(!chosen.capabilities.anyModel && Object.keys(modelOptions).length > 0
+                      ? { modelOptions }
+                      : {}),
+                    workdir: activePath,
+                    ...(mayChangeMode && startMode && startMode !== chosen.permissionMode
+                      ? { permissionMode: startMode }
+                      : {}),
+                  });
+                  drafts.delete(draftId);
+                  addJobEntry(client, space.id, job);
+                  navigate(`/spaces/${space.id}/jobs/${job.id}`);
+                  return { delivered: "turn" as const };
+                }}
+              />
+            )}
+          </div>
 
-          {chosen && !blocked ? (
-            <div className="flex flex-col gap-2">
-              <p className="text-ui font-semibold text-ink-subtle">Model</p>
-              {modelPicker(chosen, "row")}
-            </div>
-          ) : null}
-
-          {chosen && !blocked ? (
-            <div className="flex flex-col gap-2">
-              <p className="text-ui font-semibold text-ink-subtle">Permissions</p>
-              {permissionControl(chosen, "field", "bottom")}
-            </div>
-          ) : null}
-
-          {/* Signed out, signing in is the one thing to do: the model, permissions, folder and composer come after. */}
-          {chosen && blocked ? (
-            <SignInFirst
-              harnessLabel={chosen.label}
-              where={accountWhere(chosen)}
-              action={
-                <HarnessSignInButton
-                  variant="primary"
-                  label={`Sign in to ${chosen.label}`}
-                  spaceId={space.id}
-                  spaceName={space.name}
-                  harness={chosen}
-                />
+          {/* 2. Harness choice tiles */}
+          <section className="flex flex-col gap-3 border-t border-line p-4 sm:p-5">
+            <SectionLabel
+              icon={Squares2X2Icon}
+              label="Harness"
+              aside={
+                installed.length > 0 ? (
+                  <span className="font-mono text-micro text-ink-subtle">{installed.length} installed</span>
+                ) : null
               }
             />
+            {harnesses.isPending ? (
+              <SettingsSkeleton label="Loading harnesses" rows={2} />
+            ) : harnesses.isError ? (
+              <ErrorBlock error={harnesses.error} onRetry={() => void harnesses.refetch()} />
+            ) : installed.length === 0 ? (
+              <div className="flex flex-col gap-2">
+                <Callout tone="warning">
+                  No harness is installed in this space yet.{" "}
+                  {can("harnesses.install") ? (
+                    <Link className="font-medium underline" to={`/spaces/${space.id}/settings/tools`}>
+                      Install one
+                    </Link>
+                  ) : (
+                    "A space admin can install one."
+                  )}
+                </Callout>
+                <AddHarness />
+              </div>
+            ) : (
+              <div
+                role="radiogroup"
+                aria-label="Who should do this job?"
+                className="grid auto-rows-fr grid-cols-1 gap-2.5 @[24rem]/launch:grid-cols-2 @[46rem]/launch:grid-cols-4"
+              >
+                {installed.map((h) => (
+                  <HarnessTile
+                    key={h.id}
+                    harness={h}
+                    on={h.id === chosen?.id}
+                    blocked={needsSignIn(h, personId)}
+                    personId={personId}
+                    onPick={() => {
+                      setHarnessId(h.id);
+                      setMode(null);
+                      // The default harness starts on the space's default model, another on its own.
+                      setModel(undefined);
+                      setModelOptions(undefined);
+                    }}
+                  />
+                ))}
+                <AddHarness />
+              </div>
+            )}
+          </section>
+
+          {/* 3. Model choice tiles + inline options */}
+          {chosen && !blocked ? (
+            <section className="flex flex-col gap-3 border-t border-line p-4 sm:p-5">
+              <SectionLabel
+                icon={CpuChipIcon}
+                label="Model"
+                aside={
+                  can("providers.set") ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="border border-line/80 bg-well/55 hover:bg-wash"
+                      onClick={() => navigate("/settings/models?tab=providers")}
+                    >
+                      <Cog6ToothIcon className="size-3.5" aria-hidden="true" />
+                      <span>Custom models</span>
+                    </Button>
+                  ) : null
+                }
+              />
+              {modelPicker(chosen, "tiles")}
+            </section>
           ) : null}
 
-          {blocked ? null : (
-            <div className="flex flex-col gap-2">
-              <p className="text-ui font-semibold text-ink-subtle">Working folder</p>
+          {/* 4. Permissions choice tiles (full width so all 3 modes align in one clean row) */}
+          {chosen && !blocked ? (
+            <section className="flex flex-col gap-3 border-t border-line p-4 sm:p-5">
+              <SectionLabel
+                icon={highRiskMode ? ShieldExclamationIcon : ShieldCheckIcon}
+                label="Permissions"
+                tone={highRiskMode ? "warning" : "default"}
+              />
+              {permissionControl(chosen, "tiles")}
+            </section>
+          ) : null}
+
+          {/* 5. Working folder footer band */}
+          {!blocked ? (
+            <section className="flex flex-col gap-3 rounded-b-[calc(var(--radius-xl)-1px)] border-t border-line bg-[color-mix(in_oklab,var(--color-well)_46%,var(--color-sheet))] p-4 sm:p-5">
+              <SectionLabel icon={FolderOpenIcon} label="Working folder" />
               <FolderField
                 value={folder}
                 mounts={mounts}
@@ -391,53 +542,10 @@ export function NewJob() {
                       : "Jobs in this space work here and ask before reaching outside it."
                 }
               />
-            </div>
-          )}
+            </section>
+          ) : null}
         </div>
       </div>
-
-      {blocked ? null : (
-        <div className="sticky bottom-0 z-10 bg-sheet">
-          <Composer
-            key={composerRun}
-            spaceId={space.id}
-            harnessLabel={chosen?.label ?? "a harness"}
-            capabilities={capabilities}
-            turnActive={false}
-            archived={false}
-            canAct={can("jobs.start")}
-            draftKey={newJobDraftKey(space.id)}
-            preserveAttachments
-            slots={slots}
-            placeholder="What would you like to do?"
-            sendLabel="Start job"
-            harnessCommands={commands.harnessCommands}
-            commandsKnown={commands.known}
-            turnpanelCommands={commands.turnpanel}
-            disabledReason={disabledReason}
-            onStop={async () => undefined}
-            onSend={async (message) => {
-              if (!chosen) throw new Error("Install a harness in this space first.");
-              const job = await start.mutateAsync({
-                message: { text: message.text, attachments: message.attachments },
-                harness: chosen.id,
-                ...(model && (chosen.capabilities.anyModel || model !== "default") ? { model } : {}),
-                ...(!chosen.capabilities.anyModel && Object.keys(modelOptions).length > 0
-                  ? { modelOptions }
-                  : {}),
-                workdir: workdirFor(folder.base, folder.sub),
-                ...(mayChangeMode && startMode && startMode !== chosen.permissionMode
-                  ? { permissionMode: startMode }
-                  : {}),
-              });
-              drafts.delete(draftId);
-              addJobEntry(client, space.id, job);
-              navigate(`/spaces/${space.id}/jobs/${job.id}`);
-              return { delivered: "turn" as const };
-            }}
-          />
-        </div>
-      )}
     </div>
   );
 }

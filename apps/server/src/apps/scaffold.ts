@@ -166,55 +166,98 @@ export default function App() {
 }
 `;
 
-const MAIN_REPORT = `export default function App() {
+const MAIN_REPORT = `import { Chart, DataTable, MetricCard, Pane, SurfacePane } from "@turnpanel/app-sdk/react";
+
+const rows = [
+  { id: "r1", item: "API latency audit", status: "On track", score: 96 },
+  { id: "r2", item: "Backup restore drill", status: "Needs review", score: 78 },
+  { id: "r3", item: "Space quota sync", status: "On track", score: 94 },
+];
+
+export default function App() {
   return (
-    <main>
-      <h1>Report</h1>
-      <p className="tp-meta">Updated by an agent. Replace this with what you found.</p>
-      <h2>Summary</h2>
-      <p>Write the one-paragraph answer first.</p>
-      <div className="tp-grid">
-        <div className="tp-card tp-stat"><strong>42</strong><span>Items checked</span></div>
-        <div className="tp-card tp-stat"><strong>3</strong><span>Need attention</span></div>
-        <div className="tp-card tp-stat"><strong>94%</strong><span>On track</span></div>
-      </div>
-      <h2>Details</h2>
-      <table>
-        <thead>
-          <tr><th>Item</th><th>Status</th><th>Value</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>Example</td><td><span className="tp-chip" data-tone="success">On track</span></td><td className="tp-mono">42</td></tr>
-          <tr><td>Another</td><td><span className="tp-chip" data-tone="warning">Late</span></td><td className="tp-mono">7</td></tr>
-        </tbody>
-      </table>
+    <main className="tp-stack">
+      <header>
+        <h1>Report</h1>
+        <p className="tp-meta">Updated by an agent. Replace this with what you found.</p>
+      </header>
+      <SurfacePane title="Weekly pulse" icon="📊" defaultLayout="tiled">
+        <Pane title="Checks passed" icon="check-circle" span={4}>
+          <MetricCard label="Completed" value={42} delta="+12%" tone="success" sparkline={[24, 30, 35, 42]} />
+        </Pane>
+        <Pane title="Needs attention" icon="warning" span={4}>
+          <MetricCard label="Open flags" value={3} delta="-2" tone="warning" sparkline={[7, 6, 5, 3]} />
+        </Pane>
+        <Pane title="Reliability" icon="activity" span={4}>
+          <MetricCard label="On track" value="94%" delta="+3%" tone="success" sparkline={[88, 90, 92, 94]} />
+        </Pane>
+        <Pane title="Throughput trend" icon="chart-line" span={7}>
+          <Chart
+            variant="area"
+            categories={["Mon", "Tue", "Wed", "Thu", "Fri"]}
+            series={[{ id: "checks", label: "Checks", values: [18, 26, 31, 38, 42] }]}
+          />
+        </Pane>
+        <Pane title="Status mix" icon="chart-pie" span={5}>
+          <Chart
+            variant="donut"
+            items={[
+              { id: "ok", label: "On track", value: 39 },
+              { id: "attn", label: "Needs review", value: 3 },
+            ]}
+          />
+        </Pane>
+        <Pane title="Details" icon="list" span={12}>
+          <DataTable
+            columns={[
+              { key: "item", label: "Item" },
+              {
+                key: "status",
+                label: "Status",
+                render: (v) => (
+                  <span className="tp-chip" data-tone={v === "On track" ? "success" : "warning"}>
+                    {String(v)}
+                  </span>
+                ),
+              },
+              { key: "score", label: "Score", align: "end", mono: true },
+            ]}
+            rows={rows}
+            filterKey="status"
+          />
+        </Pane>
+      </SurfacePane>
     </main>
   );
 }
 `;
 
-const MAIN_CALCULATOR = `import { useStorage } from "@turnpanel/app-sdk/react";
+const MAIN_CALCULATOR = `import { MetricCard, Pane, SurfacePane, useStorage } from "@turnpanel/app-sdk/react";
 
 export default function App() {
   const [a, setA] = useStorage("a", 1, { scope: "person" });
   const [b, setB] = useStorage("b", 2, { scope: "person" });
+  const total = Number(a) + Number(b);
   return (
     <main className="tp-stack">
       <h1>Calculator</h1>
-      <section className="tp-card tp-stack">
-        <div>
-          <label htmlFor="a">First number</label>
-          <input id="a" type="number" value={a} onChange={(e) => setA(Number(e.target.value))} />
-        </div>
-        <div>
-          <label htmlFor="b">Second number</label>
-          <input id="b" type="number" value={b} onChange={(e) => setB(Number(e.target.value))} />
-        </div>
-      </section>
-      <div className="tp-stat">
-        <strong>{Number(a) + Number(b)}</strong>
-        <span>Sum</span>
-      </div>
+      <SurfacePane title="Inputs & result" icon="🧮" showLayoutToggle={false}>
+        <Pane title="Values" span={7}>
+          <div className="tp-stack">
+            <div>
+              <label htmlFor="a">First number</label>
+              <input id="a" type="number" value={a} onChange={(e) => setA(Number(e.target.value))} />
+            </div>
+            <div>
+              <label htmlFor="b">Second number</label>
+              <input id="b" type="number" value={b} onChange={(e) => setB(Number(e.target.value))} />
+            </div>
+          </div>
+        </Pane>
+        <Pane title="Output" span={5}>
+          <MetricCard label="Sum" value={total} tone="success" />
+        </Pane>
+      </SurfacePane>
     </main>
   );
 }

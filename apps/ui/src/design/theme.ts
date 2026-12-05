@@ -7,8 +7,8 @@ const THEME_KEY = "turnpanel.ui.theme";
 const CHANGED = "turnpanel:theme-choice";
 
 /** Browser chrome colours per theme (the Prism Substrate rail and frame tokens in index.css, as sRGB). */
-const CHROME = { light: "#e9eef8", dark: "#070a14" } as const;
-const CANVAS = { light: "#f2f5fc", dark: "#0b0f1e" } as const;
+const CHROME = { light: "#e9eef8", dark: "#000000" } as const;
+const CANVAS = { light: "#f2f5fc", dark: "#0b0d12" } as const;
 /** One manifest per theme, so an installed app's window chrome follows the theme (v1 did the same). */
 const MANIFEST = { light: "/manifest.webmanifest", dark: "/manifest-dark.webmanifest" } as const;
 

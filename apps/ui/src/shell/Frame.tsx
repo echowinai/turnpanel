@@ -20,8 +20,8 @@ import {
 
 const PANEL_DRAWER_ID = "mobile-nav-drawer-panel";
 const RECENTS_DRAWER_ID = "mobile-recents-drawer-panel";
-/** Top of the phone drawers: below the 40px title bar and its safe-area inset. */
-const DRAWER_TOP = "calc(2.5rem + var(--safe-top, 0px))";
+/** Top of the phone drawers: below the 40px title bar, optional 10px colour strip, and safe-area inset. */
+const DRAWER_TOP = "calc(2.5rem + var(--title-bar-strip-h, 0px) + var(--safe-top, 0px))";
 
 /**
  * Width reflows the sheet without ever going negative (a bouncy spring on width overshoots past 0 on close),
@@ -57,7 +57,7 @@ export interface FrameProps {
   children: ReactNode;
 }
 
-const scrim = "bg-[color-mix(in_oklab,var(--color-ink)_20%,transparent)]";
+const scrim = "bg-scrim";
 
 /**
  * The body of the signed-in frame (v1's Panels.tsx): on md and wider the rail, a springy resizable panel column,
@@ -160,9 +160,13 @@ export function Frame({
         ? createPortal(
             <div className="md:hidden">
               <div
-                className={`fixed inset-0 z-[60] ${scrim}`}
+                className={`fixed inset-x-0 bottom-0 z-[60] ${scrim}`}
                 ref={swipe.registerLeftScrim}
-                style={{ opacity: 0, pointerEvents: l.navOpen || swipe.dragging ? "auto" : "none" }}
+                style={{
+                  top: DRAWER_TOP,
+                  opacity: 0,
+                  pointerEvents: l.navOpen || swipe.dragging ? "auto" : "none",
+                }}
                 onClick={l.closeNav}
                 aria-hidden="true"
               />
@@ -178,8 +182,10 @@ export function Frame({
                 }}
               >
                 <SidebarDragContext.Provider value={false}>
-                  {renderRail({ drawer: true, onNavigate: l.closeNav })}
-                  <div className="h-full min-w-0 grow" id={PANEL_DRAWER_ID}>
+                  <div className="h-full shrink-0 border-r border-line bg-rail">
+                    {renderRail({ drawer: true, onNavigate: l.closeNav })}
+                  </div>
+                  <div className="h-full min-w-0 grow bg-frame" id={PANEL_DRAWER_ID}>
                     {renderPanel?.({ onNavigate: l.closeNav })}
                   </div>
                 </SidebarDragContext.Provider>
@@ -194,7 +200,7 @@ export function Frame({
                   aria-controls={PANEL_DRAWER_ID}
                   title="Collapse sidebar"
                   data-mobile-drawer-collapse
-                  className="flex h-full w-[calc(1.25rem+env(safe-area-inset-right))] shrink-0 items-center justify-center bg-frame pr-[env(safe-area-inset-right)] text-ink-muted transition-colors duration-100 hover:text-ink active:bg-wash"
+                  className="flex h-full w-[calc(1.25rem+env(safe-area-inset-right))] shrink-0 items-center justify-center border-l border-line bg-rail pr-[env(safe-area-inset-right)] text-ink-muted transition-colors duration-100 hover:text-ink active:bg-wash"
                 >
                   <ChevronDoubleLeftIcon className="size-4" aria-hidden="true" />
                 </button>
@@ -259,9 +265,13 @@ export function Frame({
               style={swipe.rightVisible ? undefined : { visibility: "hidden" }}
             >
               <div
-                className={`fixed inset-0 z-[60] ${scrim}`}
+                className={`fixed inset-x-0 bottom-0 z-[60] ${scrim}`}
                 ref={swipe.registerRightScrim}
-                style={{ opacity: 0, pointerEvents: l.statsOpen || swipe.dragging ? "auto" : "none" }}
+                style={{
+                  top: DRAWER_TOP,
+                  opacity: 0,
+                  pointerEvents: l.statsOpen || swipe.dragging ? "auto" : "none",
+                }}
                 onClick={l.closeStats}
                 aria-hidden="true"
               />
