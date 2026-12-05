@@ -9,6 +9,7 @@ import type { Surface as SurfaceDocument, SurfaceLayout } from "@turnpanel/ui-sc
 import { Dialog } from "radix-ui";
 import { type ReactNode, useState } from "react";
 import { Button, floatLayer } from "../design/button";
+import { SurfaceIcon } from "./icons";
 
 export interface SurfacePaneProps {
   title?: string | undefined;
@@ -64,7 +65,11 @@ export function SurfacePane({
             aria-hidden="true"
             className="flex size-7 shrink-0 items-center justify-center rounded-xs bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))] text-splash-ink"
           >
-            <Squares2X2Icon className="size-4" />
+            {surface.icon ? (
+              <SurfaceIcon name={surface.icon} className="size-4" />
+            ) : (
+              <Squares2X2Icon className="size-4" />
+            )}
           </span>
           <div className="min-w-0">
             <p className="truncate font-display text-ui font-semibold text-ink">{heading}</p>

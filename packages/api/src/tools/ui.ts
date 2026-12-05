@@ -12,7 +12,7 @@ export const SURFACE_ID = z.string().regex(/^srf_[0-9a-z]{26}$/);
 const surfaceDocument = z
   .record(z.string(), z.unknown())
   .describe(
-    '{ version: 1, layout?: "single" | "tiled", root: Unit, data?: {} }. A unit is { type, id?, ...props, children? }. Use layout: "tiled" with pane units for multi-widget dashboards, or "single" for one focused widget. Call ui.describe for examples and unit props; $key reads from data.',
+    '{ version: 1, layout?: "single" | "tiled", root: Unit, data?: {} }. A unit is { type, id?, ...props, children? }. Use layout: "tiled" with pane units whose row spans sum to 12 (e.g. 4+4+4, 7+5, 6+6, 12) for multi-widget dashboards, or "single" for one full-width chart or focused widget; never place charts inside a row unit. Call ui.describe for examples and unit props; $key reads from data.',
   );
 
 export const uiDescribe = defineTool({
@@ -41,7 +41,7 @@ export const uiDescribe = defineTool({
 export const uiShow = defineTool({
   name: "ui.show",
   description:
-    "Show an interactive TurnPanel Surface inside a default container pane (single or tiled panes). Use proactively for charts, maps (OpenStreetMap), tables, comparisons, task boards, calendars, simulators, forecasts, polls, timelines, choices, forms or live progress. Write only one concise framing sentence in your text reply and do not repeat the surface's data in prose. Returns surfaceId; the person's interaction arrives as the next message and as a surface.result event. For a short reply chip or file link, inline tags in your message are enough.",
+    "HARD RULE: Before replying in plain text, always consider first whether the response should be sent as an interactive TurnPanel Surface via ui.show (single or tiled panes). Use proactively for charts, maps (OpenStreetMap), tables, comparisons, task boards, calendars, simulators, forecasts, polls, timelines, choices, forms or live progress. Use clean emojis as icons/symbols, write only one concise framing sentence in your text reply, and never repeat the surface's data in prose. Returns surfaceId; the person's interaction arrives as the next message and as a surface.result event. For a short reply chip or file link, inline tags in your message are enough.",
   input: z.object({
     surface: surfaceDocument,
     title: z.string().max(120).optional(),

@@ -587,4 +587,32 @@ describe("generative UI pane layouts and rich widgets", () => {
       checkOutcome(checked.surface, { kind: "form", action: "apply_sim", values: { unknown: 1 } }).ok,
     ).toBe(false);
   });
+
+  it("validates emoji icons across surface, panes, maps, lists and metrics while rejecting unknown ASCII names", () => {
+    const ok = validateSurface({
+      version: 1,
+      icon: "🗺️",
+      root: {
+        type: "stack",
+        children: [
+          {
+            type: "pane",
+            icon: "📊",
+            title: "Pulse",
+            children: [{ type: "metric", icon: "⚡", label: "Latency", value: "28 ms" }],
+          },
+          { type: "icon", name: "🚀", label: "Launch" },
+          { type: "list", items: [{ title: "Coffee stop", icon: "☕" }] },
+        ],
+      },
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.surface.icon).toBe("🗺️");
+
+    const bad = validateSurface({
+      version: 1,
+      root: { type: "icon", name: "not_a_real_icon" },
+    });
+    expect(bad.ok).toBe(false);
+  });
 });

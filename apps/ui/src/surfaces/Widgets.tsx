@@ -4,6 +4,7 @@ import { Button, field } from "../design/button";
 import { Switch } from "../design/controls";
 import { Sparkline } from "./Charts";
 import { useSurface } from "./context";
+import { SurfaceIcon } from "./icons";
 
 type Props = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -278,6 +279,7 @@ export function TableUnit({ props }: { props: Props }) {
 interface CompareOption {
   id: string;
   name: string;
+  icon?: string;
   price?: string;
   tag?: string;
   recommended?: boolean;
@@ -330,7 +332,10 @@ export function CompareUnit({ props }: { props: Props }) {
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="font-display text-body font-semibold text-ink">{opt.name}</div>
+                  <div className="inline-flex items-center gap-1.5 font-display text-body font-semibold text-ink">
+                    {opt.icon ? <SurfaceIcon name={opt.icon} className="size-4 shrink-0" /> : null}
+                    <span>{opt.name}</span>
+                  </div>
                   {opt.price ? (
                     <div className="mt-0.5 font-mono text-ui font-semibold text-ink">{opt.price}</div>
                   ) : null}
@@ -940,6 +945,7 @@ export function SimulatorUnit({ props }: { props: Props }) {
 // =====================================================================
 interface WeatherDay {
   day: string;
+  icon?: string;
   condition: string;
   high: number;
   low: number;
@@ -1006,6 +1012,7 @@ export function WeatherUnit({ props }: { props: Props }) {
             }`}
           >
             <span className="text-micro font-semibold text-ink">{d.day}</span>
+            {d.icon ? <SurfaceIcon name={d.icon} className="size-4" /> : null}
             <span className="text-micro text-ink-subtle">{d.condition}</span>
             <span className="font-mono text-micro tabular-nums">
               <strong className="text-ink">{d.high}°</strong>{" "}
@@ -1023,7 +1030,7 @@ export function WeatherUnit({ props }: { props: Props }) {
 // =====================================================================
 export function PollUnit({ props }: { props: Props }) {
   const surface = useSurface();
-  const initial = (props.options as { id: string; label: string; votes?: number }[]) ?? [];
+  const initial = (props.options as { id: string; label: string; icon?: string; votes?: number }[]) ?? [];
   const action = typeof props.action === "string" ? props.action : undefined;
   const [counts, setCounts] = useState<Record<string, number>>(() =>
     Object.fromEntries(initial.map((o) => [o.id, o.votes ?? 0])),
@@ -1072,10 +1079,13 @@ export function PollUnit({ props }: { props: Props }) {
               }}
             />
             <div className="relative z-[1] flex items-center justify-between gap-2">
-              <span className={`text-ui ${picked ? "font-semibold text-ink" : "font-medium text-ink"}`}>
-                {opt.label}
+              <span
+                className={`inline-flex min-w-0 items-center gap-1.5 text-ui leading-snug ${picked ? "font-semibold text-ink" : "font-medium text-ink"}`}
+              >
+                {opt.icon ? <SurfaceIcon name={opt.icon} className="size-4 shrink-0" /> : null}
+                <span className="min-w-0 wrap-anywhere">{opt.label}</span>
               </span>
-              <span className="font-mono text-micro text-ink tabular-nums">
+              <span className="shrink-0 font-mono text-micro text-ink tabular-nums">
                 {pct}% <span className="text-ink-subtle">({v})</span>
               </span>
             </div>

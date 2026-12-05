@@ -171,6 +171,7 @@ const surfaceExamples = [
     surface: {
       version: SURFACE_VERSION,
       layout: "tiled",
+      icon: "📊",
       root: {
         type: "stack",
         children: [
@@ -180,6 +181,7 @@ const surfaceExamples = [
             children: [
               {
                 type: "metric",
+                icon: "✅",
                 label: "Jobs completed",
                 value: "1,428",
                 unit: "7d",
@@ -191,6 +193,7 @@ const surfaceExamples = [
           },
           {
             type: "pane",
+            icon: "📈",
             title: "Throughput",
             span: 8,
             children: [
@@ -209,6 +212,7 @@ const surfaceExamples = [
           },
           {
             type: "pane",
+            icon: "💳",
             title: "Spend split",
             span: 6,
             children: [
@@ -234,6 +238,7 @@ const surfaceExamples = [
     surface: {
       version: SURFACE_VERSION,
       layout: "single",
+      icon: "🗺️",
       root: {
         type: "map",
         title: "Offsite Venues",
@@ -241,6 +246,7 @@ const surfaceExamples = [
           {
             id: "p1",
             name: "Loomworks Co-op",
+            icon: "🏢",
             category: "Workspace",
             address: "412 NW Alder Way",
             lat: 45.5262,
@@ -251,6 +257,7 @@ const surfaceExamples = [
           {
             id: "p2",
             name: "Harborline Roasters",
+            icon: "☕",
             category: "Food",
             address: "218 NW Dockside Ave",
             lat: 45.5245,
@@ -269,12 +276,14 @@ const surfaceExamples = [
     surface: {
       version: SURFACE_VERSION,
       layout: "single",
+      icon: "⚖️",
       root: {
         type: "compare",
         options: [
           {
             id: "local",
             name: "Local Apple Silicon",
+            icon: "💻",
             price: "$0 / mo",
             tag: "Private default",
             recommended: true,
@@ -283,6 +292,7 @@ const surfaceExamples = [
           {
             id: "team",
             name: "Team Linux Node",
+            icon: "🖥️",
             price: "$48 / mo",
             tag: "Shared",
             specs: { Latency: "42 ms", Privacy: "Self-hosted VPC", AirGap: "Yes" },
@@ -297,6 +307,7 @@ const surfaceExamples = [
     surface: {
       version: SURFACE_VERSION,
       layout: "single",
+      icon: "📅",
       root: {
         type: "calendar",
         year: 2026,

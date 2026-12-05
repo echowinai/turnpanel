@@ -18,6 +18,8 @@ export interface Surface {
   version: 1;
   /** Default container pane mode: one unified sheet or a tiled bento grid. */
   layout?: SurfaceLayout;
+  /** Optional emoji or built-in icon name for the container pane header. */
+  icon?: string;
   root: Unit;
   data?: Record<string, unknown>;
 }
@@ -31,6 +33,7 @@ export const SURFACE_VERSION = 1;
 export const surfaceEnvelope = z.object({
   version: z.literal(SURFACE_VERSION, { error: "Set version to 1." }),
   layout: surfaceLayoutSchema.optional(),
+  icon: z.string().min(1).max(16).optional(),
   root: z.record(z.string(), z.unknown()),
   data: z.record(z.string(), z.unknown()).optional(),
 });

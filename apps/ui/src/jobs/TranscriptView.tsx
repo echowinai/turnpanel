@@ -885,7 +885,7 @@ function renderPart(part: RunPart | Step, ctx: TranscriptContext, live = false):
       );
     case "surface":
       return (
-        <div key={part.key} className="my-2">
+        <div key={part.key} className="my-2 w-full min-w-0">
           <Surface
             framed
             title={part.title}

@@ -5,17 +5,17 @@ description: Use whenever presenting structured data, charts, maps, tables, comp
 
 # TurnPanel Generative UI Surfaces
 
-TurnPanel gives every job an interactive Generative UI renderer (`ui_show` / `ui_update` / `ui_describe`). Every surface renders automatically inside TurnPanel's default Prism Substrate container pane with built-in **Tiled / Single** layout switching, **Copy**, and **Expand** controls.
+TurnPanel gives every job an interactive Generative UI renderer (`ui_show` / `ui_update` / `ui_describe`). Every surface renders automatically inside TurnPanel's default Prism Substrate container pane with built-in **Tiled / Single** layout switching, **Copy**, and **Expand** controls. It shares the exact same unified Prism Substrate visual language and component vocabulary as `@turnpanel/app-sdk/react` (see the `prism-ui` and `build-apps` skills when building persistent TurnPanel apps).
 
 ## 1. Golden rules
 
-1. **Use `ui_show` proactively when visual or interactive UI wins.** Do not dump walls of Markdown tables, bulleted KPIs, ASCII charts, or coordinate lists when a native interactive widget lets the person sort, hover, filter, pan, or click.
+1. **Hard rule: evaluate Generative UI first before writing text.** Before composing any text reply, always check whether the response should be sent as an interactive TurnPanel Surface (`ui_show`) instead of plain text. Only default to text-only when plain prose is clearly better (a simple 1 to 3 sentence answer, quick clarification, or an explicitly requested raw text, JSON, or code-only format). Never dump walls of Markdown tables, bulleted KPIs, ASCII charts, or coordinate lists when a native interactive widget lets the person sort, hover, filter, pan, or click.
 2. **Never duplicate the surface in your text reply.** Write **one concise framing sentence** (the headline insight or what to pick) and let the surface carry the data. Repeating the same rows, metrics, or options in prose clutters the transcript.
-3. **Skip `ui_show` when plain text is better.** Simple 1 to 3 sentence answers, quick clarifications, or responses where the person requested raw JSON, Markdown, or code only belong in plain text.
-4. **Pick the right container layout:**
-   - Set `"layout": "tiled"` with `pane` children (`span: 3 | 4 | 5 | 6 | 7 | 8 | 12`) for multi-widget dashboards (KPIs + charts + tables/maps).
-   - Set `"layout": "single"` for one focused widget (one map, one comparison, one interactive table, one calendar, one form).
-5. **Wire `action` when the person should pick or confirm.** Units with `action` (`map`, `compare`, `board`, `calendar`, `simulator`, `poll`, `chart`, `table`, `choice`, `button`, `fields`) send structured outcomes back to you as the next user turn.
+3. **Pick the right container layout and fill the full width:**
+   - Set `"layout": "single"` for one focused widget (one chart, one map, one comparison, one interactive table, one calendar, one form) so it spans 100% of the viewport width.
+   - Set `"layout": "tiled"` with `pane` children (`span: 3 | 4 | 5 | 6 | 7 | 8 | 12`) for multi-widget dashboards, and **make every row's pane spans sum to `12`** (for example `4 + 4 + 4`, `6 + 6`, `7 + 5`, `8 + 4`, or `12`). Give multi-series charts (`area`, `line`, `bar-grouped`, `bar-stacked`, `scatter`, `heatmap`, `range`) `span: 12` when solo or `span: 6..8` paired with a sibling totaling `12`. Never place a `chart` inside a flex `row` unit (use `pane` tiles or `columns`).
+4. **Wire `action` when the person should pick or confirm.** Units with `action` (`map`, `compare`, `board`, `calendar`, `simulator`, `poll`, `chart`, `table`, `choice`, `button`, `fields`) send structured outcomes back to you as the next user turn.
+5. **Use emojis as crisp visual symbols and icons.** Set `icon` on the root surface, `pane` headers, `metric` tiles, `map` places (they render right inside each map pin and list row!), `compare` options, `weather` days, `poll` choices, `list` items, or `icon` units. Pick one clear, domain-relevant emoji per element (for example `📊`, `🗺️`, `☕`, `🚆`, `🌳`, `🏢`, `⚡`, `☀️`, `🌧️`, `📅`, `✅`, `🚀`) so the person can scan the surface instantly. Avoid stacking multiple emojis in a row.
 
 ## 2. Decision matrix: what unit to pick
 
@@ -56,6 +56,7 @@ TurnPanel gives every job an interactive Generative UI renderer (`ui_show` / `ui
 {
   "version": 1,
   "layout": "tiled",
+  "icon": "📊",
   "root": {
     "type": "stack",
     "children": [
@@ -65,6 +66,7 @@ TurnPanel gives every job an interactive Generative UI renderer (`ui_show` / `ui
         "children": [
           {
             "type": "metric",
+            "icon": "✅",
             "label": "Jobs completed",
             "value": "1,428",
             "unit": "7d",
@@ -76,6 +78,7 @@ TurnPanel gives every job an interactive Generative UI renderer (`ui_show` / `ui
       },
       {
         "type": "pane",
+        "icon": "📈",
         "title": "Throughput",
         "span": 8,
         "children": [
@@ -102,12 +105,13 @@ TurnPanel gives every job an interactive Generative UI renderer (`ui_show` / `ui
 {
   "version": 1,
   "layout": "single",
+  "icon": "🗺️",
   "root": {
     "type": "map",
     "title": "Offsite Venues",
     "places": [
-      { "id": "p1", "name": "Loomworks Co-op", "category": "Workspace", "address": "412 NW Alder Way", "lat": 45.5262, "lng": -122.6814, "walkMin": 4, "note": "Primary studio with fiber and quiet rooms." },
-      { "id": "p2", "name": "Harborline Roasters", "category": "Food", "address": "218 NW Dockside Ave", "lat": 45.5245, "lng": -122.6742, "walkMin": 7, "note": "Morning coffee stop with group tables." }
+      { "id": "p1", "name": "Loomworks Co-op", "icon": "🏢", "category": "Workspace", "address": "412 NW Alder Way", "lat": 45.5262, "lng": -122.6814, "walkMin": 4, "note": "Primary studio with fiber and quiet rooms." },
+      { "id": "p2", "name": "Harborline Roasters", "icon": "☕", "category": "Food", "address": "218 NW Dockside Ave", "lat": 45.5245, "lng": -122.6742, "walkMin": 7, "note": "Morning coffee stop with group tables." }
     ],
     "route": ["p1", "p2"],
     "action": "choose_venue"

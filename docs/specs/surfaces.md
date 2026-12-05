@@ -23,7 +23,7 @@ Both produce the same surface document and render the same way.
   A `<button>` whose target can't be used (not `https://`, a path that climbs out of the space, no target or two) is still drawn, as a dimmed, inert chip with the reason as its tooltip, the way an `<action>` with a problem is, so the person never sees the markup.
 - **The `ui.show` tool,** for anything richer: `ui.show { surface, title? }` -> `{ surfaceId }`, and `ui.update { surfaceId, patch }`. The surface appears in the job as a `surface.shown` event (job-events.md) inside a default **container pane** styled in TurnPanel's Prism Substrate design language, and updates in place.
 
-Agents proactively use `ui.show` when structured data, trends, maps, comparisons, schedules, checklists, calculators, polls, or interactive choices make the reply clearer or actionable. Write one concise framing sentence in the text reply and never repeat the surface's metrics, tables, or bullet lists in prose. Call `ui.describe {}` for the component catalog and examples, or `ui.describe { type }` for a component's prop schema and allowed children. The catalog is generated from the same definitions used for validation. Harnesses also receive the built-in `generative-ui` skill (`/space/skills/generative-ui/SKILL.md`). Harnesses with the short tool list can call these tools through `tools.call`.
+Hard rule: before writing a plain-text reply, agents evaluate whether the response is better sent as an interactive TurnPanel Surface via `ui.show` (falling back to plain text only for short 1 to 3 sentence replies or explicitly requested raw text/JSON/code formats). Write one concise framing sentence in the text reply and never repeat the surface's metrics, tables, or bullet lists in prose. Call `ui.describe {}` for the component catalog and examples, or `ui.describe { type }` for a component's prop schema and allowed children. The catalog is generated from the same definitions used for validation. Harnesses also receive the built-in `generative-ui` skill (`/space/skills/generative-ui/SKILL.md`). Harnesses with the short tool list can call these tools through `tools.call`.
 
 Every harness can use both: inline tags need nothing but text, and `ui.show` is a registry tool. Harnesses whose output TurnPanel doesn't render as Markdown (a connected harness in someone's terminal) see only the tool, and its result says whether anyone saw the surface.
 
@@ -33,13 +33,14 @@ Every harness can use both: inline tags need nothing but text, and `ui.show` is 
 interface Surface {
   version: 1;
   layout?: "single" | "tiled";     // container pane mode: unified single pane or tiled bento grid
+  icon?: string;                   // optional emoji or built-in icon name for the container pane header
   root: Unit;                      // a tree of units
   data?: Record<string, unknown>;  // values units bind to with "$path"
 }
 type Unit = { type: UnitType; id?: string; [prop: string]: unknown; children?: Unit[] };
 ```
 
-**Container pane & layout modes.** Tool-emitted surfaces render inside a default Prism Substrate container pane with a compact header (title, optional live indicator, **Tiled / Single** layout toggle when multiple panes or sections are present, **Copy**, and **Expand** into a focused wide dialog) and a reserved status footer. Inline tags (`<button>`, `<options>`, `<image>`, `<video>`, `<app>`, `<action>`) render unframed in prose. `layout: "tiled"` arranges `pane` units in a responsive 12-column bento grid; `layout: "single"` (the default) stacks them in one continuous sheet separated by `1px` hairlines.
+**Container pane & layout modes.** Tool-emitted surfaces render inside a default Prism Substrate container pane with a compact header (optional emoji/icon badge, title, **Tiled / Single** layout toggle when multiple panes or sections are present, **Copy**, and **Expand** into a focused wide dialog) and a reserved status footer. Inline tags (`<button>`, `<options>`, `<image>`, `<video>`, `<app>`, `<action>`) render unframed in prose. `layout: "tiled"` arranges `pane` units in a responsive 12-column bento grid and automatically balances under-filled or orphaned rows (and enforces minimum spans for wide charts and widgets) so charts and panes always fill the viewport width; `layout: "single"` (the default) stacks them in one continuous sheet separated by `1px` hairlines. Surface icons (`surface.icon`, `pane.icon`, `metric.icon`, `list` items, `map` places, `compare` options, `weather` days, `poll` options, and `icon.name`) accept either a built-in glyph name or an emoji/symbol (such as `📊`, `🗺️`, `☕`, `☀️`, `✅`).
 
 **Units** (extended from v1's `ui-schema`):
 - Layout: `pane`, `stack`, `column`, `columns`, `row`, `grid`, `section`, `card`, `divider`, `tabs`, `dialog`, `disclosure`

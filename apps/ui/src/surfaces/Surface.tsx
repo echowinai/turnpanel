@@ -196,7 +196,7 @@ export function Surface({
     <SurfaceProvider value={state}>
       <FormProvider value={form}>
         {framed ? (
-          <div data-surface className="min-w-0 wrap-anywhere text-body text-ink">
+          <div data-surface className="w-full min-w-0 wrap-anywhere text-body text-ink">
             <SurfacePane
               title={title}
               surfaceId={surfaceId}
@@ -212,7 +212,7 @@ export function Surface({
             </SurfacePane>
           </div>
         ) : (
-          <div data-surface className="flex min-w-0 flex-col gap-2 wrap-anywhere text-body text-ink">
+          <div data-surface className="flex w-full min-w-0 flex-col gap-2 wrap-anywhere text-body text-ink">
             {rootUnit}
             {/* A reserved line, so a status appearing never moves what the person is looking at. */}
             {interactive ? (
@@ -260,65 +260,196 @@ function Kids({ unit }: { unit: Unit }) {
   );
 }
 
+const WIDE_CHART_VARIANTS = new Set([
+  "area",
+  "line",
+  "bar-grouped",
+  "bar-stacked",
+  "scatter",
+  "heatmap",
+  "range",
+]);
+
+function minSpanForUnit(unit: Unit): number {
+  if (unit.type === "pane") {
+    return (unit.children ?? []).reduce((m, c) => Math.max(m, minSpanForUnit(c)), 3);
+  }
+  if (unit.type === "chart") {
+    const v = typeof unit.variant === "string" ? unit.variant : "bar";
+    return WIDE_CHART_VARIANTS.has(v) ? 6 : 4;
+  }
+  if (
+    unit.type === "table" ||
+    unit.type === "map" ||
+    unit.type === "compare" ||
+    unit.type === "board" ||
+    unit.type === "calendar" ||
+    unit.type === "simulator" ||
+    unit.type === "diff"
+  ) {
+    return 6;
+  }
+  return 3;
+}
+
 function defaultSpanFor(child: Unit): number {
+  if (child.type === "pane") {
+    const requested = typeof child.span === "number" ? child.span : 12;
+    return Math.max(minSpanForUnit(child), Math.min(12, Math.round(requested)));
+  }
   if (child.type === "metric") return 4;
   if (child.type === "poll" || child.type === "timeline") return 6;
   return 12;
 }
 
+/**
+ * Packs requested pane spans into 12-column rows (and 2-column medium rows) and stretches
+ * any under-filled or orphaned row to 12 columns so charts and panes always fill the viewport width.
+ */
+export function balancePaneSpans(requested: readonly number[]): { wide: number[]; medium: number[] } {
+  const pack = (spans: readonly number[]): number[] => {
+    const out = new Array<number>(spans.length).fill(12);
+    let i = 0;
+    while (i < spans.length) {
+      const rowIndices: number[] = [];
+      let sum = 0;
+      while (i < spans.length) {
+        const s = Math.max(3, Math.min(12, Math.round(spans[i] ?? 12)));
+        if (rowIndices.length > 0 && sum + s > 12) break;
+        rowIndices.push(i);
+        sum += s;
+        i += 1;
+        if (sum >= 12) break;
+      }
+      if (rowIndices.length === 1) {
+        const only = rowIndices[0];
+        if (only !== undefined) out[only] = 12;
+      } else if (sum < 12) {
+        let remaining = 12 - sum;
+        const expanded = rowIndices.map((idx) => Math.max(3, Math.min(12, Math.round(spans[idx] ?? 12))));
+        const order = expanded
+          .map((val, pos) => ({ val, pos }))
+          .sort((a, b) => b.val - a.val || a.pos - b.pos);
+        let cursor = 0;
+        while (remaining > 0 && order.length > 0) {
+          const slot = order[cursor % order.length];
+          if (slot) expanded[slot.pos] = (expanded[slot.pos] ?? 6) + 1;
+          remaining -= 1;
+          cursor += 1;
+        }
+        rowIndices.forEach((idx, pos) => {
+          out[idx] = expanded[pos] ?? 12;
+        });
+      } else {
+        for (const idx of rowIndices) {
+          out[idx] = Math.max(3, Math.min(12, Math.round(spans[idx] ?? 12)));
+        }
+      }
+    }
+    return out;
+  };
+
+  const wide = pack(requested);
+  const medium = pack(requested.map((s) => (s >= 7 ? 12 : 6)));
+  return { wide, medium };
+}
+
+function PaneShell({
+  unit,
+  props,
+  span,
+  spanMd,
+}: {
+  unit: Unit;
+  props: Props;
+  span: number;
+  spanMd: number;
+}) {
+  return (
+    <section data-pane data-span={span} data-span-md={spanMd} className="tp-surface-tile min-w-0">
+      {props.title || props.badge || props.icon ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {props.icon ? (
+              <SurfaceIcon name={str(props.icon)} className="size-4 shrink-0 text-splash-ink" />
+            ) : null}
+            <div className="min-w-0">
+              {props.title ? (
+                <h4 className="font-display text-ui font-semibold text-ink">{str(props.title)}</h4>
+              ) : null}
+              {props.subtitle ? <p className="text-micro text-ink-subtle">{str(props.subtitle)}</p> : null}
+            </div>
+          </div>
+          {props.badge ? (
+            <span
+              className={`inline-flex h-6 items-center rounded-full px-2.5 text-micro font-medium ${tone(props.badgeTone)}`}
+            >
+              {str(props.badge)}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      <Kids unit={unit} />
+    </section>
+  );
+}
+
 function Dispatch({ unit, props, isRoot }: { unit: Unit; props: Props; isRoot: boolean }) {
+  const { surface } = useSurface();
   switch (unit.type) {
     case "pane": {
-      const span = typeof props.span === "number" ? props.span : 12;
-      return (
-        <section data-pane data-span={span} className="tp-surface-tile min-w-0">
-          {props.title || props.badge ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                {props.title ? (
-                  <h4 className="font-display text-ui font-semibold text-ink">{str(props.title)}</h4>
-                ) : null}
-                {props.subtitle ? <p className="text-micro text-ink-subtle">{str(props.subtitle)}</p> : null}
-              </div>
-              {props.badge ? (
-                <span
-                  className={`inline-flex h-6 items-center rounded-full px-2.5 text-micro font-medium ${tone(props.badgeTone)}`}
-                >
-                  {str(props.badge)}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-          <Kids unit={unit} />
-        </section>
-      );
+      const span = isRoot ? 12 : defaultSpanFor(unit);
+      return <PaneShell unit={unit} props={props} span={span} spanMd={span >= 7 ? 12 : 6} />;
     }
     case "stack":
     case "column": {
       const children = unit.children ?? [];
       const hasPaneKids = children.some((c) => c.type === "pane");
       if (hasPaneKids || (isRoot && children.length >= 2)) {
+        const balanced = balancePaneSpans(children.map((c) => defaultSpanFor(c)));
         return (
           <div className="tp-surface-pane-group min-w-0">
-            {children.map((child, i) =>
-              child.type === "pane" ? (
-                <UnitView key={child.id ?? `${child.type}-${i}`} unit={child} />
-              ) : (
+            {children.map((child, i) => {
+              const span = balanced.wide[i] ?? 12;
+              const spanMd = balanced.medium[i] ?? 12;
+              if (child.type === "pane") {
+                let childProps: Props = {};
+                try {
+                  childProps = unitProps(child, surface);
+                } catch {
+                  return (
+                    <p key={child.id ?? `pane-${i}`} className="text-ui text-error-ink">
+                      A pane couldn't be drawn.
+                    </p>
+                  );
+                }
+                return (
+                  <PaneShell
+                    key={child.id ?? `${child.type}-${i}`}
+                    unit={child}
+                    props={childProps}
+                    span={span}
+                    spanMd={spanMd}
+                  />
+                );
+              }
+              return (
                 <div
                   key={child.id ?? `${child.type}-${i}`}
-                  data-span={defaultSpanFor(child)}
+                  data-span={span}
+                  data-span-md={spanMd}
                   className="tp-surface-tile min-w-0"
                 >
                   <UnitView unit={child} />
                 </div>
-              ),
-            )}
+              );
+            })}
           </div>
         );
       }
       return (
         <div
-          className={`flex min-w-0 flex-col gap-(--surface-gap) [&>*]:max-w-full ${GAP[str(props.gap) || "md"]} ${ALIGN[str(props.align)] ?? ""}`}
+          className={`flex w-full min-w-0 flex-col gap-(--surface-gap) [&>*]:max-w-full ${GAP[str(props.gap) || "md"]} ${ALIGN[str(props.align)] ?? ""}`}
         >
           <Kids unit={unit} />
         </div>
@@ -338,7 +469,7 @@ function Dispatch({ unit, props, isRoot }: { unit: Unit; props: Props; isRoot: b
     case "row": {
       const row = (
         <div
-          className={`flex min-w-0 flex-wrap gap-(--surface-gap) [&>*]:min-w-0 [&>*]:max-w-full ${GAP[str(props.gap) || "sm"]} ${JUSTIFY[str(props.justify)] ?? ""} ${props.stackOnNarrow ? "flex-col items-stretch @[28rem]/surface-row:flex-row" : ""} ${(props.stackOnNarrow ? WIDE_ROW_ALIGN : ALIGN)[str(props.align) || "center"]}`}
+          className={`flex w-full min-w-0 flex-wrap gap-(--surface-gap) [&>*]:min-w-0 [&>*]:max-w-full [&>figure]:flex-1 [&>figure]:basis-72 ${GAP[str(props.gap) || "sm"]} ${JUSTIFY[str(props.justify)] ?? ""} ${props.stackOnNarrow ? "flex-col items-stretch @[28rem]/surface-row:flex-row" : ""} ${(props.stackOnNarrow ? WIDE_ROW_ALIGN : ALIGN)[str(props.align) || "center"]}`}
         >
           <Kids unit={unit} />
         </div>
@@ -686,7 +817,10 @@ function MetricUnit({ props }: { props: Props }) {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-micro font-semibold text-ink-subtle">{str(props.label)}</span>
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-micro font-semibold text-ink-subtle">
+          {props.icon ? <SurfaceIcon name={str(props.icon)} className="size-3.5 shrink-0" /> : null}
+          <span className="truncate">{str(props.label)}</span>
+        </span>
         {props.change ? (
           <span
             className={`inline-flex h-5 items-center rounded-full px-2 text-micro font-medium ${tone(props.tone)}`}

@@ -87,6 +87,16 @@ export const ICONS = [
 ] as const;
 export type IconName = (typeof ICONS)[number];
 
+/** Either a built-in icon name or a short emoji/symbol (such as "📊", "☕", "🚀"). */
+export const iconValueSchema = z.union([
+  z.enum(ICONS),
+  z
+    .string()
+    .min(1)
+    .max(16)
+    .regex(/^[^\sA-Za-z0-9_-]+$/, "Use a built-in icon name or an emoji/symbol."),
+]);
+
 const option = z.strictObject({
   value: text(200),
   label,
@@ -233,6 +243,7 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
     props: z.strictObject({
       title: label.optional(),
       subtitle: text(180).optional(),
+      icon: iconValueSchema.optional(),
       badge: text(40).optional(),
       badgeTone: tone.optional(),
       span: paneSpan.optional(),
@@ -380,8 +391,8 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
   },
   icon: {
     category: "content",
-    summary: "A glyph from the built-in set.",
-    props: z.strictObject({ name: z.enum(ICONS), label: label.optional(), tone: tone.optional() }),
+    summary: "An emoji/symbol or a glyph from the built-in set.",
+    props: z.strictObject({ name: iconValueSchema, label: label.optional(), tone: tone.optional() }),
   },
   link: {
     category: "content",
@@ -400,9 +411,11 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
   },
   metric: {
     category: "content",
-    summary: "One number with its label, unit, change, tone and optional scrubbable sparkline.",
+    summary:
+      "One number with its label, optional emoji/icon, unit, change, tone and optional scrubbable sparkline.",
     props: z.strictObject({
       label,
+      icon: iconValueSchema.optional(),
       value: z.union([z.string().max(60), z.number()]),
       unit: text(20).optional(),
       change: text(40).optional(),
@@ -413,14 +426,14 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
   },
   list: {
     category: "content",
-    summary: "Rows with a title and one line of detail.",
+    summary: "Rows with a title, optional emoji/icon and one line of detail.",
     props: z.strictObject({
       items: z
         .array(
           z.strictObject({
             title: label,
             detail: text(300).optional(),
-            icon: z.enum(ICONS).optional(),
+            icon: iconValueSchema.optional(),
             badge: text(40).optional(),
           }),
         )
@@ -510,6 +523,7 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
             name: label.min(1),
             lat: z.number().min(-85).max(85),
             lng: z.number().min(-180).max(180),
+            icon: iconValueSchema.optional(),
             category: text(40).optional(),
             address: text(180).optional(),
             note: text(300).optional(),
@@ -533,6 +547,7 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
           z.strictObject({
             id: text(64).min(1),
             name: label.min(1),
+            icon: iconValueSchema.optional(),
             price: text(40).optional(),
             tag: text(40).optional(),
             recommended: z.boolean().optional(),
@@ -646,6 +661,7 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
         .array(
           z.strictObject({
             day: text(20).min(1),
+            icon: iconValueSchema.optional(),
             condition: text(60).min(1),
             high: z.number(),
             low: z.number(),
@@ -670,6 +686,7 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
           z.strictObject({
             id: text(64).min(1),
             label: label.min(1),
+            icon: iconValueSchema.optional(),
             votes: z.number().int().nonnegative().default(0),
           }),
         )

@@ -199,7 +199,7 @@ export function ChartUnit({ props }: { props: Props }) {
   const action = typeof props.action === "string" ? props.action : undefined;
 
   return (
-    <figure aria-labelledby={titleId} className="flex min-w-0 flex-col gap-3">
+    <figure aria-labelledby={titleId} className="flex w-full min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <figcaption id={titleId} className="font-display text-ui font-semibold text-ink wrap-anywhere">
           {title}
@@ -342,8 +342,16 @@ function AreaLineChart({
 }) {
   const gradPrefix = useId();
   const surface = useSurface();
-  const categories = (props.categories as string[]) ?? [];
   const series = (props.series as { id?: string; label: string; values: number[] }[]) ?? [];
+  const rawCategories = (props.categories as string[]) ?? [];
+  const maxSeriesLen = Math.max(0, ...series.map((s) => s.values.length));
+  const categories =
+    rawCategories.length >= maxSeriesLen && rawCategories.length > 0
+      ? rawCategories
+      : Array.from(
+          { length: Math.max(rawCategories.length, maxSeriesLen) },
+          (_, i) => rawCategories[i] ?? String(i + 1),
+        );
   const [filled, setFilled] = useState(initialFilled);
   const [smooth, setSmooth] = useState(true);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
@@ -557,8 +565,16 @@ function MultiSeriesBarChart({
   initialMode: "grouped" | "stacked";
 }) {
   const surface = useSurface();
-  const categories = (props.categories as string[]) ?? [];
   const series = (props.series as { id?: string; label: string; values: number[] }[]) ?? [];
+  const rawCategories = (props.categories as string[]) ?? [];
+  const maxSeriesLen = Math.max(0, ...series.map((s) => s.values.length));
+  const categories =
+    rawCategories.length >= maxSeriesLen && rawCategories.length > 0
+      ? rawCategories
+      : Array.from(
+          { length: Math.max(rawCategories.length, maxSeriesLen) },
+          (_, i) => rawCategories[i] ?? String(i + 1),
+        );
   const [mode, setMode] = useState<"grouped" | "stacked">(initialMode);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -1036,7 +1052,7 @@ function RadarChart({ props }: { props: Props }) {
           role="img"
           aria-label={str(props.title) || "Radar chart"}
           viewBox={`0 0 ${W} ${H}`}
-          className="mx-auto block max-w-sm overflow-visible"
+          className="mx-auto block w-full max-w-[460px] overflow-visible"
         >
           {[0.25, 0.5, 0.75, 1].map((f) => (
             <polygon
@@ -1282,7 +1298,7 @@ function GaugeChart({ props }: { props: Props }) {
   const circ = 2 * Math.PI * r;
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3">
       {items.map((it, idx) => {
         const clamped = Math.max(0, Math.min(100, it.value));
         const offset = circ * (1 - clamped / 100);

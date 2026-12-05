@@ -4,7 +4,7 @@ import { parseInlineTags, type Surface as SurfaceDoc, type SurfaceOutcome } from
 import { describe, expect, it, vi } from "vitest";
 import { TipProvider } from "../design/tip";
 import { InlineTag } from "./InlineTag";
-import { Surface, type SurfaceHost } from "./Surface";
+import { balancePaneSpans, Surface, type SurfaceHost } from "./Surface";
 
 function host(overrides: Partial<SurfaceHost> = {}) {
   const outcomes: SurfaceOutcome[] = [];
@@ -454,14 +454,18 @@ describe("Surface: default container pane and rich interactive widgets", () => {
     const doc: SurfaceDoc = {
       version: 1,
       layout: "tiled",
+      icon: "📊",
       root: {
         type: "stack",
         children: [
           {
             type: "pane",
+            icon: "✅",
             title: "Active jobs",
             span: 6,
-            children: [{ type: "metric", label: "Completed", value: 42, sparkline: [10, 20, 32, 42] }],
+            children: [
+              { type: "metric", icon: "⚡", label: "Completed", value: 42, sparkline: [10, 20, 32, 42] },
+            ],
           },
           {
             type: "pane",
@@ -526,6 +530,13 @@ describe("Surface: default container pane and rich interactive widgets", () => {
     // Air-gapped mode must never render external OSM tile images.
     expect(document.querySelectorAll("img.tp-osm-tile")).toHaveLength(0);
     expect(screen.getByText("Offline grid (air-gapped)")).toBeInTheDocument();
+
+    // Non-passive wheel listener intercepts scrolling and zooms the map.
+    const viewport = screen.getByRole("region", { name: "Offsite Venues" });
+    const zoomInEvent = new WheelEvent("wheel", { deltaY: -140, bubbles: true, cancelable: true });
+    fireEvent(viewport, zoomInEvent);
+    expect(zoomInEvent.defaultPrevented).toBe(true);
+    expect(screen.getByText(/z15/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Food" }));
     await user.click(screen.getByRole("button", { name: "Harborline Roasters" }));
@@ -704,5 +715,53 @@ describe("Surface: default container pane and rich interactive widgets", () => {
     // Diff: switch tab
     await user.click(screen.getByRole("button", { name: "JSON" }));
     expect(screen.getByText('{"layout":"tiled"}')).toBeInTheDocument();
+  });
+
+  it("balances under-filled and orphaned tiled pane rows to 12 columns and stretches charts to full width", () => {
+    expect(balancePaneSpans([8])).toEqual({ wide: [12], medium: [12] });
+    expect(balancePaneSpans([6, 6, 6])).toEqual({ wide: [6, 6, 12], medium: [6, 6, 12] });
+    expect(balancePaneSpans([4, 6])).toEqual({ wide: [5, 7], medium: [6, 6] });
+    expect(balancePaneSpans([4, 4, 4, 7, 5, 12])).toEqual({
+      wide: [4, 4, 4, 7, 5, 12],
+      medium: [6, 6, 12, 12, 12, 12],
+    });
+
+    const { h } = host();
+    render(
+      <TipProvider>
+        <Surface
+          framed
+          title="Unbalanced Charts"
+          surface={{
+            version: 1,
+            layout: "tiled",
+            root: {
+              type: "stack",
+              children: [
+                {
+                  type: "pane",
+                  title: "Wide Chart",
+                  span: 4,
+                  children: [
+                    {
+                      type: "chart",
+                      variant: "area",
+                      title: "Revenue",
+                      categories: ["Q1", "Q2", "Q3"],
+                      series: [{ id: "r", label: "Rev", values: [10, 20, 35] }],
+                    },
+                  ],
+                },
+              ],
+            },
+          }}
+          host={h}
+        />
+      </TipProvider>,
+    );
+    const pane = document.querySelector("[data-pane]");
+    expect(pane).toHaveAttribute("data-span", "12");
+    expect(pane).toHaveAttribute("data-span-md", "12");
+    expect(screen.getByRole("figure", { name: "Revenue" })).toHaveClass("w-full");
   });
 });

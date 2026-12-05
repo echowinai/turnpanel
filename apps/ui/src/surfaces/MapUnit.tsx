@@ -1,4 +1,5 @@
 import { MinusIcon, PlusIcon, XMarkIcon } from "@heroicons/react/20/solid";
+import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, field } from "../design/button";
 import { useSurface } from "./context";
@@ -7,12 +8,69 @@ type Props = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 const TILE_SIZE = 256;
+type MapStyleId = "theme" | "street" | "satellite";
+
+const OPENFREEMAP_STYLES = {
+  dark: "https://tiles.openfreemap.org/styles/dark",
+  positron: "https://tiles.openfreemap.org/styles/positron",
+  liberty: "https://tiles.openfreemap.org/styles/liberty",
+} as const;
+
+const ESRI_SATELLITE_TILE =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+
+function vectorStyleSpec(style: MapStyleId, dark: boolean): string | StyleSpecification {
+  if (style === "street") return OPENFREEMAP_STYLES.liberty;
+  if (style === "satellite") {
+    return {
+      version: 8,
+      sources: {
+        esri: {
+          type: "raster",
+          tiles: [ESRI_SATELLITE_TILE],
+          tileSize: 256,
+          maxzoom: 18,
+        },
+      },
+      layers: [{ id: "esri-imagery", type: "raster", source: "esri" }],
+    };
+  }
+  return dark ? OPENFREEMAP_STYLES.dark : OPENFREEMAP_STYLES.positron;
+}
+
+function hasWebGLSupport(): boolean {
+  if (typeof document === "undefined" || typeof WebGLRenderingContext === "undefined") return false;
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+function fallbackTileUrls(style: MapStyleId, dark: boolean, z: number, x: number, y: number): string[] {
+  if (style === "satellite") {
+    return [
+      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+    ];
+  }
+  if (style === "street" || !dark) {
+    return [
+      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
+    ];
+  }
+  return [
+    `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x}`,
+    `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/${z}/${y}/${x}`,
+  ];
+}
 
 interface MapPlace {
   id: string;
   name: string;
   lat: number;
   lng: number;
+  icon?: string;
   category?: string;
   address?: string;
   note?: string;
@@ -45,6 +103,37 @@ function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: num
   return 2 * R * Math.atan2(Math.sqrt(sa), Math.sqrt(1 - sa));
 }
 
+function readIsDark(): boolean {
+  if (typeof document === "undefined") return true;
+  const explicit = document.documentElement.dataset.theme;
+  if (explicit === "light") return false;
+  if (explicit === "dark") return true;
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  return true;
+}
+
+function useIsDarkTheme(): boolean {
+  const [dark, setDark] = useState(readIsDark);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const sync = () => setDark(readIsDark());
+    const mo = new MutationObserver(sync);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const mq =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    mq?.addEventListener?.("change", sync);
+    return () => {
+      mo.disconnect();
+      mq?.removeEventListener?.("change", sync);
+    };
+  }, []);
+  return dark;
+}
+
 const PIN_COLORS = [
   "var(--color-sky)",
   "var(--color-accent)",
@@ -55,12 +144,14 @@ const PIN_COLORS = [
 
 /**
  * Interactive OpenStreetMap Explorer (surfaces.md section 2).
- * Renders Slippy Map tiles matched to Obsidian and Luminous Pearl themes with pan, zoom, category filters,
- * route polyline, companion search list, and popups. In air-gapped mode it skips all external tile requests
- * and renders its offline coordinate grid with pins and routes intact.
+ * Renders crisp keyless vector basemaps from OpenFreeMap via lazy-loaded MapLibre GL JS (Dark / Positron /
+ * Liberty) plus free Esri Satellite imagery, with automatic keyless Esri raster fallback if WebGL is
+ * unavailable. In air-gapped mode it skips all external requests and renders its offline coordinate grid
+ * with pins and routes intact.
  */
 export function MapUnit({ props }: { props: Props }) {
   const surface = useSurface();
+  const isDark = useIsDarkTheme();
   const places = (props.places as MapPlace[]) ?? [];
   const routeIds = (props.route as string[] | undefined) ?? [];
   const action = typeof props.action === "string" ? props.action : undefined;
@@ -83,12 +174,20 @@ export function MapUnit({ props }: { props: Props }) {
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(places[0]?.id ?? null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [showRoute, setShowRoute] = useState(routeIds.length >= 2);
-  const [tileStyle, setTileStyle] = useState<"theme" | "standard">("theme");
+  const [tileStyle, setTileStyle] = useState<MapStyleId>("theme");
   const [hoverCoord, setHoverCoord] = useState<{ lat: number; lng: number } | null>(null);
-  const [size, setSize] = useState({ w: 560, h: 360 });
+  const [size, setSize] = useState({ w: 560, h: 380 });
+  const [useRasterFallback, setUseRasterFallback] = useState(() => !hasWebGLSupport());
   const viewportRef = useRef<HTMLElement>(null);
+  const mapCanvasRef = useRef<HTMLDivElement>(null);
+  const mapInstanceRef = useRef<MapLibreMap | null>(null);
+  const mapStyleKeyRef = useRef<string>("");
   const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
+  const viewRef = useRef({ center, zoom, size, tileStyle, isDark });
+  viewRef.current = { center, zoom, size, tileStyle, isDark };
+  const wheelRef = useRef({ accum: 0, lastAt: 0, lastZoomAt: 0 });
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -102,6 +201,64 @@ export function MapUnit({ props }: { props: Props }) {
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // Native non-passive wheel listener so two-finger trackpad scroll/pinch zooms the map without scrolling the transcript.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const now = performance.now();
+      // Cooldown absorbs macOS trackpad inertia so a single swipe steps cleanly instead of racing across zoom levels.
+      if (now - wheelRef.current.lastZoomAt < 180) {
+        wheelRef.current.accum = 0;
+        return;
+      }
+      if (now - wheelRef.current.lastAt > 200) wheelRef.current.accum = 0;
+      wheelRef.current.lastAt = now;
+
+      const unitScale = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? 240 : 1;
+      const dy = e.deltaY * unitScale;
+      if (dy === 0) return;
+
+      wheelRef.current.accum += dy;
+      const threshold = e.ctrlKey ? 45 : 120;
+      if (Math.abs(wheelRef.current.accum) < threshold) return;
+
+      const step = wheelRef.current.accum < 0 ? 1 : -1;
+      wheelRef.current.accum = 0;
+      wheelRef.current.lastZoomAt = now;
+
+      const { center: curCenter, zoom: curZoom, size: curSize } = viewRef.current;
+      const fromZ = Math.max(2, Math.min(18, Math.round(curZoom)));
+      const nextZ = Math.max(2, Math.min(18, fromZ + step));
+      if (nextZ === fromZ) return;
+
+      const rect = el.getBoundingClientRect();
+      const hasLayout = rect.width > 0 && rect.height > 0;
+      const w = hasLayout ? rect.width : curSize.w;
+      const h = hasLayout ? rect.height : curSize.h;
+      const ox = hasLayout ? e.clientX - rect.left - w / 2 : 0;
+      const oy = hasLayout ? e.clientY - rect.top - h / 2 : 0;
+      const curPx = project(curCenter.lat, curCenter.lng, fromZ);
+      const anchor = unproject(curPx.x + ox, curPx.y + oy, fromZ);
+      const anchorNextPx = project(anchor.lat, anchor.lng, nextZ);
+      const nextCenter = unproject(anchorNextPx.x - ox, anchorNextPx.y - oy, nextZ);
+
+      setZoom(nextZ);
+      setCenter({ lat: Math.max(-82, Math.min(82, nextCenter.lat)), lng: nextCenter.lng });
+    };
+    const preventGesture = (e: Event) => e.preventDefault();
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("gesturestart", preventGesture, { passive: false });
+    el.addEventListener("gesturechange", preventGesture, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("gesturestart", preventGesture);
+      el.removeEventListener("gesturechange", preventGesture);
+    };
   }, []);
 
   const categories = useMemo(() => {
@@ -130,15 +287,82 @@ export function MapUnit({ props }: { props: Props }) {
   }, [places, category, query]);
 
   const zInt = Math.max(2, Math.min(18, Math.round(zoom)));
+  const styleKey = `${tileStyle}-${isDark ? "d" : "l"}`;
+
+  // Lazily mount MapLibre GL JS with keyless OpenFreeMap vector styles when WebGL is available.
+  useEffect(() => {
+    if (airGap || useRasterFallback) return;
+    const container = mapCanvasRef.current;
+    if (!container) return;
+    let cancelled = false;
+    let map: MapLibreMap | null = null;
+    void (async () => {
+      try {
+        const [mod, workerMod] = await Promise.all([
+          import("maplibre-gl"),
+          import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
+        ]);
+        if (cancelled) return;
+        if (typeof workerMod.default === "string") {
+          mod.setWorkerUrl(workerMod.default);
+        }
+        const { center: c, zoom: z, tileStyle: st, isDark: dk } = viewRef.current;
+        const initialStyle = vectorStyleSpec(st, dk);
+        mapStyleKeyRef.current = `${st}-${dk ? "d" : "l"}`;
+        const instance = new mod.Map({
+          container,
+          style: initialStyle,
+          center: [c.lng, c.lat],
+          zoom: Math.max(1, Math.round(z) - 1),
+          interactive: false,
+          attributionControl: false,
+          fadeDuration: 150,
+        });
+        map = instance;
+        mapInstanceRef.current = instance;
+      } catch {
+        if (!cancelled) setUseRasterFallback(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      mapInstanceRef.current = null;
+      map?.remove();
+    };
+  }, [airGap, useRasterFallback]);
+
+  // Keep the vector basemap style in sync with the Prism theme and style toggle.
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || mapStyleKeyRef.current === styleKey) return;
+    mapStyleKeyRef.current = styleKey;
+    map.setStyle(vectorStyleSpec(tileStyle, isDark));
+  }, [tileStyle, isDark, styleKey]);
+
+  // Keep the vector basemap camera pixel-locked to the React pins and route overlay.
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    map.jumpTo({ center: [center.lng, center.lat], zoom: Math.max(1, zInt - 1) });
+  }, [center.lat, center.lng, zInt]);
+
+  // Resize WebGL canvas when the container grows or switches between Tiled / Single / Expand.
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    map.resize();
+    map.jumpTo({ center: [center.lng, center.lat], zoom: Math.max(1, zInt - 1) });
+  }, [size.w, size.h, center.lat, center.lng, zInt]);
+
   const centerPx = project(center.lat, center.lng, zInt);
   const toScreen = (lat: number, lng: number) => {
     const p = project(lat, lng, zInt);
     return { x: p.x - centerPx.x + size.w / 2, y: p.y - centerPx.y + size.h / 2 };
   };
 
-  // Compute visible OSM tiles (skipped in air-gapped mode so zero external requests happen).
+  // Keyless Esri raster tile fallback when WebGL is unavailable (skipped in air-gapped mode and when vector map runs).
   const tiles = useMemo(() => {
-    if (airGap) return [];
+    if (airGap || !useRasterFallback) return [];
     const out: { key: string; url: string; left: number; top: number }[] = [];
     const minX = Math.floor((centerPx.x - size.w / 2) / TILE_SIZE) - 1;
     const maxX = Math.floor((centerPx.x + size.w / 2) / TILE_SIZE) + 1;
@@ -149,16 +373,19 @@ export function MapUnit({ props }: { props: Props }) {
       for (let ty = minY; ty <= maxY; ty++) {
         if (ty < 0 || ty >= maxIndex) continue;
         const wrappedX = ((tx % maxIndex) + maxIndex) % maxIndex;
-        out.push({
-          key: `${zInt}/${wrappedX}/${ty}/${tx}`,
-          url: `https://tile.openstreetmap.org/${zInt}/${wrappedX}/${ty}.png`,
-          left: Math.round(tx * TILE_SIZE - centerPx.x + size.w / 2),
-          top: Math.round(ty * TILE_SIZE - centerPx.y + size.h / 2),
+        const urls = fallbackTileUrls(tileStyle, isDark, zInt, wrappedX, ty);
+        urls.forEach((url, layerIdx) => {
+          out.push({
+            key: `${styleKey}-${layerIdx}-${zInt}/${wrappedX}/${ty}/${tx}`,
+            url,
+            left: Math.round(tx * TILE_SIZE - centerPx.x + size.w / 2),
+            top: Math.round(ty * TILE_SIZE - centerPx.y + size.h / 2),
+          });
         });
       }
     }
     return out;
-  }, [airGap, centerPx.x, centerPx.y, size.w, size.h, zInt]);
+  }, [airGap, useRasterFallback, tileStyle, isDark, styleKey, centerPx.x, centerPx.y, size.w, size.h, zInt]);
 
   const routeStops = useMemo(
     () => routeIds.map((id) => places.find((p) => p.id === id)).filter((p): p is MapPlace => Boolean(p)),
@@ -235,14 +462,21 @@ export function MapUnit({ props }: { props: Props }) {
                 onClick={() => setTileStyle("theme")}
                 className={`h-7 rounded-xs px-2.5 text-micro font-medium ${tileStyle === "theme" ? "bg-sheet font-semibold text-ink" : "text-ink-muted hover:text-ink"}`}
               >
-                Theme
+                Prism
               </button>
               <button
                 type="button"
-                onClick={() => setTileStyle("standard")}
-                className={`h-7 rounded-xs px-2.5 text-micro font-medium ${tileStyle === "standard" ? "bg-sheet font-semibold text-ink" : "text-ink-muted hover:text-ink"}`}
+                onClick={() => setTileStyle("street")}
+                className={`h-7 rounded-xs px-2.5 text-micro font-medium ${tileStyle === "street" ? "bg-sheet font-semibold text-ink" : "text-ink-muted hover:text-ink"}`}
               >
-                Standard OSM
+                Street
+              </button>
+              <button
+                type="button"
+                onClick={() => setTileStyle("satellite")}
+                className={`h-7 rounded-xs px-2.5 text-micro font-medium ${tileStyle === "satellite" ? "bg-sheet font-semibold text-ink" : "text-ink-muted hover:text-ink"}`}
+              >
+                Satellite
               </button>
             </div>
           ) : (
@@ -263,12 +497,12 @@ export function MapUnit({ props }: { props: Props }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_268px]">
         <section
           ref={viewportRef}
           data-style={tileStyle}
           aria-label={str(props.title) || "Interactive OpenStreetMap"}
-          className="tp-osm-viewport relative min-h-[360px] cursor-grab touch-none overflow-hidden rounded-md border border-line bg-frame select-none active:cursor-grabbing"
+          className="tp-osm-viewport relative min-h-[380px] cursor-grab touch-none overscroll-contain overflow-hidden rounded-md border border-line bg-frame select-none active:cursor-grabbing"
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest("button, a, [data-osm-popup]")) return;
             dragRef.current = { active: true, x: e.clientX, y: e.clientY };
@@ -293,17 +527,13 @@ export function MapUnit({ props }: { props: Props }) {
           onPointerCancel={() => {
             dragRef.current.active = false;
           }}
-          onWheel={(e) => {
-            e.preventDefault();
-            setZoom((z) => Math.max(2, Math.min(18, Math.round(z) + (e.deltaY < 0 ? 1 : -1))));
-          }}
         >
           {/* Crisp coordinate grid visible while tiles load or in air-gapped mode */}
           <svg
             aria-hidden="true"
             viewBox="0 0 800 400"
             preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-0 size-full opacity-40"
+            className="pointer-events-none absolute inset-0 size-full opacity-35"
           >
             <defs>
               <pattern id="tp-osm-grid" width="40" height="40" patternUnits="userSpaceOnUse">
@@ -313,72 +543,98 @@ export function MapUnit({ props }: { props: Props }) {
             <rect width="800" height="400" fill="url(#tp-osm-grid)" />
           </svg>
 
-          {/* Slippy OpenStreetMap tiles */}
-          <div className="pointer-events-none absolute inset-0">
-            {tiles.map((t) => (
-              <img
-                key={t.key}
-                src={t.url}
-                alt=""
-                decoding="async"
-                className="tp-osm-tile absolute size-64 max-w-none"
-                style={{ transform: `translate3d(${t.left}px, ${t.top}px, 0)` }}
-                onError={(e) => {
-                  e.currentTarget.style.opacity = "0";
-                }}
-              />
-            ))}
-          </div>
+          {/* Vector basemap canvas (OpenFreeMap via MapLibre GL JS, keyless) */}
+          {!airGap && !useRasterFallback ? (
+            <div ref={mapCanvasRef} className="tp-maplibre-host pointer-events-none absolute inset-0" />
+          ) : null}
 
-          {/* Route polyline */}
+          {/* Keyless raster tile fallback when WebGL is unavailable */}
+          {tiles.length > 0 ? (
+            <div className="pointer-events-none absolute inset-0">
+              {tiles.map((t) => (
+                <img
+                  key={t.key}
+                  src={t.url}
+                  alt=""
+                  decoding="async"
+                  className="tp-osm-tile absolute size-64 max-w-none transition-opacity duration-200"
+                  style={{ transform: `translate3d(${t.left}px, ${t.top}px, 0)` }}
+                  onError={(e) => {
+                    e.currentTarget.style.opacity = "0";
+                  }}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {/* Luminous route line */}
           {showRoute && routeStops.length >= 2 ? (
             <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full">
               <polyline
                 points={routePointsAttr}
                 fill="none"
-                stroke="var(--color-sheet)"
-                strokeWidth="6"
+                stroke="var(--color-accent)"
+                strokeWidth="9"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                opacity="0.75"
+                opacity="0.22"
               />
               <polyline
                 points={routePointsAttr}
                 fill="none"
                 stroke="var(--color-accent)"
                 strokeWidth="3"
-                strokeDasharray="8 6"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
             </svg>
           ) : null}
 
-          {/* Markers */}
+          {/* Modern circular markers with subtle selection halo and floating labels */}
           <div className="pointer-events-none absolute inset-0">
             {visiblePlaces.map((p, idx) => {
               const pos = toScreen(p.lat, p.lng);
               if (pos.x < -36 || pos.x > size.w + 36 || pos.y < -36 || pos.y > size.h + 36) return null;
               const isSelected = selectedId === p.id;
+              const isHovered = hoveredId === p.id;
+              const color = colorForCategory(p.category);
               return (
                 <button
                   key={p.id}
                   type="button"
                   aria-label={p.name}
+                  onMouseEnter={() => setHoveredId(p.id)}
+                  onMouseLeave={() => setHoveredId((prev) => (prev === p.id ? null : prev))}
                   onClick={(e) => {
                     e.stopPropagation();
                     setSelectedId((prev) => (prev === p.id ? null : p.id));
                   }}
                   style={{ left: pos.x, top: pos.y }}
-                  className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-full transition-transform ${isSelected ? "z-10 scale-115" : "z-[4] hover:scale-110"}`}
+                  className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-150 ${
+                    isSelected ? "z-10 scale-110" : isHovered ? "z-[8] scale-105" : "z-[4]"
+                  }`}
                 >
-                  <span
-                    className="flex size-7 -rotate-45 items-center justify-center rounded-t-full rounded-br-full rounded-bl-xs border-2 border-sheet shadow-md"
-                    style={{ background: colorForCategory(p.category) }}
-                  >
-                    <span className="rotate-45 font-mono text-[11px] font-semibold text-primary-content">
-                      {idx + 1}
+                  <span className="relative flex items-center justify-center">
+                    {isSelected ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -inset-2 rounded-full opacity-35"
+                        style={{ background: color }}
+                      />
+                    ) : null}
+                    <span
+                      className="relative flex size-8 items-center justify-center rounded-full border-2 border-sheet shadow-[0_6px_16px_rgba(0,0,0,0.45)]"
+                      style={{ background: color }}
+                    >
+                      <span className="font-mono text-[12px] font-semibold leading-none text-primary-content">
+                        {p.icon ?? idx + 1}
+                      </span>
                     </span>
+                    {isHovered && !isSelected ? (
+                      <span className="pointer-events-none absolute top-full mt-1.5 rounded-full border border-line bg-sheet/95 px-2.5 py-0.5 text-micro font-medium whitespace-nowrap text-ink shadow-float">
+                        {p.name}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               );
@@ -388,19 +644,20 @@ export function MapUnit({ props }: { props: Props }) {
               <div
                 data-osm-popup
                 style={{
-                  left: Math.max(128, Math.min(size.w - 128, selectedPos.x)),
+                  left: Math.max(132, Math.min(size.w - 132, selectedPos.x)),
                   top:
                     selectedPos.y < 190
-                      ? Math.min(size.h - 140, selectedPos.y + 10)
-                      : Math.max(180, selectedPos.y - 38),
+                      ? Math.min(size.h - 148, selectedPos.y + 24)
+                      : Math.max(180, selectedPos.y - 26),
                 }}
-                className={`pointer-events-auto absolute z-20 w-60 -translate-x-1/2 rounded-md border border-line bg-sheet p-3 shadow-float ${
+                className={`pointer-events-auto absolute z-20 w-64 -translate-x-1/2 rounded-md border border-line bg-sheet/95 p-3.5 shadow-float backdrop-blur-md ${
                   selectedPos.y < 190 ? "" : "-translate-y-full"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <strong className="font-display text-ui font-semibold text-ink">
-                    {selectedPlace.name}
+                  <strong className="inline-flex items-center gap-1.5 font-display text-ui font-semibold text-ink">
+                    {selectedPlace.icon ? <span aria-hidden="true">{selectedPlace.icon}</span> : null}
+                    <span>{selectedPlace.name}</span>
                   </strong>
                   <button
                     type="button"
@@ -415,9 +672,9 @@ export function MapUnit({ props }: { props: Props }) {
                   <p className="mt-0.5 text-micro text-ink-subtle">{selectedPlace.address}</p>
                 ) : null}
                 {selectedPlace.note ? (
-                  <p className="mt-1.5 text-micro text-ink-muted">{selectedPlace.note}</p>
+                  <p className="mt-1.5 text-micro leading-relaxed text-ink-muted">{selectedPlace.note}</p>
                 ) : null}
-                <div className="mt-2.5 flex items-center justify-between gap-2">
+                <div className="mt-3 flex items-center justify-between gap-2">
                   <span className="font-mono text-micro text-ink-subtle">
                     {selectedPlace.lat.toFixed(4)}, {selectedPlace.lng.toFixed(4)}
                   </span>
@@ -438,13 +695,16 @@ export function MapUnit({ props }: { props: Props }) {
 
           {/* Route summary pill */}
           {routeSummary ? (
-            <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-full border border-line bg-sheet/90 px-3 py-1 font-mono text-micro text-ink-muted">
-              Route: {routeSummary.stops} stops, {routeSummary.km} km (~{routeSummary.estMin} min walk)
+            <div className="pointer-events-none absolute top-3 left-3 z-10 inline-flex items-center gap-2 rounded-full border border-line bg-sheet/85 px-3 py-1 font-mono text-micro text-ink backdrop-blur-md">
+              <span aria-hidden="true" className="size-2 rounded-full bg-accent" />
+              <span>
+                {routeSummary.stops} stops · {routeSummary.km} km (~{routeSummary.estMin} min walk)
+              </span>
             </div>
           ) : null}
 
-          {/* Zoom controls */}
-          <div className="absolute right-3 bottom-10 z-10 flex flex-col gap-0.5 rounded-sm border border-line bg-sheet/92 p-0.5 shadow-float">
+          {/* Frosted zoom controls */}
+          <div className="absolute right-3 bottom-11 z-10 flex flex-col gap-0.5 rounded-sm border border-line bg-sheet/85 p-0.5 shadow-float backdrop-blur-md">
             <button
               type="button"
               aria-label="Zoom in"
@@ -463,24 +723,28 @@ export function MapUnit({ props }: { props: Props }) {
             </button>
           </div>
 
-          {/* Status bar & OSM attribution */}
+          {/* Status bar & attribution */}
           <div className="pointer-events-none absolute right-3 bottom-2.5 left-3 z-10 flex items-center justify-between gap-2">
-            <span className="rounded-full border border-line bg-sheet/90 px-2.5 py-0.5 font-mono text-micro text-ink-muted">
-              {readoutCoord.lat.toFixed(4)}, {readoutCoord.lng.toFixed(4)} z{zInt}
+            <span className="rounded-full border border-line bg-sheet/80 px-2.5 py-0.5 font-mono text-micro text-ink-muted backdrop-blur-md">
+              {readoutCoord.lat.toFixed(4)}, {readoutCoord.lng.toFixed(4)} · z{zInt}
             </span>
             <a
-              href="https://www.openstreetmap.org/copyright"
+              href={tileStyle === "satellite" ? "https://www.esri.com" : "https://openfreemap.org"}
               target="_blank"
               rel="noopener noreferrer"
-              className="pointer-events-auto rounded-full border border-line bg-sheet/90 px-2.5 py-0.5 font-mono text-micro text-ink-muted hover:text-ink"
+              className="pointer-events-auto rounded-full border border-line bg-sheet/80 px-2.5 py-0.5 font-mono text-micro text-ink-muted backdrop-blur-md hover:text-ink"
             >
-              © OpenStreetMap
+              {tileStyle === "satellite"
+                ? "© Esri · Maxar"
+                : useRasterFallback
+                  ? "© Esri · © OpenStreetMap"
+                  : "© OpenFreeMap · © OpenStreetMap"}
             </a>
           </div>
         </section>
 
         {/* Companion searchable places list */}
-        <div className="flex max-h-[360px] min-w-0 flex-col gap-2">
+        <div className="flex max-h-[380px] min-w-0 flex-col gap-2">
           <input
             type="search"
             value={query}
@@ -514,10 +778,16 @@ export function MapUnit({ props }: { props: Props }) {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex min-w-0 items-center gap-1.5 text-ui font-semibold text-ink">
-                        <span
-                          className="size-2 shrink-0 rounded-full"
-                          style={{ background: colorForCategory(p.category) }}
-                        />
+                        {p.icon ? (
+                          <span aria-hidden="true" className="shrink-0 leading-none">
+                            {p.icon}
+                          </span>
+                        ) : (
+                          <span
+                            className="size-2 shrink-0 rounded-full"
+                            style={{ background: colorForCategory(p.category) }}
+                          />
+                        )}
                         <span className="truncate">{p.name}</span>
                       </span>
                       <span className="font-mono text-micro text-ink-subtle">#{idx + 1}</span>

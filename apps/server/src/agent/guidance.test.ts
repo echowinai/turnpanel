@@ -12,7 +12,9 @@ describe("agent guidance", () => {
     expect(line).toContain("responsive columns, rows and grids");
     expect(line).toContain('layout to "tiled"');
     expect(line).toContain("map on OpenStreetMap");
+    expect(line).toContain("Hard rule (generative UI first): before sending any reply as plain text");
     expect(line).toContain("never repeat the surface's numbers, tables, charts, or bullet lists in prose");
+    expect(line).toContain("emojis as symbols and icons");
     expect(line).toContain("generative-ui");
     expect(agentGuidance(["jobs.list"])).toEqual([]);
   });
