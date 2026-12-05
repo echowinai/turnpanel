@@ -817,22 +817,26 @@
     background: transparent;
   }
 }
+/* The ripple grows by its inset, not a transform: a transformed ripple gets its own compositor layer, and where the
+   dot sits on a fractional pixel that layer snaps apart from the ring, so the ring looked off centre inside it.
+   Growing the box paints both in one layer, around one centre. -2px covers the ring's border; -8px is 22px across
+   for the 10px dot, the reach the old scale(2.2) had. */
 .background-wait-ring::after {
   content: "";
   position: absolute;
   inset: -2px;
-  border-radius: inherit;
+  border-radius: 9999px;
   border: 2px solid var(--color-accent);
   animation: background-wait-ripple 2.4s ease-out infinite;
 }
 @keyframes background-wait-ripple {
   from {
     opacity: 0.7;
-    transform: scale(1);
+    inset: -2px;
   }
   to {
     opacity: 0;
-    transform: scale(2.2);
+    inset: -8px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
