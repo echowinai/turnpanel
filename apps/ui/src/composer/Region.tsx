@@ -67,6 +67,7 @@ export const ComposerRegion = ({
   foldable = true,
   strip,
   phone = false,
+  embedded = false,
   attachments,
   notice,
   overlay,
@@ -84,6 +85,8 @@ export const ComposerRegion = ({
   strip?: (control: ComposerStripControl) => ReactNode;
   /** Phone form (usePhoneComposer). Server renders and tests see desktop. */
   phone?: boolean;
+  /** Embedded flush inside a host surface (New Job launch sheet) instead of a floating bordered dock. */
+  embedded?: boolean;
   attachments?: ReactNode;
   /** A refused-send line for the phone form, above its one-row input. */
   notice?: ReactNode;
@@ -104,7 +107,11 @@ export const ComposerRegion = ({
   return (
     <section
       aria-label="Message composer"
-      className="composer-region @container/composer relative isolate w-full min-w-0 rounded-lg bg-sheet"
+      className={
+        embedded
+          ? "@container/composer relative isolate w-full min-w-0 bg-transparent"
+          : "composer-region @container/composer relative isolate w-full min-w-0 rounded-lg bg-sheet"
+      }
     >
       {overlay}
       {activity || pinnedActivity ? (
@@ -165,7 +172,7 @@ export const ComposerRegion = ({
         </div>
       ) : null}
       {notice}
-      <div className="composer-input-surface relative overflow-visible">{children}</div>
+      <div className="composer-input-surface relative overflow-visible rounded-[inherit]">{children}</div>
     </section>
   );
 };

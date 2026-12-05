@@ -1076,3 +1076,145 @@ html.page-hidden .typing-dot {
     bottom: calc(100dvh - env(viewport-segment-bottom 0 0));
   }
 }
+
+/* Generative UI default container pane (docs/specs/surfaces.md): Prism Substrate framing with Single and Tiled modes. */
+@layer components {
+  .tp-surface-pane {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-line);
+    background: var(--color-frame);
+    box-shadow: 0 12px 32px -18px var(--prism-shadow-color);
+    container-type: inline-size;
+    container-name: surface-pane;
+  }
+  .tp-surface-pane::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 1px;
+    z-index: 2;
+    pointer-events: none;
+    background: var(--prism-line);
+  }
+  .tp-surface-pane-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-line);
+    background: color-mix(in oklab, var(--color-sheet) 76%, var(--color-frame));
+  }
+  .tp-surface-pane-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 34px;
+    padding: 6px 14px;
+    border-top: 1px solid var(--color-line);
+    background: color-mix(in oklab, var(--color-well) 65%, var(--color-frame));
+  }
+
+  /* Single pane mode: unified continuous sheet with 1px hairlines between pane units. */
+  .tp-surface-pane[data-layout="single"] > .tp-surface-pane-body {
+    background: var(--color-sheet);
+    padding: 16px;
+  }
+  .tp-surface-pane[data-layout="single"] .tp-surface-pane-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: -16px;
+  }
+  .tp-surface-pane[data-layout="single"] .tp-surface-tile {
+    border-bottom: 1px solid var(--color-line);
+    padding: 16px;
+    background: transparent;
+  }
+
+  /* Tiled panes mode: modular 12-column bento grid of elevated panes. */
+  .tp-surface-pane[data-layout="tiled"] > .tp-surface-pane-body {
+    background: var(--color-frame);
+    padding: 12px;
+  }
+  .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .tp-surface-pane[data-layout="tiled"] .tp-surface-tile {
+    background: var(--color-sheet);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    grid-column: span 12 / span 12;
+  }
+  .tp-surface-pane[data-layout="single"] .tp-surface-tile:last-child {
+    border-bottom: none;
+  }
+
+  @container surface-pane (min-width: 38rem) {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span-md="6"] {
+      grid-column: span 6 / span 6;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span-md="12"] {
+      grid-column: span 12 / span 12;
+    }
+  }
+  @container surface-pane (min-width: 50rem) {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="3"] {
+      grid-column: span 3 / span 3;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="4"] {
+      grid-column: span 4 / span 4;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="5"] {
+      grid-column: span 5 / span 5;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="6"] {
+      grid-column: span 6 / span 6;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="7"] {
+      grid-column: span 7 / span 7;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="8"] {
+      grid-column: span 8 / span 8;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="9"] {
+      grid-column: span 9 / span 9;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="10"] {
+      grid-column: span 10 / span 10;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="11"] {
+      grid-column: span 11 / span 11;
+    }
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="12"] {
+      grid-column: span 12 / span 12;
+    }
+  }
+
+  /* Keyless OpenFreeMap vector canvas sizing (MapLibre GL JS). */
+  .tp-maplibre-host .maplibregl-canvas-container,
+  .tp-maplibre-host .maplibregl-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    outline: none;
+  }
+  .tp-maplibre-host .maplibregl-ctrl-attrib,
+  .tp-maplibre-host .maplibregl-ctrl-logo {
+    display: none;
+  }
+}

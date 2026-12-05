@@ -86,6 +86,9 @@ Optional classes (shortcuts, never required):
 | `tp-icon-tile` with `data-tone="primary\|success\|warning\|error\|sky\|indigo\|nova"`, `data-size="sm\|lg"` | A flat rounded tile with a 7 to 12 percent token tint, holding an icon or an emoji: categories, list leads, empty states (40px; `sm` 32, `lg` 56) |
 | `tp-avatar` with `data-size="sm\|lg"` | A person: their photo (`img` inside) or initials in a circle (32px; `sm` 24, `lg` 40) |
 | `tp-emoji` | An emoji in the system's emoji font, at the size of the text around it |
+| `tp-surface-pane`, `tp-pane` | Unified Prism Substrate bento/single container and responsive 12-column tile (`data-layout="tiled\|single"`, `data-span="3..12"`) used by `<SurfacePane>` and `<Pane>` |
+| `tp-metric`, `tp-chart`, `tp-datatable` | Unified styling for `<MetricCard>`, `<Chart>`, and `<DataTable>` |
+| `tp-compare`, `tp-board`, `tp-calendar`, `tp-simulator`, `tp-forecast`, `tp-poll`, `tp-diff`, `tp-map` | Unified styling for the interactive Prism Substrate widgets exported by `@turnpanel/app-sdk/react` |
 
 Your own CSS (`style.css`, imported from `main.jsx`) always wins over the base, so only add what the base lacks, using tokens:
 
@@ -108,7 +111,17 @@ Your own CSS (`style.css`, imported from `main.jsx`) always wins over the base, 
 - **Lists and tables**: lists for things people act on, tables for things people compare. Right-align numbers (`style` is fine for `text-align`), mono for ids and amounts.
 - **Cards**: group related content on the sheet with `tp-card`. A page of one list needs no card.
 - **Empty and error states**: say what is missing and offer the one action that fixes it. Never a blank page.
-- **Charts and graphics**: SVG with token colours (`stroke: var(--tp-color-primary)`, `fill: var(--tp-color-accent)`), flat, with a text alternative. No chart library fetched from a CDN. One main chart of the type the data asks for, the accent on the series that matters and the rest in neutral tones.
+- **Charts and graphics**: Reach first for `<Chart />` and `<MetricCard />` from `@turnpanel/app-sdk/react` (13 zero-dependency interactive SVG chart variants styled with Prism tokens, tooltips, and series toggles). For bespoke graphics, use SVG with token colours (`stroke: var(--tp-color-primary)`, `fill: var(--tp-color-accent)`), flat, with a text alternative. No chart library fetched from a CDN.
+- **Unified Prism Substrate components (`@turnpanel/app-sdk/react`)**: TurnPanel's App SDK exports the exact same interactive component library used by Generative UI (`ui_show`), pre-styled by the base stylesheet in Obsidian Dark and Luminous Pearl Light with zero network requests:
+  - `<SurfacePane title icon defaultLayout="tiled" | "single">` + `<Pane title icon span={3..12}>`: responsive 12-column bento grid with built-in Tiled / Single switcher and 1px top specular sheen.
+  - `<MetricCard label value unit delta tone icon sparkline />`: KPI tile with tabular numerals, delta tone badge, and hover-scrubbable SVG sparkline.
+  - `<Chart variant="..." />`: interactive SVG charts (`bar`, `bar-grouped`, `bar-stacked`, `area`, `line`, `pie`, `donut`, `scatter`, `radar`, `heatmap`, `funnel`, `gauge`, `range`).
+  - `<DataTable columns rows filterKey selectable renderDetail />`: searchable, sortable, filterable, expandable table with CSV export.
+  - `<CompareMatrix options onSelect />`: side-by-side comparison cards with recommended highlight and "Show differences only" switch.
+  - `<KanbanBoard items onMove onAdd />`: Board / Checklist switcher with quick-add and accessible status progression.
+  - `<CalendarPicker year month selectedDay slots onConfirm />`: month calendar and time-slot selector.
+  - `<Simulator controls outputs onSubmit />`: sliders, numbers, and toggles with live-computed KPI outputs.
+  - `<WeatherCard location days />`, `<PollCard question options onVote />`, `<DiffViewer tabs />`, and `<MapView places route onSelect />` (offline CSP-safe Prism coordinate map with pan, damped trackpad zoom, category filters, and popups).
 - **Icons and emoji**: anchor with visuals. Every main object, section, nav item, status and empty state gets a consistent icon from the built-in set (or an emoji where it fits), beside its words. See "Visual anchors".
 - **Numbers and dates**: `Intl.NumberFormat` and `Intl.DateTimeFormat`, one format per screen, tabular and right-aligned in columns; relative dates ("2 hours ago") where recency matters, with the absolute date in a `title`.
 

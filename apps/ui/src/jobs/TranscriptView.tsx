@@ -885,9 +885,11 @@ function renderPart(part: RunPart | Step, ctx: TranscriptContext, live = false):
       );
     case "surface":
       return (
-        <div key={part.key} className="my-1 flex flex-col gap-1">
-          {part.title ? <p className="text-ui font-semibold text-ink-muted">{part.title}</p> : null}
+        <div key={part.key} className="my-2 w-full min-w-0">
           <Surface
+            framed
+            title={part.title}
+            surfaceId={part.surfaceId}
             surface={part.surface}
             host={ctx.surfaceHost(part.surfaceId)}
             archived={ctx.archived}

@@ -1,3 +1,11 @@
+import {
+  CpuChipIcon,
+  GlobeAltIcon,
+  PencilSquareIcon,
+  PlusIcon,
+  ServerStackIcon,
+  TrashIcon,
+} from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -42,35 +50,51 @@ function ProviderCard({
     },
   });
   const kind = KINDS.find((k) => k.value === p.kind);
+  const isCustom = p.kind === "openai_compatible";
   const scope = p.spaceId
     ? `Only ${spaces.find((s) => s.id === p.spaceId)?.name ?? "one space"}`
     : "Whole organization";
+  const Icon = isCustom ? ServerStackIcon : GlobeAltIcon;
+
   return (
-    <li className="flex flex-col gap-3 rounded-md bg-well p-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-40 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate text-ui font-semibold">{p.label ?? p.name}</h3>
-            {p.kind === "openai_compatible" ? <Chip tone="splash">Custom</Chip> : null}
-            <Chip tone={p.hasKey ? "success" : p.kind === "openai_compatible" ? "neutral" : "warning"}>
-              {p.hasKey ? "Key saved" : "No key"}
-            </Chip>
+    <li className="flex flex-col gap-3 rounded-lg border border-line bg-[color-mix(in_oklab,var(--color-well)_55%,var(--color-sheet))] p-4 transition-colors hover:border-[color-mix(in_oklab,var(--color-sky)_26%,var(--color-line))]">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-44 flex-1 items-start gap-3">
+          <span
+            aria-hidden="true"
+            className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-sm border ${
+              isCustom
+                ? "border-[color-mix(in_oklab,var(--color-accent)_32%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_10%,var(--color-sheet))] text-accent-deep"
+                : "border-line bg-sheet text-ink-muted"
+            }`}
+          >
+            <Icon className="size-4.5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="truncate text-ui font-semibold text-ink">{p.label ?? p.name}</h3>
+              {isCustom ? <Chip tone="splash">Custom</Chip> : null}
+              <Chip tone={p.hasKey ? "success" : isCustom ? "neutral" : "warning"}>
+                {p.hasKey ? "Key saved" : "No key"}
+              </Chip>
+            </div>
+            <p className="mt-0.5 truncate font-mono text-micro text-ink-subtle">
+              {kind?.label ?? p.kind}
+              {p.label ? `, ${p.name}` : ""}
+              {isCustom && p.baseUrl ? `, ${p.baseUrl}` : ""}
+            </p>
           </div>
-          <p className="truncate text-micro text-ink-subtle">
-            {kind?.label ?? p.kind}
-            {p.label ? `, ${p.name}` : ""}
-            {p.kind === "openai_compatible" && p.baseUrl ? `, ${p.baseUrl}` : ""}
-          </p>
         </div>
         {canChange ? (
-          <div className="flex gap-1">
+          <div className="flex shrink-0 items-center gap-1.5">
             <Button
               size="sm"
               variant="neutral"
               aria-label={`Change ${p.name}`}
               onClick={() => setEditing(true)}
             >
-              Change
+              <PencilSquareIcon className="size-3.5" aria-hidden="true" />
+              <span>Change</span>
             </Button>
             <Button
               size="sm"
@@ -78,34 +102,68 @@ function ProviderCard({
               aria-label={`Remove ${p.name}`}
               onClick={() => setRemoving(true)}
             >
-              Remove
+              <TrashIcon className="size-3.5" aria-hidden="true" />
+              <span>Remove</span>
             </Button>
           </div>
         ) : null}
       </div>
-      <p className="text-micro text-ink-muted">
-        {p.models.length === 0
-          ? "No models offered yet."
-          : `${p.models.length} offered: ${p.models.map((m) => m.name ?? m.id).join(", ")}`}
-      </p>
-      {usage && usage.requests > 0 ? (
-        <p className="text-micro text-ink-subtle">
-          Last 30 days: {usage.requests} {usage.requests === 1 ? "request" : "requests"},{" "}
-          {formatTokens(usage.promptTokens)} in, {formatTokens(usage.completionTokens)} out
-          {usage.costUsd !== undefined ? `, about $${usage.costUsd.toFixed(2)}` : ""}
-          {usage.estimated ? " (some estimated)" : ""}.
-        </p>
-      ) : null}
-      <p className="text-micro text-ink-subtle">
-        {scope}.{" "}
-        {p.lastUsedAt ? (
-          <>
-            Last used <Time iso={p.lastUsedAt} />.
-          </>
-        ) : (
-          "Not used yet."
-        )}
-      </p>
+
+      {/* Offered models */}
+      {p.models.length === 0 ? (
+        <p className="text-micro text-ink-muted">No models offered yet.</p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <p className="sr-only">
+            {p.models.length} offered: {p.models.map((m) => m.name ?? m.id).join(", ")}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5" aria-hidden="true">
+            <span className="inline-flex items-center gap-1 text-micro font-medium text-ink-subtle">
+              <CpuChipIcon className="size-3.5" />
+              <span>{p.models.length} offered</span>
+            </span>
+            {p.models.slice(0, 8).map((m) => (
+              <span
+                key={m.id}
+                className="inline-flex h-6 max-w-[16rem] items-center gap-1.5 rounded-full border border-line bg-sheet px-2.5 text-micro text-ink"
+              >
+                <span className="truncate font-medium">{m.name ?? m.id}</span>
+                {m.contextLength ? (
+                  <span className="shrink-0 font-mono text-[11px] text-ink-subtle">
+                    {Math.round(m.contextLength / 1024)}K
+                  </span>
+                ) : null}
+              </span>
+            ))}
+            {p.models.length > 8 ? (
+              <span className="font-mono text-micro text-ink-subtle">+{p.models.length - 8} more</span>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* Usage + metadata footer */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line/70 pt-2.5 text-micro text-ink-subtle">
+        <span>
+          {scope}.{" "}
+          {p.lastUsedAt ? (
+            <>
+              Last used <Time iso={p.lastUsedAt} />.
+            </>
+          ) : (
+            "Not used yet."
+          )}
+        </span>
+        {usage && usage.requests > 0 ? (
+          <span className="font-mono tabular-nums">
+            Last 30 days: {usage.requests} {usage.requests === 1 ? "request" : "requests"},{" "}
+            {formatTokens(usage.promptTokens)} in, {formatTokens(usage.completionTokens)} out
+            {usage.costUsd !== undefined ? `, about $${usage.costUsd.toFixed(2)}` : ""}
+            {usage.estimated ? " (some estimated)" : ""}.
+          </span>
+        ) : null}
+      </div>
+
       {editing ? <ProviderEditor open onOpenChange={setEditing} provider={p} /> : null}
       <ConfirmDialog
         open={removing}
@@ -140,7 +198,7 @@ function HostedCard({ available, reason }: { available: boolean; reason: string 
   const all = allowed === "all";
   const chosen = Array.isArray(allowed) ? allowed : [];
   return (
-    <li className="flex flex-col gap-3 rounded-md bg-well p-4">
+    <li className="flex flex-col gap-3 rounded-lg border border-line bg-[color-mix(in_oklab,var(--color-well)_55%,var(--color-sheet))] p-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-40 flex-1">
           <div className="flex items-center gap-2">
@@ -261,13 +319,25 @@ export function Providers({
           title="Custom models"
           note="Your own models on any OpenAI-compatible API, self-hosted or through a gateway. Pi jobs can use them."
         >
-          <div className="flex flex-col gap-2 rounded-md bg-well p-4">
-            <p className="text-micro text-ink-muted">
-              {KINDS.find((k) => k.value === "openai_compatible")?.blurb}
-            </p>
-            <div>
-              <Button size="sm" variant="tonal" onClick={() => setAdding("openai_compatible")}>
-                Add OpenAI-compatible provider
+          <div className="relative flex flex-col gap-3 rounded-lg border border-line bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-accent)_8%,var(--color-sheet)),color-mix(in_oklab,var(--color-well)_65%,var(--color-sheet)))] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-sm border border-[color-mix(in_oklab,var(--color-accent)_32%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_12%,var(--color-sheet))] text-accent-deep"
+              >
+                <ServerStackIcon className="size-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-ui font-semibold text-ink">OpenAI-compatible endpoint</p>
+                <p className="mt-0.5 text-micro text-ink-muted">
+                  {KINDS.find((k) => k.value === "openai_compatible")?.blurb}
+                </p>
+              </div>
+            </div>
+            <div className="shrink-0">
+              <Button size="sm" variant="primary" onClick={() => setAdding("openai_compatible")}>
+                <PlusIcon className="size-4" aria-hidden="true" />
+                <span>Add OpenAI-compatible provider</span>
               </Button>
             </div>
           </div>
@@ -277,8 +347,11 @@ export function Providers({
         <Group title="Connect a provider">
           <ul aria-label="Providers to connect" className="grid gap-3 sm:grid-cols-2">
             {KINDS.filter((k) => k.value !== "openai_compatible").map((k) => (
-              <li key={k.value} className="flex flex-col gap-2 rounded-md bg-well p-4">
-                <h3 className="text-ui font-semibold">{k.label}</h3>
+              <li
+                key={k.value}
+                className="flex flex-col gap-2.5 rounded-lg border border-line bg-[color-mix(in_oklab,var(--color-well)_55%,var(--color-sheet))] p-4"
+              >
+                <h3 className="text-ui font-semibold text-ink">{k.label}</h3>
                 <p className="flex-1 text-micro text-ink-muted">
                   {k.blurb}
                   {k.keys ? (

@@ -6,7 +6,7 @@ triggers: prism ui, prism substrate, ui design, design system, style refresh, da
 
 # Prism Substrate: TurnPanel UI Design System
 
-Use this skill whenever you design, build, or refresh a TurnPanel UI surface, custom TurnPanel app, dashboard, landing page, or interactive prototype. It encodes the visual craft shared across TurnPanel's web surfaces, the TurnPanel desktop/web app (`apps/ui`), and `@turnpanel/tokens`.
+Use this skill whenever you design, build, or refresh a TurnPanel UI surface, custom TurnPanel App SDK app, Generative UI surface (`ui_show`), dashboard, landing page, or interactive prototype. It encodes the single unified visual craft shared across TurnPanel's web app (`apps/ui`), Generative UI (`apps/ui/src/surfaces`), `@turnpanel/app-sdk/react`, `apps/server/src/apps/base-stylesheet.ts`, and `@turnpanel/tokens`.
 
 ## 1. Visual Thesis
 
@@ -88,8 +88,28 @@ These details separate Prism Substrate from generic dark-mode UIs:
 - Multiple competing prismatic gradient buttons on the same screen.
 - One-sided colored bars down the left side of rounded cards.
 - Eyebrow/kicker micro-labels stacked above ordinary app page titles.
-- Emoji or Unicode glyphs standing in for a consistent SVG icon set (use crisp outline SVG icons on a 24px grid; reserve emoji for user-chosen titles/categories).
+- **Emoji confetti or emoji-only controls without labels** (purposeful single emojis are welcome as object, tile, or category anchors beside words; keep chrome actions on crisp outline SVG icons from `@turnpanel/app-sdk/react` `Icon` or Heroicons).
 - Hard-coded colors in TurnPanel apps instead of `var(--tp-color-*)` and `var(--tp-prism-*)` tokens.
+
+## 6b. Shared Component Grammar (Generative UI & App SDK)
+
+TurnPanel uses the same Prism Substrate components across agent-emitted Generative UI (`ui_show`) and interactive App SDK apps (`@turnpanel/app-sdk/react`), so every surface and app feels like one product:
+
+| Pattern | Generative UI (`ui_show`) | App SDK (`@turnpanel/app-sdk/react`) |
+|---|---|---|
+| Bento / Sheet container | Root `layout: "tiled" \| "single"` + `pane` (`span: 3..12`) | `<SurfacePane>` + `<Pane span={3..12}>` |
+| KPI + sparkline | `metric` (`sparkline`, `change`, `tone`, `icon`) | `<MetricCard />` |
+| Interactive SVG charts (13 variants) | `chart` (`bar`, `bar-grouped`, `bar-stacked`, `area`, `line`, `pie`, `donut`, `scatter`, `radar`, `heatmap`, `funnel`, `gauge`, `range`) | `<Chart variant="..." />` |
+| Searchable / sortable table | `table` (`filterKey`, `detailKey`, `exportable`) | `<DataTable />` |
+| Side-by-side comparison | `compare` (`recommended`, `specs`, `action`) | `<CompareMatrix />` |
+| Kanban + Checklist board | `board` (`defaultView`, `items`) | `<KanbanBoard />` |
+| Date & slot scheduler | `calendar` (`year`, `month`, `slots`) | `<CalendarPicker />` |
+| What-if calculator | `simulator` (`controls`, `outputs`) | `<Simulator />` |
+| Multi-day weather | `weather` (`location`, `days`) | `<WeatherCard />` |
+| Quick vote / poll | `poll` (`question`, `options`) | `<PollCard />` |
+| Patch / code viewer | `diff` (`tabs`) | `<DiffViewer />` |
+| Interactive map | `map` (OpenFreeMap vector + offline grid) | `<MapView />` (offline CSP-safe Prism coordinate map) |
+| Compact sidebar meters | `progress`, `metric` | `WidgetFrame`, `WidgetBar`, `WidgetRing`, `WidgetStat`, `WidgetBadge`, `WidgetSparkline`, `WidgetAge` |
 
 ## 7. Verification Loop (Required Before Finishing)
 

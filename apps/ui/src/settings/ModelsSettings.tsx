@@ -1,6 +1,7 @@
+import { ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useCan } from "../api/capabilities";
 import { toolKey, useTool, useToolMutation } from "../api/hooks";
 import type { ToolOutput } from "../api/tools";
@@ -20,7 +21,7 @@ import {
 import type { HarnessInfo } from "../harnesses/harness";
 import { HarnessModelPicker } from "../models/HarnessModelPicker";
 import { ModelPicker } from "../models/ModelPicker";
-import { BackgroundAgentPicker } from "../models-page/BackgroundAgentPicker";
+import { BackgroundAgentSummary } from "../models-page/BackgroundAgentPicker";
 import { useSpace } from "../spaces/SpaceLayout";
 import { BACKGROUND_AGENT_SECTION } from "./background-agent-link";
 import { SubAgentSettings } from "./SubAgentSettings";
@@ -204,12 +205,23 @@ export function ModelsSettings() {
       <div id={BACKGROUND_AGENT_SECTION} ref={backgroundSection} tabIndex={-1}>
         <Group
           title="Background agent"
-          note="Runs automatic upkeep for shared memories and skills in this space. The selected account's usage limits apply."
+          note="Runs automatic upkeep for shared memories and skills in this space. Managed across all spaces in Settings > Models."
         >
-          <BackgroundAgentPicker spaceId={space.id} mayEdit={can("space.settings.set")} />
+          <BackgroundAgentSummary spaceId={space.id} />
         </Group>
       </div>
-      <Group title="Chat defaults">
+      <Group
+        title="Chat defaults"
+        actions={
+          <Link
+            to="/settings/models?tab=providers"
+            className="inline-flex items-center gap-1 text-micro font-medium text-splash-ink hover:underline"
+          >
+            <span>Providers & custom models</span>
+            <ArrowTopRightOnSquareIcon className="size-3.5" aria-hidden="true" />
+          </Link>
+        }
+      >
         <Loaded
           query={settings}
           label="Loading model settings"

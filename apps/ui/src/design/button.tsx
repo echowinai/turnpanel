@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, Ref } from "react";
 
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-sm px-4 h-10 coarse:min-h-11 coarse:min-w-11 text-ui font-medium transition-[background-color,transform] duration-[140ms] ease-out active:scale-[.97] disabled:opacity-50 disabled:pointer-events-none";
+  "inline-flex items-center justify-center gap-2 rounded-sm px-4 py-2 min-h-10 max-w-full text-center leading-snug whitespace-normal coarse:min-h-11 coarse:min-w-11 text-ui font-medium transition-[background-color,transform] duration-[140ms] ease-out active:scale-[.97] disabled:opacity-50 disabled:pointer-events-none";
 
 const variants = {
   /** The screen's one recommended action: signature Prism gradient with dark ink on Obsidian, obsidian gradient on Pearl. */
@@ -19,7 +19,7 @@ const sizes = {
   /** 40px: the page's actions and every form's submit. */
   md: "",
   /** 32px (44px on touch): an action inside a row or a filter bar. */
-  sm: "!h-8 !px-3 coarse:!h-11",
+  sm: "!min-h-8 !h-auto !py-1.5 !px-3 coarse:!min-h-11",
 } as const;
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
