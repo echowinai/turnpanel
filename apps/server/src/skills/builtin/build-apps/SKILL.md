@@ -8,7 +8,7 @@ triggers: build an app, make an app, create an app, apps.create, apps.write, app
 
 An app is a small React app in `/space/apps/<appId>/` (`manifest.json`, `main.jsx`, optional `style.css`, `db/*.sql`). Create it with `apps.create`, edit with `apps.write` (or your own file tools), check with `apps.test` (screenshots at 390px and 1280px, light and dark), then `apps.install`.
 
-The look is TurnPanel's **Prism Substrate**: neutral black-and-gray **Obsidian** (default) paired with **Luminous Pearl** in light mode, a calm, high-craft instrument accented by TurnPanel's iridescent mark. **Plain semantic HTML already looks right.** Every app page gets the design tokens and a base stylesheet before your CSS. Your job is mostly structure and content, not styling. Write little or no CSS. Also read the `prism-ui` skill (`/space/skills/prism-ui/SKILL.md`) whenever you are shaping visual hierarchy, dashboards, or custom layouts.
+The look is TurnPanel's **Prism Substrate**: cool blue-gray **Obsidian** (default) paired with **Luminous Pearl** in light mode, a calm, high-craft instrument accented by TurnPanel's iridescent mark. **Plain semantic HTML already looks right.** Every app page gets the design tokens and a base stylesheet before your CSS. Your job is mostly structure and content, not styling. Write little or no CSS. Also read the `prism-ui` skill (`/space/skills/prism-ui/SKILL.md`) whenever you are shaping visual hierarchy, dashboards, or custom layouts.
 
 ## How to build an app
 
@@ -46,7 +46,7 @@ All are CSS custom properties on `:root`; light and dark are handled inside each
 
 | Group | Tokens | Use |
 |---|---|---|
-| Surfaces | `--tp-color-sheet` page (`#ffffff` / `#181818`), `--tp-color-well` inputs, cards, code (`#f5f7fd` / `#242424`), `--tp-color-wash` hover, `--tp-color-frame`, `--tp-color-rail`, `--tp-color-line` | OLED-tuned black-and-gray Obsidian depth in dark, Luminous Pearl in light. Hover is always `wash`. |
+| Surfaces | `--tp-color-sheet` page (`#ffffff` / `#12151c`), `--tp-color-well` inputs, cards, code (`#f5f7fd` / `#1b1f29`), `--tp-color-wash` hover, `--tp-color-frame`, `--tp-color-rail`, `--tp-color-line` | OLED-tuned blue-gray Obsidian depth in dark, Luminous Pearl in light. Hover is always `wash`. |
 | Text | `--tp-color-ink`, `-ink-muted`, `-ink-subtle` | Primary, secondary, meta and placeholders (all pass 4.5:1 in both themes) |
 | Action & Prism | `--tp-prism-btn` primary CTA fill with `--tp-color-primary-content` text, `--tp-color-primary` solid accent, `--tp-color-primary-ink` links and tonal text, `--tp-prism-line` 1px specular sheen | One prismatic primary CTA per screen; quiet glass elsewhere |
 | Status | `--tp-color-accent` (+ `-accent-deep` as text) Aurora Cyan live/healthy, `--tp-color-sky` Sky Prism active/info, `--tp-color-indigo` Periwinkle reasoning/skills, `--tp-color-warning` (+ `-warning-ink`) Champagne-Peach approvals/needs you, `--tp-color-error` (+ `-error-ink`) Coral Rose errors/destructive, `--tp-color-nova` rare emphasis | Always use `-deep` / `-ink` variants when colour carries text on `sheet` or `well` |
