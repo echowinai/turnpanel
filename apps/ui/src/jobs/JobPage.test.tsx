@@ -1477,4 +1477,38 @@ describe("attaching a file while the agent is working (ticket #197)", () => {
       expect.anything(),
     );
   });
+
+  it("copies a debug log of the run from the job menu without the conversation", async () => {
+    seq = 0;
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    renderPage(<JobPage />, {
+      route: "/jobs/:jobId",
+      path: "/jobs/job_1",
+      getJson: (path) => (path === "/api/v1/version" ? { version: "9.9.9", edition: "community" } : {}),
+      tools: {
+        "jobs.get": () => ({
+          job: makeJob({ id: "job_1", title: "Private plans", harness: "claude-code", status: "failed" }),
+          events: [
+            ev("message.user", { messageId: "u1", text: "A private prompt", attachments: [] }),
+            ev("error", { code: "harness_exit", message: "Exited 1", retryable: false }),
+          ],
+          more: false,
+        }),
+        "jobs.list": () => ({ items: [], next: null }),
+      },
+    });
+    await screen.findByText("A private prompt");
+    await userEvent.click(screen.getByRole("button", { name: "Job actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Move to space" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Copy debug log" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const log = writeText.mock.calls[0]?.[0] ?? "";
+    expect(log).toContain("Job id: job_1");
+    expect(log).toContain("Harness: claude-code");
+    expect(log).toContain("- error harness_exit: Exited 1");
+    expect(log).not.toContain("A private prompt");
+    expect(log).not.toContain("Private plans");
+    expect(log).not.toContain(marketing.name);
+  });
 });

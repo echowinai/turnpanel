@@ -53,7 +53,7 @@ export function MoveJobDialog({
       onOpenChange={(open) => {
         if (!open && !move.isPending) onClose();
       }}
-      title="Move to space…"
+      title="Move to space"
       confirmLabel="Move job"
       pending={move.isPending}
       confirmDisabled={!target || !plan.data || plan.isError || plan.data.running || stopping}

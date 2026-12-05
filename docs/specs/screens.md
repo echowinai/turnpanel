@@ -372,10 +372,19 @@ A file attached in the composer but not yet sent opens a preview from its thumbn
 
 ### Moving a job
 
-The sidebar job row, Recent row and job header menus offer **Move to space…**. Its shared dialog searches
+The sidebar job row, Recent row and job header menus offer **Move to space**. Its shared dialog searches
 eligible target spaces, explains what moves and what stays behind, and lists detected workspace folders with
 estimated sizes and opt-in copying. A running tree needs a separate **Stop current turns** confirmation or
 must finish first. Errors keep the dialog open. Success opens the same job in its new space. See jobs.md §10.
+
+### Copy debug log
+
+The job header menu ends with **Copy debug log**, for anyone who can open the job. It copies a plain-text report of
+this run to send to TurnPanel's engineering team: the server, desktop and browser versions, the space's kind, sandbox,
+status and base image, the job's id, status, harness, model and options, permission mode and timestamps, token and
+cost totals, context fill, the latest turns with their timings and outcomes, background tasks, and the latest
+errors, failed tool names and warning codes. It never includes what was said: no message text, job or space names,
+people, or tool inputs and outputs. A toast confirms the copy or says the browser blocked it.
 
 ### Move receiving (ticket #183)
 
