@@ -1,4 +1,4 @@
-import type { integrationTools } from "@turnpanel/api";
+import { integrationTools } from "@turnpanel/api";
 import type { ToolOutput } from "../api/tools";
 
 export type Target = ToolOutput<"integrations.catalogue">["targets"][number];
@@ -142,13 +142,9 @@ const strings = (v: unknown): Record<string, string> =>
     ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string"))
     : {};
 
-/** Lowercase, keep letters and digits, start at the first letter, at most 24 characters. */
+/** Lowercase, keep letters and digits, start at the first letter, at most 24 characters (as the server does). */
 export function importName(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "")
-    .replace(/^[0-9]+/, "")
-    .slice(0, 24);
+  return integrationTools.toConnectionName(raw) ?? "";
 }
 
 /**

@@ -5,8 +5,11 @@ import { useState } from "react";
 import { toolKey, useToolMutation } from "../api/hooks";
 import type { ToolOutput } from "../api/tools";
 import { Button, field } from "../design/button";
-import { Chip, ErrorBlock, Group, Labeled, RowsSkeleton, type Tone } from "../design/kit";
-import { ConnectForm } from "./ConnectForm";
+import { Callout, Chip, ErrorBlock, Group, Labeled, RowsSkeleton, type Tone } from "../design/kit";
+import { ConnectForm, type Prefill } from "./ConnectForm";
+
+export type { Prefill };
+
 import { type Connection, parseServers } from "./model";
 
 interface ImportResult {
@@ -129,6 +132,7 @@ export function CustomServerPage({
   catalogue,
   mayConnectSpace,
   mayConnectPerson,
+  prefill,
   onBack,
   onConnected,
 }: {
@@ -136,10 +140,13 @@ export function CustomServerPage({
   catalogue: UseQueryResult<ToolOutput<"integrations.catalogue">, ApiError>;
   mayConnectSpace: boolean;
   mayConnectPerson: boolean;
+  /** Filled in by the `integrations.connect` action, usually for a job handing the secret to the person. */
+  prefill?: Prefill;
   onBack: () => void;
   onConnected: (c: Connection) => void;
 }) {
   const target = catalogue.data?.targets.find((t) => t.id === "custom");
+  const prefilled = Boolean(prefill && Object.values(prefill).some(Boolean));
   return (
     <div className="flex max-w-[56ch] flex-col gap-6">
       <button
@@ -165,9 +172,16 @@ export function CustomServerPage({
         <p className="text-ui text-ink-muted">This organization can't add custom servers.</p>
       ) : (
         <>
+          {prefilled ? (
+            <Callout tone="info" title="Filled in for you">
+              Check the server address before you type a key: the key goes only to that address.
+            </Callout>
+          ) : null}
           <ConnectForm
             spaceId={spaceId}
             target={target}
+            initialRoute="remote"
+            {...(prefilled && prefill ? { prefill } : {})}
             mayConnectSpace={mayConnectSpace}
             mayConnectPerson={mayConnectPerson}
             submitLabel="Add server"

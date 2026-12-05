@@ -1,3 +1,4 @@
+import { PlusIcon } from "@heroicons/react/24/outline";
 import type { ReactNode } from "react";
 import { type DotLook, StatusDot } from "../design/status-dot";
 import { type Connection, caption, monogram, type Target, type TargetSummary } from "./model";
@@ -82,6 +83,25 @@ export function TargetTile({
           <Highlight text={target.label} range={range} />
         </span>
         <span className="block truncate text-micro text-ink-muted">{caption(target, summary)}</span>
+      </span>
+    </button>
+  );
+}
+
+/** The last tile in the catalogue: a server it doesn't list, added by its address or command on a page of its own. */
+export function CustomTile({ onSelect }: { onSelect: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className="flex flex-col items-start gap-3 rounded-md border border-dashed border-line p-3 text-left transition-colors duration-150 hover:bg-wash focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--color-splash)]"
+    >
+      <span className="flex size-9 items-center justify-center rounded-sm bg-well text-ink-muted">
+        <PlusIcon aria-hidden="true" className="size-5" />
+      </span>
+      <span className="w-full min-w-0">
+        <span className="block truncate text-ui font-medium text-ink">Custom MCP server</span>
+        <span className="block truncate text-micro text-ink-muted">Any server by its address</span>
       </span>
     </button>
   );

@@ -58,6 +58,18 @@ function asName(word: string): string | undefined {
 }
 
 /**
+ * The connection name a given one becomes: lowercase, letters and digits only, starting at the first letter, at
+ * most 24 characters. Names other MCP configs use, such as `founder-outreach` or `Notes_API`, become
+ * `founderoutreach` and `notesapi`. Undefined when it has no letter to start from.
+ */
+export function toConnectionName(raw: string): string | undefined {
+  return asName(raw);
+}
+
+/** A name as given when connecting or renaming: the server makes it a connection name (`toConnectionName`). */
+const givenName = z.string().trim().min(1, "Give the connection a name.").max(128);
+
+/**
  * A name to offer for a server added by hand (integrations.md section 5): its host for a remote server
  * (`mcp.notes.example.org` is "notes"), or the program for a local one (`npx -y @acme/files-mcp` is "files").
  * Undefined when nothing useful can be read from it.
@@ -225,12 +237,16 @@ const secretInputs = {
 export const integrationsConnect = defineTool({
   name: "integrations.connect",
   description:
-    "Connect a service to the space: a remote or local MCP server or a hub. Space connections need a space admin; personal ones belong to you. If the server uses OAuth, the result says authorization is needed: call integrations.authorize next. Its tools then appear as int.<name>.<tool> (in a job already running, find them with tools.search and run them with tools.call). A job can't pass `credential`: for a server that needs a key, ask the person to connect it in the space's Settings, Integrations, where keys are typed into a form.",
+    'Connect a service to the space: a remote or local MCP server or a hub. Space connections need a space admin; personal ones belong to you. If the server uses OAuth, the result says authorization is needed: call integrations.authorize next. Its tools then appear as int.<name>.<tool> (in a job already running, find them with tools.search and run them with tools.call). A name such as founder-outreach is made a connection name (founderoutreach); the result has the one used. A job can\'t pass a key (`credential`, `secretHeaders`, `oauthClientSecret`): the person types it. Called from a job with one, it saves nothing and fails with `details.reason` "person_enters_secret" and `details.action`, the setup form filled in with everything but the secret: open it for the person with actions.run (or show `details.link`), then check with integrations.list once they have saved it.',
   input: z.object({
     target: z.string().min(1).max(64),
     route: z.string().min(1).max(64),
     owner: integrationOwner.default("space"),
-    settings: integrationSettings.omit({ formerNames: true }).default({}),
+    /** `settings.name` may be any name an MCP config uses (`founder-outreach`): it is made a connection name. */
+    settings: integrationSettings
+      .omit({ formerNames: true })
+      .extend({ name: givenName.optional() })
+      .default({}),
     /** An API key or token for servers that use one. It can't be read back. */
     credential: z
       .string()
@@ -274,11 +290,14 @@ export const integrationsAuthorize = defineTool({
 export const integrationsUpdate = defineTool({
   name: "integrations.update",
   description:
-    "Change a connection: its name (a rename; its tools keep answering to the old int.<name>.<tool> too), its address, transport, headers, OAuth scopes or client, command, arguments or environment, or replace its key. Settings left out stay as they are; a header set to an empty string is removed. It reconnects and says how that went. A job can't pass secrets.",
+    "Change a connection: its name (a rename; its tools keep answering to the old int.<name>.<tool> too), its address, transport, headers, OAuth scopes or client, command, arguments or environment, or replace its key. Settings left out stay as they are; a header set to an empty string is removed. It reconnects and says how that went. A job can't pass secrets: called from a job with one, it changes nothing and fails with `details.reason` \"person_enters_secret\" and `details.action`, the connection's page to open for the person with actions.run.",
   input: z.object({
     connectionId,
     owner: integrationOwner.default("space"),
-    settings: integrationSettings.omit({ spaceId: true, keyId: true, formerNames: true }).default({}),
+    settings: integrationSettings
+      .omit({ spaceId: true, keyId: true, formerNames: true })
+      .extend({ name: givenName.optional() })
+      .default({}),
     credential: z
       .string()
       .min(1)

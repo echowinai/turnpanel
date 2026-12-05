@@ -6,12 +6,12 @@ import { useCan } from "../api/capabilities";
 import { toolKey, useTool, useToolMutation } from "../api/hooks";
 import { Button } from "../design/button";
 import { pluralise } from "../design/format";
-import { ConfirmDialog, EmptyState, Group, ListRow, Loaded } from "../design/kit";
+import { Callout, ConfirmDialog, EmptyState, Group, ListRow, Loaded } from "../design/kit";
 import { StatusDot } from "../design/status-dot";
 import { Catalogue } from "../integrations/Catalogue";
 import { ConnectionPage } from "../integrations/ConnectionPage";
 import { CopyDialog } from "../integrations/CopyDialog";
-import { CustomServerPage } from "../integrations/CustomServerPage";
+import { CustomServerPage, type Prefill } from "../integrations/CustomServerPage";
 import { GithubIntegration } from "../integrations/GithubIntegration";
 import { LinkSpaceDialog, SpaceGrantList } from "../integrations/LinkSpaceDialog";
 import { type Connection, STATE_WORDS, whereWords } from "../integrations/model";
@@ -22,8 +22,24 @@ import { useSpace } from "../spaces/SpaceLayout";
 /**
  * Settings, Integrations: what the space is connected to, and a searchable catalogue of what it can connect.
  * A connection opens on its own page (`?connection=`) with its tools and a way to try each; adding a custom MCP
- * server has a page too (`?view=custom`). Both are links, so Back and a reload mean the same thing.
+ * server has a page too (`?view=custom`, or `?target=custom`, the catalogue's id for it). Both are links, so Back and
+ * a reload mean the same thing. The `integrations.connect` action fills the custom form in from the address
+ * (`url`, `transport`, `name`, `header`, `owner`), so a job hands it to the person with only the secret to type.
  */
+const PREFILL = ["url", "transport", "name", "header", "owner"] as const;
+const CLEARED = Object.fromEntries(PREFILL.map((k) => [k, null]));
+
+function prefillOf(params: URLSearchParams): Prefill {
+  const transport = params.get("transport");
+  const owner = params.get("owner");
+  return {
+    url: params.get("url") ?? undefined,
+    transport: transport === "http" || transport === "sse" ? transport : undefined,
+    name: params.get("name") ?? undefined,
+    header: params.get("header") ?? undefined,
+    owner: owner === "space" || owner === "person" ? owner : undefined,
+  };
+}
 export function IntegrationsSettings() {
   const space = useSpace();
   const client = useQueryClient();
@@ -65,17 +81,19 @@ export function IntegrationsSettings() {
       },
       { replace },
     );
-  const home = () => go({ connection: null, view: null });
-  const open = (c: Pick<Connection, "id">) => go({ connection: c.id, view: null, target: null });
+  const home = () => go({ connection: null, view: null, target: null, ...CLEARED });
+  const open = (c: Pick<Connection, "id">) => go({ connection: c.id, view: null, target: null, ...CLEARED });
 
   const shownId = params.get("connection");
-  if (params.get("view") === "custom" && mayConnect) {
+  const wantsCustom = params.get("view") === "custom" || params.get("target") === "custom";
+  if (wantsCustom && mayConnect) {
     return (
       <CustomServerPage
         spaceId={space.id}
         catalogue={catalogue}
         mayConnectSpace={mayConnectSpace}
         mayConnectPerson={mayConnectPerson}
+        prefill={prefillOf(params)}
         onBack={home}
         onConnected={open}
       />
@@ -108,6 +126,11 @@ export function IntegrationsSettings() {
 
   return (
     <>
+      {wantsCustom && !mayConnect ? (
+        <Callout tone="warning" role="alert">
+          You can't add a server in this space. Ask a space admin to add it, or to let you add your own.
+        </Callout>
+      ) : null}
       <GithubIntegration />
       <Group
         title="Linked spaces"

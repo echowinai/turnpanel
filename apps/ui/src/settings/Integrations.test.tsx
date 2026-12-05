@@ -381,6 +381,131 @@ describe("adding a custom MCP server", () => {
   });
 });
 
+describe("a job handing a custom server to the person", () => {
+  const handoff =
+    "/?view=custom&url=https%3A%2F%2Fmcp.outreach.example.org%2Fmcp&transport=http&name=founder-outreach&header=Authorization&owner=person";
+
+  it("opens the form filled in, so the person types only the key, and saves the name as a connection name", async () => {
+    const connected: unknown[] = [];
+    renderPage(<IntegrationsSettings />, {
+      space,
+      path: handoff,
+      tools: {
+        ...base,
+        "integrations.list": () => ({ items: [] }),
+        "integrations.connect": (input) => {
+          connected.push(input);
+          return connection({ id: "c9", target: "custom", route: "remote", name: "founderoutreach" });
+        },
+      },
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText("Filled in for you")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Server address/)).toHaveValue("https://mcp.outreach.example.org/mcp");
+    expect(screen.getByLabelText(/^Name/)).toHaveValue("founder-outreach");
+    expect(screen.getByText(/Saved as founderoutreach/)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Only for me" })).toBeChecked();
+    const key = screen.getByLabelText(/^API key or token/);
+    expect(key).toHaveFocus();
+    await user.type(key, "k-123");
+    await user.click(screen.getByRole("button", { name: "Add server" }));
+    await waitFor(() => expect(connected).toHaveLength(1));
+    expect(connected[0]).toEqual({
+      target: "custom",
+      route: "remote",
+      owner: "person",
+      settings: {
+        name: "founderoutreach",
+        url: "https://mcp.outreach.example.org/mcp",
+        transport: "http",
+      },
+      credential: "k-123",
+    });
+  });
+
+  it("puts a header other than Authorization in a secret header row, waiting for its value", async () => {
+    const connected: unknown[] = [];
+    renderPage(<IntegrationsSettings />, {
+      space,
+      path: "/?view=custom&url=https%3A%2F%2Fmcp.outreach.example.org%2Fmcp&header=X-Api-Key",
+      tools: {
+        ...base,
+        "integrations.list": () => ({ items: [] }),
+        "integrations.connect": (input) => {
+          connected.push(input);
+          return connection({ id: "c9", target: "custom", route: "remote", name: "outreach" });
+        },
+      },
+    });
+    const user = userEvent.setup();
+    const headerName = await screen.findByDisplayValue("X-Api-Key");
+    expect(headerName).toBeInTheDocument();
+    const value = screen.getByLabelText("Header value");
+    expect(value).toHaveAttribute("type", "password");
+    expect(value).toHaveFocus();
+    await user.type(value, "k-456");
+    await user.click(screen.getByRole("button", { name: "Add server" }));
+    await waitFor(() => expect(connected).toHaveLength(1));
+    expect(connected[0]).toMatchObject({ secretHeaders: { "X-Api-Key": "k-456" } });
+  });
+
+  it("opens the same form from the catalogue's id for it, and from a tile in the catalogue", async () => {
+    renderPage(<IntegrationsSettings />, {
+      space,
+      path: "/?target=custom",
+      tools: { ...base, "integrations.list": () => ({ items: [] }) },
+    });
+    expect(await screen.findByRole("heading", { name: "Add an MCP server" })).toBeInTheDocument();
+  });
+
+  it("offers a tile for a server the catalogue doesn't list", async () => {
+    renderPage(<IntegrationsSettings />, {
+      space,
+      tools: { ...base, "integrations.list": () => ({ items: [] }) },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Custom MCP server/ }));
+    expect(await screen.findByRole("heading", { name: "Add an MCP server" })).toBeInTheDocument();
+  });
+
+  it("takes a first key on the page of a server a job connected without one", async () => {
+    const updated: unknown[] = [];
+    renderPage(<IntegrationsSettings />, {
+      space,
+      path: "/?connection=c1",
+      tools: {
+        ...base,
+        "integrations.list": () => ({
+          items: [
+            connection({
+              target: "custom",
+              route: "remote",
+              name: "outreach",
+              state: "needs_authorization",
+              tools: [],
+              lastError:
+                "mcp.outreach.example.org asks for a sign-in or a key. Sign in, or give its key on the connection's page.",
+            }),
+          ],
+        }),
+        "integrations.update": (input) => {
+          updated.push(input);
+          return connection({ target: "custom", route: "remote", name: "outreach" });
+        },
+      },
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText(/asks for a sign-in or a key/)).toBeInTheDocument();
+    // It may do OAuth too, so Sign in stays.
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    await user.type(await screen.findByLabelText(/^Key or token/), "k-789");
+    await user.click(screen.getByRole("button", { name: "Use this key" }));
+    await waitFor(() =>
+      expect(updated[0]).toEqual({ connectionId: "c1", owner: "space", settings: {}, credential: "k-789" }),
+    );
+  });
+});
+
 describe("linked spaces", () => {
   const fieldNotesSpace = { ...fieldNotes, role: "member" as const };
 

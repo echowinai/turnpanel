@@ -120,7 +120,16 @@ function Ways({ connection }: { connection: Connection }) {
 }
 
 /** A key the server refused is replaced right where the page says so, without hunting for it in Settings. */
-function NewKey({ spaceId, connection }: { spaceId: string; connection: Connection }) {
+function NewKey({
+  spaceId,
+  connection,
+  first = false,
+}: {
+  spaceId: string;
+  connection: Connection;
+  /** It has no key yet: the server asked for one (or a sign-in) the first time. */
+  first?: boolean;
+}) {
   const client = useQueryClient();
   const [key, setKey] = useState("");
   // Saving succeeds even when the service refuses the new key too, so the result's state says which it was.
@@ -147,7 +156,14 @@ function NewKey({ spaceId, connection }: { spaceId: string; connection: Connecti
         });
       }}
     >
-      <Labeled label="New key" hint="Write-only: it can't be shown again.">
+      <Labeled
+        label={first ? "Key or token" : "New key"}
+        hint={
+          first
+            ? "If it uses a key instead of a sign-in, paste it here. It is sent as Authorization: Bearer <key>, and it can't be shown again."
+            : "Write-only: it can't be shown again."
+        }
+      >
         <div className="flex flex-wrap items-center gap-2">
           <input
             className={`${field} min-w-0 flex-1`}
@@ -215,8 +231,23 @@ export function ConnectionPage({ connection, onBack }: { connection: Connection;
     connection.state === "needs_authorization" &&
     mayChange &&
     !(connection.keyRefused && (catalogue.isPending || route?.auth === "key"));
+  // A server asked for a sign-in or a key before any key was given (a job connected it without one): it may not
+  // do OAuth at all, so its key can be given here too, not only in its settings.
+  const offerFirstKey =
+    connection.state === "needs_authorization" &&
+    !connection.keyRefused &&
+    mayChange &&
+    connection.kind === "remote_mcp" &&
+    !linked &&
+    route !== undefined &&
+    route.auth !== "oauth";
   const problem =
-    connection.lastError ?? (connection.keyRefused ? "The service refused the stored key." : null);
+    connection.lastError ??
+    (connection.keyRefused
+      ? "The service refused the stored key."
+      : offerFirstKey
+        ? "It asks for a sign-in or a key."
+        : null);
 
   return (
     <div className="flex flex-col gap-8">
@@ -289,6 +320,7 @@ export function ConnectionPage({ connection, onBack }: { connection: Connection;
         <Callout tone={connection.state === "failing" ? "danger" : "warning"} title={word}>
           {problem}
           {connection.keyRefused && mayChange ? <NewKey spaceId={space.id} connection={connection} /> : null}
+          {offerFirstKey ? <NewKey spaceId={space.id} connection={connection} first /> : null}
         </Callout>
       ) : null}
       <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-3">

@@ -168,6 +168,20 @@ function slug(text: string): string {
 /** A connection's name in the space, which its tools carry: `int.<name>.<tool>`. */
 const nameOf = (r: ConnectionRow) => r.settings.name ?? slug(r.target);
 
+/**
+ * A name given when connecting or renaming, made a connection name: `founder-outreach` is `founderoutreach`, as
+ * importing a JSON config does. Refused only when nothing usable is left.
+ */
+function givenName(raw: string): string {
+  const name = integrationTools.toConnectionName(raw);
+  if (!name)
+    throw new ApiError(
+      "invalid_input",
+      `"${raw.slice(0, 64)}" has no letters to name a connection with. ${integrationTools.CONNECTION_NAME_RULE}`,
+    );
+  return name;
+}
+
 /** `base`, or `base2`, `base3` and so on, whichever is free. */
 function freeName(base: string, taken: Set<string>): string {
   let name = base;
@@ -348,6 +362,7 @@ export class IntegrationService implements DynamicToolProvider {
       ...template?.settings,
       ...input.settings,
     };
+    if (input.settings.name !== undefined) settings.name = givenName(input.settings.name);
     const store = this.store(spaceId);
     const taken = new Set(store.list().map(nameOf));
     // A server added by hand is named after its host or program, not "custom" (integrations.md section 5).
@@ -745,7 +760,10 @@ export class IntegrationService implements DynamicToolProvider {
         "A link to another space can't be changed. Remove it and link the space again.",
       );
     const next: IntegrationSettings = { ...row.settings };
-    const given = input.settings;
+    const given =
+      input.settings.name === undefined
+        ? input.settings
+        : { ...input.settings, name: givenName(input.settings.name) };
     const oldName = nameOf(row);
     if (given.name !== undefined && given.name !== oldName) {
       const taken = this.store(spaceId)
@@ -976,7 +994,9 @@ export class IntegrationService implements DynamicToolProvider {
     const message = refused
       ? row.settings.spaceId
         ? "The linked space no longer accepts this link: its key was revoked or expired, or you left that space. Remove the link and link the space again."
-        : `${new URL(row.settings.url ?? "https://unknown.invalid").host} refused the credential. Connect again with a new key.`
+        : this.hasKey(spaceId, row) || row.settings.secretHeaderNames?.length
+          ? `${new URL(row.settings.url ?? "https://unknown.invalid").host} refused the credential. Connect again with a new key.`
+          : `${new URL(row.settings.url ?? "https://unknown.invalid").host} asks for a sign-in or a key. Sign in, or give its key on the connection's page.`
       : err instanceof ApiError
         ? err.message
         : (err as Error).message;
