@@ -1042,6 +1042,28 @@ html.page-hidden .typing-dot {
   overflow-clip-margin: 10px;
 }
 
+/* A notification target is ringed on a layer set out from the row, so the message keeps clear of the ring
+   without the row moving. `contain: layout` makes the row a stacking context, keeping the layer behind it. */
+.transcript-row-hit {
+  position: relative;
+}
+.transcript-row-hit::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  z-index: -1;
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--color-splash) 10%, transparent);
+  box-shadow: 0 0 0 2px var(--color-splash);
+  pointer-events: none;
+  animation: fade-in 300ms var(--ease-out);
+}
+@media (max-width: 639px) {
+  .transcript-row-hit::before {
+    inset: -10px;
+  }
+}
+
 /* With a horizontal hinge, keep the whole app in the upper segment rather than placing controls in the gap. */
 @media (vertical-viewport-segments: 2) {
   .signed-in-shell {
