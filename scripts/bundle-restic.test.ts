@@ -9,9 +9,9 @@ import { bundleRestic, readLock } from "./bundle-restic.mjs";
 const lockText = readFileSync(new URL("../packaging/restic.lock.json", import.meta.url), "utf8");
 
 describe("bundle-restic", () => {
-  it("pins restic 0.19.1 for every platform a build ships", () => {
+  it("pins restic 0.20.0 for every platform a build ships", () => {
     const lock = readLock(lockText);
-    expect(lock.version).toBe("0.19.1");
+    expect(lock.version).toBe("0.20.0");
     expect(Object.keys(lock.platforms).sort()).toEqual([
       "darwin-arm64",
       "linux-arm64",
