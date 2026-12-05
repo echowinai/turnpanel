@@ -1,4 +1,6 @@
 import {
+  ArchiveBoxIcon,
+  ArrowUturnLeftIcon,
   CommandLineIcon,
   PaperAirplaneIcon,
   PaperClipIcon,
@@ -62,6 +64,7 @@ import {
   suggestionWentStale,
 } from "../composer/suggestions";
 import { WorkingDock } from "../composer/WorkingDock";
+import { Button } from "../design/button";
 import { ConfirmDialog } from "../design/kit";
 import { randomId } from "../design/random-id";
 import { HostMarker } from "../spaces/HostMarker";
@@ -120,12 +123,43 @@ export interface ComposerVoice {
   label: string;
 }
 
-/** Where the field is auto-sized from, as v1: a floor that follows the viewport, a cap, then it scrolls. */
+/**
+ * The composer's place at the bottom of the chat, shared by the notices that stand in for it. It owns the bottom
+ * safe-area padding, so the frame floats inset from the sheet and its background continues through the
+ * home-indicator region: 8px below on phones, 12px from md.
+ */
+const COMPOSER_FRAME =
+  "mx-auto w-full min-w-0 max-w-[860px] shrink-0 pb-[calc(0.5rem+var(--safe-bottom,0px))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pt-1 md:px-6 md:pb-[calc(0.75rem+var(--safe-bottom,0px))] md:pt-0";
+
+/** What stands in the composer's place when it can't be used: an icon, a sentence, and an action where there is one. */
+function ComposerNotice({
+  icon,
+  children,
+  action,
+}: {
+  icon?: ReactNode;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={COMPOSER_FRAME}>
+      <div
+        role="status"
+        className="flex min-h-14 items-center gap-3 rounded-lg bg-well py-2 pr-2 pl-4 text-ui text-ink-muted"
+      >
+        {icon}
+        <p className="min-w-0 flex-1">{children}</p>
+        {action}
+      </div>
+    </div>
+  );
+}
+
+/** Where the field is auto-sized from: one line, a cap, then it scrolls. */
 const COMPOSER_MAX_H = 280;
-const PHONE_COMPOSER_LINE_H = { fine: 36, coarse: 44 } as const;
-/** The field's own padding. py-2 is the 36px of the + / mic / send beside it on a phone. */
-const COMPOSER_TEXT_BOX =
-  "text-[16px] max-sm:leading-5 md:text-body px-2 py-2 max-sm:pointer-coarse:py-3 sm:px-4 sm:pt-3 sm:pb-1";
+const COMPOSER_LINE_H = { fine: 36, coarse: 44 } as const;
+/** The field's own padding. py-2 is the 36px of the + / mic / send beside it, so one line sits level with them. */
+const COMPOSER_TEXT_BOX = "text-[16px] leading-5 md:text-body px-2 py-2 pointer-coarse:py-3";
 
 const ComposerSheetTile = ({
   label,
@@ -202,7 +236,7 @@ export function Composer({
   hostNode,
   onSend,
   onStop,
-  contextInfo,
+  onRestore,
   beforeSendWarning,
   onNewJob,
   draftKey,
@@ -233,7 +267,8 @@ export function Composer({
     delivered: "turn" | "steer" | "queued";
   }>;
   onStop: () => Promise<unknown>;
-  contextInfo?: ReactNode;
+  /** Offered in the archived notice where the person may restore the job. */
+  onRestore?: { run: () => void; pending: boolean } | undefined;
   beforeSendWarning?: (() => string | null) | undefined;
   onNewJob?: (() => void) | undefined;
   /** Where this composer's unfinished text is remembered (a job, or the new job page of a space). */
@@ -403,14 +438,13 @@ export function Composer({
     return () => cancelAnimationFrame(raf);
   }, [pathname]);
 
-  // Auto-grow: a floor that follows the viewport, a cap, then the field scrolls. Clearing snaps back to the floor.
+  // Auto-grow: one line to start, a cap, then the field scrolls. Clearing snaps back to one line.
   useEffect(() => {
     const ta = inputRef.current;
     if (!ta) return;
     const onPhone = phone;
     const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-    const wide = window.matchMedia?.("(min-width: 768px)").matches ?? false;
-    const min = wide ? 80 : onPhone ? PHONE_COMPOSER_LINE_H[coarse ? "coarse" : "fine"] : 44;
+    const min = COMPOSER_LINE_H[coarse ? "coarse" : "fine"];
     if (!text) {
       ta.style.height = `${min}px`;
       return;
@@ -877,16 +911,24 @@ export function Composer({
 
   if (archived)
     return (
-      <p className="mx-auto w-full max-w-[860px] rounded-md bg-well px-4 py-3 text-ui text-ink-muted">
-        This job is archived. Restore it to send a message.
-      </p>
+      <ComposerNotice
+        icon={<ArchiveBoxIcon aria-hidden="true" className="size-5 shrink-0 text-ink-subtle" />}
+        action={
+          onRestore ? (
+            <Button size="sm" onClick={onRestore.run} disabled={onRestore.pending}>
+              <ArrowUturnLeftIcon aria-hidden="true" className="size-4" />
+              {onRestore.pending ? "Restoring…" : "Restore"}
+            </Button>
+          ) : undefined
+        }
+      >
+        {onRestore
+          ? "This job is archived. Restore it to send a message."
+          : "This job is archived. Its owner or a space admin can restore it."}
+      </ComposerNotice>
     );
   if (!canAct)
-    return (
-      <p className="mx-auto w-full max-w-[860px] rounded-md bg-well px-4 py-3 text-ui text-ink-muted">
-        You can read this job. Sending messages needs member access.
-      </p>
-    );
+    return <ComposerNotice>You can read this job. Sending messages needs member access.</ComposerNotice>;
 
   const hasActivity = turnActive;
   const sendDisabled = busy || sendWhenUploaded || !hasSendable || Boolean(disabledReason);
@@ -949,11 +991,8 @@ export function Composer({
         e.preventDefault();
         void submit();
       }}
-      // This form owns the bottom safe-area padding, so the frame floats inset from the sheet and its
-      // background continues through the home-indicator region: 14px on phones, 24px from md.
-      className="mx-auto w-full min-w-0 max-w-[860px] shrink-0 pb-[calc(0.875rem+var(--safe-bottom,0px))] pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] pt-2 md:px-6 md:pb-[calc(1rem+var(--safe-bottom,0px))] md:pt-0"
+      className={COMPOSER_FRAME}
     >
-      {contextInfo}
       <ConfirmDialog
         open={sendWarning !== null}
         onOpenChange={(open) => {
@@ -1004,98 +1043,104 @@ export function Composer({
         }
         overlay={overlay}
       >
-        {/* Desktop: the field over one controls row. Phone form: one row, + , field, mic, send, with every other
-            control in the options sheet the + opens. The same elements either way; only layout changes. */}
-        <div className="flex min-w-0 flex-col max-sm:flex-row max-sm:items-end max-sm:gap-1 max-sm:p-2">
-          <button
-            ref={optionsButtonRef}
-            type="button"
-            onClick={() => setSheetOpen((open) => !open)}
-            aria-haspopup="dialog"
-            aria-expanded={sheetOpen}
-            aria-controls={sheetOpen ? sheetId : undefined}
-            aria-label="More composer options"
-            title="Attach, tools and model"
-            className={`${composerIconButton(sheetOpen ? "open" : "rest")} sm:hidden`}
-          >
-            <PlusIcon className="size-5" aria-hidden="true" />
-          </button>
-          <div className="relative min-w-0 max-sm:flex-1">
-            {/* While a partial is live the field's own text goes transparent and the mirror draws it: settled
-                text in regular ink, the provisional tail in muted ink. Same text, same box, same wrapping. */}
-            <textarea
-              ref={inputRef}
-              {...slash.inputProps}
-              aria-label={`Message ${harnessLabel}`}
-              rows={1}
-              // Words being heard are drawn over the field, so its placeholder steps aside rather than show through.
-              placeholder={field}
-              className={`block w-full resize-none overflow-y-auto border-0 bg-transparent placeholder:truncate placeholder:text-ink-subtle focus:outline-none ${COMPOSER_TEXT_BOX} ${"text-ink"} ${holding ? "pr-10 sm:pr-10" : ""}`}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                slash.typed();
-                setNote(null);
-              }}
-              onKeyDown={onKeyDown}
-              onFocus={(e) => {
-                // A suggestion typed in while the field was away is selected the first time it gets focus, so
-                // typing replaces it; the click that focused it would otherwise drop the caret in.
-                if (!holding || !selectOnFocus.current) return;
-                selectOnFocus.current = false;
-                const el = e.currentTarget;
-                setTimeout(() => {
-                  if (document.activeElement === el && el.value === filled?.text) el.select();
-                }, 0);
-              }}
-              onKeyUp={rememberCaret}
-              onSelect={rememberCaret}
-              onBlur={rememberCaret}
-              onPaste={onPaste}
-              onScroll={(e) => {
-                if (overlayRef.current) overlayRef.current.scrollTop = e.currentTarget.scrollTop;
-              }}
-            />
-            {holding ? (
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={clearSuggestion}
-                aria-label="Clear suggestion"
-                title="Clear suggestion (Esc)"
-                className="absolute right-1 top-1 flex size-8 items-center justify-center rounded-full text-ink-subtle transition-colors duration-[140ms] hover:bg-wash hover:text-ink"
-              >
-                <XMarkIcon className="size-4" aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-          {/* The composer's own width decides what shows: fullscreen can put it in a narrow pane in a wide window. */}
-          <div className="composer-controls flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto px-2 pb-2 pt-1 max-sm:shrink-0 max-sm:overflow-visible max-sm:p-0">
-            <div className="flex shrink-0 items-center gap-1 max-sm:hidden">
-              {slots.tools?.("popover")}
-              <button
-                type="button"
-                onClick={pickFiles}
-                title="Attach files"
-                aria-label="Attach files"
-                className={COMPOSER_ICON_BUTTON}
-              >
-                <PaperClipIcon className="size-4" aria-hidden="true" />
-              </button>
-              {slots.permission?.("icon")}
-              {slots.folder?.("chip")}
-              {hostNode !== undefined ? <HostMarker nodeName={hostNode} /> : null}
+        {/* One field that grows as it fills, with Send beside it. Desktop: every other control sits in a panel above
+            the field, a shade apart, that slides up while the pointer is over the composer or it has focus (always out on a touch
+            screen, which can't hover). Phone form: + , field, voice or send, with every other control in the options
+            sheet the + opens. */}
+        <div className="flex min-w-0 flex-col">
+          <div className="composer-controls-panel max-sm:hidden" data-pinned={error ? "true" : undefined}>
+            <div>
+              {/* The composer's own width decides what shows: fullscreen can put it in a narrow pane in a wide window. */}
+              <div className="composer-controls flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto px-1.5 py-1">
+                {slots.tools?.("popover")}
+                <button
+                  type="button"
+                  onClick={pickFiles}
+                  title="Attach files"
+                  aria-label="Attach files"
+                  className={COMPOSER_ICON_BUTTON}
+                >
+                  <PaperClipIcon className="size-4" aria-hidden="true" />
+                </button>
+                {slots.permission?.("icon")}
+                {slots.folder?.("chip")}
+                {hostNode !== undefined ? <HostMarker nodeName={hostNode} /> : null}
+                {/* Refused sends and notes share the controls row instead of reserving an empty status row. */}
+                <span
+                  className={`min-w-0 flex-1 truncate px-1 font-mono text-micro ${error ? "text-error-ink" : "text-ink-subtle"}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {status}
+                </span>
+                <div className="flex shrink-0">{slots.model?.("chip")}</div>
+              </div>
             </div>
-            {/* Refused sends and notes share the controls row instead of reserving an empty status row. */}
-            <span
-              className={`min-w-0 flex-1 truncate px-1 font-mono text-micro max-sm:hidden ${error ? "text-error-ink" : "text-ink-subtle"}`}
-              role="status"
-              aria-live="polite"
+          </div>
+          <div className="flex min-w-0 items-end gap-1 px-1.5 pt-2 pb-3 max-sm:px-2 max-sm:pt-2 max-sm:pb-2.5">
+            <button
+              ref={optionsButtonRef}
+              type="button"
+              onClick={() => setSheetOpen((open) => !open)}
+              aria-haspopup="dialog"
+              aria-expanded={sheetOpen}
+              aria-controls={sheetOpen ? sheetId : undefined}
+              aria-label="More composer options"
+              title="Attach, tools and model"
+              className={`${composerIconButton(sheetOpen ? "open" : "rest")} sm:hidden`}
             >
-              {status}
-            </span>
-            <div className="flex shrink-0 items-center gap-1">
-              <div className="flex shrink-0 max-sm:hidden">{slots.model?.("chip")}</div>
+              <PlusIcon className="size-5" aria-hidden="true" />
+            </button>
+            <div className="relative min-w-0 flex-1">
+              {/* While a partial is live the field's own text goes transparent and the mirror draws it: settled
+                text in regular ink, the provisional tail in muted ink. Same text, same box, same wrapping. */}
+              <textarea
+                ref={inputRef}
+                {...slash.inputProps}
+                aria-label={`Message ${harnessLabel}`}
+                rows={1}
+                // Words being heard are drawn over the field, so its placeholder steps aside rather than show through.
+                placeholder={field}
+                className={`block w-full resize-none overflow-y-auto border-0 bg-transparent placeholder:truncate placeholder:text-ink-subtle focus:outline-none ${COMPOSER_TEXT_BOX} ${"text-ink"} ${holding ? "pr-10 sm:pr-10" : ""}`}
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  slash.typed();
+                  setNote(null);
+                }}
+                onKeyDown={onKeyDown}
+                onFocus={(e) => {
+                  // A suggestion typed in while the field was away is selected the first time it gets focus, so
+                  // typing replaces it; the click that focused it would otherwise drop the caret in.
+                  if (!holding || !selectOnFocus.current) return;
+                  selectOnFocus.current = false;
+                  const el = e.currentTarget;
+                  setTimeout(() => {
+                    if (document.activeElement === el && el.value === filled?.text) el.select();
+                  }, 0);
+                }}
+                onKeyUp={rememberCaret}
+                onSelect={rememberCaret}
+                onBlur={rememberCaret}
+                onPaste={onPaste}
+                onScroll={(e) => {
+                  if (overlayRef.current) overlayRef.current.scrollTop = e.currentTarget.scrollTop;
+                }}
+              />
+              {holding ? (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={clearSuggestion}
+                  aria-label="Clear suggestion"
+                  title="Clear suggestion (Esc)"
+                  className="absolute right-1 top-1 flex size-8 items-center justify-center rounded-full text-ink-subtle transition-colors duration-[140ms] hover:bg-wash hover:text-ink"
+                >
+                  <XMarkIcon className="size-4" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 items-center">
               {/* One primary circle, two jobs: with something to send it is Send, otherwise it starts a voice
                   session where there is one. Distinct keys, so the two are never one node whose handlers swap under
                   a finger mid-tap. */}

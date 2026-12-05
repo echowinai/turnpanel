@@ -4,7 +4,7 @@ import type { Job } from "@turnpanel/api";
 import { describe, expect, it, vi } from "vitest";
 import type { HarnessInfo } from "../harnesses/harness";
 import { renderPage } from "../testing/harness";
-import { JobToolbar } from "./JobToolbar";
+import { JobStats, JobToolbar } from "./JobToolbar";
 import { TranscriptStore } from "./transcript";
 
 const job: Job = {
@@ -90,16 +90,20 @@ describe("the job toolbar", () => {
     expect(signIn).toHaveBeenCalled();
   });
 
-  it("shows the harness, model and options, your account, the mode, the folder and the job's stats", () => {
+  it("shows the harness, model and options, your account, the mode and the folder, with the stats beside the title", () => {
+    const snapshot = snapshotWithTurns();
     renderPage(
-      <JobToolbar
-        job={job}
-        snapshot={snapshotWithTurns()}
-        harnessId="claude-code"
-        harness={harness}
-        owner={{ id: "usr_sam", name: "Sam Rivera", you: true }}
-        personId="usr_sam"
-      />,
+      <>
+        <JobStats snapshot={snapshot} harnessId="claude-code" />
+        <JobToolbar
+          job={job}
+          snapshot={snapshot}
+          harnessId="claude-code"
+          harness={harness}
+          owner={{ id: "usr_sam", name: "Sam Rivera", you: true }}
+          personId="usr_sam"
+        />
+      </>,
     );
     const bar = within(screen.getByRole("region", { name: "Job details" }));
     expect(bar.getByText("Claude Code")).toBeInTheDocument();
@@ -108,10 +112,14 @@ describe("the job toolbar", () => {
     expect(bar.getByText("sam@example.org")).toBeInTheDocument();
     expect(bar.getByText("Accept edits")).toBeInTheDocument();
     expect(bar.getByText("/work/notes")).toBeInTheDocument();
-    expect(bar.getByText("2 turns")).toBeInTheDocument();
-    expect(bar.getByText("2m 0s")).toBeInTheDocument();
-    expect(bar.getByText("12k in · 1.2k out")).toBeInTheDocument();
-    expect(bar.getByText("$0.12")).toBeInTheDocument();
+    expect(bar.queryByText("2 turns")).not.toBeInTheDocument();
+    expect(screen.getByText("2 turns")).toBeInTheDocument();
+    expect(screen.getByText("2m 0s")).toBeInTheDocument();
+    expect(screen.getByText("14k tok")).toHaveAttribute(
+      "title",
+      expect.stringContaining("12400 in, 1200 out"),
+    );
+    expect(screen.getByText("$0.12")).toBeInTheDocument();
   });
 
   it("names the model a job on the harness's default runs on, as the harness reports it", async () => {
