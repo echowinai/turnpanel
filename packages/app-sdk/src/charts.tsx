@@ -212,7 +212,7 @@ export function Chart(props: ChartProps): ReactElement {
                 <text x={90} y={86} fontSize="18" fontWeight="600" fontFamily="var(--tp-font-mono)">
                   {focused ? `${focused.pct}%` : fmtNum(total)}
                 </text>
-                <text x={90} y={104} fontSize="11" fill="var(--tp-color-ink-subtle)">
+                <text x={90} y={104} fontSize="12" fill="var(--tp-color-ink-subtle)">
                   {focused ? focused.label.slice(0, 14) : "Total"}
                 </text>
               </g>
@@ -223,8 +223,8 @@ export function Chart(props: ChartProps): ReactElement {
               <button
                 key={s.id}
                 type="button"
-                className="tp-ghost tp-row"
-                style={{ justifyContent: "space-between", minHeight: 32, padding: "4px 8px" }}
+                className="tp-ghost tp-row tp-btn-sm"
+                style={{ justifyContent: "space-between" }}
                 onMouseEnter={() => setActiveIdx(s.idx)}
                 onMouseLeave={() => setActiveIdx(null)}
                 onClick={() => setActiveIdx((cur) => (cur === s.idx ? null : s.idx))}
@@ -584,7 +584,7 @@ export function Chart(props: ChartProps): ReactElement {
                 x={p.x}
                 y={p.y}
                 textAnchor="middle"
-                fontSize="11"
+                fontSize="12"
                 fill="var(--tp-color-ink-subtle)"
               >
                 {axis}
@@ -679,7 +679,7 @@ export function Chart(props: ChartProps): ReactElement {
                 x={pad.l - 6}
                 y={y + 4}
                 textAnchor="end"
-                fontSize="11"
+                fontSize="12"
                 fontFamily="var(--tp-font-mono)"
                 fill="var(--tp-color-ink-subtle)"
               >
@@ -779,7 +779,7 @@ export function Chart(props: ChartProps): ReactElement {
           return (
             <g key={`col-${i}`}>
               {categories[i] ? (
-                <text x={cx} y={H - 8} textAnchor="middle" fontSize="11" fill="var(--tp-color-ink-subtle)">
+                <text x={cx} y={H - 8} textAnchor="middle" fontSize="12" fill="var(--tp-color-ink-subtle)">
                   {categories[i]}
                 </text>
               ) : null}

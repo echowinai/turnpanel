@@ -242,19 +242,13 @@ export function DataTable<Row extends Record<string, unknown>>({
               <button
                 key={v}
                 type="button"
-                className={filter === v ? "tp-tonal" : "tp-ghost"}
+                className={filter === v ? "tp-tonal tp-btn-sm" : "tp-ghost tp-btn-sm"}
                 onClick={() => setFilter(v)}
-                style={{ minHeight: 32, padding: "4px 10px" }}
               >
                 {v}
               </button>
             ))}
-            <button
-              type="button"
-              className="tp-ghost"
-              onClick={exportCsv}
-              style={{ minHeight: 32, padding: "4px 10px" }}
-            >
+            <button type="button" className="tp-ghost tp-btn-sm" onClick={exportCsv}>
               <Icon name="download" size={16} /> {copiedCsv ? "Copied CSV" : "Export CSV"}
             </button>
           </div>
@@ -371,11 +365,10 @@ function RowFragment<Row extends Record<string, unknown>>({
           <td>
             <button
               type="button"
-              className="tp-ghost tp-icon-button"
+              className="tp-ghost tp-icon-button tp-btn-sm"
               aria-label={isOpen ? "Collapse details" : "Expand details"}
               aria-expanded={isOpen}
               onClick={onToggleOpen}
-              style={{ width: 28, minWidth: 28, minHeight: 28 }}
             >
               <Icon name={isOpen ? "chevron-down" : "chevron-right"} size={16} />
             </button>
@@ -642,9 +635,9 @@ export function KanbanBoard({
                       )}
                       <button
                         type="button"
-                        className="tp-ghost"
+                        className="tp-ghost tp-btn-sm"
                         onClick={() => move(item)}
-                        style={{ minHeight: 28, padding: "2px 8px", fontSize: "var(--tp-text-micro)" }}
+                        style={{ fontSize: "var(--tp-text-micro)" }}
                       >
                         Move to {STATUS_COLS.find((c) => c.id === NEXT_STATUS[item.status])?.label}
                       </button>
@@ -891,7 +884,7 @@ export function WeatherCard({ location, unit = "°", days }: WeatherCardProps): 
   const [activeIdx, setActiveIdx] = useState(0);
   const current = days[activeIdx] ?? days[0];
   return (
-    <div className="tp-weather">
+    <div className="tp-forecast">
       <div className="tp-row" style={{ justifyContent: "space-between" }}>
         <strong style={{ fontFamily: "var(--tp-font-display)" }}>{location}</strong>
         {current ? (
@@ -901,12 +894,12 @@ export function WeatherCard({ location, unit = "°", days }: WeatherCardProps): 
           </span>
         ) : null}
       </div>
-      <div className="tp-weather-days">
+      <div className="tp-forecast-days">
         {days.map((d, i) => (
           <button
             key={d.day}
             type="button"
-            className="tp-weather-day"
+            className="tp-forecast-day"
             data-active={i === activeIdx ? "true" : undefined}
             aria-pressed={i === activeIdx}
             onClick={() => setActiveIdx(i)}
@@ -1040,12 +1033,7 @@ export function DiffViewer({ title, tabs, onCopy }: DiffViewerProps): ReactEleme
             </div>
           ) : null}
         </div>
-        <button
-          type="button"
-          className="tp-ghost"
-          onClick={copy}
-          style={{ minHeight: 32, padding: "4px 10px" }}
-        >
+        <button type="button" className="tp-ghost tp-btn-sm" onClick={copy}>
           <Icon name="copy" size={16} /> {copied ? "Copied" : "Copy"}
         </button>
       </div>
@@ -1278,21 +1266,19 @@ export function MapView({
             <button
               key={c}
               type="button"
-              className={category === c ? "tp-tonal" : "tp-ghost"}
+              className={category === c ? "tp-tonal tp-btn-sm" : "tp-ghost tp-btn-sm"}
               onClick={() => setCategory(c)}
-              style={{ minHeight: 32, padding: "4px 10px" }}
             >
               {c}
             </button>
           ))}
           <button
             type="button"
-            className="tp-ghost"
+            className="tp-ghost tp-btn-sm"
             onClick={() => {
               setCenter(defaultCenter);
               setZoom(initialZoom);
             }}
-            style={{ minHeight: 32, padding: "4px 10px" }}
           >
             Fit all
           </button>
@@ -1396,10 +1382,9 @@ export function MapView({
                 </strong>
                 <button
                   type="button"
-                  className="tp-ghost"
+                  className="tp-ghost tp-icon-button tp-btn-sm"
                   aria-label="Close place details"
                   onClick={() => setSelectedId(null)}
-                  style={{ minHeight: 24, padding: "0 6px" }}
                 >
                   <Icon name="x" size={16} />
                 </button>
@@ -1413,12 +1398,7 @@ export function MapView({
                 <p style={{ margin: "4px 0 8px", fontSize: "var(--tp-text-micro)" }}>{selected.note}</p>
               ) : null}
               {onSelect ? (
-                <button
-                  type="button"
-                  className="tp-primary"
-                  onClick={() => onSelect(selected)}
-                  style={{ minHeight: 32 }}
-                >
+                <button type="button" className="tp-primary tp-btn-sm" onClick={() => onSelect(selected)}>
                   {selectLabel}
                 </button>
               ) : null}

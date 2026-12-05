@@ -88,7 +88,7 @@ Optional classes (shortcuts, never required):
 | `tp-emoji` | An emoji in the system's emoji font, at the size of the text around it |
 | `tp-surface-pane`, `tp-pane` | Unified Prism Substrate bento/single container and responsive 12-column tile (`data-layout="tiled\|single"`, `data-span="3..12"`) used by `<SurfacePane>` and `<Pane>` |
 | `tp-metric`, `tp-chart`, `tp-datatable` | Unified styling for `<MetricCard>`, `<Chart>`, and `<DataTable>` |
-| `tp-compare`, `tp-board`, `tp-calendar`, `tp-simulator`, `tp-weather`, `tp-poll`, `tp-diff`, `tp-map` | Unified styling for the interactive Prism Substrate widgets exported by `@turnpanel/app-sdk/react` |
+| `tp-compare`, `tp-board`, `tp-calendar`, `tp-simulator`, `tp-forecast`, `tp-poll`, `tp-diff`, `tp-map` | Unified styling for the interactive Prism Substrate widgets exported by `@turnpanel/app-sdk/react` |
 
 Your own CSS (`style.css`, imported from `main.jsx`) always wins over the base, so only add what the base lacks, using tokens:
 
