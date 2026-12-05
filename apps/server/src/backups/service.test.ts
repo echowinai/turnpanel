@@ -767,7 +767,10 @@ describe("the tools", () => {
     };
     expect(added.recoveryKey.split(" ")).toHaveLength(24);
     await t.call("usr_ada", "backups.run", { targetId: added.target.id });
-    await new Promise((r) => setTimeout(r, 100));
+    await vi.waitFor(async () => {
+      const runs = (await t.call("usr_ada", "backups.runs.list", {})) as { items: { state: string }[] };
+      expect(runs.items[0]?.state).toBe("ok");
+    }, 5000);
     await expect(t.call("usr_sam", "backups.targets.list", {})).rejects.toMatchObject({ code: "forbidden" });
     await expect(t.call("usr_sam", "backups.snapshots.list", {})).rejects.toMatchObject({
       code: "forbidden",
