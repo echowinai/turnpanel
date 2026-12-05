@@ -6,7 +6,7 @@
 - Every outside call (telemetry, model providers, update checks) goes through the config module and can be turned off. Calls to TurnPanel's own services (the account, hosted models, its web search, the tunnel, the marketplace) live only in the separate add-on (`docs/specs/addon.md`); no TurnPanel host name appears in this repository.
 - Everything works on Apple-silicon macOS and Linux to the extent each platform allows (`docs/specs/README.md`, "Platforms").
 - Fixtures and examples use fictional people, emails, paths and addresses only.
-- Visual work follows TurnPanel's `design.md` (to be ported from v1) and `docs/specs/screens.md`.
+- Visual work follows `docs/design.md` and `docs/specs/screens.md`.
 - Don't use em dashes in prose, comments or UI copy.
 
 - For Development board `base_image_release` reports, use `scripts/base-image-release.mjs flag` with the changed paths. `config/base-image.json` is the shared input policy for both ticket flags and release detection; do not maintain a second path list.
