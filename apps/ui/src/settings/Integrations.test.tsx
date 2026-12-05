@@ -483,8 +483,7 @@ describe("a job handing a custom server to the person", () => {
               name: "outreach",
               state: "needs_authorization",
               tools: [],
-              lastError:
-                "mcp.outreach.example.org asks for a sign-in or a key. Sign in, or give its key on the connection's page.",
+              lastError: "mcp.outreach.example.org asks for a sign-in or a key. Sign in, or give it a key.",
             }),
           ],
         }),

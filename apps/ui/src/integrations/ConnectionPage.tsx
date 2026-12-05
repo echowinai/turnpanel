@@ -261,7 +261,7 @@ export function ConnectionPage({ connection, onBack }: { connection: Connection;
       </button>
       <header className="flex flex-wrap items-center gap-4">
         <TargetMark label={connection.target} size="lg" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-[12rem] flex-1 flex-col gap-1">
           <h2 className="truncate font-display text-h3 font-semibold">{connection.name}</h2>
           <div className="flex items-center gap-2 text-ui text-ink-muted">
             <StatusDot look={DOT[connection.state]} small />
@@ -270,7 +270,7 @@ export function ConnectionPage({ connection, onBack }: { connection: Connection;
             <span>{connection.owner === "space" ? "For the whole space" : "Only yours"}</span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {offerSignIn ? (
             <Button variant="primary" disabled={signIn.pending} onClick={() => signIn.start(connection)}>
               Sign in

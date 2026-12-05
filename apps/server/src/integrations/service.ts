@@ -996,7 +996,7 @@ export class IntegrationService implements DynamicToolProvider {
         ? "The linked space no longer accepts this link: its key was revoked or expired, or you left that space. Remove the link and link the space again."
         : this.hasKey(spaceId, row) || row.settings.secretHeaderNames?.length
           ? `${new URL(row.settings.url ?? "https://unknown.invalid").host} refused the credential. Connect again with a new key.`
-          : `${new URL(row.settings.url ?? "https://unknown.invalid").host} asks for a sign-in or a key. Sign in, or give its key on the connection's page.`
+          : `${new URL(row.settings.url ?? "https://unknown.invalid").host} asks for a sign-in or a key. Sign in, or give it a key.`
       : err instanceof ApiError
         ? err.message
         : (err as Error).message;
