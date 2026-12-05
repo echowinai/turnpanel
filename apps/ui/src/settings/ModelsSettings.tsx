@@ -215,7 +215,7 @@ export function ModelsSettings() {
         actions={
           <Link
             to="/settings/models?tab=providers"
-            className="inline-flex items-center gap-1 text-micro font-medium text-splash-ink hover:underline"
+            className="inline-flex items-center gap-1 text-micro font-medium link"
           >
             <span>Providers & custom models</span>
             <ArrowTopRightOnSquareIcon className="size-3.5" aria-hidden="true" />

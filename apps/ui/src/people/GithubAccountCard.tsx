@@ -126,7 +126,7 @@ function TokenSteps({
                 href={FINE_GRAINED_TOKEN_URL}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="font-medium text-splash-ink underline"
+                className="font-medium link"
               >
                 fine-grained tokens
               </a>
@@ -405,7 +405,7 @@ export function GithubIntegrationsLink() {
   const selectedId = route.spaceId ?? (me ? readLastSpace(me.id) : null);
   const space = spaces.data?.items.find((item) => item.id === selectedId) ?? spaces.data?.items[0];
   return space ? (
-    <Link to={`/spaces/${space.id}/settings/integrations`} className="text-ui text-splash-ink underline">
+    <Link to={`/spaces/${space.id}/settings/integrations`} className="text-ui link">
       Manage GitHub accounts in Integrations
     </Link>
   ) : (

@@ -112,7 +112,7 @@ export function HarnessesPage() {
                     on ? (
                       <CheckCircleIcon aria-label="Connected" className="size-5 text-accent-deep" />
                     ) : (
-                      <a href="#custom-model" className="text-ui font-medium text-splash-ink underline">
+                      <a href="#custom-model" className="text-ui font-medium link">
                         Add a model
                       </a>
                     )

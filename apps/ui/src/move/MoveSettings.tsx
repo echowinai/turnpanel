@@ -120,7 +120,7 @@ function ReceiveMove() {
               ? "This installation is empty. Its setup account and preferences will be replaced by the source; existing work is never merged."
               : `${eligibility.data.reason} Keep this installation and receive on a separate fresh installation or a new Cloud instance. No data deletion is needed.`}
       </p>
-      <Link to="/setup/move" className="text-ui font-medium text-splash-ink hover:underline">
+      <Link to="/setup/move" className="text-ui font-medium link">
         Import a move
       </Link>
       <p className="text-micro text-ink-subtle">
@@ -264,7 +264,7 @@ function PlanAndStart({ onStarted }: { onStarted: (code: string) => void }) {
           targets.data && targets.data.items.length === 0 ? (
             <Callout tone="info" title="Add a backup bucket first">
               A move through a bucket uses one of the organization's backup targets and builds on its backups.{" "}
-              <Link className="font-medium text-splash-ink hover:underline" to="/settings/backups">
+              <Link className="font-medium link" to="/settings/backups">
                 Add one in Backups
               </Link>
             </Callout>

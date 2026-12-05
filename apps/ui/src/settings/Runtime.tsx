@@ -745,7 +745,7 @@ function ImageUpdate() {
                 href={release.notesUrl}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="font-medium text-splash-ink underline-offset-2 hover:underline"
+                className="font-medium link"
               >
                 What's new in {latest}
               </a>

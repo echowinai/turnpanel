@@ -85,7 +85,7 @@ export function PersonProfilePage() {
       <div className="mx-auto w-full max-w-[960px] px-4 py-8 sm:px-6 sm:py-10">
         <p className="mb-3 text-micro font-semibold uppercase tracking-wide text-ink-subtle">
           {admin ? (
-            <Link to="/settings/people" className="text-splash-ink underline-offset-2 hover:underline">
+            <Link to="/settings/people" className="link">
               All people
             </Link>
           ) : (

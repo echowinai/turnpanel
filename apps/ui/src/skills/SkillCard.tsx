@@ -223,7 +223,7 @@ export function SkillCard({
                 <button
                   type="button"
                   onClick={() => setDescOpen((v) => !v)}
-                  className="mt-1 font-mono text-micro text-splash-ink underline-offset-2 hover:underline"
+                  className="mt-1 font-mono text-micro link"
                 >
                   {descOpen ? "Less" : "More"}
                 </button>

@@ -61,7 +61,7 @@ function Checks() {
                     <>
                       <span className="text-ui text-ink-muted">{WORDS[c.status].word}</span>
                       {c.fix?.route ? (
-                        <Link className="text-ui text-splash-ink underline" to={c.fix.route}>
+                        <Link className="text-ui link" to={c.fix.route}>
                           {c.fix.label}
                         </Link>
                       ) : c.fix?.command ? (
