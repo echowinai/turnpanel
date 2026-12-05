@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Broker } from "../broker/broker.js";
 import { SpaceFiles } from "../files/space-files.js";
 import { registerFileTools } from "../files/tools.js";
+import { Curator } from "../memory/curator.js";
+import { applySkillCorrections, repairSkillLinks } from "../memory/skill-upkeep.js";
 import { registerMemoryTools } from "../memory/tools.js";
 import { ToolRegistry } from "../registry/registry.js";
 import { builtinSkills } from "../skills/builtin.js";
@@ -501,6 +503,144 @@ describe("context and MCP providers", () => {
       description: "Writes release notes",
     });
     expect(getPrompt(knowledge, S, "release-notes").messages[0]?.text).toContain("Collect merged changes");
+  });
+
+  it("retries a malformed background reply once and keeps the library unchanged", async () => {
+    const { knowledge } = setup();
+    let calls = 0;
+    const curator = new Curator({
+      memory: knowledge.memory(S),
+      skills: knowledge.skills(S),
+      model: () => ({
+        complete: async () => {
+          calls++;
+          return "I cannot produce JSON.";
+        },
+      }),
+    });
+    const result = await curator.capture("A source correction.", {
+      jobId: "job_example",
+      seq: 4,
+      queued: true,
+    });
+    expect(calls).toBe(2);
+    expect(result.skipped).toEqual([{ name: "curator", reason: "invalid response after one retry" }]);
+    expect(result.saved).toEqual([]);
+    expect(result.skillProposals).toBeUndefined();
+  });
+
+  it("publishes exact prose corrections and unambiguous local link repairs without a model", () => {
+    const { knowledge } = setup();
+    const skills = knowledge.skills(S);
+    const original = `${skillMd("release-notes")}\n[Checklist](references/old/checklist.md)\n`;
+    skills.edit({ skill: "release-notes", path: "SKILL.md", content: original }, {}, { direct: true });
+    skills.edit(
+      { skill: "release-notes", path: "references/new/checklist.md", content: "# Checklist" },
+      {},
+      { direct: true },
+    );
+    const quoted =
+      "Correction: In skill `release-notes`, replace `Collect merged changes.` with `Collect published changes.`.";
+    expect(applySkillCorrections(skills, `Job job_example, event 2: Job result: ${quoted}`)).toEqual([]);
+    expect(
+      applySkillCorrections(skills, `Job job_example, event 2: User correction: ${quoted}`),
+    ).toHaveLength(1);
+    expect(repairSkillLinks(skills)).toHaveLength(1);
+    expect(skills.use("release-notes").instructions).toContain("Collect published changes.");
+    expect(skills.use("release-notes").instructions).toContain("](references/new/checklist.md)");
+    expect(repairSkillLinks(skills)).toEqual([]);
+  });
+
+  it("limits hybrid recall to the requesting working folder while keeping existing shared memories", async () => {
+    const { knowledge } = setup();
+    const memory = knowledge.memory(S);
+    await memory.save({ name: "general-release", description: "Release", body: "Release checklist." });
+    await memory.save({
+      name: "atlas-release",
+      description: "Release Atlas",
+      kind: "project",
+      body: "Release checklist.",
+      workdir: "/work/atlas",
+    });
+    await memory.save({
+      name: "harbor-release",
+      description: "Release Harbor",
+      kind: "project",
+      body: "Release checklist.",
+      workdir: "/work/harbor",
+    });
+    expect((await memory.search("release checklist", 8, "/work/atlas")).map((m) => m.name).sort()).toEqual([
+      "atlas-release",
+      "general-release",
+    ]);
+  });
+
+  it("keeps shared memory revisions through archiving and removes them on forget", async () => {
+    const { call } = setup();
+    await call(sam, "memory.save", { name: "release-day", description: "Release day", body: "Monday." });
+    await call(sam, "memory.save", { name: "release-day", body: "Tuesday." });
+    await call(sam, "memory.archive", { name: "release-day" });
+    const history = { name: "release-day" };
+    await expect(call(sam, "memory.history", history)).resolves.toMatchObject({
+      items: [
+        { content: expect.stringContaining("Tuesday.") },
+        { content: expect.stringContaining("Monday.") },
+      ],
+    });
+    await call(sam, "memory.forget", { ...history, archived: true });
+    await expect(call(sam, "memory.history", history)).resolves.toEqual({ items: [] });
+  });
+
+  it("limits maintenance history to admins and hides expired chat text", async () => {
+    const { knowledge, call } = setup();
+    const db = knowledge.db(S);
+    const now = Date.now();
+    db.run(
+      "insert into jobs (id, harness, owner_id, created_by, status, created_at, updated_at) values (?, 'pi', 'usr_sam', '{}', 'done', ?, ?)",
+      ["job_release", new Date(now).toISOString(), new Date(now).toISOString()],
+    );
+    for (const [seq, date] of [
+      [1, now - 31 * 24 * 60 * 60_000],
+      [2, now],
+    ] as const) {
+      db.run(
+        "insert into memory_maintenance (job_id, seq, created_at, next_attempt_at, status, prompt, reply) values (?, ?, ?, ?, 'done', ?, ?)",
+        ["job_release", seq, date, date, "Prompt", "Reply"],
+      );
+    }
+    await expect(call(sam, "memory.maintenance.history", {})).rejects.toMatchObject({ code: "forbidden" });
+    await expect(call(session("usr_root"), "memory.maintenance.history", {})).resolves.toMatchObject({
+      items: [
+        { seq: 2, prompt: "Prompt", reply: "Reply" },
+        { seq: 1, prompt: null, reply: null },
+      ],
+    });
+  });
+
+  it("proposes a shared skill with evidence and publishes it only after review", async () => {
+    const { knowledge } = setup();
+    const skills = knowledge.skills(S);
+    const evidence = "The release check passed after collecting merged changes.";
+    const curator = new Curator({
+      memory: knowledge.memory(S),
+      skills,
+      model: () => ({
+        complete: async () =>
+          JSON.stringify({
+            memories: [],
+            skills: [{ name: "release-notes", content: skillMd("release-notes"), evidence }],
+          }),
+      }),
+    });
+    const source = { jobId: "job_release", seq: 24 };
+    expect(await curator.capture("No supporting evidence here.", source)).toEqual({ saved: [], skipped: [] });
+    const result = await curator.capture(evidence, source);
+    const id = result.skillProposals?.[0] as string;
+    expect(skills.list().some((skill) => skill.name === "release-notes")).toBe(false);
+    expect(skills.revisions({ status: "proposed" })).toMatchObject([{ id, skill: "release-notes" }]);
+    expect((await curator.capture(evidence, source)).skillProposals).toEqual([id]);
+    skills.apply(id);
+    expect(skills.use("release-notes").instructions).toBe(skillMd("release-notes"));
   });
 
   it("curator does nothing until a background model is set", async () => {

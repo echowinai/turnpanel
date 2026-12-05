@@ -158,13 +158,16 @@ describe("the new job page", () => {
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     expect(within(choices).getByRole("radio", { name: /pi/ })).toBeChecked();
     expect(screen.getByText("Model")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /^Model: / })).toHaveLength(2);
+    expect(await screen.findByRole("radiogroup", { name: "Model" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Model: / })).toBeInTheDocument();
     expect(screen.getByText("Working folder")).toBeInTheDocument();
     expect(screen.getByLabelText("Message pi")).toHaveAttribute("placeholder", "What would you like to do?");
     expect(screen.getByRole("button", { name: "Start job" })).toBeDisabled();
-    // On the page under the model, and as the composer's shield.
+    // On the page as choice tiles under Model, and as the composer's shield.
     expect(screen.getByText("Permissions")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Permissions: Ask first" })).toHaveLength(2);
+    const perms = screen.getByRole("radiogroup", { name: "Permissions" });
+    expect(within(perms).getByRole("radio", { name: /Ask first/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Permissions: Ask first" })).toBeInTheDocument();
   });
 
   it("starts the job with the message, the harness and the working folder", async () => {
@@ -249,10 +252,8 @@ describe("the new job page", () => {
   it("starts on the mode chosen on the page, when the person may set it", async () => {
     const { start } = show();
     await userEvent.type(await screen.findByLabelText("Message pi"), "go");
-    await userEvent.click(
-      screen.getAllByRole("button", { name: "Permissions: Ask first" })[0] as HTMLElement,
-    );
-    await userEvent.click(await screen.findByRole("option", { name: /Auto/ }));
+    const perms = screen.getByRole("radiogroup", { name: "Permissions" });
+    await userEvent.click(within(perms).getByRole("radio", { name: /Auto/ }));
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
     await waitFor(() =>
       expect(start).toHaveBeenCalledWith(
@@ -322,19 +323,19 @@ describe("the new job page", () => {
     );
   });
 
-  it("offers TurnPanel's models for pi", async () => {
-    show(undefined, [pi, claudeReady]);
-    await userEvent.click((await screen.findAllByRole("button", { name: /^Model: / }))[0] as HTMLElement);
+  it("offers TurnPanel's models for pi and links to custom models settings", async () => {
+    const { router } = show(undefined, [pi, claudeReady]);
     expect(await screen.findByRole("radio", { name: /qwen3-8b/ })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: /Sonnet 5.5/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Custom models" }));
+    expect(router.state.location.pathname).toBe("/settings/models");
+    expect(router.state.location.search).toBe("?tab=providers");
   });
 
   it("offers Claude Code's own models and effort for Claude Code, and starts on the choice", async () => {
     const { start } = show(undefined, [pi, claudeReady]);
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await userEvent.click(within(choices).getByRole("radio", { name: /Claude Code/ }));
-    const [chip] = await screen.findAllByRole("button", { name: "Model: Opus 5.5" });
-    await userEvent.click(chip as HTMLElement);
     const list = await screen.findByRole("radiogroup", { name: "Model" });
     expect(within(list).getAllByRole("radio")).toHaveLength(2);
     expect(screen.queryByText("qwen3-8b")).not.toBeInTheDocument();
@@ -342,7 +343,6 @@ describe("the new job page", () => {
     await userEvent.click(
       within(await screen.findByRole("radiogroup", { name: "Effort" })).getByRole("radio", { name: "Low" }),
     );
-    await userEvent.keyboard("{Escape}");
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "Tidy the folder");
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
     await waitFor(() =>
@@ -361,13 +361,10 @@ describe("the new job page", () => {
     const { start } = show(undefined, [pi, claudeReady]);
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await userEvent.click(within(choices).getByRole("radio", { name: /Claude Code/ }));
-    const [chip] = await screen.findAllByRole("button", { name: "Model: Opus 5.5" });
-    await userEvent.click(chip as HTMLElement);
     await userEvent.click(await screen.findByRole("radio", { name: "Sonnet 5.5" }));
-    await userEvent.keyboard("{Escape}");
     await userEvent.click(within(choices).getByRole("radio", { name: /pi/ }));
     await userEvent.click(within(choices).getByRole("radio", { name: /Claude Code/ }));
-    expect((await screen.findAllByRole("button", { name: "Model: Opus 5.5" })).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("button", { name: "Model: Opus 5.5" })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "hello");
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
     await waitFor(() => expect(start).toHaveBeenCalled());
@@ -437,7 +434,9 @@ describe("the new job page", () => {
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await waitFor(() => expect(within(choices).getByRole("radio", { name: /Claude Code/ })).toBeChecked());
     expect((await screen.findAllByRole("button", { name: "Model: Sonnet 5.5" })).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("button", { name: "Permissions: Auto" })).toHaveLength(2);
+    const perms = screen.getByRole("radiogroup", { name: "Permissions" });
+    expect(within(perms).getByRole("radio", { name: /Auto/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Permissions: Auto" })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "Tidy the folder");
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
     await waitFor(() =>
@@ -499,7 +498,6 @@ describe("adding a harness beside the choices", () => {
       },
     });
     await user.click(await screen.findByRole("radio", { name: /Claude Code/ }));
-    await user.click((await screen.findAllByRole("button", { name: "Model: Opus 5.5" }))[0] as HTMLElement);
     await user.click(
       within(await screen.findByRole("radiogroup", { name: "Model" })).getByRole("radio", {
         name: "Sonnet 5.5",
@@ -508,7 +506,6 @@ describe("adding a harness beside the choices", () => {
     await user.click(
       within(await screen.findByRole("radiogroup", { name: "Effort" })).getByRole("radio", { name: "Low" }),
     );
-    await user.keyboard("{Escape}");
     await user.type(screen.getByLabelText("Message Claude Code"), "Keep my garden plan");
     await user.click(screen.getAllByRole("button", { name: /^Choose folder/ })[0] as HTMLElement);
     const folders = await screen.findByRole("dialog");

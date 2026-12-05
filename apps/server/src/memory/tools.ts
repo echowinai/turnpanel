@@ -5,6 +5,7 @@ import type { MemoryStore } from "./memory-store.js";
 
 export interface MemoryToolsDeps {
   memory(spaceId: string): MemoryStore;
+  jobWorkdir?(spaceId: string, jobId: string): string | undefined;
   /** The space's database, for the memory settings. */
   db(spaceId: string): Database;
 }
@@ -31,7 +32,13 @@ export function readMemorySettings(db: Database): memoryTools.MemorySettingsView
 
 export function registerMemoryTools(registry: ToolRegistry, deps: MemoryToolsDeps): void {
   registry.implement(memoryTools.memorySearch, async (input, ctx) => ({
-    items: await deps.memory(ctx.spaceId as string).search(input.query, input.limit),
+    items: await deps
+      .memory(ctx.spaceId as string)
+      .search(
+        input.query,
+        input.limit,
+        ctx.principal.jobId ? deps.jobWorkdir?.(ctx.spaceId as string, ctx.principal.jobId) : undefined,
+      ),
   }));
 
   registry.implement(memoryTools.memorySave, async (input, ctx) => {
@@ -95,6 +102,34 @@ export function registerMemoryTools(registry: ToolRegistry, deps: MemoryToolsDep
       details: { restored: true },
     });
     return result;
+  });
+
+  registry.implement(memoryTools.memoryHistory, (input, ctx) => ({
+    items: deps.memory(ctx.spaceId as string).revisions(input.name, input.limit),
+  }));
+
+  registry.implement(memoryTools.memoryMaintenanceHistory, (input, ctx) => {
+    const rows = deps.db(ctx.spaceId as string).all<{
+      jobId: string | null;
+      seq: number;
+      createdAt: number;
+      status: "pending" | "done" | "failed";
+      attempts: number;
+      prompt: string | null;
+      reply: string | null;
+      reason: string | null;
+      estimatedTokens: number | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      changes: string | null;
+    }>(
+      `select job_id as jobId, seq, created_at as createdAt, status, attempts, reason, estimated_tokens as estimatedTokens, input_tokens as inputTokens, output_tokens as outputTokens, changes,
+         case when created_at >= ? then prompt end as prompt,
+         case when created_at >= ? then reply end as reply
+       from memory_maintenance order by created_at desc, job_id, seq desc limit ? offset ?`,
+      [Date.now() - 30 * 24 * 60 * 60_000, Date.now() - 30 * 24 * 60 * 60_000, input.limit, input.offset],
+    );
+    return { items: rows };
   });
 
   registry.implement(memoryTools.memorySettingsGet, (_input, ctx) =>

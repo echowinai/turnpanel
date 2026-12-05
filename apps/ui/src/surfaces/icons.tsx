@@ -70,17 +70,35 @@ const ICONS: Record<IconName, ComponentType<SVGProps<SVGSVGElement>>> = {
   sparkles: SparklesIcon,
 };
 
-/** A glyph from the surface vocabulary. Decorative unless it has a label. */
+/** An emoji/symbol or a glyph from the built-in surface vocabulary. Decorative unless it has a label. */
 export function SurfaceIcon({
   name,
   label,
   className = "size-5",
 }: {
-  name: IconName;
+  name: string;
   label?: string | undefined;
   className?: string;
 }) {
-  const Icon = ICONS[name];
+  const Icon = ICONS[name as IconName];
+  if (!Icon) {
+    return label ? (
+      <span
+        role="img"
+        aria-label={label}
+        className="inline-flex shrink-0 items-center justify-center text-[1.05em] leading-none"
+      >
+        {name}
+      </span>
+    ) : (
+      <span
+        aria-hidden="true"
+        className="inline-flex shrink-0 items-center justify-center text-[1.05em] leading-none"
+      >
+        {name}
+      </span>
+    );
+  }
   return label ? (
     <Icon role="img" aria-label={label} className={className} />
   ) : (

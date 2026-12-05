@@ -8,6 +8,7 @@ import {
   spaceResources,
   spaceSandbox,
 } from "../entities.js";
+import { HARNESS_CATALOGUE } from "../harnesses.js";
 import { idOf } from "../ids.js";
 import { spaceRole } from "../roles.js";
 import { defineTool, exposedTo } from "../tool.js";
@@ -345,6 +346,13 @@ export const defaultHarnessModel = z.object({
 });
 export type DefaultHarnessModel = z.infer<typeof defaultHarnessModel>;
 
+export const BACKGROUND_HARNESSES = HARNESS_CATALOGUE.map(({ id }) => id);
+export const backgroundAgentChoice = defaultHarnessModel.extend({
+  harness: z.enum(BACKGROUND_HARNESSES),
+});
+export const backgroundAgent = backgroundAgentChoice.extend({ personId: z.string() });
+export type BackgroundAgent = z.infer<typeof backgroundAgent>;
+
 /**
  * One harness agents in the space may start sub-agents on, and which of its models: "all" or the listed ids
  * (a TurnPanel model for pi and other harnesses that take any model, else the harness's own model ids).
@@ -366,6 +374,7 @@ export const spaceSettingsView = z.object({
   subagentHarnesses: subAgentAllowList.nullable(),
   fallbackModel: z.string().nullable(),
   backgroundModel: z.string().nullable(),
+  backgroundAgent: backgroundAgent.nullable().optional(),
   /** Minutes a harness process may sit idle before it is stopped. */
   idleTimeoutMinutes: z.number().int().min(1),
   /** Minimum settling time after a sandbox restart, capped at ten minutes including readiness. */
@@ -422,6 +431,7 @@ export const spaceSettingsSet = defineTool({
     subagentHarnesses: subAgentAllowList.nullable().optional(),
     fallbackModel: z.string().nullable().optional(),
     backgroundModel: z.string().nullable().optional(),
+    backgroundAgent: backgroundAgentChoice.nullable().optional(),
     idleTimeoutMinutes: z.number().int().min(1).max(10080).optional(),
     automationStartupGraceSeconds: z.number().int().min(0).max(MAX_STARTUP_GRACE_SECONDS).optional(),
     concurrentJobLimit: z.number().int().min(0).max(100).optional(),
@@ -441,6 +451,7 @@ export const spaceSettingsSet = defineTool({
     "subagentHarnesses",
     "fallbackModel",
     "backgroundModel",
+    "backgroundAgent",
     "idleTimeoutMinutes",
     "concurrentJobLimit",
     "maxSubagents",

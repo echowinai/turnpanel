@@ -301,7 +301,7 @@ export function ChoiceUnit({ props }: { props: Props }) {
             aria-pressed={instant ? undefined : picked === o.value}
             title={o.description}
             onClick={() => choose(o)}
-            className={`h-10 rounded-sm px-4 text-ui font-medium transition-[background-color,transform] duration-[140ms] ease-out active:scale-[.97] disabled:pointer-events-none disabled:opacity-50 ${
+            className={`min-h-10 max-w-full rounded-sm px-4 py-2 text-left text-ui leading-snug font-medium transition-[background-color,transform] duration-[140ms] ease-out active:scale-[.97] disabled:pointer-events-none disabled:opacity-50 ${
               !instant && picked === o.value
                 ? "bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))] text-splash-ink"
                 : "bg-well text-ink hover:bg-wash"

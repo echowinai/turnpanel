@@ -100,7 +100,7 @@ const SECTIONS = {
   models: {
     label: "Models",
     icon: CpuChipIcon,
-    description: "The models on this cluster, the library, and online providers.",
+    description: "Connect model providers, custom endpoints, and configure background agents.",
     who: "all",
   },
   keys: {

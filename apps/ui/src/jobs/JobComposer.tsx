@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { Job, Space } from "@turnpanel/api";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { toolKey, useTool } from "../api/hooks";
 import type { ToolOutput } from "../api/tools";
@@ -49,6 +49,7 @@ export function JobComposer({
   onSend,
   onStop,
   onSignIn,
+  onRestore,
   bare = false,
 }: {
   space: Space;
@@ -67,6 +68,8 @@ export function JobComposer({
   onStop: () => Promise<unknown>;
   /** Opens the harness's sign-in, offered in place of the composer when the harness says the person is signed out. */
   onSignIn?: () => void;
+  /** Restores the archived job, where the person may. */
+  onRestore?: React.ComponentProps<typeof Composer>["onRestore"];
   /** Only the field, attach and send, for a small space (a compact chat in an app): no model, mode or folder controls. */
   bare?: boolean;
 }) {
@@ -85,14 +88,6 @@ export function JobComposer({
     [harness],
   );
   const harnessId = snapshot.harness ?? job?.harness ?? "";
-  const [clock, setClock] = useState(Date.now);
-  const showsContext = harnessId === "claude-code" || harnessId === "codex";
-  useEffect(() => {
-    if (!showsContext) return;
-    const timer = setInterval(() => setClock(Date.now()), 15_000);
-    return () => clearInterval(timer);
-  }, [showsContext]);
-  const context = resumeContext(harnessId, snapshot, clock);
   const newJobHref = `/spaces/${space.id}/jobs/new`;
   const model = snapshot.model ?? job?.model ?? null;
   const slots = useJobComposerSlots({
@@ -194,23 +189,11 @@ export function JobComposer({
                 label: voice.label,
               }
         }
-        contextInfo={
-          context && (
-            <div className="mb-2 flex flex-wrap gap-x-3 gap-y-0.5 px-1 text-micro text-ink-muted tabular-nums">
-              <span>{context.size}</span>
-              <span>{context.cache}</span>
-              {context.idle && (
-                <span>
-                  Model activity {context.idle === "less than 1 min" ? "just now" : `${context.idle} ago`}
-                </span>
-              )}
-            </div>
-          )
-        }
         beforeSendWarning={() => resumeContext(harnessId, snapshot, Date.now())?.warning ?? null}
         onNewJob={() => navigate(newJobHref)}
         onSend={onSend}
         onStop={onStop}
+        onRestore={onRestore}
         echoes
         suggestions={snapshot.suggestions}
         prefillSuggestions={preferences.prefillSuggestions}
