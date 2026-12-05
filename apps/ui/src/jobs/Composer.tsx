@@ -129,7 +129,7 @@ export interface ComposerVoice {
  * home-indicator region: 8px below on phones, 12px from md.
  */
 const COMPOSER_FRAME =
-  "mx-auto w-full min-w-0 max-w-[860px] shrink-0 pb-[calc(0.5rem+var(--safe-bottom,0px))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pt-1 md:px-6 md:pb-[calc(0.75rem+var(--safe-bottom,0px))] md:pt-0";
+  "mx-auto w-full min-w-0 max-w-[860px] shrink-0 pb-[calc(0.5rem+var(--safe-bottom,0px))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pt-2 md:px-6 md:pb-[calc(0.75rem+var(--safe-bottom,0px))] md:pt-2";
 
 /** What stands in the composer's place when it can't be used: an icon, a sentence, and an action where there is one. */
 function ComposerNotice({
@@ -1149,7 +1149,7 @@ export function Composer({
           </div>
         ) : (
           <div className="flex min-w-0 flex-col">
-            <div className="composer-controls-panel max-sm:hidden" data-pinned={error ? "true" : undefined}>
+            <div className="composer-controls-panel max-sm:hidden">
               <div>
                 {/* The composer's own width decides what shows: fullscreen can put it in a narrow pane in a wide window. */}
                 <div className="composer-controls flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto px-1.5 py-1">

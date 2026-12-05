@@ -12,7 +12,7 @@ Use this skill whenever you design, build, or refresh a TurnPanel UI surface, cu
 
 **Icon-native obsidian depth in dark (default), Luminous Pearl in light.**
 
-TurnPanel's color and light language comes directly from its iridescent mark: deep midnight-indigo obsidian surfaces accented by **Aurora Cyan**, **Sky Prism**, **Periwinkle Violet**, and **Warm Champagne-Peach**, paired with a crisp porcelain **Luminous Pearl** light mode.
+TurnPanel's color and light language pairs cool blue-gray obsidian surfaces in dark mode with a crisp porcelain **Luminous Pearl** light mode, accented by its iridescent mark hues: **Aurora Cyan**, **Sky Prism**, **Periwinkle Violet**, and **Warm Champagne-Peach**.
 
 - **Default to Obsidian Dark** unless the surface explicitly follows a user's `light` or `system` theme preference.
 - **Scale expression to the mode:**
@@ -21,24 +21,24 @@ TurnPanel's color and light language comes directly from its iridescent mark: de
 
 ## 2. Surface Depth Ramp
 
-Never use flat neutral grey (`#1a1a1a`, `#222`, `#333`) in dark mode or muddy grey in light mode. Every layer carries a subtle midnight-indigo undertone:
+Dark mode uses OLED-tuned dark blue-grays over pure black: true pixel-off `#000000` on outer chrome, `#0b0d12` on sidebars, `#12151c` on the scrolling work sheet and sidebar cards (preventing OLED black smear and giving clear pane separation), and `#1b1f29` on elevated wells, with anti-halation cool inks:
 
 | Role | Token (`apps/ui` / `@turnpanel/tokens`) | Obsidian Dark (Default) | Luminous Pearl (Light) | Use |
 |---|---|---|---|---|
-| Chrome / Rail | `--color-rail` / `--tp-color-rail` | `#070a14` | `#e9eef8` | Title bar, outer space rail, deepest backdrop |
-| Frame / Panel | `--color-frame` / `--tp-color-frame` | `#0b0f1e` | `#f2f5fc` | Space sidebar panel, behind the floating sheet |
-| Work Sheet | `--color-sheet` / `--tp-color-sheet` | `#101529` | `#ffffff` | Primary floating work canvas, dialogs, menus |
-| Elevated Well | `--color-well` / `--tp-color-well` | `#151c34` | `#f5f7fd` | Cards on sheet, inputs, code blocks, pills |
-| Hover Wash | `--color-wash` / `--tp-color-wash` | `rgba(186, 206, 255, 0.065)` | `rgba(18, 30, 74, 0.045)` | Hover ground on any interactive row or button |
-| Optical Hairline | `--color-line` / `--tp-color-line` | `rgba(173, 195, 255, 0.11)` | `rgba(20, 34, 80, 0.095)` | `1px` refractive borders, card edges, meter tracks |
+| Chrome / Rail | `--color-rail` / `--tp-color-rail` | `#000000` | `#e9eef8` | Title bar, outer space rail, true OLED black backdrop |
+| Frame / Panel | `--color-frame` / `--tp-color-frame` | `#0b0d12` | `#f2f5fc` | Space sidebar panel, behind the floating sheet |
+| Work Sheet | `--color-sheet` / `--tp-color-sheet` | `#12151c` | `#ffffff` | Primary floating work canvas, dialogs, menus |
+| Elevated Well | `--color-well` / `--tp-color-well` | `#1b1f29` | `#f5f7fd` | Cards on sheet, inputs, code blocks, pills |
+| Hover Wash | `--color-wash` / `--tp-color-wash` | `rgba(255, 255, 255, 0.07)` | `rgba(18, 30, 74, 0.045)` | Hover ground on any interactive row or button |
+| Optical Hairline | `--color-line` / `--tp-color-line` | `rgba(255, 255, 255, 0.12)` | `rgba(20, 34, 80, 0.095)` | `1px` crisp neutral borders, card edges, meter tracks |
 
 ### Ink Ramp (WCAG AA/AAA verified on `sheet` and `well`)
 
 | Role | Token | Obsidian Dark | Luminous Pearl |
 |---|---|---|---|
-| Primary | `--color-ink` / `--tp-color-ink` | `#f2f5ff` | `#0f152b` |
-| Secondary | `--color-ink-muted` / `--tp-color-ink-muted` | `#a4b0ce` | `#46506e` |
-| Meta / Labels | `--color-ink-subtle` / `--tp-color-ink-subtle` | `#8490b3` | `#5c6687` |
+| Primary | `--color-ink` / `--tp-color-ink` | `#eef1f7` | `#0f152b` |
+| Secondary | `--color-ink-muted` / `--tp-color-ink-muted` | `#b0b7c6` | `#46506e` |
+| Meta / Labels | `--color-ink-subtle` / `--tp-color-ink-subtle` | `#8f97a9` | `#5c6687` |
 
 ## 3. Icon-Native Semantic Spectrum
 
@@ -60,19 +60,19 @@ Each hue owns **one clear operational job**; do not reassign hues or scatter rai
 These details separate Prism Substrate from generic dark-mode UIs:
 
 1. **Refractive `1px` specular top sheen (`--tp-prism-line`):**
-   - Crown the main floating Sheet, featured cards, approval panels, and floating overlays (`⌘K` palette) with a whisper-thin `1px` top gradient edge (`transparent → cyan → sky → violet → transparent`) over a `1px` `var(--tp-color-line)` border.
+   - Crown the main floating Sheet, featured cards, approval panels, and floating overlays (`⌘K` palette) with a whisper-thin `1px` top specular edge (subtle neutral white sheen in Obsidian Dark, soft prism highlight in Luminous Pearl) over a `1px` `var(--tp-color-line)` border.
 2. **One prismatic primary CTA per view (`--tp-prism-btn`):**
-   - Obsidian Dark: `linear-gradient(118deg, #6af4df 0%, #6ccbff 52%, #c4b4ff 100%)` with crisp `#060914` dark ink (`600` weight).
+   - Obsidian Dark: `linear-gradient(118deg, #6af4df 0%, #6ccbff 52%, #c4b4ff 100%)` with crisp `#000000` dark ink (`600` weight).
    - Luminous Pearl: `linear-gradient(120deg, #10162e 0%, #1f2a56 54%, #312566 100%)` with crisp `#f7f9ff` light ink.
-   - Reserve it strictly for the screen's single primary action (`New job`, `Approve & run`, `Save`, `Create`). Every other button is calm tinted glass (`neutral`), `tonal`, or `ghost`.
+   - Reserve it strictly for the screen's single primary action (`New job`, `Approve & run`, `Save`, `Create`). Every other button is calm neutral (`well`), `tonal`, or `ghost`.
 3. **TurnPanel brand lockup:**
-   - Glowing rounded TurnPanel mark (`box-shadow: 0 0 18px rgba(88, 196, 255, 0.36)` in dark) paired with `Bricolage Grotesque 600` (`-0.02em`) `TurnPanel.` where the trailing `.` wears Aurora Cyan (`#4be8d2` dark / `#0b9e8a` light).
+   - Rounded TurnPanel mark paired with `Bricolage Grotesque 600` (`-0.02em`) `TurnPanel.` where the trailing `.` wears Aurora Cyan (`#4be8d2` dark / `#0b9e8a` light).
 4. **Approval & Attention Cards:**
-   - Warm Champagne-Peach stands out unmistakably against cool obsidian/pearl without harsh red alarm noise. Use a full translucent border (`color-mix(..., var(--color-warning) 34%, var(--color-line))`) + subtle top specular highlight; **never** a thick one-sided vertical bar down the left edge of a rounded card.
-5. **Whisper-quiet chrome aurora:**
-   - Place ultra-subtle radial glows (`8–12%` sky/indigo) ONLY behind the top chrome/rail edges or welcome hero top edge, never behind long prose, transcripts, or tables.
+   - Warm Champagne-Peach stands out unmistakably against blue-gray obsidian or pearl without harsh red alarm noise. Use a full translucent border (`color-mix(..., var(--color-warning) 34%, var(--color-line))`) + subtle top specular highlight; **never** a thick one-sided vertical bar down the left edge of a rounded card.
+5. **Clean, cool dark chrome:**
+   - Keep Obsidian dark chrome (`rail`, `frame`, `sheet`, `well`) low-chroma blue-grays over pure black with crisp contrast and zero blue ambient fog behind chrome, transcripts, or tables.
 6. **Focus-lit inputs & composer:**
-   - On focus, shift the `1px` hairline to active splash/sky (`48%`) with a soft `4px` halo (`14%` splash). Never remove `:focus-visible` outlines.
+   - At rest, keep hairlines neutral (`var(--tp-color-line)`). On focus, shift the `1px` hairline to active splash/sky (`48%`) with a soft `4px` halo (`14%` splash). Never remove `:focus-visible` outlines.
 
 ## 5. Typography Pairing (Self-Hosted & Offline Safe)
 
@@ -84,7 +84,7 @@ These details separate Prism Substrate from generic dark-mode UIs:
 
 ## 6. Anti-Patterns to Refuse
 
-- Flat charcoal grey (`#18181b`, `#202024`) or generic stock blue (`#3b82f6`, `#6366f1`) primary buttons.
+- Blue-tinted dark surfaces (`#0b0f1e`, `#101529`, `#151c34`), low-contrast muddy grays that fail 4.5:1 text contrast, or generic stock blue (`#3b82f6`, `#6366f1`) primary buttons.
 - Multiple competing prismatic gradient buttons on the same screen.
 - One-sided colored bars down the left side of rounded cards.
 - Eyebrow/kicker micro-labels stacked above ordinary app page titles.

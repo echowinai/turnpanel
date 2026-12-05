@@ -17,7 +17,7 @@ describe("theme choice", () => {
     expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe(
       "/manifest-dark.webmanifest",
     );
-    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#070a14");
+    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#000000");
   });
 
   it("pins Light (Luminous Pearl), remembers it, and swaps the manifest and theme colour", () => {

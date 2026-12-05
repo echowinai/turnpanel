@@ -412,12 +412,13 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
                       label={frame.navOpen ? "Close navigation" : "Open navigation"}
                       aria-expanded={frame.navOpen}
                       data-nav-toggle=""
+                      className="size-8 rounded-sm"
                       onClick={() => {
                         frame.setStatsOpen(false);
                         frame.setNavOpen((o) => !o);
                       }}
                     >
-                      <Bars3Icon aria-hidden="true" className="size-6" />
+                      <Bars3Icon aria-hidden="true" className="size-5" />
                     </IconButton>
                   ) : null
                 }
@@ -435,12 +436,13 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
                       label={recentsOpenNow ? "Hide recent jobs" : "Show recent jobs"}
                       aria-expanded={recentsOpenNow}
                       data-recents-toggle=""
+                      className="size-8 rounded-sm"
                       onClick={() => {
                         frame.setNavOpen(false);
                         toggleRight();
                       }}
                     >
-                      <ClockIcon aria-hidden="true" className="size-6" />
+                      <ClockIcon aria-hidden="true" className="size-5" />
                     </IconButton>
                   </Tip>
                 }

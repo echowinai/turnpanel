@@ -50,7 +50,7 @@ describe("the installed app's manifest", () => {
       "/icons/icon-512.png",
       "/icons/icon-maskable-512.png",
     ]);
-    expect(m.theme_color).toBe("#070a14");
+    expect(m.theme_color).toBe("#000000");
     expect(pwaManifest({ name: "  ", logoVersion: null, theme: "light" }).name).toBe("TurnPanel");
     expect(pwaManifest({ name: null, logoVersion: null, theme: "light" }).theme_color).toBe("#e9eef8");
   });

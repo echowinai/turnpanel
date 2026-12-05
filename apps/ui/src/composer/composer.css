@@ -2,10 +2,10 @@
    phone options sheet, the working dock's deep ground and the orb's keyframes. Plain CSS (no Tailwind
    directives) so the values stay readable next to the markup that names them. Colours are v2's tokens. */
 
-/* One floating refractive pill with a single hairline; focus-within adds the Sky Prism glow. */
+/* One floating pill with a single hairline; focus-within adds the focus glow. */
 .composer-region {
   box-shadow:
-    0 0 0 1px color-mix(in oklab, var(--color-sky) 24%, var(--color-line)),
+    0 0 0 1px var(--color-line),
     0 12px 28px -18px var(--prism-shadow-color);
   transition: box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -15,92 +15,17 @@
     0 0 0 4px color-mix(in oklab, var(--color-sky) 14%, transparent),
     0 14px 32px -16px var(--prism-shadow-color);
 }
-/* The desktop controls panel above the field: a tray a shade apart from the field, rounded at the top and square
-   where it meets the input, so the two read as one unit. A touch screen can't hover, so there it stays out, in the
-   flow. On a device that can hover it floats instead, sitting on the composer's top edge over the end of the chat,
-   so showing it never moves the chat or the field. It slides up while the pointer is over the composer, while
-   anything in it has focus (the field included), while one of its controls has an open menu, or while it holds a
-   refused send. */
+/* The desktop controls panel above the field: always visible in the flow, a tray a shade apart from the field,
+   rounded at the top and square where it meets the input so the two read as one unit. */
 .composer-controls-panel .composer-controls {
   margin: 0.375rem 0.375rem 0;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
   background: color-mix(in oklab, var(--color-well) 72%, var(--color-sheet));
 }
-@media (hover: hover) and (pointer: fine) and (min-width: 40rem) {
-  /* The panel's place is the composer's whole box, not the field's. */
-  .composer-region .composer-input-surface {
-    position: static;
-  }
-  .composer-controls-panel {
-    position: absolute;
-    left: 0;
-    right: 0;
-    /* One pixel down, over the composer's own top hairline, so no seam runs between the tray and the field. */
-    bottom: calc(100% - 1px);
-    z-index: 1;
-    /* It grows up out of the join and shrinks back into it, so its bottom edge never leaves the field. The sides
-       and top keep room for the hairline and the focus glow. */
-    clip-path: inset(100% -6px 0 -6px);
-    visibility: hidden;
-    /* Leaving waits 400ms first, so a pointer that slips off on its way to a control doesn't lose the tray. It
-       stays hoverable through the wait, so coming back keeps it. */
-    transition:
-      clip-path 240ms cubic-bezier(0.22, 1, 0.36, 1) 400ms,
-      visibility 0s linear 640ms;
-  }
-  .composer-controls-panel .composer-controls {
-    margin: 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    background: color-mix(in oklab, var(--color-well) 72%, var(--color-sheet));
-    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-sky) 24%, var(--color-line));
-    /* The hairline on the top and sides only; the bottom edge joins the field. */
-    clip-path: inset(-2px -2px 0 -2px round var(--radius-lg) var(--radius-lg) 0 0);
-  }
-  .composer-region:hover .composer-controls-panel,
-  .composer-region:focus-within .composer-controls-panel,
-  .composer-region:has(.composer-controls-panel [aria-expanded="true"]) .composer-controls-panel,
-  .composer-controls-panel[data-pinned] {
-    clip-path: inset(-6px -6px 0 -6px);
-    visibility: visible;
-    transition:
-      clip-path 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0s;
-  }
-  /* With focus in the composer the tray wears the same glow as the field, so the two still read as one. */
-  .composer-region:focus-within .composer-controls-panel .composer-controls {
-    box-shadow:
-      0 0 0 1px color-mix(in oklab, var(--color-sky) 56%, transparent),
-      0 0 0 4px color-mix(in oklab, var(--color-sky) 14%, transparent);
-    clip-path: inset(-6px -6px 0 -6px round var(--radius-lg) var(--radius-lg) 0 0);
-  }
-  /* The corners, and the hairline and glow that follow them, move with the tray. It rises out of the join at full
-     width, so they square off at once on the way up; on the way down they round again over its last 140ms, once it
-     has shrunk too short to need them. */
-  .composer-region:has(.composer-controls-panel) {
-    transition:
-      box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-top-left-radius 140ms ease-out 500ms,
-      border-top-right-radius 140ms ease-out 500ms;
-  }
-  /* While the tray sits on it, the composer's top corners square off to meet the tray's sides. */
-  .composer-region:has(.composer-controls-panel):is(
-    :hover,
-    :focus-within,
-    :has(.composer-controls-panel [aria-expanded="true"]),
-    :has(.composer-controls-panel[data-pinned])
-  ) {
-    border-top-left-radius: 0;
-    border-top-right-radius: 0;
-    transition:
-      box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-top-left-radius 0s,
-      border-top-right-radius 0s;
-  }
-}
-/* The engine dock: deep midnight obsidian ground in both themes. */
+/* The engine dock: deep OLED obsidian ground in both themes. */
 .engine-dock {
-  background: #0d1226;
-  border-color: rgba(173, 195, 255, 0.14);
+  background: #0b0d12;
+  border-color: rgba(255, 255, 255, 0.12);
   box-shadow: none;
 }
 
@@ -126,7 +51,7 @@
 .composer-sheet-scrim {
   position: absolute;
   inset: 0;
-  background: oklch(20% 0.03 268 / 0.18);
+  background: light-dark(rgba(15, 21, 43, 0.18), rgba(0, 0, 0, 0.56));
   opacity: 0;
   transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -271,7 +196,7 @@
   opacity: 0.95;
 }
 .agent-orb-field {
-  background: oklch(80% 0.08 270 / 0.1);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -291,7 +216,6 @@
   }
   .composer-region,
   .composer-region *,
-  .composer-controls-panel,
   .composer-sheet,
   .composer-sheet-scrim {
     scroll-behavior: auto;

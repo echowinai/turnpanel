@@ -383,7 +383,7 @@ const list = [
   }),
   defineAction({
     id: "jobs.move",
-    label: "Move to space…",
+    label: "Move to space",
     description: "Choose another space for this job and its helpers.",
     icon: "job",
     params: z.object({ ...inSpace, jobId: idOf("job") }),
