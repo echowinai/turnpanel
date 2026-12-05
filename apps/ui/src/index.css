@@ -32,20 +32,20 @@
   --text-micro: 0.75rem;
   --text-micro--line-height: 1.4;
 
-  /* Surfaces: Luminous Pearl (light) and OLED-tuned black-and-gray Obsidian (dark). */
-  --color-sheet: light-dark(#ffffff, #181818);
-  --color-frame: light-dark(#f2f5fc, #101010);
-  --color-well: light-dark(#f5f7fd, #242424);
+  /* Surfaces: Luminous Pearl (light) and OLED-tuned blue-gray Obsidian (dark). */
+  --color-sheet: light-dark(#ffffff, #12151c);
+  --color-frame: light-dark(#f2f5fc, #0b0d12);
+  --color-well: light-dark(#f5f7fd, #1b1f29);
   --color-wash: light-dark(rgba(18, 30, 74, 0.045), rgba(255, 255, 255, 0.07));
   --color-rail: light-dark(#e9eef8, #000000);
   --color-line: light-dark(rgba(20, 34, 80, 0.095), rgba(255, 255, 255, 0.12));
   --color-scrim: light-dark(rgba(15, 21, 43, 0.3), rgba(0, 0, 0, 0.78));
 
   /* Ink. */
-  --color-ink: light-dark(#0f152b, #f0f0f0);
-  --color-ink-muted: light-dark(#46506e, #b4b4b4);
-  --color-ink-subtle: light-dark(#5c6687, #969696);
-  --color-title-ink: light-dark(#0f152b, #f0f0f0);
+  --color-ink: light-dark(#0f152b, #eef1f7);
+  --color-ink-muted: light-dark(#46506e, #b0b7c6);
+  --color-ink-subtle: light-dark(#5c6687, #8f97a9);
+  --color-title-ink: light-dark(#0f152b, #eef1f7);
 
   /* Icon-native Prism Spectrum: each hue keeps one operational job (docs/design.md). */
   --color-primary: light-dark(#10162e, #58c4ff);
@@ -73,8 +73,8 @@
   --color-swatch-coral-ink: light-dark(#a32e58, #ffa4ae);
   --color-swatch-violet: light-dark(#6246ea, #8b7cff);
   --color-swatch-violet-ink: light-dark(#4e34cc, #b7acff);
-  --color-swatch-slate: light-dark(#56617d, #929292);
-  --color-swatch-slate-ink: light-dark(#3f4963, #c8c8c8);
+  --color-swatch-slate: light-dark(#56617d, #8f97a8);
+  --color-swatch-slate-ink: light-dark(#3f4963, #c5ccda);
 
   /* The active space's colour. The shell overrides both for the space it shows. */
   --color-splash: var(--color-sky);

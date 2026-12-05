@@ -13,9 +13,9 @@ This is the visual contract for the web UI (`apps/ui`) and for anything the desk
 
 ## Design thesis
 
-**Prism Substrate: Obsidian by default, Luminous Pearl in light.** TurnPanel's visual language pairs neutral black-and-gray Obsidian depth in dark mode with crisp Luminous Pearl in light mode, accented by its iridescent mark hues: Aurora Cyan, Sky Prism, Periwinkle Violet, and Warm Champagne-Peach. Clean readability always wins in Operate mode; optical craft lives in precise details rather than clutter.
+**Prism Substrate: Obsidian by default, Luminous Pearl in light.** TurnPanel's visual language pairs cool blue-gray Obsidian depth in dark mode with crisp Luminous Pearl in light mode, accented by its iridescent mark hues: Aurora Cyan, Sky Prism, Periwinkle Violet, and Warm Champagne-Peach. Clean readability always wins in Operate mode; optical craft lives in precise details rather than clutter.
 
-- **Decoration level:** restrained and optical. Surfaces separate cleanly through neutral black-and-gray tone steps in dark mode (`rail` -> `frame` -> `sheet` -> `well`) backed by crisp `1px` neutral hairlines (`line`) and a whisper-thin `1px` specular highlight along the top edge of the main sheet, approval cards, and floating overlays. Transcripts, code diffs, and dense tables stay calm, high-contrast, and clean.
+- **Decoration level:** restrained and optical. Surfaces separate cleanly through cool blue-gray tone steps in dark mode (`rail` -> `frame` -> `sheet` -> `well`) backed by crisp `1px` neutral hairlines (`line`) and a whisper-thin `1px` specular highlight along the top edge of the main sheet, approval cards, and floating overlays. Transcripts, code diffs, and dense tables stay calm, high-contrast, and clean.
 - **Primary action:** one signature prismatic gradient button per view (`New job`, `Approve & run`, primary submits) with dark ink on Obsidian and midnight-indigo prism on Luminous Pearl. Secondary controls stay quiet neutral well surfaces.
 - **The one-sentence test:** if a screen needs loud gradients or heavy borders to be understood, its hierarchy is wrong. Fix the spacing or the tone first.
 
@@ -103,20 +103,20 @@ Every theme-dependent token is one `light-dark(pearl, obsidian)` pair in `apps/u
 
 | Token | Luminous Pearl (Light) | Obsidian (Dark, Default) | Use |
 |---|---|---|---|
-| `sheet` | `#ffffff` | `#181818` | The work: page bodies, transcript, floating overlays; crowned with a `1px` specular top line (OLED-friendly charcoal with clear separation from the frame and zero black smear when scrolling) |
-| `frame` | `#f2f5fc` | `#101010` | Behind the sheet: the space panel, right sidebar and recessed code blocks |
+| `sheet` | `#ffffff` | `#12151c` | The work: page bodies, transcript, floating overlays; crowned with a `1px` specular top line (OLED-friendly charcoal with clear separation from the frame and zero black smear when scrolling) |
+| `frame` | `#f2f5fc` | `#0b0d12` | Behind the sheet: the space panel, right sidebar and recessed code blocks |
 | `rail` | `#e9eef8` | `#000000` | The chrome: title bar and rail of spaces, true OLED black |
-| `well` | `#f5f7fd` | `#242424` | Inputs, chips, code, cards and table grounds on the sheet |
+| `well` | `#f5f7fd` | `#1b1f29` | Inputs, chips, code, cards and table grounds on the sheet |
 | `wash` | `rgba(18, 30, 74, 0.045)` | `rgba(255, 255, 255, 0.07)` | Hover on any surface; the only hover fill |
 | `line` | `rgba(20, 34, 80, 0.095)` | `rgba(255, 255, 255, 0.12)` | Crisp optical `1px` hairlines, card edges, floating layer borders, meter tracks |
 | `scrim` | `rgba(15, 21, 43, 0.30)` | `rgba(0, 0, 0, 0.78)` | Behind a dialog or drawer |
 
 | Ink token | Luminous Pearl (Light) | Obsidian (Dark) | Use |
 |---|---|---|---|
-| `ink` | `#0f152b` | `#f0f0f0` | Primary text; deep midnight-ink in light, soft off-white in dark to reduce OLED halation |
-| `ink-muted` | `#46506e` | `#b4b4b4` | Secondary text |
-| `ink-subtle` | `#5c6687` | `#969696` | Meta, labels, placeholders; at least 4.5:1 on both sheet and well |
-| `title-ink` | `#0f152b` | `#f0f0f0` | The `TurnPanel.` wordmark (with Aurora Cyan `.`) and titles in the title bar |
+| `ink` | `#0f152b` | `#eef1f7` | Primary text; deep midnight-ink in light, soft off-white in dark to reduce OLED halation |
+| `ink-muted` | `#46506e` | `#b0b7c6` | Secondary text |
+| `ink-subtle` | `#5c6687` | `#8f97a9` | Meta, labels, placeholders; at least 4.5:1 on both sheet and well |
+| `title-ink` | `#0f152b` | `#eef1f7` | The `TurnPanel.` wordmark (with Aurora Cyan `.`) and titles in the title bar |
 | `rail-active` | `#165db3` | `#8cd6ff` | Ink for a selected item when the splash is the default |
 
 ### Spectrum (icon-native; each hue owns one job)
@@ -267,6 +267,7 @@ Answer in order. Review flags any "no".
 | 2026-10-25 | Product screens use Radix-based Select, Check, Switch and RadioGroup from `design/controls.tsx`; one page header, one section and one settings row pattern in `design/kit.tsx`. | The screens had drifted into native controls and per-page headers; one owner per pattern keeps them from drifting again. |
 | 2026-11-01 | "Make the UI modern" is a principle (Principles, 8), for TurnPanel's own screens and, through the build-apps skill, for apps agents build. | The user asked for it; it names the direction recent changes took (edge-to-edge browser and apps, hover-revealed controls, approvals in the chat) so new screens follow it without being asked. |
 | 2026-12-05 | Switched Obsidian dark surfaces, hairlines, hovers and ink ramp from blue-tinted midnight-indigo to OLED-tuned pure neutral shades of black and gray (`#000000` rail, `#101010` frame, `#181818` sheet, `#242424` well) with anti-halation neutral inks (`#f0f0f0`, `#b4b4b4`, `#969696`), and removed the blue-cyan shell wash and blue resting outlines in dark mode. | Gives OLED displays true pixel-off black on outer chrome, strong contrast across adjacent sidebar panes (`#000000` rail, `#101010` panel, `#181818` cards/sheet, `#242424` wells), prevents scrolling black smear and text halation, and exceeds WCAG AA/AAA text contrast on every surface. |
+| 2026-12-05 | Gave Obsidian dark surfaces and inks a slight cool blue tint and took the surfaces a step darker (`#000000` rail, `#0b0d12` frame, `#12151c` sheet, `#1b1f29` well; `#eef1f7`, `#b0b7c6`, `#8f97a9` inks). | The flat neutral grays read as faintly warm on OLED panels; a low-chroma blue keeps them reading as cool black without returning to the old indigo. The rail stays pure black for pixel-off chrome. |
 
 ## Organization title bar identity (ticket #150)
 

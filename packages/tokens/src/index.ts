@@ -3,23 +3,23 @@ export * from "./title-bar.js";
 /**
  * TurnPanel's Prism Substrate tokens (docs/design.md) as data, and the CSS that publishes them to an app.
  * Every theme-dependent token is one `light-dark(pearl, obsidian)` pair (Luminous Pearl in light,
- * OLED-tuned black-and-gray Obsidian in dark by default), mirroring `apps/ui/src/index.css`.
+ * OLED-tuned blue-gray Obsidian in dark by default), mirroring `apps/ui/src/index.css`.
  */
 
 /** A theme-dependent token: one Luminous Pearl (light) value and one Obsidian (dark) value. */
 export type ThemedValue = readonly [light: string, dark: string];
 
 export const COLORS = {
-  sheet: ["#ffffff", "#181818"],
-  frame: ["#f2f5fc", "#101010"],
+  sheet: ["#ffffff", "#12151c"],
+  frame: ["#f2f5fc", "#0b0d12"],
   rail: ["#e9eef8", "#000000"],
-  well: ["#f5f7fd", "#242424"],
+  well: ["#f5f7fd", "#1b1f29"],
   wash: ["rgba(18, 30, 74, 0.045)", "rgba(255, 255, 255, 0.07)"],
   line: ["rgba(20, 34, 80, 0.095)", "rgba(255, 255, 255, 0.12)"],
   scrim: ["rgba(15, 21, 43, 0.3)", "rgba(0, 0, 0, 0.78)"],
-  ink: ["#0f152b", "#f0f0f0"],
-  "ink-muted": ["#46506e", "#b4b4b4"],
-  "ink-subtle": ["#5c6687", "#969696"],
+  ink: ["#0f152b", "#eef1f7"],
+  "ink-muted": ["#46506e", "#b0b7c6"],
+  "ink-subtle": ["#5c6687", "#8f97a9"],
   primary: ["#10162e", "#58c4ff"],
   "primary-content": ["#f7f9ff", "#000000"],
   "primary-ink": ["#165db3", "#8cd6ff"],
