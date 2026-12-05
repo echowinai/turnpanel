@@ -173,7 +173,7 @@ export function ModelsSettings() {
   useEffect(() => {
     if (hash !== `#${BACKGROUND_AGENT_SECTION}`) return;
     backgroundSection.current?.focus({ preventScroll: true });
-    backgroundSection.current?.scrollIntoView?.({ block: "start" });
+    backgroundSection.current?.scrollIntoView?.({ block: "nearest" });
   }, [hash, space.id]);
   const client = useQueryClient();
   const can = useCan(space);
