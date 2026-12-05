@@ -1345,9 +1345,7 @@ const TranscriptRow = memo(
         data-target={targets || undefined}
         aria-label={hit ? "Notification target" : undefined}
         tabIndex={hit ? -1 : undefined}
-        className={`transcript-row ${!last && !hit ? "transcript-row-settled " : ""}outline-none transition-[box-shadow,background-color] duration-300 ${
-          hit ? "rounded-lg bg-splash/10 ring-2 ring-splash ring-offset-4 ring-offset-sheet" : ""
-        }`}
+        className={`transcript-row ${!last && !hit ? "transcript-row-settled " : ""}${hit ? "transcript-row-hit " : ""}outline-none`}
       >
         {row.kind === "user" ? (
           <UserMessage item={row.block} ctx={ctx} following={row.following} />
