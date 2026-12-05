@@ -800,75 +800,77 @@ function PieDonutChart({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[190px_minmax(0,1fr)]">
-        <svg
-          role="img"
-          aria-label={str(props.title) || "Pie chart"}
-          viewBox="0 0 200 200"
-          className="mx-auto block size-48 overflow-visible"
-        >
-          {slices.map((s) => {
-            const isHov = hovered === s.key;
-            const d = arcPath(100, 100, isHov ? 88 : 82, donut ? 52 : 0, s.startA, s.endA);
-            return (
-              /* biome-ignore lint/a11y/noStaticElementInteractions: SVG pie slice mirrors keyboard-accessible legend buttons */
-              <path
-                key={s.key}
-                d={d}
-                fill={s.color}
-                opacity={hovered && !isHov ? 0.42 : 1}
-                className="cursor-pointer transition-opacity duration-150"
-                onMouseEnter={() => setHovered(s.key)}
-                onMouseLeave={() => setHovered(null)}
-                onClick={() => {
-                  if (action && !surface.disabled) {
-                    surface.send({ kind: "action", action, value: s.id ?? s.label });
-                  }
-                }}
-              />
-            );
-          })}
-          {donut ? (
-            <g>
-              <text
-                x="100"
-                y="98"
-                textAnchor="middle"
-                className="fill-ink font-mono text-[18px] font-semibold"
-              >
-                {focused ? `${Math.round((focused.value / total) * 100)}%` : formatCompact(total)}
-              </text>
-              <text x="100" y="116" textAnchor="middle" className="fill-ink-subtle text-[11px] font-medium">
-                {focused ? focused.label : unit || "Total"}
-              </text>
-            </g>
-          ) : null}
-        </svg>
+      <div className="@container">
+        <div className="grid grid-cols-1 items-center gap-4 @[28rem]:grid-cols-[180px_minmax(0,1fr)]">
+          <svg
+            role="img"
+            aria-label={str(props.title) || "Pie chart"}
+            viewBox="0 0 200 200"
+            className="mx-auto block size-44 overflow-visible"
+          >
+            {slices.map((s) => {
+              const isHov = hovered === s.key;
+              const d = arcPath(100, 100, isHov ? 88 : 82, donut ? 52 : 0, s.startA, s.endA);
+              return (
+                /* biome-ignore lint/a11y/noStaticElementInteractions: SVG pie slice mirrors keyboard-accessible legend buttons */
+                <path
+                  key={s.key}
+                  d={d}
+                  fill={s.color}
+                  opacity={hovered && !isHov ? 0.42 : 1}
+                  className="cursor-pointer transition-opacity duration-150"
+                  onMouseEnter={() => setHovered(s.key)}
+                  onMouseLeave={() => setHovered(null)}
+                  onClick={() => {
+                    if (action && !surface.disabled) {
+                      surface.send({ kind: "action", action, value: s.id ?? s.label });
+                    }
+                  }}
+                />
+              );
+            })}
+            {donut ? (
+              <g>
+                <text
+                  x="100"
+                  y="98"
+                  textAnchor="middle"
+                  className="fill-ink font-mono text-[18px] font-semibold"
+                >
+                  {focused ? `${Math.round((focused.value / total) * 100)}%` : formatCompact(total)}
+                </text>
+                <text x="100" y="116" textAnchor="middle" className="fill-ink-subtle text-[11px] font-medium">
+                  {focused ? focused.label : unit || "Total"}
+                </text>
+              </g>
+            ) : null}
+          </svg>
 
-        <div className="flex flex-col gap-1.5">
-          {keyed.map((it) => {
-            const off = hidden.has(it.key);
-            const pct = off ? 0 : Math.round((Math.max(0, it.value) / total) * 100);
-            return (
-              <button
-                key={it.key}
-                type="button"
-                onMouseEnter={() => !off && setHovered(it.key)}
-                onMouseLeave={() => setHovered(null)}
-                onClick={() => toggleSlice(it.key)}
-                className={`flex items-center justify-between gap-2 rounded-sm border border-line px-3 py-1.5 text-micro transition-colors ${hovered === it.key ? "bg-wash" : "bg-well"} ${off ? "opacity-45 line-through" : ""}`}
-              >
-                <span className="inline-flex min-w-0 items-center gap-2">
-                  <span className="size-2 shrink-0 rounded-full" style={{ background: it.color }} />
-                  <span className="truncate font-medium text-ink">{it.label}</span>
-                </span>
-                <span className="shrink-0 font-mono text-ink-muted tabular-nums">
-                  {it.value.toLocaleString()}
-                  {unit ? ` ${unit}` : ""} <strong className="ml-1 text-ink">{pct}%</strong>
-                </span>
-              </button>
-            );
-          })}
+          <div className="flex flex-col gap-1.5">
+            {keyed.map((it) => {
+              const off = hidden.has(it.key);
+              const pct = off ? 0 : Math.round((Math.max(0, it.value) / total) * 100);
+              return (
+                <button
+                  key={it.key}
+                  type="button"
+                  onMouseEnter={() => !off && setHovered(it.key)}
+                  onMouseLeave={() => setHovered(null)}
+                  onClick={() => toggleSlice(it.key)}
+                  className={`flex items-center justify-between gap-2 rounded-sm border border-line px-3 py-1.5 text-micro transition-colors ${hovered === it.key ? "bg-wash" : "bg-well"} ${off ? "opacity-45 line-through" : ""}`}
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <span className="size-2 shrink-0 rounded-full" style={{ background: it.color }} />
+                    <span className="truncate font-medium text-ink">{it.label}</span>
+                  </span>
+                  <span className="shrink-0 font-mono text-ink-muted tabular-nums">
+                    {it.value.toLocaleString()}
+                    {unit ? ` ${unit}` : ""} <strong className="ml-1 text-ink">{pct}%</strong>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

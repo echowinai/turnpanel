@@ -388,10 +388,15 @@ export function MapUnit({ props }: { props: Props }) {
               <div
                 data-osm-popup
                 style={{
-                  left: Math.max(124, Math.min(size.w - 124, selectedPos.x)),
-                  top: Math.max(132, selectedPos.y),
+                  left: Math.max(128, Math.min(size.w - 128, selectedPos.x)),
+                  top:
+                    selectedPos.y < 190
+                      ? Math.min(size.h - 140, selectedPos.y + 10)
+                      : Math.max(180, selectedPos.y - 38),
                 }}
-                className="pointer-events-auto absolute z-20 w-60 -translate-x-1/2 -translate-y-[calc(100%+38px)] rounded-md border border-line bg-sheet p-3 shadow-float"
+                className={`pointer-events-auto absolute z-20 w-60 -translate-x-1/2 rounded-md border border-line bg-sheet p-3 shadow-float ${
+                  selectedPos.y < 190 ? "" : "-translate-y-full"
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <strong className="font-display text-ui font-semibold text-ink">

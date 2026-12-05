@@ -478,7 +478,7 @@ export function BoardUnit({ props }: { props: Props }) {
               aria-label="New task title"
               className={`${field} !h-8 w-44 text-micro`}
             />
-            <Button type="submit" size="sm" variant="tonal">
+            <Button type="submit" size="sm" variant="tonal" className="shrink-0 whitespace-nowrap">
               Add
             </Button>
           </form>
@@ -644,106 +644,110 @@ export function CalendarUnit({ props }: { props: Props }) {
   const isoDate = `${year}-${String(month).padStart(2, "0")}-${String(selectedDay).padStart(2, "0")}`;
 
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-[1.15fr_1fr]">
-      <div className="rounded-md border border-line bg-well p-3.5">
-        <div className="mb-2.5 flex items-baseline justify-between gap-2">
-          <strong className="font-display text-ui font-semibold text-ink">
-            {monthName} {year}
-          </strong>
-          {timezone ? <span className="font-mono text-micro text-ink-subtle">{timezone}</span> : null}
-        </div>
-        <div className="grid grid-cols-7 gap-1">
-          {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
-            <div key={d} className="py-1 text-center text-micro font-semibold text-ink-subtle">
-              {d}
-            </div>
-          ))}
-          {Array.from({ length: firstDow }, (_, i) => (
-            <div key={`pad-${i}`} className="h-9" />
-          ))}
-          {Array.from({ length: daysInMonth }, (_, i) => {
-            const day = i + 1;
-            const evs = eventsByDay.get(day) ?? [];
-            const active = selectedDay === day;
-            return (
-              <button
-                key={day}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setSelectedDay(day)}
-                className={`flex h-9 flex-col items-center justify-center gap-0.5 rounded-sm border font-mono text-micro transition-colors ${
-                  active
-                    ? "border-[color-mix(in_oklab,var(--color-splash)_48%,transparent)] bg-[color-mix(in_oklab,var(--color-splash)_16%,var(--color-sheet))] font-semibold text-splash-ink"
-                    : "border-transparent text-ink hover:bg-wash"
-                }`}
-              >
-                <span>{day}</span>
-                <span className="flex h-1 gap-0.5">
-                  {evs.slice(0, 3).map((_, ei) => (
-                    <span key={ei} className="size-1 rounded-full bg-accent" />
-                  ))}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex flex-col justify-between gap-3 rounded-md border border-line bg-well p-3.5">
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
+    <div className="@container">
+      <div className="grid grid-cols-1 gap-4 @[32rem]:grid-cols-[1.15fr_1fr]">
+        <div className="rounded-md border border-line bg-well p-3.5">
+          <div className="mb-2.5 flex items-baseline justify-between gap-2">
             <strong className="font-display text-ui font-semibold text-ink">
-              {monthName.slice(0, 3)} {selectedDay}, {year}
+              {monthName} {year}
             </strong>
-            <span className="rounded-full bg-sheet px-2.5 py-0.5 text-micro text-ink-muted">
-              {dayEvents.length} scheduled
-            </span>
+            {timezone ? <span className="font-mono text-micro text-ink-subtle">{timezone}</span> : null}
           </div>
-          {dayEvents.length === 0 ? (
-            <p className="py-2 text-micro text-ink-subtle">No conflicts on this day.</p>
-          ) : (
-            dayEvents.map((ev, i) => (
-              <div key={i} className="rounded-sm border border-line bg-sheet px-3 py-2">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-ui font-semibold text-ink">{ev.title}</span>
-                  <span className="font-mono text-micro text-ink-subtle">{ev.time}</span>
-                </div>
-                {ev.who ? <p className="text-micro text-ink-subtle">{ev.who}</p> : null}
+          <div className="grid grid-cols-7 gap-1">
+            {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
+              <div key={d} className="py-1 text-center text-micro font-semibold text-ink-subtle">
+                {d}
               </div>
-            ))
-          )}
-        </div>
-
-        {slots.length > 0 ? (
-          <div className="flex flex-col gap-2.5 border-t border-line pt-3">
-            <span className="text-micro font-semibold text-ink-subtle">Available slots</span>
-            <div className="flex flex-wrap gap-1.5">
-              {slots.map((slot) => (
+            ))}
+            {Array.from({ length: firstDow }, (_, i) => (
+              <div key={`pad-${i}`} className="h-9" />
+            ))}
+            {Array.from({ length: daysInMonth }, (_, i) => {
+              const day = i + 1;
+              const evs = eventsByDay.get(day) ?? [];
+              const active = selectedDay === day;
+              return (
                 <button
-                  key={slot}
+                  key={day}
                   type="button"
-                  onClick={() => setSelectedSlot(slot)}
-                  className={`h-8 rounded-sm border px-2.5 font-mono text-micro font-medium transition-colors ${
-                    selectedSlot === slot
-                      ? "border-[color-mix(in_oklab,var(--color-splash)_35%,transparent)] bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))] text-splash-ink"
-                      : "border-line bg-sheet text-ink hover:bg-wash"
+                  aria-pressed={active}
+                  onClick={() => setSelectedDay(day)}
+                  className={`flex h-9 flex-col items-center justify-center gap-0.5 rounded-sm border font-mono text-micro transition-colors ${
+                    active
+                      ? "border-[color-mix(in_oklab,var(--color-splash)_48%,transparent)] bg-[color-mix(in_oklab,var(--color-splash)_16%,var(--color-sheet))] font-semibold text-splash-ink"
+                      : "border-transparent text-ink hover:bg-wash"
                   }`}
                 >
-                  {slot}
+                  <span>{day}</span>
+                  <span className="flex h-1 gap-0.5">
+                    {evs.slice(0, 3).map((_, ei) => (
+                      <span key={ei} className="size-1 rounded-full bg-accent" />
+                    ))}
+                  </span>
                 </button>
-              ))}
-            </div>
-            {action ? (
-              <Button
-                variant="primary"
-                disabled={surface.disabled || surface.pending || !selectedSlot}
-                onClick={() => surface.send({ kind: "action", action, value: `${isoDate} ${selectedSlot}` })}
-              >
-                {confirmLabel}: {monthName.slice(0, 3)} {selectedDay} at {selectedSlot}
-              </Button>
-            ) : null}
+              );
+            })}
           </div>
-        ) : null}
+        </div>
+
+        <div className="flex flex-col justify-between gap-3 rounded-md border border-line bg-well p-3.5">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="font-display text-ui font-semibold text-ink">
+                {monthName.slice(0, 3)} {selectedDay}, {year}
+              </strong>
+              <span className="rounded-full bg-sheet px-2.5 py-0.5 text-micro text-ink-muted">
+                {dayEvents.length} scheduled
+              </span>
+            </div>
+            {dayEvents.length === 0 ? (
+              <p className="py-2 text-micro text-ink-subtle">No conflicts on this day.</p>
+            ) : (
+              dayEvents.map((ev, i) => (
+                <div key={i} className="rounded-sm border border-line bg-sheet px-3 py-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-ui font-semibold text-ink">{ev.title}</span>
+                    <span className="font-mono text-micro text-ink-subtle">{ev.time}</span>
+                  </div>
+                  {ev.who ? <p className="text-micro text-ink-subtle">{ev.who}</p> : null}
+                </div>
+              ))
+            )}
+          </div>
+
+          {slots.length > 0 ? (
+            <div className="flex flex-col gap-2.5 border-t border-line pt-3">
+              <span className="text-micro font-semibold text-ink-subtle">Available slots</span>
+              <div className="flex flex-wrap gap-1.5">
+                {slots.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setSelectedSlot(slot)}
+                    className={`h-8 rounded-sm border px-2.5 font-mono text-micro font-medium transition-colors ${
+                      selectedSlot === slot
+                        ? "border-[color-mix(in_oklab,var(--color-splash)_35%,transparent)] bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))] text-splash-ink"
+                        : "border-line bg-sheet text-ink hover:bg-wash"
+                    }`}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+              {action ? (
+                <Button
+                  variant="primary"
+                  disabled={surface.disabled || surface.pending || !selectedSlot}
+                  onClick={() =>
+                    surface.send({ kind: "action", action, value: `${isoDate} ${selectedSlot}` })
+                  }
+                >
+                  {confirmLabel}: {monthName.slice(0, 3)} {selectedDay} at {selectedSlot}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -813,117 +817,119 @@ export function SimulatorUnit({ props }: { props: Props }) {
   ];
 
   return (
-    <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
-      <div className="flex flex-col gap-3.5">
-        {controls.map((c) => {
-          const val = values[c.name] ?? c.value;
-          if (c.kind === "toggle") {
-            return (
-              <div
-                key={c.name}
-                className="flex items-center justify-between gap-3 rounded-sm border border-line bg-well px-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="text-ui font-medium text-ink">{c.label}</div>
-                  {c.hint ? <div className="text-micro text-ink-subtle">{c.hint}</div> : null}
+    <div className="@container">
+      <div className="grid grid-cols-1 items-start gap-4 @[30rem]:grid-cols-2">
+        <div className="flex flex-col gap-3.5">
+          {controls.map((c) => {
+            const val = values[c.name] ?? c.value;
+            if (c.kind === "toggle") {
+              return (
+                <div
+                  key={c.name}
+                  className="flex items-center justify-between gap-3 rounded-sm border border-line bg-well px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-ui font-medium text-ink">{c.label}</div>
+                    {c.hint ? <div className="text-micro text-ink-subtle">{c.hint}</div> : null}
+                  </div>
+                  <Switch
+                    checked={val === true}
+                    disabled={surface.disabled}
+                    label={c.label}
+                    onCheckedChange={(checked) => setValues((prev) => ({ ...prev, [c.name]: checked }))}
+                  />
                 </div>
-                <Switch
-                  checked={val === true}
+              );
+            }
+            const numVal = typeof val === "number" ? val : (c.min ?? 0);
+            return (
+              <div key={c.name} className="flex flex-col gap-1.5">
+                <div className="flex items-baseline justify-between gap-2 text-ui">
+                  <label htmlFor={`sim-${c.name}`} className="font-medium text-ink">
+                    {c.label}
+                  </label>
+                  <output
+                    htmlFor={`sim-${c.name}`}
+                    className="font-mono text-micro text-ink-muted tabular-nums"
+                  >
+                    {numVal}
+                    {c.unit ? ` ${c.unit}` : ""}
+                  </output>
+                </div>
+                <input
+                  id={`sim-${c.name}`}
+                  type="range"
+                  min={c.min ?? 0}
+                  max={c.max ?? 100}
+                  step={c.step ?? 1}
+                  value={numVal}
                   disabled={surface.disabled}
-                  label={c.label}
-                  onCheckedChange={(checked) => setValues((prev) => ({ ...prev, [c.name]: checked }))}
+                  onChange={(e) => setValues((prev) => ({ ...prev, [c.name]: Number(e.target.value) }))}
+                  className="w-full accent-[var(--color-splash)]"
                 />
               </div>
             );
-          }
-          const numVal = typeof val === "number" ? val : (c.min ?? 0);
-          return (
-            <div key={c.name} className="flex flex-col gap-1.5">
-              <div className="flex items-baseline justify-between gap-2 text-ui">
-                <label htmlFor={`sim-${c.name}`} className="font-medium text-ink">
-                  {c.label}
-                </label>
-                <output
-                  htmlFor={`sim-${c.name}`}
-                  className="font-mono text-micro text-ink-muted tabular-nums"
-                >
-                  {numVal}
-                  {c.unit ? ` ${c.unit}` : ""}
-                </output>
+          })}
+        </div>
+
+        <div className="flex flex-col gap-3 rounded-md border border-line bg-well p-4">
+          {primary ? (
+            <div>
+              <div className="text-micro font-semibold text-ink-subtle">{primary.label}</div>
+              <div className="mt-1 font-mono text-h2 font-semibold text-ink tabular-nums">
+                {primary.prefix ?? ""}
+                {primary.computed.toLocaleString()}
+                {primary.unit ? (
+                  <span className="ml-1 text-ui font-normal text-ink-muted">{primary.unit}</span>
+                ) : null}
               </div>
-              <input
-                id={`sim-${c.name}`}
-                type="range"
-                min={c.min ?? 0}
-                max={c.max ?? 100}
-                step={c.step ?? 1}
-                value={numVal}
-                disabled={surface.disabled}
-                onChange={(e) => setValues((prev) => ({ ...prev, [c.name]: Number(e.target.value) }))}
-                className="w-full accent-[var(--color-splash)]"
-              />
             </div>
-          );
-        })}
-      </div>
+          ) : null}
 
-      <div className="flex flex-col gap-3 rounded-md border border-line bg-well p-4">
-        {primary ? (
-          <div>
-            <div className="text-micro font-semibold text-ink-subtle">{primary.label}</div>
-            <div className="mt-1 font-mono text-h2 font-semibold text-ink tabular-nums">
-              {primary.prefix ?? ""}
-              {primary.computed.toLocaleString()}
-              {primary.unit ? (
-                <span className="ml-1 text-ui font-normal text-ink-muted">{primary.unit}</span>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
+          {secondary.length > 0 ? (
+            <>
+              <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-sheet">
+                {secondary.map((s, idx) => (
+                  <div
+                    key={s.label}
+                    style={{
+                      width: `${(Math.max(0, s.computed) / breakdownSum) * 100}%`,
+                      background: barColors[idx % barColors.length],
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="flex flex-col gap-1.5 text-micro">
+                {secondary.map((s, idx) => (
+                  <div key={s.label} className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-ink-muted">
+                      <span
+                        className="size-2 rounded-full"
+                        style={{ background: barColors[idx % barColors.length] }}
+                      />
+                      {s.label}
+                    </span>
+                    <span className="font-mono text-ink tabular-nums">
+                      {s.prefix ?? ""}
+                      {s.computed.toLocaleString()}
+                      {s.unit ? ` ${s.unit}` : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
 
-        {secondary.length > 0 ? (
-          <>
-            <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-sheet">
-              {secondary.map((s, idx) => (
-                <div
-                  key={s.label}
-                  style={{
-                    width: `${(Math.max(0, s.computed) / breakdownSum) * 100}%`,
-                    background: barColors[idx % barColors.length],
-                  }}
-                />
-              ))}
-            </div>
-            <div className="flex flex-col gap-1.5 text-micro">
-              {secondary.map((s, idx) => (
-                <div key={s.label} className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-ink-muted">
-                    <span
-                      className="size-2 rounded-full"
-                      style={{ background: barColors[idx % barColors.length] }}
-                    />
-                    {s.label}
-                  </span>
-                  <span className="font-mono text-ink tabular-nums">
-                    {s.prefix ?? ""}
-                    {s.computed.toLocaleString()}
-                    {s.unit ? ` ${s.unit}` : ""}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </>
-        ) : null}
-
-        {action ? (
-          <Button
-            variant="primary"
-            disabled={surface.disabled || surface.pending}
-            onClick={() => surface.send({ kind: "form", action, values })}
-          >
-            {submitLabel}
-          </Button>
-        ) : null}
+          {action ? (
+            <Button
+              variant="primary"
+              disabled={surface.disabled || surface.pending}
+              onClick={() => surface.send({ kind: "form", action, values })}
+            >
+              {submitLabel}
+            </Button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
