@@ -16,7 +16,7 @@ import { HarnessAccounts } from "./accounts/store.js";
 import { ClaudeUsageApi } from "./claude-usage-api.js";
 import { readHarnessPins, withHarnessPin, withoutHarnessPin } from "./env-harnesses.js";
 import { FakeLauncher, type FakeProcess, type FakeStart } from "./fake-process.js";
-import { type HarnessUpdates, plain, registerHarnessTools, tokenOf } from "./tools.js";
+import { type HarnessUpdates, plain, registerHarnessTools, tokenOf, VENDOR_INSTALL_SCRIPT } from "./tools.js";
 import { HarnessUsageReports } from "./usage.js";
 import { UsageSnapshots } from "./usage-snapshots.js";
 
@@ -310,8 +310,8 @@ describe("installing", () => {
     script = (start) => (start.argv[1] === "--version" ? { out: "2026.08.11-e8db854\n" } : { out: "ok" });
     await call("usr_sam", "harnesses.install", { harness: "cursor" });
     const first = launcher.starts[0];
-    expect(first?.argv.slice(0, 4)).toEqual(["bash", "-o", "pipefail", "-c"]);
-    expect(first?.argv[4]).toContain("https://cursor.com/install");
+    expect(first?.argv.slice(0, 3)).toEqual(["bash", "-c", VENDOR_INSTALL_SCRIPT]);
+    expect(first?.argv.slice(3)).toEqual(["bash", "/opt/harnesses/cursor", "https://cursor.com/install"]);
     expect(first?.env.HOME).toBe("/opt/harnesses/cursor");
     expect(launcher.starts[1]?.argv[0]).toBe("/opt/harnesses/cursor/.local/bin/cursor-agent");
     expect(db.get<{ version: string }>("select version from harness_installs")?.version).toBe(
@@ -324,7 +324,12 @@ describe("installing", () => {
       start.argv[1] === "--version" ? { out: "grok 1.0.97 (f50904eaee6c) [stable]\n" } : { out: "ok" };
     await call("usr_sam", "harnesses.install", { harness: "grok" });
     const first = launcher.starts[0];
-    expect(first?.argv[4]).toContain('curl -fsSL "https://x.ai/cli/install.sh" | bash -s "1.0.97"');
+    expect(first?.argv.slice(3)).toEqual([
+      "bash",
+      "/opt/harnesses/grok",
+      "https://x.ai/cli/install.sh",
+      "1.0.97",
+    ]);
     expect(first?.env).toMatchObject({ HOME: "/opt/harnesses/grok", PATH: "/usr/bin:/bin" });
     expect(launcher.starts[1]?.argv[0]).toBe("/opt/harnesses/grok/.grok/bin/grok");
     expect(db.get<{ version: string }>("select version from harness_installs")?.version).toBe("1.0.97");

@@ -29,7 +29,7 @@ func TestHarnessInstallBuildsOnlyItsOwnRecipes(t *testing.T) {
 		t.Errorf("vendor script: %v %v", env, err)
 	}
 	argv, _, err = harnessInstallCommand(harnessInstallParams{ID: "x", Kind: "vendor_script", URL: "https://example.org/install.sh", Version: "1.0.70"})
-	if err != nil || argv[len(argv)-1] != "1.0.70" || !strings.Contains(argv[2], `bash -s "$3"`) {
+	if err != nil || argv[len(argv)-1] != "1.0.70" || !strings.Contains(argv[2], `bash "$stage/install.sh" ${3:+"$3"}`) {
 		t.Errorf("pinned vendor script: %v %v", argv, err)
 	}
 	// What a vendor's installer left is readied for the image's glibc, before it is made readable.
@@ -137,6 +137,67 @@ func TestVendorInstallReportsFailedDownload(t *testing.T) {
 		t.Fatal("vendor download failure was reported as success")
 	} else if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 6 {
 		t.Fatalf("expected curl's exit code, got %v", err)
+	}
+}
+
+// Antigravity's installer exits without installing when its program is already there, so an update has to start
+// from an empty folder, and a failed one must leave the previous install in place.
+func TestVendorInstallReplacesPreviousInstall(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is required by vendor installers")
+	}
+	argv, _, err := harnessInstallCommand(harnessInstallParams{ID: "antigravity", Kind: "vendor_script", URL: "https://example.org/install.sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	target := filepath.Join(root, "antigravity")
+	bin := filepath.Join(target, ".local", "bin", "agy")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The "download" is a script that behaves like Antigravity's: it leaves an existing program alone.
+	installer := `set -e
+bin="$HOME/.local/bin/agy"
+if [ -f "$bin" ]; then echo "already installed"; exit 0; fi
+[ "$FAIL_INSTALL" != 1 ] || { mkdir -p "$HOME/partial"; exit 3; }
+mkdir -p "${bin%/*}"
+echo new > "$bin"
+`
+	if err := os.WriteFile(filepath.Join(root, "installer"), []byte(installer), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	curl := "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\ncp \"$INSTALLER\" \"$2\"\n"
+	if err := os.WriteFile(filepath.Join(root, "curl"), []byte(curl), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	argv[4] = target
+	run := func(fail string) ([]byte, error) {
+		cmd := exec.Command("bash", argv[1:]...)
+		cmd.Env = append(os.Environ(), "PATH="+root+":"+os.Getenv("PATH"), "HOME="+target,
+			"INSTALLER="+filepath.Join(root, "installer"), "FAIL_INSTALL="+fail)
+		return cmd.CombinedOutput()
+	}
+	if out, err := run("1"); err == nil {
+		t.Fatalf("failed install was reported as success: %s", out)
+	}
+	if data, err := os.ReadFile(bin); err != nil || string(data) != "old" {
+		t.Fatalf("failed update didn't keep the previous install: %q %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "partial")); !os.IsNotExist(err) {
+		t.Errorf("failed update left its partial install: %v", err)
+	}
+	if out, err := run("0"); err != nil {
+		t.Fatalf("update: %v: %s", err, out)
+	}
+	if data, err := os.ReadFile(bin); err != nil || string(data) != "new\n" {
+		t.Fatalf("update kept the previous program: %q %v", data, err)
+	}
+	if stages, err := filepath.Glob(target + ".install.*"); err != nil || len(stages) != 0 {
+		t.Errorf("staging directories left behind: %v, %v", stages, err)
 	}
 }
 
