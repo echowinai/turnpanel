@@ -466,6 +466,19 @@ describe("updating and removing", () => {
     });
   });
 
+  it("says an update failed when the installer exits 0 but leaves the old version", async () => {
+    db.run(
+      "insert into harness_installs (harness, version, installed_at, installed_by) values ('antigravity', '1.5.9', 'x', 'usr_sam')",
+    );
+    script = (start) => (start.argv[1] === "--version" ? { out: "1.5.9\n" } : { out: "already installed\n" });
+    await expect(call("usr_sam", "harnesses.update", { harness: "antigravity" })).rejects.toThrow(
+      /left version 1\.5\.9 in place, older than 1\.5\.20/,
+    );
+    expect(db.get<{ installed_at: string }>("select installed_at from harness_installs")?.installed_at).toBe(
+      "x",
+    );
+  });
+
   it("offers an update for a vendor script that is given the pinned version", async () => {
     db.run(
       "insert into harness_installs (harness, version, installed_at, installed_by) values ('grok', '1.0.52', 'x', 'usr_sam')",
