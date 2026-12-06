@@ -2100,6 +2100,19 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
   const probes = new Map<string, Promise<ModelsOutput>>();
   /** A Codex list asked for less than this long ago is reused rather than starting Codex again. */
   const PROBE_REUSE_MS = 10 * 60_000;
+  /**
+   * Shares a probe with callers while it runs, then forgets it. The forgetting is chained on after the probe is kept:
+   * a probe that ends before its first await (asPerson throwing while the VM starts) would otherwise be forgotten
+   * before it was kept, and stay kept for good. That kept "The space's VM is starting" in the model picker long after
+   * the VM was up (found 2026-12-06).
+   */
+  const keepProbe = (key: string, probe: Promise<ModelsOutput>) => {
+    probes.set(key, probe);
+    const forget = () => {
+      if (probes.get(key) === probe) probes.delete(key);
+    };
+    probe.then(forget, forget);
+  };
 
   async function codexModels(
     spaceId: string,
@@ -2126,9 +2139,10 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     const key = `${entry.id}/${spaceId}/${personId}`;
     const running = probes.get(key);
     if (running) return running;
+    // asPerson throws while the space's VM isn't running, so it stays inside the try: that gives the usual fallback.
     const probe = (async (): Promise<ModelsOutput> => {
-      const who = asPerson(spaceId, entry, personId);
       try {
+        const who = asPerson(spaceId, entry, personId);
         const items = await probeCodexModels({
           launcher: who.launcher,
           command: binPath(spaceId, entry),
@@ -2145,11 +2159,9 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
         return fallback(
           `${entry.label} couldn't be asked for its models just now, so these are the ones it usually offers.`,
         );
-      } finally {
-        probes.delete(key);
       }
     })();
-    probes.set(key, probe);
+    keepProbe(key, probe);
     return probe;
   }
 
@@ -2179,8 +2191,9 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     const running = probes.get(key);
     if (running) return running;
     const probe = (async (): Promise<ModelsOutput> => {
-      const who = asPerson(spaceId, entry, personId);
       try {
+        // Inside the try, as in codexModels: a VM that isn't running gives the usual answer, not an error.
+        const who = asPerson(spaceId, entry, personId);
         const found = await probeAcpModels({
           entry,
           launcher: who.launcher,
@@ -2198,11 +2211,9 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
             ? `Sign in to ${entry.label} to see its models.`
             : `${entry.label} couldn't be asked for its models just now.`,
         );
-      } finally {
-        probes.delete(key);
       }
     })();
-    probes.set(key, probe);
+    keepProbe(key, probe);
     return probe;
   }
 

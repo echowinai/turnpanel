@@ -1,4 +1,4 @@
-import { harnessTools } from "@turnpanel/api";
+import { ApiError, harnessTools } from "@turnpanel/api";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Broker } from "../broker/broker.js";
 import { ToolRegistry } from "../registry/registry.js";
@@ -277,8 +277,10 @@ describe("harnesses.models", () => {
   let reports: HarnessModelReports;
   let registry: ToolRegistry;
   let codex: ((p: FakeProcess) => void) | undefined;
+  let vm: "running" | "starting";
 
   beforeEach(() => {
+    vm = "running";
     db = Database.openMemory("space");
     launcher = new FakeLauncher();
     reports = new HarnessModelReports();
@@ -296,7 +298,14 @@ describe("harnesses.models", () => {
       db: () => db,
       accounts,
       broker,
-      launcher: () => launcher,
+      launcher: () => {
+        if (vm !== "running")
+          throw new ApiError(
+            "space_offline",
+            `The space's VM is ${vm}. It starts on its own; try again shortly.`,
+          );
+        return launcher;
+      },
       linuxUser: (p) => `m-${p.slice(4)}`,
       home: (_s, u) => `/home/${u}`,
       envFilePath: () => "/nowhere/space.env.toml",
@@ -375,6 +384,29 @@ describe("harnesses.models", () => {
     expect(out.note).toMatch(/couldn't be asked/);
   });
 
+  // Found 2026-12-06: a picker opened while the VM was starting kept "The space's VM is starting" for good.
+  it("falls back while the VM is starting, then asks Codex once it is up", async () => {
+    install("codex");
+    vm = "starting";
+    const early = await models("codex");
+    expect(early.source).toBe("catalogue");
+    expect(early.note).toMatch(/couldn't be asked/);
+    expect(launcher.starts).toHaveLength(0);
+
+    vm = "running";
+    codex = (p) => {
+      p.onWrite = (record, proc) => {
+        if (record.method === "initialize") proc.emit({ id: record.id, result: {} });
+        if (record.method === "model/list")
+          proc.emit({
+            id: record.id,
+            result: { data: [{ id: "gpt-6.2-sol", isDefault: true }], nextCursor: null },
+          });
+      };
+    };
+    expect(await models("codex")).toMatchObject({ source: "harness", defaultModel: "gpt-6.2-sol" });
+  });
+
   it("offers an ACP harness's models once a job has reported them", async () => {
     expect(await models("opencode")).toMatchObject({ items: [], source: "none" });
     reports.report(SPACE, "opencode", {
@@ -445,6 +477,15 @@ describe("harnesses.models", () => {
     codex = acpAgent("signed_out");
     expect(await models("cursor")).toMatchObject({ items: [], source: "none" });
     expect((await models("cursor")).note).toMatch(/Sign in to Cursor/);
+  });
+
+  it("doesn't keep an ACP harness's failure from while the VM was starting", async () => {
+    install("cursor");
+    vm = "starting";
+    expect(await models("cursor")).toMatchObject({ items: [], source: "none" });
+    vm = "running";
+    codex = acpAgent("models");
+    expect(await models("cursor")).toMatchObject({ source: "harness", defaultModel: "auto" });
   });
 
   it("says when an ACP harness doesn't answer in time", async () => {
