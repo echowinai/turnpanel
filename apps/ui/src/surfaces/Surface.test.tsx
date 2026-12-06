@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { parseInlineTags, type Surface as SurfaceDoc, type SurfaceOutcome } from "@turnpanel/ui-schema";
 import { describe, expect, it, vi } from "vitest";
@@ -542,6 +542,62 @@ describe("Surface: default container pane and rich interactive widgets", () => {
     await user.click(screen.getByRole("button", { name: "Harborline Roasters" }));
     await user.click(screen.getByRole("button", { name: "Select" }));
     expect(outcomes).toEqual([{ kind: "action", action: "pick_place", value: "p2" }]);
+  });
+
+  it("keeps a map pin under moving fingers through pan, pinch, and release", () => {
+    vi.useFakeTimers();
+    try {
+      const { h } = host({ airGap: true });
+      show(
+        {
+          version: 1,
+          root: {
+            type: "map",
+            places: [{ id: "p1", name: "Anchor", lat: 0, lng: 0 }],
+          },
+        },
+        h,
+      );
+      const map = screen.getByRole("region", { name: "Interactive OpenStreetMap" });
+      Object.defineProperties(map, {
+        clientWidth: { value: 560 },
+        clientHeight: { value: 380 },
+      });
+      const pin = within(map).getByRole("button", { name: "Anchor" });
+      const touch = (pointerId: number, clientX: number, clientY: number) => ({
+        pointerType: "touch",
+        pointerId,
+        clientX,
+        clientY,
+      });
+
+      fireEvent.pointerDown(map, touch(1, 230, 190));
+      fireEvent.pointerMove(map, touch(1, 260, 190));
+      fireEvent.pointerMove(map, touch(1, 270, 190));
+      act(() => vi.advanceTimersToNextFrame());
+      expect(Number.parseFloat(pin.style.left)).toBeCloseTo(320);
+
+      fireEvent.pointerDown(map, touch(2, 370, 190));
+      fireEvent.pointerMove(map, touch(1, 265, 210));
+      fireEvent.pointerMove(map, touch(2, 415, 210));
+      act(() => vi.advanceTimersToNextFrame());
+      expect(Number.parseFloat(pin.style.left)).toBeCloseTo(340);
+      expect(Number.parseFloat(pin.style.top)).toBeCloseTo(210);
+      expect(within(map).getByText(/z14\.6$/)).toBeInTheDocument();
+
+      fireEvent.pointerUp(map, touch(1, 265, 210));
+      fireEvent.pointerMove(map, touch(2, 435, 210));
+      act(() => vi.advanceTimersToNextFrame());
+      expect(Number.parseFloat(pin.style.left)).toBeCloseTo(360);
+      expect(within(map).getByText(/z14\.6$/)).toBeInTheDocument();
+
+      fireEvent.pointerCancel(map, touch(2, 435, 210));
+      fireEvent.pointerMove(map, touch(2, 460, 210));
+      act(() => vi.advanceTimersToNextFrame());
+      expect(Number.parseFloat(pin.style.left)).toBeCloseTo(360);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("renders charts across variants and allows interactive toggles", async () => {
