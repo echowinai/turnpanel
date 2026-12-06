@@ -652,6 +652,31 @@ describe("jobs", () => {
     expect(service.get(job.id).status).toBe("waiting");
   });
 
+  it("names a queued message on its notice, and records it under that id when its turn starts", async () => {
+    const { service, harness, events } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    expect(await service.send(job.id, msg("two"), sam)).toBe("queued");
+    const all = () => events.read(job.id, 0, 1000).events;
+    const queued = all().find((e) => e.kind === "notice" && e.data.code === "message_queued");
+    const announced = queued?.kind === "notice" ? queued.data.queued : undefined;
+    expect(announced).toEqual({ messageId: expect.any(String), text: "two" });
+    harness.last.reply("ok");
+    await settle();
+    const users = all().flatMap((e) => (e.kind === "message.user" ? [e.data] : []));
+    expect(users.map((u) => u.text)).toEqual(["one", "two"]);
+    expect(users[1]?.messageId).toBe(announced?.messageId);
+  });
+
+  it("doesn't name a queued system note on its notice", async () => {
+    const { service, events } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    await service.send(job.id, msg("[TurnPanel system note] Usage at 90%"), sam);
+    const queued = events
+      .read(job.id, 0, 1000)
+      .events.find((e) => e.kind === "notice" && e.data.code === "message_queued");
+    expect(queued?.kind === "notice" ? queued.data.queued : "missing").toBeUndefined();
+  });
+
   it("queues messages for harnesses that can't steer, and steers those that can", async () => {
     const plain = setup();
     const job = await plain.service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });

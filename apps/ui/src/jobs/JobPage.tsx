@@ -410,6 +410,27 @@ export function JobView({
         : status === "starting"
           ? `Starting ${harnessLabel}…`
           : "Sending…";
+  // Messages the job holds behind its turn, whoever sent them (another tab, a person, the agent that started this
+  // helper), shown while that turn runs; one this tab sent shows once, as the job's.
+  const waitingBehind = turnActive || status === "starting" ? snapshot.queued : [];
+  const pending = (() => {
+    const held = waitingBehind.map((q) => q.text);
+    const mine = outgoing.filter((o) => {
+      if (o.state !== "queued") return true;
+      const at = held.indexOf(o.text);
+      if (at < 0) return true;
+      held.splice(at, 1);
+      return false;
+    });
+    return [
+      ...waitingBehind.map((q) => ({
+        id: q.messageId,
+        text: q.text,
+        waitingFor: "Queued. It will be sent when this turn ends.",
+      })),
+      ...mine.map((o) => ({ id: o.id, text: o.text, waitingFor: waitingFor(o) })),
+    ];
+  })();
   const phone = usePhoneComposer();
   const resumedPlace = useResumedPlace(me?.id, space.id);
   const resumed = embed ? undefined : resumedPlace;
@@ -424,7 +445,7 @@ export function JobView({
         !i.resolved,
     );
   const { end, scroller, showJump, jump, stopFollowing } = useTranscriptScroll(
-    `${snapshot.lastSeq}:${loading}:${outgoing.length}`,
+    `${snapshot.lastSeq}:${loading}:${pending.length}`,
     !loading && (!targetId || targetWaiting),
     // Coming back to this job scrolled up (screens.md section 2, "Coming back"): stay put instead of following.
     resumed ? !resumed.atEnd : false,
@@ -1049,10 +1070,10 @@ export function JobView({
           />
         </AppViewContext.Provider>
       )}
-      {!loading && outgoing.length > 0 ? (
+      {!loading && pending.length > 0 ? (
         <div className="mt-6 flex flex-col gap-4">
-          {outgoing.map((o) => (
-            <PendingMessage key={o.id} text={o.text} waitingFor={waitingFor(o)} />
+          {pending.map((o) => (
+            <PendingMessage key={o.id} text={o.text} waitingFor={o.waitingFor} />
           ))}
         </div>
       ) : null}

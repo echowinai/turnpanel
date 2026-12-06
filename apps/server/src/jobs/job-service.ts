@@ -1070,6 +1070,10 @@ export class JobService {
         return "steer";
       }
       live.queue.push({ message, by });
+      // The message is named on the notice, with the id its turn will record it under, so everyone watching the job
+      // sees it waiting (a parent agent's message to its helper too), not only the tab that sent it.
+      const queuedId = newId("message");
+      this.queuedIds.set(message, queuedId);
       this.append(job, [
         {
           kind: "notice",
@@ -1078,6 +1082,7 @@ export class JobService {
             level: "info",
             code: "message_queued",
             text: "This harness can't take messages mid-turn, so yours will be sent when this turn ends.",
+            ...(readSystemNote(message.text) ? {} : { queued: { messageId: queuedId, text: message.text } }),
           },
         },
       ]);
@@ -1158,7 +1163,7 @@ export class JobService {
       if (carried) this.wakeReports.set(message, carried);
       if (context) this.turnNotes.set(message, context);
     }
-    const turn: Turn = { turnId: newId("turn"), messageId: newId("message") };
+    const turn: Turn = { turnId: newId("turn"), messageId: this.queuedIds.get(message) ?? newId("message") };
     const continuation = this.turnNotes.get(message);
     this.dropEndedTasks(job);
     // The message is in the transcript before the harness starts, which can take a while.
@@ -2203,6 +2208,8 @@ export class JobService {
   private readonly wakeReports = new WeakMap<UserMessage, PendingReport[]>();
   /** Agent-only guidance accompanying a person's turn never becomes part of their recorded words. */
   private readonly turnNotes = new WeakMap<UserMessage, SystemNote>();
+  /** The id a message queued behind a turn was announced with (`message_queued`), which its turn records it under. */
+  private readonly queuedIds = new WeakMap<UserMessage, string>();
   private closingAll = false;
 
   /** A helper's own settings for reporting to its parent, from its `job.created`. */

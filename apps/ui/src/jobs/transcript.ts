@@ -293,6 +293,11 @@ export interface Snapshot {
   ownerId: string | null;
   /** A turn is in progress (between `turn.started` and `turn.ended`). */
   turnActive: boolean;
+  /**
+   * Messages waiting behind the running turn, whoever sent them (a `message_queued` notice that names one), until the
+   * turn that sends each records it (`message.user` with its id) or the job says they won't be sent (`queued_not_sent`).
+   */
+  queued: readonly { messageId: string; text: string; at: string }[];
   plan: readonly PlanEntry[] | null;
   /**
    * What the harness suggested the person reply next, from the latest `turn.suggestions`, while it is still fresh:
@@ -345,6 +350,7 @@ function emptySnapshot(): Snapshot {
     createdBy: null,
     ownerId: null,
     turnActive: false,
+    queued: [],
     plan: null,
     suggestions: null,
     commands: null,
@@ -685,6 +691,8 @@ export class TranscriptStore {
             }
           }
           if (snap.suggestions) set({ suggestions: null });
+          if (snap.queued.some((q) => q.messageId === event.data.messageId))
+            set({ queued: snap.queued.filter((q) => q.messageId !== event.data.messageId) });
           push(`u:${event.data.messageId}`, {
             type: "user",
             key: `u:${event.data.messageId}`,
@@ -1138,6 +1146,11 @@ export class TranscriptStore {
         }
         case "notice": {
           if (event.data.code === "compacted") set({ context: null, lastInputUsage: null });
+          if (event.data.queued) {
+            const { messageId, text } = event.data.queued;
+            set({ queued: [...snap.queued, { messageId, text, at: event.at }] });
+          }
+          if (event.data.code === "queued_not_sent" && snap.queued.length > 0) set({ queued: [] });
           // Bookkeeping: which helper reports the job's harness has had (jobs.md section 3, "Helpers report back").
           if (event.data.code === "helpers_reported") break;
           if (event.data.helper) {
