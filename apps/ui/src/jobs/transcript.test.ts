@@ -32,6 +32,37 @@ const start = (callId: string, category: "read" | "edit" | "execute" = "read") =
   ev("tool.started", { callId, name: "read_file", title: `Read ${callId}`, category, input: {} });
 
 describe("transcript", () => {
+  it("holds a message queued behind the turn, whoever sent it, until its turn records it", () => {
+    n = 0;
+    const store = new TranscriptStore();
+    const queuedNotice = (messageId: string, text: string) =>
+      ev("notice", {
+        level: "info",
+        code: "message_queued",
+        text: "This harness can't take messages mid-turn, so yours will be sent when this turn ends.",
+        queued: { messageId, text },
+      });
+    store.apply([
+      ev("turn.started", { by: { type: "person", id: "usr_1" }, messageId: "u1" }),
+      ev("message.user", { messageId: "u1", text: "Review the video", attachments: [] }),
+      queuedNotice("u2", "Also compare it with the original"),
+      queuedNotice("u3", "And check the audio"),
+    ]);
+    expect(store.getSnapshot().queued.map((q) => q.text)).toEqual([
+      "Also compare it with the original",
+      "And check the audio",
+    ]);
+    store.apply([
+      ev("turn.ended", { outcome: "done" }),
+      ev("turn.started", { by: { type: "person", id: "usr_1" }, messageId: "u2" }),
+      ev("message.user", { messageId: "u2", text: "Also compare it with the original", attachments: [] }),
+    ]);
+    expect(store.getSnapshot().queued.map((q) => q.messageId)).toEqual(["u3"]);
+    // Messages the job says it won't send aren't waiting any more.
+    store.apply([ev("notice", { level: "warning", code: "queued_not_sent", text: "Not sent." })]);
+    expect(store.getSnapshot().queued).toEqual([]);
+  });
+
   it("lets the final message supersede its deltas", () => {
     n = 0;
     const store = new TranscriptStore();
