@@ -7,6 +7,7 @@ import type { ModelsService } from "./service.js";
 export interface ModelEndpointDeps {
   gateway: ModelGateway;
   service: ModelsService;
+  backgroundCaller?(authorization: string): (GatewayCaller & { model: string }) | undefined;
   /** Where the routes are mounted. Harnesses reach them as `http://models.turnpanel.internal/v1` (vm-networking.md §2). */
   basePath?: string;
 }
@@ -80,9 +81,15 @@ export function mountModelEndpoint(app: Hono<AppEnv>, deps: ModelEndpointDeps): 
   for (const path of ["/v1/chat/completions", "/v1/embeddings", "/v1/responses"] as const) {
     app.post(`${base}${path.slice("/v1".length)}`, async (c) => {
       try {
-        const caller = callerOf(c.get("principal"));
+        const background = deps.backgroundCaller?.(c.req.header("authorization") ?? "");
+        const caller = background ?? callerOf(c.get("principal"));
         const text = await c.req.text();
-        parseBody(text);
+        const body = parseBody(text);
+        if (background && (path !== "/v1/chat/completions" || body.model !== background.model))
+          throw new ApiError(
+            "forbidden",
+            "This background credential is limited to its selected chat model.",
+          );
         const res = await deps.gateway.forward(path, text, caller, c.req.raw.signal);
         const headers = new Headers();
         for (const name of ["content-type", "cache-control"]) {

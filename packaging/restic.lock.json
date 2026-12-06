@@ -1,25 +1,25 @@
 {
   "note": "The restic every build bundles as bin/restic (docs/specs/backups.md section 2): restic's own release binaries, checked against the SHA-256 in that release's SHA256SUMS by scripts/bundle-restic.mjs. Bump the version, every URL and every checksum together.",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "license": "BSD-2-Clause",
   "source": "https://github.com/restic/restic",
   "platforms": {
     "linux-x64": {
-      "url": "https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_amd64.bz2",
-      "sha256": "f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c"
+      "url": "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_amd64.bz2",
+      "sha256": "0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7"
     },
     "linux-arm64": {
-      "url": "https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_arm64.bz2",
-      "sha256": "a5f64aaab53d51e311fa3829124c5b703f2d14cf187d8640b6be3b2b49376465"
+      "url": "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_arm64.bz2",
+      "sha256": "1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef"
     },
     "darwin-arm64": {
-      "url": "https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_darwin_arm64.bz2",
-      "sha256": "7be0a144ccc377880f294204aa271d76e4b79554b42a751151d425ce6ebac143"
+      "url": "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_darwin_arm64.bz2",
+      "sha256": "0962c515acd9fb6937a658e9d8505200f72a6a0c6a2d334c0290b8002377dfb7"
     },
     "win32-x64": {
-      "url": "https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_windows_amd64.zip",
-      "sha256": "da948ad707ed690426473aaba2046cd61f8f90f6f0e7dab6be0d5796531de67d",
-      "member": "restic_0.19.1_windows_amd64.exe"
+      "url": "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_windows_amd64.zip",
+      "sha256": "bba9061c3dce081701ab353ec8cb73a78be73b71a538aad560f2d1067602b7fe",
+      "member": "restic_0.20.0_windows_amd64.exe"
     }
   }
 }

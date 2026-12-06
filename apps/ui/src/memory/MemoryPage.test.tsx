@@ -173,7 +173,7 @@ describe("memory screen", () => {
     await waitFor(() =>
       expect(calls).toContainEqual({ tool: "memory.settings.set", input: { pastJobSearch: false } }),
     );
-    await user.click(await switchOf("Save memories after a job"));
+    await user.click(await switchOf("Review completed turns"));
     await waitFor(() =>
       expect(calls).toContainEqual({ tool: "memory.settings.set", input: { curator: false } }),
     );

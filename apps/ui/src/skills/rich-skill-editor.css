@@ -35,8 +35,14 @@
   padding-inline-start: 1.5rem;
 }
 .rich-skill-editor .tiptap a {
-  color: var(--color-splash-ink);
-  text-decoration: underline;
+  color: var(--color-link);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+}
+.rich-skill-editor .tiptap a:hover {
+  text-decoration-color: currentColor;
 }
 .rich-skill-editor .tiptap blockquote {
   border-inline-start: 2px solid var(--color-line);

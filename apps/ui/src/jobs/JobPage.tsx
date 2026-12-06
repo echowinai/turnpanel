@@ -2,6 +2,8 @@ import {
   ArchiveBoxIcon,
   ArrowDownIcon,
   ArrowsRightLeftIcon,
+  ArrowTopRightOnSquareIcon,
+  BugAntIcon,
   ChevronLeftIcon,
   EllipsisHorizontalIcon,
   PencilIcon,
@@ -32,11 +34,13 @@ import { rememberAlwaysAllow } from "../composer/always-allow";
 import { JobPermissionControl } from "../composer/job-slots";
 import { usePhoneComposer } from "../composer/Region";
 import { Button, field, floatLayer, IconButton, menuItem } from "../design/button";
+import { copyText } from "../design/clipboard";
 import { ErrorBlock } from "../design/kit";
 import { randomId } from "../design/random-id";
 import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
 import { toast } from "../design/toast";
+import { useServerBuild } from "../developer/build";
 import { downloadSpaceFile, FilePreviewDialog } from "../files/FilePreviewDialog";
 import { previewableKind, rawFileUrl } from "../files/raw";
 import { HarnessSignInDialog } from "../harnesses/HarnessLogin";
@@ -44,6 +48,7 @@ import { HarnessLogo } from "../harnesses/HarnessLogo";
 import { TypingIndicator, TypingReporter } from "../people/PresenceViews";
 import { useJobOwners } from "../people/useJobOwners";
 import { ShellLayoutContext } from "../shell/context";
+import { shellInfo } from "../shell/desktop";
 import { HostBanner, onHost } from "../spaces/HostMarker";
 import { useResumedPlace } from "../spaces/resume";
 import { useSpace } from "../spaces/SpaceLayout";
@@ -52,9 +57,10 @@ import { useVoiceSession } from "../voice/VoicePanel";
 import { usePreferences } from "../workspace/preferences";
 import { BackgroundTasks, useJobTasks } from "./BackgroundTasks";
 import { backgroundWait } from "./background";
+import { jobDebugLog } from "./debug-log";
 import { FindBar } from "./FindBar";
 import { JobComposer } from "./JobComposer";
-import { JobToolbar } from "./JobToolbar";
+import { JobStats, JobToolbar } from "./JobToolbar";
 import { AppViewContext } from "./McpApp";
 import type { MessageActions } from "./MessageActions";
 import { type Outgoing, stillOutgoing, userMessageCount } from "./outgoing";
@@ -278,6 +284,7 @@ export function JobView({
     space: space.id,
   });
   const [movingJob, setMovingJob] = useState(false);
+  const serverBuild = useServerBuild();
   useEffect(() => {
     if (!embed && params.get("move") === "1") {
       setMovingJob(true);
@@ -403,6 +410,27 @@ export function JobView({
         : status === "starting"
           ? `Starting ${harnessLabel}…`
           : "Sending…";
+  // Messages the job holds behind its turn, whoever sent them (another tab, a person, the agent that started this
+  // helper), shown while that turn runs; one this tab sent shows once, as the job's.
+  const waitingBehind = turnActive || status === "starting" ? snapshot.queued : [];
+  const pending = (() => {
+    const held = waitingBehind.map((q) => q.text);
+    const mine = outgoing.filter((o) => {
+      if (o.state !== "queued") return true;
+      const at = held.indexOf(o.text);
+      if (at < 0) return true;
+      held.splice(at, 1);
+      return false;
+    });
+    return [
+      ...waitingBehind.map((q) => ({
+        id: q.messageId,
+        text: q.text,
+        waitingFor: "Queued. It will be sent when this turn ends.",
+      })),
+      ...mine.map((o) => ({ id: o.id, text: o.text, waitingFor: waitingFor(o) })),
+    ];
+  })();
   const phone = usePhoneComposer();
   const resumedPlace = useResumedPlace(me?.id, space.id);
   const resumed = embed ? undefined : resumedPlace;
@@ -417,7 +445,7 @@ export function JobView({
         !i.resolved,
     );
   const { end, scroller, showJump, jump, stopFollowing } = useTranscriptScroll(
-    `${snapshot.lastSeq}:${loading}:${outgoing.length}`,
+    `${snapshot.lastSeq}:${loading}:${pending.length}`,
     !loading && (!targetId || targetWaiting),
     // Coming back to this job scrolled up (screens.md section 2, "Coming back"): stay put instead of following.
     resumed ? !resumed.atEnd : false,
@@ -807,6 +835,7 @@ export function JobView({
       // A surface's answer is recorded through ui.respond, which checks the outcome is one the surface offers.
       surfaceHost: (surfaceId) => ({
         ...host,
+        airGap: client.getQueryData<{ airGap?: boolean }>(["tool", "settings.get"])?.airGap === true,
         onOutcome: async (outcome) => {
           await uiRespondAsync({
             jobId,
@@ -1041,10 +1070,10 @@ export function JobView({
           />
         </AppViewContext.Provider>
       )}
-      {!loading && outgoing.length > 0 ? (
+      {!loading && pending.length > 0 ? (
         <div className="mt-6 flex flex-col gap-4">
-          {outgoing.map((o) => (
-            <PendingMessage key={o.id} text={o.text} waitingFor={waitingFor(o)} />
+          {pending.map((o) => (
+            <PendingMessage key={o.id} text={o.text} waitingFor={o.waitingFor} />
           ))}
         </div>
       ) : null}
@@ -1063,6 +1092,44 @@ export function JobView({
       Latest
     </button>
   ) : null;
+  const mayArchive = can("jobs.archive") && (mayWrite || isAdmin);
+  const copyDebugLog = () => {
+    // The desktop shell answers at once when there is one; a browser has none, so it never holds the copy up.
+    void shellInfo()
+      .catch(() => null)
+      .then((shell) =>
+        copyText(
+          jobDebugLog({
+            job,
+            jobId,
+            space,
+            snapshot,
+            build: serverBuild.data,
+            desktop: shell ? `${shell.version} (${shell.platform})` : null,
+            now: new Date(),
+            userAgent: navigator.userAgent,
+            path: window.location.pathname,
+          }),
+          "Debug log",
+        ),
+      );
+  };
+  const toggleArchive = () =>
+    archive.mutate(
+      {
+        space: space.id,
+        jobId,
+        restore: archived,
+      },
+      {
+        onError: (error) =>
+          toast({
+            title: archived ? "Couldn't restore the job" : "Couldn't archive the job",
+            body: error.message,
+            tone: "error",
+          }),
+      },
+    );
   const composer = (bare: boolean) => (
     <TypingReporter spaceId={space.id} jobId={jobId}>
       <JobComposer
@@ -1084,6 +1151,7 @@ export function JobView({
           })
         }
         onSignIn={() => setSigningIn(true)}
+        onRestore={mayArchive ? { run: toggleArchive, pending: pendingArchive !== undefined } : undefined}
         bare={bare}
       />
     </TypingReporter>
@@ -1252,13 +1320,13 @@ export function JobView({
           onNavigate={stopFollowing}
           onOpenChange={setFinding}
         />
-        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-1 px-4 pt-2 pb-1 sm:px-8 sm:pt-4 sm:pb-3">
+        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-0.5 px-4 pt-1.5 pb-1.5 sm:px-8 sm:pt-2">
           <div className="flex items-center gap-2">
             {!panelInline ? (
               <Link
                 to={`/spaces/${space.id}/jobs`}
                 aria-label="Back to jobs"
-                className="-ml-2 inline-flex size-9 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink coarse:size-11"
+                className="-ml-2 inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink coarse:size-11"
               >
                 <ChevronLeftIcon aria-hidden="true" className="size-5" />
               </Link>
@@ -1293,16 +1361,14 @@ export function JobView({
                 </Button>
               </form>
             ) : (
-              <h1
-                className="min-w-0 flex-1 truncate font-display text-body font-semibold sm:text-h3"
-                title={shownTitle}
-              >
+              <h1 className="min-w-0 flex-1 truncate font-display text-body font-semibold" title={shownTitle}>
                 {shownTitle}
               </h1>
             )}
+            {phone || renaming ? null : <JobStats snapshot={snapshot} harnessId={harnessId} />}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
-                <IconButton label="Job actions" className="!size-9 coarse:!size-11">
+                <IconButton label="Job actions" className="!size-8 coarse:!size-11">
                   <EllipsisHorizontalIcon aria-hidden="true" className="size-5" />
                 </IconButton>
               </DropdownMenu.Trigger>
@@ -1326,7 +1392,8 @@ export function JobView({
                   ) : null}
                   {can("jobs.move") && (mayWrite || isAdmin) ? (
                     <DropdownMenu.Item className={menuItem} onSelect={() => setMovingJob(true)}>
-                      Move to space…
+                      <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-5 text-ink-muted" />
+                      Move to space
                     </DropdownMenu.Item>
                   ) : null}
                   {mayTakeOver ? (
@@ -1339,38 +1406,28 @@ export function JobView({
                       Take over
                     </DropdownMenu.Item>
                   ) : null}
-                  {can("jobs.archive") && (mayWrite || isAdmin) ? (
+                  {mayArchive ? (
                     <DropdownMenu.Item
                       className={menuItem}
                       disabled={pendingArchive !== undefined}
-                      onSelect={() =>
-                        archive.mutate(
-                          {
-                            space: space.id,
-                            jobId,
-                            restore: archived,
-                          },
-                          {
-                            onError: (error) =>
-                              toast({
-                                title: archived ? "Couldn't restore the job" : "Couldn't archive the job",
-                                body: error.message,
-                                tone: "error",
-                              }),
-                          },
-                        )
-                      }
+                      onSelect={toggleArchive}
                     >
                       <ArchiveBoxIcon aria-hidden="true" className="size-5 text-ink-muted" />
                       {archived ? "Restore" : "Archive"}
                     </DropdownMenu.Item>
                   ) : null}
+                  <DropdownMenu.Separator className="my-1 h-px bg-line" />
+                  <DropdownMenu.Item className={menuItem} onSelect={copyDebugLog}>
+                    <BugAntIcon aria-hidden="true" className="size-5 text-ink-muted" />
+                    Copy debug log
+                  </DropdownMenu.Item>
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
           </div>
           {toolbar}
-          {archived ? (
+          {/* Where the composer would be, its notice says it with Restore; only a job without one says it here. */}
+          {archived && (readOnlyForYou || subagent) ? (
             <p className="text-ui text-ink-muted">
               This job is archived. Its transcript stays; restore it to continue.
             </p>

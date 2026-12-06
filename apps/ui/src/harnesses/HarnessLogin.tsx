@@ -505,7 +505,7 @@ function BrowserFlow({
       {checkMessage ? <Callout tone="warning">{checkMessage}</Callout> : null}
       {onUseKey ? (
         <p className="text-micro text-ink-subtle">
-          <button type="button" onClick={onUseKey} className="font-medium text-splash-ink hover:underline">
+          <button type="button" onClick={onUseKey} className="font-medium link">
             Use an API key instead
           </button>
         </p>
@@ -652,12 +652,7 @@ function KeyFlow({
         ) : (
           <p id={`${fieldId}-hint`} className="text-micro text-ink-subtle">
             Make one at{" "}
-            <a
-              href={key.keyUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="font-medium text-splash-ink underline"
-            >
+            <a href={key.keyUrl} target="_blank" rel="noreferrer noopener" className="font-medium link">
               {hostOf(key.keyUrl)}
             </a>
             . It's saved as your own secret for every space and only sent to {key.hosts.join(", ")}.

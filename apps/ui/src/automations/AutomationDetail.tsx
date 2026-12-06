@@ -173,10 +173,7 @@ function TargetJob({ jobId, spaceId }: { jobId: string; spaceId: string }) {
   const archived = job.data.job.archivedAt !== null;
   return (
     <>
-      <Link
-        to={jobPath(spaceId, jobId)}
-        className="inline-flex max-w-full items-center gap-1.5 text-splash-ink hover:underline"
-      >
+      <Link to={jobPath(spaceId, jobId)} className="inline-flex max-w-full items-center gap-1.5 link">
         <ChatBubbleLeftRightIcon aria-hidden="true" className="size-4 shrink-0" />
         <span className="truncate">{job.data.job.title || "Untitled job"}</span>
       </Link>

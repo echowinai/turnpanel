@@ -61,6 +61,15 @@ export const ENDPOINTS = {
    * (harnesses.md §6, "Account email"). Undocumented by Anthropic; a refusal shows no email.
    */
   claudeBootstrap: { url: "https://api.anthropic.com/api/claude_cli/bootstrap", needsAccount: false },
+  /**
+   * Antigravity's account limits (harnesses.md section 9): Google's quota service for a person's Antigravity plan,
+   * the gRPC method agy itself calls, read with the Antigravity sign-in TurnPanel keeps for them. Undocumented by
+   * Google, so a failure only means no limits are shown.
+   */
+  antigravityQuota: {
+    url: "https://aicode.googleapis.com/google.gca.aicode.v1alpha.PredictionService/FetchQuotaStatus",
+    needsAccount: false,
+  },
   /** Anthropic's Models API, for the Claude Code model picker with the person's kept sign-in (harnesses.md section 3). */
   claudeModels: { url: "https://api.anthropic.com/v1/models?limit=1000", needsAccount: false },
   /** Bring-your-own web search providers (web.md §2). SearXNG has no entry: its address is the admin's own. */

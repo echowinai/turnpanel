@@ -182,19 +182,22 @@ export class PiAdapter implements HarnessAdapter {
       "--mode",
       "rpc",
       // A fork copies the source session into a new one for this job; it never combines with --session.
-      ...(job.forkFrom
-        ? ["--fork", job.forkFrom, "--session-id", job.jobId]
-        : job.resumeFrom
-          ? ["--session", job.resumeFrom]
-          : seeded
-            ? ["--session", seeded]
-            : ["--session-id", job.jobId]),
+      ...(job.backgroundCompletion
+        ? ["--no-session"]
+        : job.forkFrom
+          ? ["--fork", job.forkFrom, "--session-id", job.jobId]
+          : job.resumeFrom
+            ? ["--session", job.resumeFrom]
+            : seeded
+              ? ["--session", seeded]
+              : ["--session-id", job.jobId]),
       "--session-dir",
       sessionDir,
       // Only our extension: pi's built-in MCP, codemode and tool-search extensions would add tools of their own.
       "--no-extensions",
-      "-e",
-      this.options.extension,
+      ...(job.backgroundCompletion
+        ? ["--no-tools", "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-context-files"]
+        : ["-e", this.options.extension]),
       // The space folder is untrusted, so project-local pi files are ignored.
       "--no-approve",
       "--offline",
@@ -208,9 +211,13 @@ export class PiAdapter implements HarnessAdapter {
       PI_TELEMETRY: "0",
       PI_OFFLINE: "1",
       // The extension calls `<url>/api/v1/tools/...`, so this is the API's address, not the MCP endpoint's.
-      TURNPANEL_URL: job.env.TURNPANEL_URL ?? job.mcp.url,
-      TURNPANEL_TOKEN: job.mcp.token,
-      TURNPANEL_PERMISSION_MODE: job.permissionMode,
+      ...(job.backgroundCompletion
+        ? {}
+        : {
+            TURNPANEL_URL: job.env.TURNPANEL_URL ?? job.mcp.url,
+            TURNPANEL_TOKEN: job.mcp.token,
+            TURNPANEL_PERMISSION_MODE: job.permissionMode,
+          }),
     };
     const process = await job.launcher.start({
       user: job.user,
@@ -230,7 +237,7 @@ export class PiAdapter implements HarnessAdapter {
     });
     try {
       await session.ready(this.options.startTimeoutMs ?? 60_000);
-      await session.reportCommands();
+      if (!job.backgroundCompletion) await session.reportCommands();
       if (job.rewindTo !== undefined) await session.rewindTo(job.rewindTo);
     } catch (err) {
       await session.close().catch(() => {});

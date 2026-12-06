@@ -77,7 +77,7 @@ export function ShortcutsSheet({
           <Link
             to="/settings/shortcuts"
             onClick={() => onOpenChange(false)}
-            className="self-start text-ui text-splash-ink hover:underline"
+            className="self-start text-ui link"
           >
             Configure shortcuts
           </Link>

@@ -29,11 +29,7 @@ export function LongContextWarning({
         {onNewJob ? (
           <>
             {" "}
-            <button
-              type="button"
-              onClick={onNewJob}
-              className="font-semibold text-splash-ink hover:underline"
-            >
+            <button type="button" onClick={onNewJob} className="font-semibold link">
               New job
             </button>
           </>

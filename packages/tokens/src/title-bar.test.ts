@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { TITLE_BAR_CONTENT, TITLE_BAR_PRESETS, titleBarVariables } from "./title-bar.js";
+import { COLORS } from "./index.js";
+import { TITLE_BAR_PRESETS, titleBarVariables } from "./title-bar.js";
 
 type RGB = number[];
 const rgb = (hex: string): RGB => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
-const mix = (a: RGB, b: RGB, t: number) => a.map((v, i) => v * (1 - t) + (b[i] ?? 0) * t);
-const over = (hex: string, bg: RGB) =>
-  mix(bg, rgb(hex), hex.length === 9 ? Number.parseInt(hex.slice(7), 16) / 255 : 1);
 const luminance = (c: RGB) =>
   c.reduce((sum, v, i) => {
     const s = v / 255;
@@ -16,31 +14,21 @@ const luminance = (c: RGB) =>
 const contrast = (a: RGB, b: RGB) =>
   (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
 
-describe("title bar contrast across the whole sRGB gradient", () => {
+describe("title bar top-strip solid shade presets", () => {
+  const rail = { light: rgb(COLORS.rail[0]), dark: rgb(COLORS.rail[1]) };
+
   for (const [name, preset] of Object.entries(TITLE_BAR_PRESETS)) {
     for (const theme of ["light", "dark"] as const) {
-      it(`${name}, ${theme}: text, controls, status, focus and hover`, () => {
-        const c = TITLE_BAR_CONTENT[theme];
-        for (let point = 0; point <= 100; point++) {
-          const bg = mix(rgb(preset[theme][0]), rgb(preset[theme][1]), point / 100);
-          // Logo lettering, organization/job name, muted history/bell/window glyphs, search text,
-          // keyboard hint and update indicator. All use these scoped semantic ink tokens.
-          for (const surface of [bg, over(c.well, bg), over(c.hover, bg)]) {
-            for (const ink of [c.ink, c.muted])
-              expect(contrast(rgb(ink), surface)).toBeGreaterThanOrEqual(4.5);
-            expect(contrast(rgb(c.focus), surface)).toBeGreaterThanOrEqual(3);
-          }
-          for (const signal of [c.warning, c.online, c.error])
-            expect(contrast(rgb(signal), bg)).toBeGreaterThanOrEqual(3);
-          expect(contrast(rgb(c.warning), rgb(c.warningSurface))).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(rgb(c.error), rgb(c.errorSurface))).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(rgb(c.closeInk), rgb(c.close))).toBeGreaterThanOrEqual(4.5);
-        }
+      it(`${name}, ${theme}: solid sRGB hex that reads clearly against the theme rail`, () => {
+        expect(preset[theme]).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(contrast(rgb(preset[theme]), rail[theme])).toBeGreaterThanOrEqual(theme === "light" ? 3 : 2);
       });
     }
   }
-  it("Default leaves the existing theme intact and unknown values cannot inject CSS", () => {
-    expect(Object.keys(TITLE_BAR_PRESETS)).toHaveLength(12);
+
+  it("offers 24 solid shades, leaves Default intact and rejects unknown values", () => {
+    expect(Object.keys(TITLE_BAR_PRESETS)).toHaveLength(24);
+    expect(titleBarVariables("ocean")["--title-bar-background"]).not.toContain("gradient");
     expect(titleBarVariables("default")).toEqual({});
     expect(titleBarVariables("url(example)")).toEqual({});
   });

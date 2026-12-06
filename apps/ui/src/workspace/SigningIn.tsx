@@ -17,7 +17,7 @@ function EmailCodeGroup({ settings }: { settings: Settings }) {
             off ? (
               <>
                 {off} Until it can, nobody is asked for a code.{" "}
-                <Link to="/settings/email" className="font-medium text-splash-ink underline">
+                <Link to="/settings/email" className="font-medium link">
                   Set up email
                 </Link>
               </>

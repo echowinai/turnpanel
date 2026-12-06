@@ -18,7 +18,7 @@ export function ModelsPage() {
   return (
     <Page
       title="Models"
-      description="Connect providers or your own inference endpoint, and choose background models."
+      description="Connect providers or your own inference endpoint, and choose background agents."
     >
       <div className="flex flex-col gap-8">
         <Segmented

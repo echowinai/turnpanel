@@ -332,6 +332,16 @@ describe.skipIf(problem)("PiAdapter with the real pi", { timeout: 90_000 }, () =
     expect(modelsJson).not.toContain("tok_demo_secret");
   });
 
+  it("completes a background turn with the real Pi binary and no tools", async () => {
+    const calls = fake.toolCalls.length;
+    const { session, events } = await launch({ backgroundCompletion: true });
+    await session.send({ text: "Review the completed job.", attachments: [] }, turn());
+    expect((await events.waitFor("turn.ended")).data).toEqual({ outcome: "done" });
+    expect(events.of("message.assistant")[0]?.data.text).toBe("Hello from the fake model.");
+    expect(fake.requests.at(-1)?.toolNames).toEqual([]);
+    expect(fake.toolCalls).toHaveLength(calls);
+  });
+
   it("calls a registry tool through tools_search with the job token", async () => {
     const { session, events } = await launch();
     await session.send({ text: "SEARCH for jobs", attachments: [] }, turn());

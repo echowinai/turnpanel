@@ -18,6 +18,13 @@ type HarnessModelOption = HarnessModel["options"][number];
 const ring =
   "focus-visible:outline-none focus-visible:shadow-[0_0_0_1px_var(--color-splash),0_0_0_4px_color-mix(in_oklab,var(--color-splash)_28%,transparent)]";
 
+const MODEL_TILE = (selected: boolean): string =>
+  `flex h-full min-w-0 flex-col justify-center gap-0.5 rounded-md border p-3 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 pointer-coarse:min-h-11 ${
+    selected
+      ? "border-[color-mix(in_oklab,var(--color-accent)_48%,transparent)] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-accent)_12%,var(--color-sheet)),color-mix(in_oklab,var(--color-sky)_7%,var(--color-sheet)))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_10%,transparent)]"
+      : "border-line bg-well/80 hover:bg-wash"
+  }`;
+
 /** The model "Default" stands for, in words: the harness's own answer, else the model it marks, else the word. */
 export function harnessModelLabel(items: readonly HarnessModel[], id: string | null): string {
   const found = id ? items.find((m) => m.id === id) : undefined;
@@ -71,11 +78,12 @@ export function HarnessModelPicker({
   value: string | null;
   options?: ModelOptions;
   onChange: (model: string, options: ModelOptions) => void;
-  presentation?: "chip" | "row";
+  presentation?: "chip" | "row" | "tiles";
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const sheet = useModelPickerSheet(presentation);
+  const inlineTiles = presentation === "tiles";
+  const sheet = useModelPickerSheet(inlineTiles ? "row" : presentation);
   const baseId = useId();
   const models = useTool("harnesses.models", { harness: harness.id }, { space: spaceId, staleTime: 60_000 });
   const items = models.data?.items ?? [];
@@ -83,7 +91,7 @@ export function HarnessModelPicker({
   const custom = useTool(
     "models.list",
     { spaceId, kind: "provider" },
-    { enabled: open, staleTime: 60_000, retry: false },
+    { enabled: open || inlineTiles, staleTime: 60_000, retry: false },
   ).data?.items.length;
   // Asking again after an empty answer (a sign-in just finished): the old "sign in" note is no longer true.
   const asking = models.isFetching && items.length === 0;
@@ -100,6 +108,120 @@ export function HarnessModelPicker({
     if (!current) return;
     onChange(current, { ...optionsFor(chosen, options), [id]: next });
   };
+
+  const renderOptions = (inPopover: boolean) =>
+    chosen && chosen.options.length > 0 ? (
+      <div
+        className={inPopover ? "flex flex-col gap-2" : "flex flex-wrap items-center gap-x-5 gap-y-2.5 pt-1"}
+      >
+        {inPopover ? <p className="px-1 text-micro font-semibold text-ink-subtle">Options</p> : null}
+        {chosen.options.map((option) => {
+          const now = optionValue(option, options);
+          const labelId = `${baseId}-${option.id}`;
+          if (option.kind === "boolean") {
+            return (
+              <div
+                key={option.id}
+                className={
+                  inPopover
+                    ? "flex min-h-9 items-center justify-between gap-3 px-1"
+                    : "flex items-center gap-2.5"
+                }
+              >
+                <span id={labelId} className="text-ui text-ink">
+                  {option.label}
+                </span>
+                <Switch
+                  label={option.label}
+                  checked={now === true}
+                  onCheckedChange={(on) => setOption(option.id, on)}
+                />
+              </div>
+            );
+          }
+          const choices = option.choices.map((c) => ({ value: c.id, label: c.label }));
+          return (
+            <div
+              key={option.id}
+              className={inPopover ? "flex min-w-0 flex-col gap-1 px-1" : "flex min-w-0 flex-col gap-1.5"}
+            >
+              <span id={labelId} className="text-micro font-semibold text-ink-subtle">
+                {option.label}
+              </span>
+              {choices.length <= 4 ? (
+                <RadioGroup
+                  variant="segmented"
+                  label={option.label}
+                  value={String(now)}
+                  options={choices}
+                  onValueChange={(v) => setOption(option.id, v)}
+                  className="max-w-full flex-wrap"
+                />
+              ) : (
+                <Select
+                  size="sm"
+                  contentLayer={inPopover && sheet ? "z-[132]" : undefined}
+                  label={option.label}
+                  value={String(now)}
+                  options={choices}
+                  onValueChange={(v) => setOption(option.id, v)}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    ) : null;
+
+  if (inlineTiles) {
+    return (
+      <div className="@container flex flex-col gap-2.5">
+        {models.isPending || asking ? (
+          <RowsSkeleton label="Loading models" rows={2} />
+        ) : models.isError ? (
+          <ErrorBlock error={models.error} onRetry={() => void models.refetch()} />
+        ) : items.length === 0 ? (
+          <p className="text-ui text-ink-muted">
+            {harness.label} hasn't listed its models yet. It starts on its own default.
+          </p>
+        ) : (
+          <RadixRadioGroup.Root
+            aria-label={label}
+            value={current ?? ""}
+            onValueChange={pickModel}
+            className="grid auto-rows-fr grid-cols-1 gap-2 @[24rem]:grid-cols-2 @[38rem]:grid-cols-3"
+          >
+            {items.map((m) => {
+              const selected = m.id === current;
+              return (
+                <RadixRadioGroup.Item key={m.id} value={m.id} className={MODEL_TILE(selected)}>
+                  <span className="flex w-full items-center gap-2 text-ui font-semibold text-ink">
+                    <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                    {selected ? (
+                      <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-accent-deep" />
+                    ) : null}
+                  </span>
+                  {m.resolvesTo ? (
+                    <span className="block truncate text-micro text-ink-subtle">{m.resolvesTo}</span>
+                  ) : null}
+                </RadixRadioGroup.Item>
+              );
+            })}
+          </RadixRadioGroup.Root>
+        )}
+        {renderOptions(false)}
+        {models.data?.note && !asking ? (
+          <p className="text-micro text-ink-subtle">{models.data.note}</p>
+        ) : null}
+        {custom ? (
+          <p className="text-micro text-ink-subtle">
+            {custom === 1 ? "1 custom model is" : `${custom} custom models are`} available in Pi, which runs
+            TurnPanel's models. {harness.label} uses its own.
+          </p>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <ModelPickerSurface
@@ -192,56 +314,7 @@ export function HarnessModelPicker({
             TurnPanel's models. {harness.label} uses its own.
           </p>
         ) : null}
-        {chosen && chosen.options.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            <p className="px-1 text-micro font-semibold text-ink-subtle">Options</p>
-            {chosen.options.map((option) => {
-              const now = optionValue(option, options);
-              const labelId = `${baseId}-${option.id}`;
-              if (option.kind === "boolean") {
-                return (
-                  <div key={option.id} className="flex min-h-9 items-center justify-between gap-3 px-1">
-                    <span id={labelId} className="text-ui text-ink">
-                      {option.label}
-                    </span>
-                    <Switch
-                      label={option.label}
-                      checked={now === true}
-                      onCheckedChange={(on) => setOption(option.id, on)}
-                    />
-                  </div>
-                );
-              }
-              const choices = option.choices.map((c) => ({ value: c.id, label: c.label }));
-              return (
-                <div key={option.id} className="flex min-w-0 flex-col gap-1 px-1">
-                  <span id={labelId} className="text-micro font-semibold text-ink-subtle">
-                    {option.label}
-                  </span>
-                  {choices.length <= 4 ? (
-                    <RadioGroup
-                      variant="segmented"
-                      label={option.label}
-                      value={String(now)}
-                      options={choices}
-                      onValueChange={(v) => setOption(option.id, v)}
-                      className="max-w-full flex-wrap"
-                    />
-                  ) : (
-                    <Select
-                      size="sm"
-                      contentLayer={sheet ? "z-[132]" : undefined}
-                      label={option.label}
-                      value={String(now)}
-                      options={choices}
-                      onValueChange={(v) => setOption(option.id, v)}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
+        {renderOptions(true)}
       </div>
     </ModelPickerSurface>
   );

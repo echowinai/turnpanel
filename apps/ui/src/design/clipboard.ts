@@ -3,12 +3,17 @@ import { toast } from "./toast";
 /**
  * Writes `text` to the clipboard. `navigator.clipboard` exists only on secure origins (https or
  * localhost), so a phone opening the server by its LAN address over http falls back to a hidden
- * textarea and `execCommand("copy")`.
+ * textarea and `execCommand("copy")`. So does a browser that has it but refuses the write (an embedded
+ * window without clipboard permission, or a page that lost focus).
  */
 export async function writeClipboard(text: string): Promise<void> {
   if (navigator.clipboard) {
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Falls through to the textarea.
+    }
   }
   const area = document.createElement("textarea");
   area.value = text;

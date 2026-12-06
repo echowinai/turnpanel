@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { parseInlineTags, type Surface as SurfaceDoc, type SurfaceOutcome } from "@turnpanel/ui-schema";
 import { describe, expect, it, vi } from "vitest";
 import { TipProvider } from "../design/tip";
 import { InlineTag } from "./InlineTag";
-import { Surface, type SurfaceHost } from "./Surface";
+import { balancePaneSpans, Surface, type SurfaceHost } from "./Surface";
 
 function host(overrides: Partial<SurfaceHost> = {}) {
   const outcomes: SurfaceOutcome[] = [];
@@ -444,5 +444,380 @@ describe("Surface: refusals and trusted units", () => {
     unmount();
     show(doc, host().h);
     expect(screen.getByText(/can't be done here/)).toBeInTheDocument();
+  });
+});
+
+describe("Surface: default container pane and rich interactive widgets", () => {
+  it("wraps framed surfaces in the container pane and switches between Tiled and Single layouts", async () => {
+    const user = userEvent.setup();
+    const { h } = host();
+    const doc: SurfaceDoc = {
+      version: 1,
+      layout: "tiled",
+      icon: "📊",
+      root: {
+        type: "stack",
+        children: [
+          {
+            type: "pane",
+            icon: "✅",
+            title: "Active jobs",
+            span: 6,
+            children: [
+              { type: "metric", icon: "⚡", label: "Completed", value: 42, sparkline: [10, 20, 32, 42] },
+            ],
+          },
+          {
+            type: "pane",
+            title: "Spend split",
+            span: 6,
+            children: [
+              {
+                type: "chart",
+                variant: "donut",
+                title: "Runtime cost",
+                items: [
+                  { id: "vm", label: "Nodes", value: 80 },
+                  { id: "bkp", label: "Backups", value: 20 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    render(
+      <TipProvider>
+        <Surface
+          framed
+          title="Cluster Pulse"
+          surfaceId="srf_01jtestaaaaaaaaaaaaaaaaaaa"
+          surface={doc}
+          host={h}
+        />
+      </TipProvider>,
+    );
+    const pane = document.querySelector("[data-surface-pane]");
+    expect(pane).toHaveAttribute("data-layout", "tiled");
+    expect(screen.getByText("Cluster Pulse")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Single" }));
+    expect(pane).toHaveAttribute("data-layout", "single");
+
+    await user.click(screen.getByRole("button", { name: "Expand surface" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("renders interactive OpenStreetMap places, selects a location, and skips external tiles in air-gapped mode", async () => {
+    const user = userEvent.setup();
+    const { h, outcomes } = host({ airGap: true });
+    show(
+      {
+        version: 1,
+        root: {
+          type: "map",
+          title: "Offsite Venues",
+          places: [
+            { id: "p1", name: "Loomworks Co-op", category: "Workspace", lat: 45.5262, lng: -122.6814 },
+            { id: "p2", name: "Harborline Roasters", category: "Food", lat: 45.5245, lng: -122.6742 },
+          ],
+          route: ["p1", "p2"],
+          action: "pick_place",
+        },
+      },
+      h,
+    );
+    // Air-gapped mode must never render external OSM tile images.
+    expect(document.querySelectorAll("img.tp-osm-tile")).toHaveLength(0);
+    expect(screen.getByText("Offline grid (air-gapped)")).toBeInTheDocument();
+
+    // Non-passive wheel listener intercepts scrolling and zooms the map.
+    const viewport = screen.getByRole("region", { name: "Offsite Venues" });
+    const zoomInEvent = new WheelEvent("wheel", { deltaY: -140, bubbles: true, cancelable: true });
+    fireEvent(viewport, zoomInEvent);
+    expect(zoomInEvent.defaultPrevented).toBe(true);
+    expect(screen.getByText(/z15/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Food" }));
+    await user.click(screen.getByRole("button", { name: "Harborline Roasters" }));
+    await user.click(screen.getByRole("button", { name: "Select" }));
+    expect(outcomes).toEqual([{ kind: "action", action: "pick_place", value: "p2" }]);
+  });
+
+  it("keeps a map pin under moving fingers through pan, pinch, and release", () => {
+    vi.useFakeTimers();
+    try {
+      const { h } = host({ airGap: true });
+      show(
+        {
+          version: 1,
+          root: {
+            type: "map",
+            places: [{ id: "p1", name: "Anchor", lat: 0, lng: 0 }],
+          },
+        },
+        h,
+      );
+      const map = screen.getByRole("region", { name: "Interactive OpenStreetMap" });
+      Object.defineProperties(map, {
+        clientWidth: { value: 560 },
+        clientHeight: { value: 380 },
+      });
+      const pin = within(map).getByRole("button", { name: "Anchor" });
+      const touch = (pointerId: number, clientX: number, clientY: number) => ({
+        pointerType: "touch",
+        pointerId,
+        clientX,
+        clientY,
+      });
+
+      fireEvent.pointerDown(map, touch(1, 230, 190));
+      fireEvent.pointerMove(map, touch(1, 260, 190));
+      fireEvent.pointerMove(map, touch(1, 270, 190));
+      act(() => vi.advanceTimersToNextFrame());
+      expect(Number.parseFloat(pin.style.left)).toBeCloseTo(320);
+
+      fireEvent.pointerDown(map, touch(2, 370, 190));
+      fireEvent.pointerMove(map, touch(1, 265, 210));
+      fireEvent.pointerMove(map, touch(2, 415, 210));
+      act(() => vi.advanceTimersToNextFrame());
+      expect(Number.parseFloat(pin.style.left)).toBeCloseTo(340);
+      expect(Number.parseFloat(pin.style.top)).toBeCloseTo(210);
+      expect(within(map).getByText(/z14\.6$/)).toBeInTheDocument();
+
+      fireEvent.pointerUp(map, touch(1, 265, 210));
+      fireEvent.pointerMove(map, touch(2, 435, 210));
+      act(() => vi.advanceTimersToNextFrame());
+      expect(Number.parseFloat(pin.style.left)).toBeCloseTo(360);
+      expect(within(map).getByText(/z14\.6$/)).toBeInTheDocument();
+
+      fireEvent.pointerCancel(map, touch(2, 435, 210));
+      fireEvent.pointerMove(map, touch(2, 460, 210));
+      act(() => vi.advanceTimersToNextFrame());
+      expect(Number.parseFloat(pin.style.left)).toBeCloseTo(360);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("renders charts across variants and allows interactive toggles", async () => {
+    const user = userEvent.setup();
+    const { h } = host();
+    show(
+      {
+        version: 1,
+        root: {
+          type: "stack",
+          children: [
+            {
+              type: "chart",
+              variant: "area",
+              title: "Throughput",
+              categories: ["Mon", "Tue", "Wed"],
+              series: [{ id: "local", label: "Local", values: [12, 24, 36] }],
+            },
+            {
+              type: "chart",
+              variant: "donut",
+              title: "Share",
+              items: [
+                { id: "a", label: "Local", value: 70 },
+                { id: "b", label: "Cloud", value: 30 },
+              ],
+            },
+            {
+              type: "chart",
+              variant: "funnel",
+              title: "Onboarding",
+              items: [
+                { id: "open", label: "Opened", value: 100 },
+                { id: "done", label: "Completed", value: 65 },
+              ],
+            },
+            {
+              type: "chart",
+              variant: "gauge",
+              title: "Node load",
+              items: [{ id: "cpu", label: "CPU", value: 48, detail: "5.8 / 12 cores" }],
+            },
+          ],
+        },
+      },
+      h,
+    );
+    expect(screen.getByRole("figure", { name: "Throughput" })).toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Share" })).toBeInTheDocument();
+    expect(screen.getByText("65% step")).toBeInTheDocument();
+    expect(screen.getByText("48%")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pie" }));
+    expect(screen.getByRole("button", { name: "Pie" })).toHaveAttribute("data-active", "true");
+  });
+
+  it("supports interactive compare, board, calendar, simulator, weather, poll and diff widgets", async () => {
+    const user = userEvent.setup();
+    const { h, outcomes } = host();
+    show(
+      {
+        version: 1,
+        root: {
+          type: "stack",
+          children: [
+            {
+              type: "compare",
+              options: [
+                {
+                  id: "local",
+                  name: "Local Node",
+                  price: "$0",
+                  recommended: true,
+                  specs: { AirGap: "Yes", Latency: "28ms" },
+                },
+                {
+                  id: "team",
+                  name: "Team Node",
+                  price: "$48",
+                  specs: { AirGap: "Yes", Latency: "42ms" },
+                },
+              ],
+              action: "pick_target",
+            },
+            {
+              type: "board",
+              items: [{ id: "t1", title: "Ship charts", status: "todo", priority: "High" }],
+            },
+            {
+              type: "calendar",
+              year: 2026,
+              month: 12,
+              selectedDay: 9,
+              slots: ["10:00", "13:00"],
+              action: "book_slot",
+            },
+            {
+              type: "simulator",
+              controls: [{ name: "spaces", label: "Spaces", kind: "slider", min: 1, max: 10, value: 4 }],
+              outputs: [
+                {
+                  label: "Estimated spend",
+                  base: 10,
+                  terms: [{ control: "spaces", multiplier: 5 }],
+                  prefix: "$",
+                  primary: true,
+                },
+              ],
+              action: "apply_sim",
+            },
+            {
+              type: "weather",
+              location: "Portland Harbor",
+              days: [
+                { day: "Fri", condition: "Clear", high: 64, low: 47, hourly: [50, 58, 64] },
+                { day: "Sat", condition: "Rain", high: 55, low: 44, hourly: [46, 51, 55] },
+              ],
+            },
+            {
+              type: "poll",
+              question: "Release window",
+              options: [
+                { id: "fri", label: "Friday", votes: 2 },
+                { id: "mon", label: "Monday", votes: 5 },
+              ],
+              action: "vote",
+            },
+            {
+              type: "diff",
+              tabs: [
+                { label: "Patch", lines: [{ type: "add", num: "1", text: "+layout: 'tiled'" }] },
+                { label: "JSON", code: '{"layout":"tiled"}' },
+              ],
+            },
+          ],
+        },
+      },
+      h,
+    );
+
+    // Compare: hide identical rows & choose option
+    expect(screen.getAllByText("AirGap")).toHaveLength(2);
+    await user.click(screen.getByRole("switch", { name: "Show differences only" }));
+    expect(screen.queryByText("AirGap")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Choose Local Node" }));
+    expect(outcomes.at(-1)).toEqual({ kind: "action", action: "pick_target", value: "local" });
+
+    // Board: switch to checklist and add a task
+    await user.click(screen.getByRole("button", { name: "Checklist" }));
+    await user.type(screen.getByLabelText("New task title"), "Verify PR");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByText("Verify PR")).toBeInTheDocument();
+
+    // Calendar: select 13:00 and confirm
+    await user.click(screen.getByRole("button", { name: "13:00" }));
+    await user.click(screen.getByRole("button", { name: /Confirm slot: Dec 9 at 13:00/ }));
+    expect(outcomes.at(-1)).toEqual({ kind: "action", action: "book_slot", value: "2026-12-09 13:00" });
+
+    // Simulator: verify live output (10 + 4 * 5 = $30) and submit
+    expect(screen.getByText("$30")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Apply configuration" }));
+    expect(outcomes.at(-1)).toEqual({ kind: "form", action: "apply_sim", values: { spaces: 4 } });
+
+    // Weather: click Sat
+    await user.click(screen.getByRole("button", { name: /Sat/i }));
+    expect(screen.getByText(/Sat · Rain/)).toBeInTheDocument();
+
+    // Poll: vote Friday
+    await user.click(screen.getByRole("button", { name: /Friday/i }));
+    expect(outcomes.at(-1)).toEqual({ kind: "action", action: "vote", value: "fri" });
+
+    // Diff: switch tab
+    await user.click(screen.getByRole("button", { name: "JSON" }));
+    expect(screen.getByText('{"layout":"tiled"}')).toBeInTheDocument();
+  });
+
+  it("balances under-filled and orphaned tiled pane rows to 12 columns and stretches charts to full width", () => {
+    expect(balancePaneSpans([8])).toEqual({ wide: [12], medium: [12] });
+    expect(balancePaneSpans([6, 6, 6])).toEqual({ wide: [6, 6, 12], medium: [6, 6, 12] });
+    expect(balancePaneSpans([4, 6])).toEqual({ wide: [5, 7], medium: [6, 6] });
+    expect(balancePaneSpans([4, 4, 4, 7, 5, 12])).toEqual({
+      wide: [4, 4, 4, 7, 5, 12],
+      medium: [6, 6, 12, 12, 12, 12],
+    });
+
+    const { h } = host();
+    render(
+      <TipProvider>
+        <Surface
+          framed
+          title="Unbalanced Charts"
+          surface={{
+            version: 1,
+            layout: "tiled",
+            root: {
+              type: "stack",
+              children: [
+                {
+                  type: "pane",
+                  title: "Wide Chart",
+                  span: 4,
+                  children: [
+                    {
+                      type: "chart",
+                      variant: "area",
+                      title: "Revenue",
+                      categories: ["Q1", "Q2", "Q3"],
+                      series: [{ id: "r", label: "Rev", values: [10, 20, 35] }],
+                    },
+                  ],
+                },
+              ],
+            },
+          }}
+          host={h}
+        />
+      </TipProvider>,
+    );
+    const pane = document.querySelector("[data-pane]");
+    expect(pane).toHaveAttribute("data-span", "12");
+    expect(pane).toHaveAttribute("data-span-md", "12");
+    expect(screen.getByRole("figure", { name: "Revenue" })).toHaveClass("w-full");
   });
 });

@@ -331,7 +331,7 @@ export function SpaceImageCard({ space, control }: { space: Space; control: Imag
                 href={release.notesUrl}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="inline-flex items-center gap-1 font-medium text-splash-ink underline-offset-2 hover:underline"
+                className="inline-flex items-center gap-1 font-medium link"
               >
                 What's new
                 <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-3" />

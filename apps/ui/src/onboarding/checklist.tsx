@@ -185,7 +185,7 @@ export function ChecklistItems({
             <Link
               to={item.to}
               onClick={() => onGo?.(item)}
-              className="shrink-0 self-center rounded-xs px-1 text-ui font-medium text-splash-ink underline underline-offset-2"
+              className="shrink-0 self-center rounded-xs px-1 text-ui font-medium link"
             >
               Open
               <span className="sr-only"> {item.title}</span>

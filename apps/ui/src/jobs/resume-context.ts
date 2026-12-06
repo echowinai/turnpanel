@@ -32,6 +32,13 @@ export function resumeContext(
       : context
         ? `Context ~${formatTokens(tokens)} / ${formatTokens(context.windowTokens)} tokens`
         : `Last reported input ${formatTokens(tokens)} tokens`;
+  // The header's few characters: how full the window is, else the last input.
+  const short =
+    tokens === undefined
+      ? null
+      : context && context.windowTokens > 0
+        ? `${Math.round((tokens / context.windowTokens) * 100)}% context`
+        : `${formatTokens(tokens)} last input`;
   let cache = "Cache expiry unknown";
   if (harness === "claude-code" && idle !== null && tokens) {
     // Claude's documented TTLs are 5 minutes and 1 hour. ACP doesn't identify which applies to this prefix.
@@ -51,5 +58,5 @@ export function resumeContext(
             : `The last reported input was ${formatTokens(tokens)} tokens. Continuing may use substantial input if the cache has expired.`
         }`
       : null;
-  return { size, cache, idle: idle === null ? null : elapsed(idle), warning };
+  return { size, short, cache, idle: idle === null ? null : elapsed(idle), warning };
 }

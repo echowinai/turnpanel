@@ -14,7 +14,7 @@ export function DevicePage() {
       <Sections>
         <AppearanceGroup />
         <InstallGroup />
-        <Link to="/settings/shortcuts" className="self-start text-ui text-splash-ink hover:underline">
+        <Link to="/settings/shortcuts" className="self-start text-ui link">
           Configure keyboard shortcuts
         </Link>
         <AudioSettings />
