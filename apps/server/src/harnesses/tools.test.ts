@@ -13,10 +13,11 @@ import { Database } from "../storage/database.js";
 import { FakeFacts, jobToken, MemoryAudit, seedPeople, session } from "../testing/fakes.js";
 import { CredentialBroker } from "./accounts/broker.js";
 import { HarnessAccounts } from "./accounts/store.js";
+import type { AntigravityUsageReading } from "./antigravity-usage.js";
 import { ClaudeUsageApi } from "./claude-usage-api.js";
 import { readHarnessPins, withHarnessPin, withoutHarnessPin } from "./env-harnesses.js";
 import { FakeLauncher, type FakeProcess, type FakeStart } from "./fake-process.js";
-import { type HarnessUpdates, plain, registerHarnessTools, tokenOf } from "./tools.js";
+import { type HarnessUpdates, plain, registerHarnessTools, tokenOf, VENDOR_INSTALL_SCRIPT } from "./tools.js";
 import { HarnessUsageReports } from "./usage.js";
 import { UsageSnapshots } from "./usage-snapshots.js";
 
@@ -83,6 +84,7 @@ let members: string[];
 let alwaysAllowed: boolean;
 /** Claude's usage endpoint as the tests answer it; unreachable unless a test says otherwise. */
 let claudeFetch: typeof fetch;
+let antigravityReading: (file: string | undefined) => Promise<AntigravityUsageReading>;
 let usageReports: HarnessUsageReports;
 let warningReadings: { person: string; harness: string; windows: harnessTools.HarnessUsageWindow[] }[];
 let logged: string[];
@@ -120,6 +122,7 @@ beforeEach(() => {
   claudeFetch = async () => {
     throw new Error("offline");
   };
+  antigravityReading = async () => ({ kind: "unavailable", reason: "offline" });
   usageReports = new HarnessUsageReports(() => clockAt.getTime());
   logged = [];
   runningJobs = 0;
@@ -175,6 +178,7 @@ beforeEach(() => {
         fetch: (url, init) => claudeFetch(url, init),
         clock: () => clockAt,
       }),
+      antigravityUsage: (file) => antigravityReading(file),
       usageReports,
       usageChanged: (_space, person, harness, _key, windows) =>
         warningReadings.push({ person, harness, windows }),
@@ -310,8 +314,8 @@ describe("installing", () => {
     script = (start) => (start.argv[1] === "--version" ? { out: "2026.08.11-e8db854\n" } : { out: "ok" });
     await call("usr_sam", "harnesses.install", { harness: "cursor" });
     const first = launcher.starts[0];
-    expect(first?.argv.slice(0, 4)).toEqual(["bash", "-o", "pipefail", "-c"]);
-    expect(first?.argv[4]).toContain("https://cursor.com/install");
+    expect(first?.argv.slice(0, 3)).toEqual(["bash", "-c", VENDOR_INSTALL_SCRIPT]);
+    expect(first?.argv.slice(3)).toEqual(["bash", "/opt/harnesses/cursor", "https://cursor.com/install"]);
     expect(first?.env.HOME).toBe("/opt/harnesses/cursor");
     expect(launcher.starts[1]?.argv[0]).toBe("/opt/harnesses/cursor/.local/bin/cursor-agent");
     expect(db.get<{ version: string }>("select version from harness_installs")?.version).toBe(
@@ -324,7 +328,12 @@ describe("installing", () => {
       start.argv[1] === "--version" ? { out: "grok 1.0.97 (f50904eaee6c) [stable]\n" } : { out: "ok" };
     await call("usr_sam", "harnesses.install", { harness: "grok" });
     const first = launcher.starts[0];
-    expect(first?.argv[4]).toContain('curl -fsSL "https://x.ai/cli/install.sh" | bash -s "1.0.97"');
+    expect(first?.argv.slice(3)).toEqual([
+      "bash",
+      "/opt/harnesses/grok",
+      "https://x.ai/cli/install.sh",
+      "1.0.97",
+    ]);
     expect(first?.env).toMatchObject({ HOME: "/opt/harnesses/grok", PATH: "/usr/bin:/bin" });
     expect(launcher.starts[1]?.argv[0]).toBe("/opt/harnesses/grok/.grok/bin/grok");
     expect(db.get<{ version: string }>("select version from harness_installs")?.version).toBe("1.0.97");
@@ -455,6 +464,19 @@ describe("updating and removing", () => {
       pinnedVersion: "1.5.20",
       updateAvailable: true,
     });
+  });
+
+  it("says an update failed when the installer exits 0 but leaves the old version", async () => {
+    db.run(
+      "insert into harness_installs (harness, version, installed_at, installed_by) values ('antigravity', '1.5.9', 'x', 'usr_sam')",
+    );
+    script = (start) => (start.argv[1] === "--version" ? { out: "1.5.9\n" } : { out: "already installed\n" });
+    await expect(call("usr_sam", "harnesses.update", { harness: "antigravity" })).rejects.toThrow(
+      /left version 1\.5\.9 in place, older than 1\.5\.20/,
+    );
+    expect(db.get<{ installed_at: string }>("select installed_at from harness_installs")?.installed_at).toBe(
+      "x",
+    );
   });
 
   it("offers an update for a vendor script that is given the pinned version", async () => {
@@ -2419,6 +2441,50 @@ describe("account allowances", () => {
     expect(logged).toEqual([
       `codex usage read failed in space ${SPACE}: ${note.replace("Could not read account limits: ", "")}`,
     ]);
+  });
+
+  it("reads Antigravity's limits with the kept sign-in, and keeps the last ones once it has run out", async () => {
+    db.run(
+      "insert into harness_installs (harness, version, installed_at, installed_by) values ('antigravity', '1.5.20', 'x', 'usr_sam')",
+    );
+    const file = JSON.stringify({ token: { access_token: "ya29.kept", expiry: "2026-10-25T13:00:00Z" } });
+    accounts.saveSignIn({ personId: "usr_priya", harness: "antigravity", credential: Buffer.from(file) });
+    accounts.recordState({
+      personId: "usr_priya",
+      harness: "antigravity",
+      state: "signed_in",
+      accountLabel: null,
+    });
+    const seen: (string | undefined)[] = [];
+    antigravityReading = async (kept) => {
+      seen.push(kept);
+      return {
+        kind: "windows",
+        windows: [
+          {
+            id: "gemini-5h",
+            label: "Gemini · 5 hours",
+            usedPercent: 25,
+            resetsAt: "2026-10-25T15:00:00.000Z",
+          },
+        ],
+      };
+    };
+    const read = async (refresh = false) =>
+      (
+        (await call("usr_priya", "harnesses.usage", { refresh })) as { items: harnessTools.HarnessUsage[] }
+      ).items.find((item) => item.harness === "antigravity");
+    expect(await read()).toMatchObject({
+      status: "reported",
+      windows: [{ id: "gemini-5h", label: "Gemini · 5 hours", usedPercent: 25 }],
+    });
+    expect(seen).toEqual([file]);
+    clockAt = new Date(clockAt.getTime() + 2 * 60_000 + 1);
+    antigravityReading = async () => ({ kind: "expired" });
+    const kept = await read(true);
+    expect(kept).toMatchObject({ stale: true, windows: [{ id: "gemini-5h", usedPercent: 25 }] });
+    expect(kept?.note).toContain("next Antigravity job");
+    expect(JSON.stringify(kept)).not.toContain("ya29");
   });
 
   it("lists every harness without pretending missing allowance queries are zero usage", async () => {

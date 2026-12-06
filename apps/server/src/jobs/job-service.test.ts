@@ -652,6 +652,31 @@ describe("jobs", () => {
     expect(service.get(job.id).status).toBe("waiting");
   });
 
+  it("names a queued message on its notice, and records it under that id when its turn starts", async () => {
+    const { service, harness, events } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    expect(await service.send(job.id, msg("two"), sam)).toBe("queued");
+    const all = () => events.read(job.id, 0, 1000).events;
+    const queued = all().find((e) => e.kind === "notice" && e.data.code === "message_queued");
+    const announced = queued?.kind === "notice" ? queued.data.queued : undefined;
+    expect(announced).toEqual({ messageId: expect.any(String), text: "two" });
+    harness.last.reply("ok");
+    await settle();
+    const users = all().flatMap((e) => (e.kind === "message.user" ? [e.data] : []));
+    expect(users.map((u) => u.text)).toEqual(["one", "two"]);
+    expect(users[1]?.messageId).toBe(announced?.messageId);
+  });
+
+  it("doesn't name a queued system note on its notice", async () => {
+    const { service, events } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    await service.send(job.id, msg("[TurnPanel system note] Usage at 90%"), sam);
+    const queued = events
+      .read(job.id, 0, 1000)
+      .events.find((e) => e.kind === "notice" && e.data.code === "message_queued");
+    expect(queued?.kind === "notice" ? queued.data.queued : "missing").toBeUndefined();
+  });
+
   it("queues messages for harnesses that can't steer, and steers those that can", async () => {
     const plain = setup();
     const job = await plain.service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
@@ -745,7 +770,7 @@ describe("jobs", () => {
     expect(service.get(job.id).status).toBe("idle");
   });
 
-  it("ends the turn without sending it when stopped while the harness is starting", async () => {
+  it("ends the turn without sending it when stopped while the harness is starting, then sends what was queued", async () => {
     const { service, harness, events } = setup();
     const ready = slowStart(harness);
     const job = await service.start(
@@ -756,9 +781,47 @@ describe("jobs", () => {
     await service.stop(job.id);
     ready();
     await settle();
-    expect(harness.last.sent).toEqual([]);
+    expect(harness.last.sent.map((s) => s.message.text)).toEqual(["two"]);
     const ended = events.read(job.id, 0, 1000).events.filter((e) => e.kind === "turn.ended");
     expect(ended.map((e) => e.data)).toEqual([{ outcome: "stopped" }]);
+    expect(service.get(job.id).status).toBe("running");
+  });
+
+  it("sends a message queued behind a turn once a person stops that turn", async () => {
+    const { service, harness, events } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    expect(await service.send(job.id, msg("two"), sam)).toBe("queued");
+    await service.stop(job.id);
+    await settle();
+    expect(harness.last.sent.map((s) => s.message.text)).toEqual(["one", "two"]);
+    const ended = events.read(job.id, 0, 1000).events.filter((e) => e.kind === "turn.ended");
+    expect(ended.map((e) => e.data)).toEqual([{ outcome: "stopped" }]);
+    expect(service.get(job.id).status).toBe("running");
+    harness.last.reply("ok");
+    await settle();
+    expect(service.get(job.id).status).toBe("idle");
+  });
+
+  it("sends a queued message once a stopped turn's harness is closed for ignoring the stop", async () => {
+    const { service, harness } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.honoursStop = false;
+    expect(await service.send(job.id, msg("two"), sam)).toBe("queued");
+    await service.stop(job.id);
+    // The test's stop grace is 50 ms; after it the process is closed and the turn ends stopped.
+    await new Promise((r) => setTimeout(r, 120));
+    await settle();
+    expect(harness.sessions).toHaveLength(2);
+    expect(harness.last.sent.map((s) => s.message.text)).toEqual(["two"]);
+  });
+
+  it("doesn't carry a stopped turn on with a note TurnPanel queued by itself", async () => {
+    const { service, harness } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    expect(await service.send(job.id, msg("[TurnPanel system note] Usage at 90%"), sam)).toBe("queued");
+    await service.stop(job.id);
+    await settle();
+    expect(harness.last.sent.map((s) => s.message.text)).toEqual(["one"]);
     expect(service.get(job.id).status).toBe("idle");
   });
 

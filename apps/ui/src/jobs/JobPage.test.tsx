@@ -67,6 +67,60 @@ describe("the job page", () => {
     );
   });
 
+  it("shows a message someone else queued behind the turn until its turn records it", async () => {
+    const id = "job_helper_queue";
+    const by = { type: "person", id: owner.id } as const;
+    renderPage(<JobPage />, {
+      route: "/jobs/:jobId",
+      path: `/jobs/${id}`,
+      tools: {
+        "jobs.get": () => ({
+          job: makeJob({ id, title: "Gemini review", harness: "antigravity", status: "running" }),
+          events: [
+            { ...ev("turn.started", { by, messageId: "u1" }), jobId: id },
+            {
+              ...ev("message.user", { messageId: "u1", text: "Review the cut", attachments: [] }),
+              jobId: id,
+            },
+            { ...ev("job.status", { status: "running" }), jobId: id },
+            {
+              ...ev("notice", {
+                level: "info",
+                code: "message_queued",
+                text: "This harness can't take messages mid-turn, so yours will be sent when this turn ends.",
+                queued: { messageId: "u2", text: "Also compare it with the original video" },
+              }),
+              jobId: id,
+            },
+          ],
+          more: false,
+        }),
+        "jobs.list": () => ({ items: [], next: null }),
+      },
+    });
+    const bubble = await screen.findByText("Also compare it with the original video");
+    expect(bubble.closest("[role=status]")).toHaveTextContent("Queued. It will be sent when this turn ends.");
+
+    const thread = threadCache.peek(owner.id, marketing.id, id);
+    if (!thread) throw new Error("Expected the open job's thread");
+    act(() =>
+      thread.append([
+        { ...ev("turn.ended", { outcome: "done" }), jobId: id },
+        { ...ev("turn.started", { by, messageId: "u2" }), jobId: id },
+        {
+          ...ev("message.user", {
+            messageId: "u2",
+            text: "Also compare it with the original video",
+            attachments: [],
+          }),
+          jobId: id,
+        },
+      ]),
+    );
+    expect(screen.getAllByText("Also compare it with the original video")).toHaveLength(1);
+    expect(screen.queryByText("Queued. It will be sent when this turn ends.")).not.toBeInTheDocument();
+  });
+
   it("brings back the composer when an open job is restored", async () => {
     const id = "job_restore";
     const by = { type: "person", id: owner.id } as const;

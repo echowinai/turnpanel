@@ -17,7 +17,20 @@ cleanup() {
     kill -TERM -- "-$app_pid" 2>/dev/null || true
     wait "$app_pid" 2>/dev/null || true
   fi
-  rm -rf "$profile"
+  # The bundled server runs from the profile and can outlive the shell's process group for a moment, still writing
+  # its logs, so stop whatever runs from the profile and retry: a passing smoke test must not fail in its cleanup.
+  local exe pid attempt
+  for exe in /proc/[0-9]*/exe; do
+    if [[ "$(readlink "$exe" 2>/dev/null)" == "$profile"/* ]]; then
+      pid="${exe#/proc/}"
+      kill -TERM "${pid%/exe}" 2>/dev/null || true
+    fi
+  done
+  for ((attempt = 0; attempt < 10; attempt++)); do
+    rm -rf "$profile" 2>/dev/null && return 0
+    sleep 1
+  done
+  rm -rf "$profile" || echo "Could not remove the smoke test's profile $profile." >&2
 }
 trap cleanup EXIT
 

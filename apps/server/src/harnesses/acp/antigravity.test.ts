@@ -1,3 +1,4 @@
+import { RequestError } from "@agentclientprotocol/sdk/unstable";
 import type { JobEventDraft } from "@turnpanel/api";
 import { findHarness, type HarnessCatalogueEntry } from "@turnpanel/api/harnesses";
 import { describe, expect, it } from "vitest";
@@ -300,6 +301,165 @@ describe("an Antigravity turn", () => {
     const prompt = lastOf(launcher).of("session/prompt")[0]?.prompt as { text: string }[] | undefined;
     const text = prompt?.[0]?.text;
     expect(text).toBe("​/schedule every hour run the tests");
+    await session.close();
+  });
+});
+
+describe("a message to Antigravity mid-turn", () => {
+  // Shaped on agy 1.5.18, probed 2026-12-06: a second `session/prompt` during a turn makes the first answer `end_turn`
+  // at once, with no usage, and the second carries on the same work with the message in it.
+  it("goes as another prompt that takes the turn over, and only that prompt's end ends the turn", async () => {
+    let handOver: () => void = () => {};
+    const prompts: string[] = [];
+    const launcher = new FakeAcpLauncher(
+      script({
+        prompt: async (params, agent) => {
+          const text = (params.prompt as { text: string }[]).map((b) => b.text).join("");
+          prompts.push(text);
+          if (prompts.length === 1) {
+            await new Promise<void>((r) => {
+              handOver = r;
+            });
+            return { stopReason: "end_turn" };
+          }
+          handOver();
+          await agent.client.notify("session/update", {
+            sessionId: params.sessionId,
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "FIRST-DONE\nBANANA" },
+            },
+          });
+          return {
+            stopReason: "end_turn",
+            usage: { inputTokens: 15534, outputTokens: 1118, totalTokens: 16652 },
+          };
+        },
+      }),
+    );
+    expect(antigravity.capabilities.steering).toBe(true);
+    const session = await adapter.start(launchFor(launcher));
+    await session.send({ text: "sleep, then say FIRST-DONE", attachments: [] }, turn);
+    await new Promise((r) => setTimeout(r, 20));
+    await session.steer?.(
+      { text: "also say BANANA", attachments: [] },
+      { turnId: turn.turnId, messageId: "msg_2" },
+    );
+    const events = await collect(session, hasKind("turn.ended"));
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toBe("also say BANANA");
+    expect(only(events, "turn.ended")).toHaveLength(1);
+    expect(only(events, "message.assistant").map((e) => e.data.text)).toEqual(["FIRST-DONE\nBANANA"]);
+    expect(only(events, "usage")[0]?.data).toMatchObject({ inputTokens: 15534 });
+    expect(only(events, "harness.turn_started" as JobEventDraft["kind"])).toEqual([]);
+    await session.close();
+  });
+
+  it("goes as a prompt in a turn of its own when the turn ended as it came", async () => {
+    const launcher = new FakeAcpLauncher(script());
+    const session = await adapter.start(launchFor(launcher));
+    await session.send({ text: "hi", attachments: [] }, turn);
+    await collect(session, hasKind("turn.ended"));
+    await session.steer?.(
+      { text: "and one more thing", attachments: [] },
+      { turnId: turn.turnId, messageId: "msg_2" },
+    );
+    const events = await collect(session, hasKind("turn.ended"));
+    expect(events[0]?.kind).toBe("harness.turn_started");
+    expect(lastOf(launcher).of("session/prompt")).toHaveLength(2);
+    await session.close();
+  });
+});
+
+describe("a message to Antigravity while it waits", () => {
+  const call = {
+    toolCallId: "call_2478551520160256949",
+    name: "run_command",
+    kind: "execute",
+    title: "sleep 20 && echo slept",
+    rawInput: { CommandLine: "sleep 20 && echo slept" },
+  };
+  const refuse = (sessionId: unknown) =>
+    new RequestError(
+      -32603,
+      `Can't add this prompt to session ${String(sessionId)}: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again`,
+    );
+
+  it("waits while an approval is open, and goes once it is answered", async () => {
+    const prompts: string[] = [];
+    let handOver: () => void = () => {};
+    const launcher = new FakeAcpLauncher(
+      script({
+        prompt: async (params, agent) => {
+          prompts.push((params.prompt as { text: string }[]).map((b) => b.text).join(""));
+          if (prompts.length === 2) {
+            handOver();
+            return { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 } };
+          }
+          await agent.client.request("session/request_permission", {
+            sessionId: params.sessionId,
+            toolCall: { sessionUpdate: "tool_call", ...call, status: "pending" },
+            options: [
+              { optionId: "allow", name: "Allow", kind: "allow_once" },
+              { optionId: "deny", name: "Deny", kind: "reject_once" },
+            ],
+          });
+          await new Promise<void>((r) => {
+            handOver = r;
+          });
+          return { stopReason: "end_turn" };
+        },
+      }),
+    );
+    const session = await adapter.start(launchFor(launcher));
+    await session.send({ text: "sleep", attachments: [] }, turn);
+    const events = await collect(session, hasKind("approval.requested"));
+    await session.steer?.(
+      { text: "also say BANANA", attachments: [] },
+      { turnId: turn.turnId, messageId: "msg_2" },
+    );
+    expect(prompts).toHaveLength(1);
+    const approval = only(events, "approval.requested")[0]?.data;
+    if (!approval) throw new Error("no approval");
+    await session.respond(approval.approvalId, { kind: "approval", optionId: "allow" });
+    const rest = await collect(session, hasKind("turn.ended"));
+    expect(prompts).toEqual(["sleep", "also say BANANA"]);
+    expect(only(rest, "turn.ended")).toHaveLength(1);
+    expect(only(rest, "turn.ended")[0]?.data).not.toHaveProperty("error");
+    await session.close();
+  });
+
+  it("keeps a message agy refused to take mid-turn, and sends it when the running prompt ends", async () => {
+    const prompts: string[] = [];
+    let finishFirst: () => void = () => {};
+    const launcher = new FakeAcpLauncher(
+      script({
+        prompt: async (params) => {
+          prompts.push((params.prompt as { text: string }[]).map((b) => b.text).join(""));
+          if (prompts.length === 2) {
+            // The running prompt goes on, and ends a little later.
+            setTimeout(() => finishFirst(), 20);
+            throw refuse(params.sessionId);
+          }
+          if (prompts.length === 1)
+            await new Promise<void>((r) => {
+              finishFirst = r;
+            });
+          return { stopReason: "end_turn" };
+        },
+      }),
+    );
+    const session = await adapter.start(launchFor(launcher));
+    await session.send({ text: "sleep", attachments: [] }, turn);
+    await new Promise((r) => setTimeout(r, 20));
+    await session.steer?.(
+      { text: "also say BANANA", attachments: [] },
+      { turnId: turn.turnId, messageId: "msg_2" },
+    );
+    const events = await collect(session, hasKind("turn.ended"));
+    expect(prompts).toEqual(["sleep", "also say BANANA", "also say BANANA"]);
+    expect(only(events, "turn.ended")).toHaveLength(1);
+    expect(only(events, "turn.ended")[0]?.data).not.toHaveProperty("error");
     await session.close();
   });
 });

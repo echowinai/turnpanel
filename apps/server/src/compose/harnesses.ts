@@ -4,6 +4,7 @@ import { findHarness } from "@turnpanel/api";
 import { acpWrapperId, harnessInstallDir } from "@turnpanel/api/harnesses";
 import type { CredentialBroker } from "../harnesses/accounts/broker.js";
 import type { HarnessAccounts } from "../harnesses/accounts/store.js";
+import type { AntigravityUsageReading } from "../harnesses/antigravity-usage.js";
 import type { ClaudeUsageApi } from "../harnesses/claude-usage-api.js";
 import { HarnessHealthStore } from "../harnesses/health.js";
 import { adapterForInstalled } from "../harnesses/installed-adapters.js";
@@ -68,6 +69,8 @@ export function composeHarnesses(o: {
   broker: CredentialBroker;
   /** Reads Claude Code limits from Claude's usage endpoint for the Usage widget (harnesses.md §9). */
   claudeUsage?: ClaudeUsageApi;
+  /** Reads Antigravity limits from Google's quota service with a person's kept sign-in file (harnesses.md §9). */
+  antigravityUsage?(file: string | undefined): Promise<AntigravityUsageReading>;
   /** Each account's last usage reading, kept across restarts, and who to tell when a newer one lands. */
   usageSnapshots?: UsageSnapshots;
   usageFetched?(personId: string, harness: string): void;
@@ -206,6 +209,7 @@ export function composeHarnesses(o: {
     ...(o.keyEnv ? { keyEnv: o.keyEnv } : {}),
     ...(o.versionUser ? { versionUser: o.versionUser } : {}),
     ...(o.claudeUsage ? { claudeUsage: o.claudeUsage } : {}),
+    ...(o.antigravityUsage ? { antigravityUsage: o.antigravityUsage } : {}),
     ...(o.usageSnapshots ? { usageSnapshots: o.usageSnapshots } : {}),
     ...(o.usageFetched ? { usageFetched: o.usageFetched } : {}),
     ...(o.log ? { log: o.log } : {}),

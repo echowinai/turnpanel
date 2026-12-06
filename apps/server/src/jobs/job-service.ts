@@ -1070,6 +1070,10 @@ export class JobService {
         return "steer";
       }
       live.queue.push({ message, by });
+      // The message is named on the notice, with the id its turn will record it under, so everyone watching the job
+      // sees it waiting (a parent agent's message to its helper too), not only the tab that sent it.
+      const queuedId = newId("message");
+      this.queuedIds.set(message, queuedId);
       this.append(job, [
         {
           kind: "notice",
@@ -1078,6 +1082,7 @@ export class JobService {
             level: "info",
             code: "message_queued",
             text: "This harness can't take messages mid-turn, so yours will be sent when this turn ends.",
+            ...(readSystemNote(message.text) ? {} : { queued: { messageId: queuedId, text: message.text } }),
           },
         },
       ]);
@@ -1158,7 +1163,7 @@ export class JobService {
       if (carried) this.wakeReports.set(message, carried);
       if (context) this.turnNotes.set(message, context);
     }
-    const turn: Turn = { turnId: newId("turn"), messageId: newId("message") };
+    const turn: Turn = { turnId: newId("turn"), messageId: this.queuedIds.get(message) ?? newId("message") };
     const continuation = this.turnNotes.get(message);
     this.dropEndedTasks(job);
     // The message is in the transcript before the harness starts, which can take a while.
@@ -1253,9 +1258,9 @@ export class JobService {
     live.turn = turn;
     live.queue.push(...(this.launching.get(job.id) ?? []));
     this.launching.delete(job.id);
-    // Stopped while the harness was starting: the turn ends before anything is sent.
+    // Stopped while the harness was starting: the turn ends before anything is sent, and what the person queued
+    // behind it goes next.
     if (this.stopWhenStarted.delete(job.id)) {
-      live.queue = [];
       this.endTurn(job, live, "stopped");
       return;
     }
@@ -2203,6 +2208,8 @@ export class JobService {
   private readonly wakeReports = new WeakMap<UserMessage, PendingReport[]>();
   /** Agent-only guidance accompanying a person's turn never becomes part of their recorded words. */
   private readonly turnNotes = new WeakMap<UserMessage, SystemNote>();
+  /** The id a message queued behind a turn was announced with (`message_queued`), which its turn records it under. */
+  private readonly queuedIds = new WeakMap<UserMessage, string>();
   private closingAll = false;
 
   /** A helper's own settings for reporting to its parent, from its `job.created`. */
@@ -3864,14 +3871,17 @@ export class JobService {
       this.setStatus(job, "idle");
       return;
     }
-    if (this.launching.has(jobId)) {
-      this.launching.set(jobId, []);
+    // Messages a person sent behind the turn are kept: they go as the next turn once this one has stopped, as they
+    // would have when it ended. What TurnPanel queued by itself waits for the next message instead.
+    const launching = this.launching.get(jobId);
+    if (launching) {
+      this.launching.set(jobId, launching.filter(sentByPerson));
       this.stopWhenStarted.add(jobId);
       return;
     }
     const live = this.live.get(jobId);
     if (!live?.turn) return;
-    live.queue = [];
+    live.queue = live.queue.filter(sentByPerson);
     const stopping = live.turn;
     this.stoppingTurns.add(stopping);
     await live.session.stop();
@@ -5312,4 +5322,9 @@ export function splitInlineReasoning(
       : []),
     { ...draft, data: { ...draft.data, text: split.visible.trim() } },
   ];
+}
+
+/** A queued message a person (or a program on their behalf) sent, rather than a note TurnPanel queued by itself. */
+function sentByPerson(queued: { message: UserMessage }): boolean {
+  return !readSystemNote(queued.message.text);
 }
