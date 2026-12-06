@@ -52,7 +52,14 @@ sudo ./install.sh --system
 
 `--system` creates a `turnpanel` user in the `kvm` group, installs to `/opt/turnpanel`, creates `/etc/turnpanel/secret.key` (back it up) and starts a systemd service. The key is passed to the server as a systemd credential, never stored in the data folder. Data is in `/var/lib/turnpanel`, settings in `/etc/turnpanel/turnpanel.toml`. Logs: `journalctl -u turnpanel`.
 
-When it finishes, the installer says how to reach the organization: `http://localhost:7337` on the machine itself, an `ssh -L 7337:localhost:7337` command when you installed over SSH (the tunnel counts as the machine itself, so setup and sign-in need nothing more), and a one-time setup link for anywhere else. On a cloud server the link names the machine's private address; use the address you reach it on instead. A Tailscale address counts as the local network. Or create the owner account on the server itself with `sudo -u turnpanel turnpanel setup`, which prints a one-time link that signs you in from any computer and goes on with setup. If you are ever locked out from outside (no passkey, no email set up), `sudo -u turnpanel turnpanel signin-link <email>` prints another.
+When it finishes, the installer says how to reach the organization: `http://localhost:7337` on the machine itself, an `ssh -L 7337:localhost:7337` command when you installed over SSH (the tunnel counts as the machine itself, so setup and sign-in need nothing more), and a one-time setup link for anywhere else. On a cloud server the link names the machine's private address; use the address you reach it on instead. A Tailscale address counts as the local network. To create the owner account from the server shell, run the CLI as the service user with the system install's data and config paths:
+
+```sh
+sudo -u turnpanel env TURNPANEL_DATA_DIR=/var/lib/turnpanel \
+  TURNPANEL_CONFIG=/etc/turnpanel/turnpanel.toml /opt/turnpanel/bin/turnpanel setup
+```
+
+Setup prints a one-time sign-in link. To get back in later if you are locked out, use the same command with `signin-link <email>` in place of `setup`, substituting your account email.
 
 For one person on one machine, `./install.sh --user` installs a user service and turns on lingering so spaces keep running after you log out. You need to be in the `kvm` group for regular spaces.
 
