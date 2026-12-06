@@ -22,8 +22,9 @@ const FLOORS: Record<string, { min: string; why: string }> = {
   // a double quote). 7.1.x is their ^7 line.
   "cross-spawn": { min: "7.1.0", why: "GHSA-ghv9-86vm-4v8m" },
   // pi-coding-agent globs with it (GHSA-cf2h-pxjq-68xw quadratic compile time, GHSA-c859-jr93-m5j4
-  // escape() overmatching, GHSA-hqmv-qgp3-jx75 unbounded pattern cache).
-  minimatch: { min: "11.0.8", why: "GHSA-cf2h-pxjq-68xw" },
+  // escape() overmatching, GHSA-hqmv-qgp3-jx75 unbounded pattern cache, GHSA-3924-r96c-gp9w proto-key
+  // cache-key bypass). pi-coding-agent 1.8.0 pins 11.0.9; pnpm-workspace.yaml lifts the 11.x line.
+  minimatch: { min: "11.0.10", why: "GHSA-3924-r96c-gp9w" },
   // micromark-extension-math and rehype-katex render untrusted chat math with it (GHSA-238p-pmpm-9mq7,
   // a prototype-pollution bypass of its trust restrictions). apps/ui already ships 0.19.1 directly.
   katex: { min: "0.18.2", why: "GHSA-238p-pmpm-9mq7" },
@@ -40,6 +41,10 @@ const FLOORS: Record<string, { min: string; why: string }> = {
   // and contains a downstream handler's throw in the decompress interceptor (GHSA-55wc-3pg8-jfw6,
   // apps/server/src/harnesses/pi/undici-decompress.test.ts).
   undici: { min: "8.12.2", why: "GHSA-4w7w-5xrc-9h26" },
+  // standardwebhooks 1.4.1 (through @anthropic-ai/sdk) verifies webhook signatures with it
+  // (GHSA-x3ff-w252-2g7j, Ed25519 signature malleability from a missing S < L check). No 1.x
+  // carries the fix; 2.1.1 adds it. pnpm-workspace.yaml keeps the floor for anything older.
+  "@stablelib/ed25519": { min: "2.1.1", why: "GHSA-x3ff-w252-2g7j" },
 };
 
 function lockedVersions(lock: string): Map<string, string[]> {
