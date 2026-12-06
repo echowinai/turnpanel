@@ -192,6 +192,36 @@ async function readAll(
   }
 }
 
+/**
+ * A vendor's installer on the host, like the VM's recipe (guest-agent.md §3). The script installs into the folder it
+ * gets as HOME, so it isn't staged elsewhere and moved in (Cursor's links its program by absolute path). It is
+ * downloaded whole first: piped into bash, a script that exits early closes the pipe and curl fails with exit 23.
+ * The previous install is moved aside, since some scripts (Antigravity's) do nothing when their program is already
+ * there, and put back if the new one fails. `$1` is the install folder, `$2` the script's address, `$3` a version.
+ */
+export const VENDOR_INSTALL_SCRIPT = `set -eo pipefail
+target=$1
+mkdir -p "\${target%/*}"
+stage=$(mktemp -d "\${target}.install.XXXXXX")
+cleanup() {
+  status=$?
+  if [ "$status" -ne 0 ] && { [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; }; then
+    rm -rf "$target"
+    mv "$stage/previous" "$target"
+  fi
+  rm -rf "$stage"
+  return "$status"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+curl -fsSL "$2" -o "$stage/install.sh"
+if [ -e "$target" ] || [ -L "$target" ]; then
+  mv "$target" "$stage/previous"
+fi
+mkdir -p "$target"
+bash "$stage/install.sh" \${3:+"$3"}
+`;
+
 /** Runs a command to its end and returns what it printed, or gives up on it after `timeoutMs`. */
 async function run(
   launcher: ProcessLauncher,
@@ -549,10 +579,12 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
             ]
           : [
               "bash",
-              "-o",
-              "pipefail",
               "-c",
-              `mkdir -p "${dir}" && curl -fsSL "${spec.url}" | bash${spec.versionArg ? ` -s "${spec.version}"` : ""}`,
+              VENDOR_INSTALL_SCRIPT,
+              "bash",
+              dir,
+              spec.url,
+              ...(spec.versionArg ? [spec.version] : []),
             ];
       const launcher = deps.launcher(spaceId);
       if (
