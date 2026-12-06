@@ -30,7 +30,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** Everything downloaded is pinned here. Bump a pin and its checksum together. */
 export const PINS = {
-  node: { version: "24.22.2" }, // checksums come from nodejs.org's SHASUMS256.txt. 24.22.1 or later: CVE-2026-111497 (Brotli)
+  node: { version: "24.22.3" }, // checksums come from nodejs.org's SHASUMS256.txt. 24.22.1 or later: CVE-2026-111497 (Brotli)
   llama: {
     tag: "b11765", // the same tag packaging/docker/Dockerfile builds from
     assets: {
