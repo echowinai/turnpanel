@@ -1,6 +1,6 @@
 import { MinusIcon, PlusIcon, XMarkIcon } from "@heroicons/react/20/solid";
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, field } from "../design/button";
 import { useSurface } from "./context";
 
@@ -8,7 +8,27 @@ type Props = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 const TILE_SIZE = 256;
+type Point = { x: number; y: number };
+type Camera = { center: { lat: number; lng: number }; zoom: number };
+type Pinch = { midpoint: Point; span: number; camera: Camera };
 type MapStyleId = "theme" | "street" | "satellite";
+
+const clampZoom = (zoom: number) => Math.max(2, Math.min(18, zoom));
+
+function viewportOffset(el: HTMLElement, { x, y }: Point): Point {
+  const rect = el.getBoundingClientRect();
+  return {
+    x: x - rect.left - el.clientLeft - el.clientWidth / 2,
+    y: y - rect.top - el.clientTop - el.clientHeight / 2,
+  };
+}
+
+function pinchPosition(el: HTMLElement, a: Point, b: Point) {
+  return {
+    midpoint: viewportOffset(el, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }),
+    span: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+  };
+}
 
 const OPENFREEMAP_STYLES = {
   dark: "https://tiles.openfreemap.org/styles/dark",
@@ -93,6 +113,13 @@ function unproject(x: number, y: number, zoom: number) {
   return { lat, lng };
 }
 
+function cameraAround(camera: Camera, zoom: number, from: Point, to: Point): Camera {
+  const px = project(camera.center.lat, camera.center.lng, camera.zoom);
+  const scale = 2 ** (zoom - camera.zoom);
+  const center = unproject((px.x + from.x) * scale - to.x, (px.y + from.y) * scale - to.y, zoom);
+  return { center: { lat: Math.max(-82, Math.min(82, center.lat)), lng: center.lng }, zoom };
+}
+
 function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const R = 6371;
   const dLat = ((b.lat - a.lat) * Math.PI) / 180;
@@ -169,8 +196,12 @@ export function MapUnit({ props }: { props: Props }) {
   }, [props.center, places]);
 
   const initialZoom = typeof props.zoom === "number" ? props.zoom : 14;
-  const [center, setCenter] = useState(defaultCenter);
-  const [zoom, setZoom] = useState(initialZoom);
+  const [camera, setCamera] = useState<Camera>({ center: defaultCenter, zoom: initialZoom });
+  const { center, zoom } = camera;
+  // Input can arrive faster than React renders. Accumulate against the latest
+  // camera immediately and publish once per frame so no motion is dropped.
+  const cameraRef = useRef(camera);
+  const frameRef = useRef<number | null>(null);
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(places[0]?.id ?? null);
@@ -184,10 +215,101 @@ export function MapUnit({ props }: { props: Props }) {
   const mapCanvasRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<MapLibreMap | null>(null);
   const mapStyleKeyRef = useRef<string>("");
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
-  const viewRef = useRef({ center, zoom, size, tileStyle, isDark });
-  viewRef.current = { center, zoom, size, tileStyle, isDark };
-  const wheelRef = useRef({ accum: 0, lastAt: 0, lastZoomAt: 0 });
+  const gestureRef = useRef({
+    pointers: new Map<number, Point>(),
+    dragging: false,
+    pinch: null as Pinch | null,
+  });
+  const styleRef = useRef({ tileStyle, isDark });
+  styleRef.current = { tileStyle, isDark };
+  const wheelRef = useRef({ accum: 0, lastAt: 0, lastZoomAt: -Infinity });
+
+  function moveCamera(next: Camera) {
+    cameraRef.current = next;
+    setCamera(next);
+  }
+
+  function startPointer(e: PointerEvent<HTMLElement>) {
+    const gesture = gestureRef.current;
+    const { pointers } = gesture;
+    const target = e.target as Element;
+    const touch = e.pointerType === "touch";
+    const marker = target.closest("[data-osm-marker]");
+    if (
+      e.button !== 0 ||
+      pointers.size >= 2 ||
+      (!touch && pointers.size > 0) ||
+      (target.closest("button, a, [data-osm-popup]") && !(touch && marker))
+    )
+      return;
+
+    setHoverCoord(null);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // Let marker taps use their normal click target. When movement becomes a
+    // drag or pinch, capture on the viewport so releasing won't select a pin.
+    if (!marker) e.currentTarget.setPointerCapture(e.pointerId);
+    const [first, second] = pointers.values();
+    if (!first || !second) return;
+    gesture.dragging = true;
+    gesture.pinch = { ...pinchPosition(e.currentTarget, first, second), camera: cameraRef.current };
+    for (const id of pointers.keys()) e.currentTarget.setPointerCapture(id);
+  }
+
+  function movePointer(e: PointerEvent<HTMLElement>) {
+    const gesture = gestureRef.current;
+    const previous = gesture.pointers.get(e.pointerId);
+    const point = { x: e.clientX, y: e.clientY };
+    const { center: currentCenter, zoom: currentZoom } = cameraRef.current;
+    if (!previous) {
+      if (gesture.pointers.size === 0 && e.pointerType === "mouse") {
+        const centerPx = project(currentCenter.lat, currentCenter.lng, currentZoom);
+        const offset = viewportOffset(e.currentTarget, point);
+        setHoverCoord(unproject(centerPx.x + offset.x, centerPx.y + offset.y, currentZoom));
+      }
+      return;
+    }
+
+    if (!gesture.dragging) {
+      if (Math.hypot(point.x - previous.x, point.y - previous.y) < 4) return;
+      gesture.dragging = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+
+    gesture.pointers.set(e.pointerId, point);
+    const [first, second] = gesture.pointers.values();
+    if (gesture.pinch && first && second) {
+      const { camera: start, midpoint, span } = gesture.pinch;
+      const next = pinchPosition(e.currentTarget, first, second);
+      const nextZoom = clampZoom(start.zoom + Math.log2(next.span / span));
+      cameraRef.current = cameraAround(start, nextZoom, midpoint, next.midpoint);
+    } else {
+      // For a drag only the delta matters, so there's no need to measure the viewport.
+      cameraRef.current = cameraAround(cameraRef.current, currentZoom, previous, point);
+    }
+    if (frameRef.current === null) {
+      frameRef.current = requestAnimationFrame(() => {
+        frameRef.current = null;
+        setCamera(cameraRef.current);
+      });
+    }
+  }
+
+  function endPointer(e: PointerEvent<HTMLElement>) {
+    const gesture = gestureRef.current;
+    if (!gesture.pointers.delete(e.pointerId)) return;
+    gesture.pinch = null;
+    if (gesture.pointers.size === 0) gesture.dragging = false;
+  }
+
+  useEffect(
+    () => () => {
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -231,24 +353,13 @@ export function MapUnit({ props }: { props: Props }) {
       wheelRef.current.accum = 0;
       wheelRef.current.lastZoomAt = now;
 
-      const { center: curCenter, zoom: curZoom, size: curSize } = viewRef.current;
-      const fromZ = Math.max(2, Math.min(18, Math.round(curZoom)));
-      const nextZ = Math.max(2, Math.min(18, fromZ + step));
-      if (nextZ === fromZ) return;
-
-      const rect = el.getBoundingClientRect();
-      const hasLayout = rect.width > 0 && rect.height > 0;
-      const w = hasLayout ? rect.width : curSize.w;
-      const h = hasLayout ? rect.height : curSize.h;
-      const ox = hasLayout ? e.clientX - rect.left - w / 2 : 0;
-      const oy = hasLayout ? e.clientY - rect.top - h / 2 : 0;
-      const curPx = project(curCenter.lat, curCenter.lng, fromZ);
-      const anchor = unproject(curPx.x + ox, curPx.y + oy, fromZ);
-      const anchorNextPx = project(anchor.lat, anchor.lng, nextZ);
-      const nextCenter = unproject(anchorNextPx.x - ox, anchorNextPx.y - oy, nextZ);
-
-      setZoom(nextZ);
-      setCenter({ lat: Math.max(-82, Math.min(82, nextCenter.lat)), lng: nextCenter.lng });
+      const current = cameraRef.current;
+      const nextZ = clampZoom(current.zoom + step);
+      if (nextZ === current.zoom) return;
+      const anchor = viewportOffset(el, { x: e.clientX, y: e.clientY });
+      const next = cameraAround(current, nextZ, anchor, anchor);
+      cameraRef.current = next;
+      setCamera(next);
     };
     const preventGesture = (e: Event) => e.preventDefault();
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -286,7 +397,6 @@ export function MapUnit({ props }: { props: Props }) {
     });
   }, [places, category, query]);
 
-  const zInt = Math.max(2, Math.min(18, Math.round(zoom)));
   const styleKey = `${tileStyle}-${isDark ? "d" : "l"}`;
 
   // Lazily mount MapLibre GL JS with keyless OpenFreeMap vector styles when WebGL is available.
@@ -306,14 +416,15 @@ export function MapUnit({ props }: { props: Props }) {
         if (typeof workerMod.default === "string") {
           mod.setWorkerUrl(workerMod.default);
         }
-        const { center: c, zoom: z, tileStyle: st, isDark: dk } = viewRef.current;
+        const { center: c, zoom: z } = cameraRef.current;
+        const { tileStyle: st, isDark: dk } = styleRef.current;
         const initialStyle = vectorStyleSpec(st, dk);
         mapStyleKeyRef.current = `${st}-${dk ? "d" : "l"}`;
         const instance = new mod.Map({
           container,
           style: initialStyle,
           center: [c.lng, c.lat],
-          zoom: Math.max(1, Math.round(z) - 1),
+          zoom: z - 1,
           interactive: false,
           attributionControl: false,
           fadeDuration: 150,
@@ -339,53 +450,67 @@ export function MapUnit({ props }: { props: Props }) {
     map.setStyle(vectorStyleSpec(tileStyle, isDark));
   }, [tileStyle, isDark, styleKey]);
 
-  // Keep the vector basemap camera pixel-locked to the React pins and route overlay.
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
-    map.jumpTo({ center: [center.lng, center.lat], zoom: Math.max(1, zInt - 1) });
-  }, [center.lat, center.lng, zInt]);
-
   // Resize WebGL canvas when the container grows or switches between Tiled / Single / Expand.
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
-    map.resize();
-    map.jumpTo({ center: [center.lng, center.lat], zoom: Math.max(1, zInt - 1) });
-  }, [size.w, size.h, center.lat, center.lng, zInt]);
+  useLayoutEffect(() => {
+    mapInstanceRef.current?.resize();
+  }, [size.w, size.h]);
 
-  const centerPx = project(center.lat, center.lng, zInt);
+  // MapLibre uses 512px tiles, so its camera zoom is one level below our 256px projection.
+  useLayoutEffect(() => {
+    mapInstanceRef.current?.jumpTo({ center: [center.lng, center.lat], zoom: zoom - 1 });
+  }, [center.lat, center.lng, zoom]);
+
+  const centerPx = project(center.lat, center.lng, zoom);
   const toScreen = (lat: number, lng: number) => {
-    const p = project(lat, lng, zInt);
+    const p = project(lat, lng, zoom);
     return { x: p.x - centerPx.x + size.w / 2, y: p.y - centerPx.y + size.h / 2 };
   };
 
   // Keyless Esri raster tile fallback when WebGL is unavailable (skipped in air-gapped mode and when vector map runs).
+  const tileZoom = Math.floor(zoom);
+  const tileScale = 2 ** (zoom - tileZoom);
+  const tileX = centerPx.x / tileScale;
+  const tileY = centerPx.y / tileScale;
+  const originX = Math.floor(tileX / TILE_SIZE) * TILE_SIZE;
+  const originY = Math.floor(tileY / TILE_SIZE) * TILE_SIZE;
+  const minX = Math.floor((tileX - size.w / (2 * tileScale)) / TILE_SIZE) - 1;
+  const maxX = Math.floor((tileX + size.w / (2 * tileScale)) / TILE_SIZE) + 1;
+  const minY = Math.floor((tileY - size.h / (2 * tileScale)) / TILE_SIZE) - 1;
+  const maxY = Math.floor((tileY + size.h / (2 * tileScale)) / TILE_SIZE) + 1;
   const tiles = useMemo(() => {
     if (airGap || !useRasterFallback) return [];
     const out: { key: string; url: string; left: number; top: number }[] = [];
-    const minX = Math.floor((centerPx.x - size.w / 2) / TILE_SIZE) - 1;
-    const maxX = Math.floor((centerPx.x + size.w / 2) / TILE_SIZE) + 1;
-    const minY = Math.floor((centerPx.y - size.h / 2) / TILE_SIZE) - 1;
-    const maxY = Math.floor((centerPx.y + size.h / 2) / TILE_SIZE) + 1;
-    const maxIndex = 2 ** zInt;
+    const maxIndex = 2 ** tileZoom;
     for (let tx = minX; tx <= maxX; tx++) {
       for (let ty = minY; ty <= maxY; ty++) {
         if (ty < 0 || ty >= maxIndex) continue;
         const wrappedX = ((tx % maxIndex) + maxIndex) % maxIndex;
-        const urls = fallbackTileUrls(tileStyle, isDark, zInt, wrappedX, ty);
+        const urls = fallbackTileUrls(tileStyle, isDark, tileZoom, wrappedX, ty);
         urls.forEach((url, layerIdx) => {
           out.push({
-            key: `${styleKey}-${layerIdx}-${zInt}/${wrappedX}/${ty}/${tx}`,
+            key: `${styleKey}-${layerIdx}-${tileZoom}/${wrappedX}/${ty}/${tx}`,
             url,
-            left: Math.round(tx * TILE_SIZE - centerPx.x + size.w / 2),
-            top: Math.round(ty * TILE_SIZE - centerPx.y + size.h / 2),
+            left: tx * TILE_SIZE - originX,
+            top: ty * TILE_SIZE - originY,
           });
         });
       }
     }
     return out;
-  }, [airGap, useRasterFallback, tileStyle, isDark, styleKey, centerPx.x, centerPx.y, size.w, size.h, zInt]);
+  }, [
+    airGap,
+    useRasterFallback,
+    tileStyle,
+    isDark,
+    styleKey,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    originX,
+    originY,
+    tileZoom,
+  ]);
 
   const routeStops = useMemo(
     () => routeIds.map((id) => places.find((p) => p.id === id)).filter((p): p is MapPlace => Boolean(p)),
@@ -487,10 +612,7 @@ export function MapUnit({ props }: { props: Props }) {
           <Button
             size="sm"
             variant="neutral"
-            onClick={() => {
-              setCenter(defaultCenter);
-              setZoom(initialZoom);
-            }}
+            onClick={() => moveCamera({ center: defaultCenter, zoom: initialZoom })}
           >
             Fit all
           </Button>
@@ -502,31 +624,15 @@ export function MapUnit({ props }: { props: Props }) {
           ref={viewportRef}
           data-style={tileStyle}
           aria-label={str(props.title) || "Interactive OpenStreetMap"}
-          className="tp-osm-viewport relative min-h-[380px] cursor-grab touch-none overscroll-contain overflow-hidden rounded-md border border-line bg-frame select-none active:cursor-grabbing"
-          onPointerDown={(e) => {
-            if ((e.target as HTMLElement).closest("button, a, [data-osm-popup]")) return;
-            dragRef.current = { active: true, x: e.clientX, y: e.clientY };
-            e.currentTarget.setPointerCapture?.(e.pointerId);
+          className="tp-osm-viewport relative min-h-[380px] cursor-grab touch-none overscroll-contain overflow-clip rounded-md border border-line bg-frame select-none active:cursor-grabbing"
+          onPointerDown={startPointer}
+          onPointerMove={movePointer}
+          onPointerUp={endPointer}
+          onPointerCancel={endPointer}
+          onLostPointerCapture={(e) => {
+            if (e.target === e.currentTarget) endPointer(e);
           }}
-          onPointerMove={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const curX = centerPx.x + (e.clientX - rect.left - size.w / 2);
-            const curY = centerPx.y + (e.clientY - rect.top - size.h / 2);
-            setHoverCoord(unproject(curX, curY, zInt));
-            if (!dragRef.current.active) return;
-            const dx = e.clientX - dragRef.current.x;
-            const dy = e.clientY - dragRef.current.y;
-            dragRef.current.x = e.clientX;
-            dragRef.current.y = e.clientY;
-            const next = unproject(centerPx.x - dx, centerPx.y - dy, zInt);
-            setCenter({ lat: Math.max(-82, Math.min(82, next.lat)), lng: next.lng });
-          }}
-          onPointerUp={() => {
-            dragRef.current.active = false;
-          }}
-          onPointerCancel={() => {
-            dragRef.current.active = false;
-          }}
+          onPointerLeave={() => setHoverCoord(null)}
         >
           {/* Crisp coordinate grid visible while tiles load or in air-gapped mode */}
           <svg
@@ -550,7 +656,12 @@ export function MapUnit({ props }: { props: Props }) {
 
           {/* Keyless raster tile fallback when WebGL is unavailable */}
           {tiles.length > 0 ? (
-            <div className="pointer-events-none absolute inset-0">
+            <div
+              className="pointer-events-none absolute inset-0 origin-top-left"
+              style={{
+                transform: `translate3d(${size.w / 2 - (tileX - originX) * tileScale}px, ${size.h / 2 - (tileY - originY) * tileScale}px, 0) scale(${tileScale})`,
+              }}
+            >
               {tiles.map((t) => (
                 <img
                   key={t.key}
@@ -602,6 +713,7 @@ export function MapUnit({ props }: { props: Props }) {
                 <button
                   key={p.id}
                   type="button"
+                  data-osm-marker
                   aria-label={p.name}
                   onMouseEnter={() => setHoveredId(p.id)}
                   onMouseLeave={() => setHoveredId((prev) => (prev === p.id ? null : prev))}
@@ -650,7 +762,7 @@ export function MapUnit({ props }: { props: Props }) {
                       ? Math.min(size.h - 148, selectedPos.y + 24)
                       : Math.max(180, selectedPos.y - 26),
                 }}
-                className={`pointer-events-auto absolute z-20 w-64 -translate-x-1/2 rounded-md border border-line bg-sheet/95 p-3.5 shadow-float backdrop-blur-md ${
+                className={`pointer-events-auto absolute z-20 w-64 -translate-x-1/2 pointer-coarse:w-56 rounded-md border border-line bg-sheet/95 p-3.5 shadow-float backdrop-blur-md ${
                   selectedPos.y < 190 ? "" : "-translate-y-full"
                 }`}
               >
@@ -703,43 +815,49 @@ export function MapUnit({ props }: { props: Props }) {
             </div>
           ) : null}
 
-          {/* Frosted zoom controls */}
-          <div className="absolute right-3 bottom-11 z-10 flex flex-col gap-0.5 rounded-sm border border-line bg-sheet/85 p-0.5 shadow-float backdrop-blur-md">
-            <button
-              type="button"
-              aria-label="Zoom in"
-              onClick={() => setZoom((z) => Math.min(18, Math.round(z) + 1))}
-              className="flex size-8 items-center justify-center rounded-xs text-ink-muted hover:bg-wash hover:text-ink"
-            >
-              <PlusIcon className="size-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Zoom out"
-              onClick={() => setZoom((z) => Math.max(2, Math.round(z) - 1))}
-              className="flex size-8 items-center justify-center rounded-xs text-ink-muted hover:bg-wash hover:text-ink"
-            >
-              <MinusIcon className="size-4" />
-            </button>
-          </div>
+          <div className="pointer-events-none absolute right-3 bottom-2.5 left-3 z-10 flex flex-col gap-2">
+            <div className="pointer-events-auto flex flex-col self-end gap-0.5 rounded-sm border border-line bg-sheet/85 p-0.5 shadow-float backdrop-blur-md">
+              <button
+                type="button"
+                aria-label="Zoom in"
+                onClick={() => {
+                  const current = cameraRef.current;
+                  moveCamera({ ...current, zoom: clampZoom(current.zoom + 1) });
+                }}
+                className="flex size-8 items-center justify-center rounded-xs text-ink-muted hover:bg-wash hover:text-ink pointer-coarse:size-11"
+              >
+                <PlusIcon className="size-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom out"
+                onClick={() => {
+                  const current = cameraRef.current;
+                  moveCamera({ ...current, zoom: clampZoom(current.zoom - 1) });
+                }}
+                className="flex size-8 items-center justify-center rounded-xs text-ink-muted hover:bg-wash hover:text-ink pointer-coarse:size-11"
+              >
+                <MinusIcon className="size-4" />
+              </button>
+            </div>
 
-          {/* Status bar & attribution */}
-          <div className="pointer-events-none absolute right-3 bottom-2.5 left-3 z-10 flex items-center justify-between gap-2">
-            <span className="rounded-full border border-line bg-sheet/80 px-2.5 py-0.5 font-mono text-micro text-ink-muted backdrop-blur-md">
-              {readoutCoord.lat.toFixed(4)}, {readoutCoord.lng.toFixed(4)} · z{zInt}
-            </span>
-            <a
-              href={tileStyle === "satellite" ? "https://www.esri.com" : "https://openfreemap.org"}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="pointer-events-auto rounded-full border border-line bg-sheet/80 px-2.5 py-0.5 font-mono text-micro text-ink-muted backdrop-blur-md hover:text-ink"
-            >
-              {tileStyle === "satellite"
-                ? "© Esri · Maxar"
-                : useRasterFallback
-                  ? "© Esri · © OpenStreetMap"
-                  : "© OpenFreeMap · © OpenStreetMap"}
-            </a>
+            <div className="flex items-center justify-between gap-2">
+              <span className="rounded-full border border-line bg-sheet/80 px-2.5 py-0.5 font-mono text-micro text-ink-muted backdrop-blur-md">
+                {readoutCoord.lat.toFixed(4)}, {readoutCoord.lng.toFixed(4)} · z{Number(zoom.toFixed(1))}
+              </span>
+              <a
+                href={tileStyle === "satellite" ? "https://www.esri.com" : "https://openfreemap.org"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="pointer-events-auto rounded-full border border-line bg-sheet/80 px-2.5 py-0.5 font-mono text-micro text-ink-muted backdrop-blur-md hover:text-ink"
+              >
+                {tileStyle === "satellite"
+                  ? "© Esri · Maxar"
+                  : useRasterFallback
+                    ? "© Esri · © OpenStreetMap"
+                    : "© OpenFreeMap · © OpenStreetMap"}
+              </a>
+            </div>
           </div>
         </section>
 
@@ -767,8 +885,10 @@ export function MapUnit({ props }: { props: Props }) {
                     type="button"
                     onClick={() => {
                       setSelectedId(p.id);
-                      setCenter({ lat: p.lat, lng: p.lng });
-                      setZoom((z) => Math.max(z, 15));
+                      moveCamera({
+                        center: { lat: p.lat, lng: p.lng },
+                        zoom: Math.max(cameraRef.current.zoom, 15),
+                      });
                     }}
                     className={`flex flex-col gap-1 rounded-sm border p-2.5 text-left transition-colors ${
                       selected

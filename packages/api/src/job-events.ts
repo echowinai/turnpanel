@@ -530,6 +530,11 @@ export const JOB_EVENT_DATA = {
     raw: z.string().optional(),
     /** A helper's report to this job (jobs.md section 3, "Helpers report back"). */
     helper: helperReport.optional(),
+    /**
+     * The message waiting behind the turn (`message_queued`): the turn that sends it records its `message.user` under
+     * this `messageId`, so a viewer shows it waiting until then (jobs.md section 3, "Steering").
+     */
+    queued: z.object({ messageId: z.string(), text: z.string() }).optional(),
   }),
   "model.loading": z.object({
     model: z.string(),
