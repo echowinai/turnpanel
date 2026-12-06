@@ -29,8 +29,11 @@ const PATTERN = `${"**/../a/b/".repeat(GROUPS)}c`;
 describe("pi's minimatch globParts amplification (GHSA-g3hv-75wg-m249)", () => {
   it("never sets optimizationLevel outside minimatch's own code", () => {
     // minimatch's own reads: 10.x's `optimizationLevel = 1 } = this.options` and `>= 1`/`>= 2` checks, 11.x's
-    // `(options.optimizationLevel ?? 1) >= 2`.
-    const internal = /^optimizationLevel\s*(?:=\s*1\s*\}\s*=\s*this\.options|>=\s*[12]|\?\?\s*1\s*$)/;
+    // `(options.optimizationLevel ?? 1) >= 2`, its `"optimizationLevel 2: too many patterns"` RangeError, and
+    // pi 1.8.0's cachedMinimatch optionsKey switch, which only weighs `"optimizationLevel":if(v===void 0...`
+    // into a cache-key number.
+    const internal =
+      /^optimizationLevel\s*(?:=\s*1\s*\}\s*=\s*this\.options|>=\s*[12]|\?\?\s*1\s*$|"\s*:\s*if\(\w===void 0|\s2:\s+too many patterns)/;
     for (const file of piScripts(join(piDir, "dist"))) {
       const source = readFileSync(file, "utf8");
       for (const m of source.matchAll(/optimizationLevel[^,;)]{0,40}/g)) {
