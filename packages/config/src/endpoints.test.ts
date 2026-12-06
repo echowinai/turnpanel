@@ -102,6 +102,10 @@ describe("Claude's account usage", () => {
   it("is reachable unless air-gapped", () => {
     expect(endpoint("claudeUsage", config())).toEqual({ url: "https://api.anthropic.com/api/oauth/usage" });
     expect(endpoint("claudeUsage", config({ TURNPANEL_AIR_GAP: "on" }))).toEqual({ off: "air_gap" });
+    expect(endpoint("antigravityQuota", config())).toEqual({
+      url: "https://aicode.googleapis.com/google.gca.aicode.v1alpha.PredictionService/FetchQuotaStatus",
+    });
+    expect(endpoint("antigravityQuota", config({ TURNPANEL_AIR_GAP: "on" }))).toEqual({ off: "air_gap" });
   });
 
   it("asks who a sign-in belongs to from the profile, or Claude Code's start-up call, unless air-gapped", () => {

@@ -82,6 +82,7 @@ import { prepareGithubTerminal } from "./github/terminal.js";
 import { registerGithubTools } from "./github/tools.js";
 import { CredentialBroker } from "./harnesses/accounts/broker.js";
 import { EVERY_SPACE, HarnessAccounts } from "./harnesses/accounts/store.js";
+import { readAntigravityUsage } from "./harnesses/antigravity-usage.js";
 import { completeWithAgent } from "./harnesses/background-completion.js";
 import { listProjectCommands } from "./harnesses/claude-code/project-commands.js";
 import { ClaudeUsageApi } from "./harnesses/claude-usage-api.js";
@@ -1192,6 +1193,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     claudeUsage: new ClaudeUsageApi({
       config: opts.config,
     }),
+    antigravityUsage: (file) => {
+      const answer = endpoint("antigravityQuota", opts.config);
+      return "off" in answer
+        ? Promise.resolve({ kind: "unavailable", reason: "outside calls are off (air-gapped)" })
+        : readAntigravityUsage({ url: answer.url, file, now: Date.now(), timeoutMs: 15_000 });
+    },
     // One reading per account serves every tab and device: a newer one tells their widgets to read it again.
     usageSnapshots: new UsageSnapshots(cluster),
     usageFetched: (personId, harness) =>

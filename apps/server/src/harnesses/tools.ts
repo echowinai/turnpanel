@@ -20,6 +20,7 @@ import type { CaptureResult, CredentialBroker } from "./accounts/broker.js";
 import { emailOf } from "./accounts/identity.js";
 import { EVERY_SPACE, type HarnessAccounts } from "./accounts/store.js";
 import { AcpSignedOut, probeAcpModels } from "./acp/models.js";
+import type { AntigravityUsageReading } from "./antigravity-usage.js";
 import { type ClaudeApiModel, claudeModelsFor, claudeModelsFromApi } from "./claude-code/models.js";
 import type { ClaudeUsageApi } from "./claude-usage-api.js";
 import { CODEX_FALLBACK_MODELS, probeCodexModels } from "./codex/models.js";
@@ -135,6 +136,11 @@ export interface HarnessToolsDeps {
   modelProbeTimeoutMs?: number;
   /** Reads Claude Code limits from Claude's usage endpoint; without it, only the CLI is asked (harnesses.md §9). */
   claudeUsage?: ClaudeUsageApi;
+  /**
+   * Reads Antigravity limits from Google's quota service with the person's kept sign-in file (harnesses.md §9);
+   * without it Antigravity reports none.
+   */
+  antigravityUsage?(file: string | undefined): Promise<AntigravityUsageReading>;
 }
 
 interface InstallRow {
@@ -934,6 +940,29 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     }
   };
 
+  /**
+   * Antigravity's limits from Google's quota service, with the person's kept sign-in (harnesses.md §9). agy renews
+   * that sign-in while it runs, so one that has run out keeps the last limits, marked stale, until the next job.
+   */
+  const antigravityUsageRow = async (
+    entry: HarnessCatalogueEntry,
+    personId: string,
+    base: harnessTools.HarnessUsage,
+    cached: harnessTools.HarnessUsage | undefined,
+  ): Promise<harnessTools.HarnessUsage | undefined> => {
+    if (entry.id !== "antigravity" || !deps.antigravityUsage) return undefined;
+    const kept = deps.accounts.credential(personId, entry.id);
+    const reading = await deps.antigravityUsage(kept ? Buffer.from(kept.bytes).toString("utf8") : undefined);
+    const checkedAt = (deps.clock?.() ?? new Date()).toISOString();
+    if (reading.kind === "windows")
+      return { ...base, status: "reported", windows: reading.windows, checkedAt };
+    if (reading.kind === "unavailable") throw new Error(reading.reason);
+    const note = `${entry.label} renews its sign-in while a job runs. Its limits update during your next ${entry.label} job.`;
+    return cached?.windows.length
+      ? { ...cached, stale: true, note }
+      : { ...base, status: "unavailable", checkedAt, note };
+  };
+
   // Cached by person and account: two viewers never share account allowances or credentials.
   const usageCache = new Map<string, { at: number; row: harnessTools.HarnessUsage }>();
   const usagePending = new Map<string, Promise<harnessTools.HarnessUsage>>();
@@ -1152,7 +1181,10 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
       };
       const known = info(spaceId, entry, personId);
       if (!known.installed) return { ...base, status: "not_installed", note: "Not installed in this space." };
-      if (!["claude-code", "codex", "grok"].includes(entry.id))
+      if (
+        !["claude-code", "codex", "grok"].includes(entry.id) &&
+        !(entry.id === "antigravity" && deps.antigravityUsage)
+      )
         return {
           ...base,
           note:
@@ -1221,7 +1253,9 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
       const request = (async (): Promise<harnessTools.HarnessUsage> => {
         let row: harnessTools.HarnessUsage;
         try {
-          const direct = await claudeUsageRow(entry, personId, base, cached?.row);
+          const direct =
+            (await claudeUsageRow(entry, personId, base, cached?.row)) ??
+            (await antigravityUsageRow(entry, personId, base, cached?.row));
           if (direct) row = direct;
           else {
             const who = asPerson(spaceId, entry, personId);
