@@ -1253,9 +1253,9 @@ export class JobService {
     live.turn = turn;
     live.queue.push(...(this.launching.get(job.id) ?? []));
     this.launching.delete(job.id);
-    // Stopped while the harness was starting: the turn ends before anything is sent.
+    // Stopped while the harness was starting: the turn ends before anything is sent, and what the person queued
+    // behind it goes next.
     if (this.stopWhenStarted.delete(job.id)) {
-      live.queue = [];
       this.endTurn(job, live, "stopped");
       return;
     }
@@ -3864,14 +3864,17 @@ export class JobService {
       this.setStatus(job, "idle");
       return;
     }
-    if (this.launching.has(jobId)) {
-      this.launching.set(jobId, []);
+    // Messages a person sent behind the turn are kept: they go as the next turn once this one has stopped, as they
+    // would have when it ended. What TurnPanel queued by itself waits for the next message instead.
+    const launching = this.launching.get(jobId);
+    if (launching) {
+      this.launching.set(jobId, launching.filter(sentByPerson));
       this.stopWhenStarted.add(jobId);
       return;
     }
     const live = this.live.get(jobId);
     if (!live?.turn) return;
-    live.queue = [];
+    live.queue = live.queue.filter(sentByPerson);
     const stopping = live.turn;
     this.stoppingTurns.add(stopping);
     await live.session.stop();
@@ -5312,4 +5315,9 @@ export function splitInlineReasoning(
       : []),
     { ...draft, data: { ...draft.data, text: split.visible.trim() } },
   ];
+}
+
+/** A queued message a person (or a program on their behalf) sent, rather than a note TurnPanel queued by itself. */
+function sentByPerson(queued: { message: UserMessage }): boolean {
+  return !readSystemNote(queued.message.text);
 }
