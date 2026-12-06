@@ -97,6 +97,8 @@ script = ".env/setup.sh"
 - **Reproducible inputs:** pinned Alpine release and package versions, pinned TurnPanel component versions, recorded in the manifest.
 - **A sources bundle is published with every image**: the source packages (Alpine's `aports`) for every GPL-licensed package in the image, the libkrunfw kernel source and configuration, and the licence notices. This is required because the image and libkrunfw ship GPL software in binary form.
 
+For local development, `pnpm dev` keeps the existing image when the SHA-256 fingerprint in its adjacent `.inputs` file matches. The fingerprint covers the built guest agent, bundled TurnPanel CLI, pi extension package and non-test source, image recipe and guest files, and the GitHub CLI pins and bundler. Touching an input or switching branches with identical inputs keeps the image. An existing image without a stamp uses the previous timestamp check once and records the fingerprint when it is available. After a successful rebuild, the development script fingerprints the inputs again because the build can regenerate the CLI and guest agent.
+
 ### 6.1 Signing and publishing
 
 - **Where:** Cloudflare R2, under `v2/base-images/` in the releases bucket. The official build's base-image address is `<releases base>/base-images`, so core fetches `<address>/<version|latest>/manifest-<arm64|amd64>.json`. Layout:
