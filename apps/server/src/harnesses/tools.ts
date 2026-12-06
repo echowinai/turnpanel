@@ -562,6 +562,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     }
     busy.add(key);
     try {
+      const before = installRow(deps.db(spaceId), entry.id)?.version;
       const dir = dirOf(spaceId, entry.id);
       const user = deps.installUser ?? "root";
       const env = installEnv(spaceId, entry);
@@ -668,6 +669,14 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
         throw installFailure(entry.label, result);
       }
       const version = await installedVersion(spaceId, entry, deps.versionUser ?? user, env);
+      // An installer that exits 0 without installing (Antigravity's, when its program is already there) must not
+      // read as an update: the version would stay behind and "Installed just now" would say otherwise.
+      if (before !== undefined && version === before && behindPin(entry, version)) {
+        throw installDiagnostic(
+          `${entry.label}'s installer finished but left version ${version} in place, older than ${pinnedVersion(entry)}. Reinstall replaces it with the latest.`,
+          result.output,
+        );
+      }
       health.ok(spaceId, entry.id);
       const db = deps.db(spaceId);
       db.run(
