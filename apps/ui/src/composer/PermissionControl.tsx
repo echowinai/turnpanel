@@ -23,12 +23,12 @@ export interface PermissionOption {
 const RISK_INK = "text-warning-ink";
 
 const PERMISSION_TILE = (selected: boolean, risky: boolean): string =>
-  `flex h-full min-w-0 flex-col justify-start gap-1.5 rounded-md border p-3 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 disabled:cursor-default disabled:opacity-60 pointer-coarse:min-h-11 ${
+  `flex h-full min-w-0 flex-col justify-start gap-0.5 rounded-sm border px-2.5 py-1.5 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 disabled:cursor-default disabled:opacity-60 pointer-coarse:min-h-11 ${
     selected
       ? risky
         ? "border-[color-mix(in_oklab,var(--color-warning)_52%,transparent)] bg-[color-mix(in_oklab,var(--color-warning)_13%,var(--color-sheet))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-warning)_12%,transparent)]"
-        : "border-[color-mix(in_oklab,var(--color-accent)_48%,transparent)] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-accent)_12%,var(--color-sheet)),color-mix(in_oklab,var(--color-sky)_7%,var(--color-sheet)))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_10%,transparent)]"
-      : "border-line bg-well/80 hover:bg-wash"
+        : "border-accent/35 bg-accent/10"
+      : "border-line bg-well/45 hover:bg-wash"
   }`;
 
 /**
@@ -138,7 +138,7 @@ export function PermissionControl({
         <div
           role="radiogroup"
           aria-label="Permissions"
-          className="grid auto-rows-fr grid-cols-1 gap-2 @[21rem]:grid-cols-2 @[33rem]:grid-cols-3"
+          className="grid auto-rows-fr grid-cols-1 gap-2 @[19rem]:grid-cols-2 @[33rem]:grid-cols-3"
         >
           {modes.map((m) => {
             const selected = m.id === value;
