@@ -376,6 +376,13 @@ export const acpProfile = z.object({
    * out of the job's sight, and shows what came of it (harnesses.md section 5c).
    */
   mcpReconnectCommand: z.string().optional(),
+  /**
+   * The harness takes a message into a running turn as another `session/prompt` (Antigravity, checked against agy
+   * 1.5.18): the prompt that was running answers `end_turn` at once and the new one carries on the same work with the
+   * message in it, ending when the turn does. The adapter steers this way where the harness doesn't advertise
+   * `_session/steering`, and the superseded prompt's answer doesn't end the turn.
+   */
+  steerByPrompt: z.boolean().optional(),
 });
 export type AcpProfile = z.infer<typeof acpProfile>;
 
@@ -1192,7 +1199,7 @@ const antigravityEntry: HarnessCatalogueEntry = {
   ],
   defaultPermissionMode: "ask",
   capabilities: {
-    steering: false,
+    steering: true,
     modelSwitch: true,
     anyModel: false,
     approvals: true,
@@ -1224,6 +1231,7 @@ const antigravityEntry: HarnessCatalogueEntry = {
     keepAllowAlways: false,
     // `/schedule`, `/teamwork` and `/boost` start work that outlives the job's turn.
     escapeSlashCommands: true,
+    steerByPrompt: true,
     // agy gives the first message only what its budget leaves after the tool definitions: a space's full list (apps,
     // integrations) left it 0 and every turn failed, even "hi".
     mcpTools: "core",
