@@ -627,6 +627,13 @@ class AcpSession implements HarnessSession {
   private cancelAfterPrompt = false;
   private promptInFlight = false;
   /**
+   * Counts the prompts sent. A prompt that a later one took over (`acp.steerByPrompt`: a message sent mid-turn as
+   * another prompt) answers with an earlier count, and that answer doesn't end the turn.
+   */
+  private promptGen = 0;
+  /** A prompt sent to take the turn over whose predecessor hasn't answered yet: that prompt's count. */
+  private handingOverFrom: number | undefined;
+  /**
    * TurnPanel's starting instructions (the space's instruction files and its rules), sent ahead of the first
    * prompt of a new session: ACP has no system prompt of its own. A resumed session already has them.
    */
@@ -1969,8 +1976,17 @@ class AcpSession implements HarnessSession {
   }
 
   /** Sends one prompt of the running turn; its answer arrives when the harness is done with it. */
-  private prompt(prompt: unknown[], reopened = false): void {
+  private prompt(prompt: unknown[], reopened = false, takeover = false): void {
+    const previous = { gen: this.promptGen, current: this.current };
     this.promptInFlight = true;
+    const gen = ++this.promptGen;
+    this.handingOverFrom = takeover ? previous.gen : undefined;
+    // Another prompt took the turn over: this one's answer (agy's `end_turn` as it hands over) ends nothing.
+    const superseded = () => {
+      if (gen === this.promptGen) return false;
+      if (this.handingOverFrom === gen) this.handingOverFrom = undefined;
+      return true;
+    };
     this.current = { prompt, shown: false };
     let pending: Promise<Json>;
     try {
@@ -1988,6 +2004,7 @@ class AcpSession implements HarnessSession {
     void pending.then(
       async (response) => {
         await settled();
+        if (superseded()) return;
         // Cancelled by TurnPanel before it showed anything, because TurnPanel's tools weren't connected: sent again
         // in the same turn once they are, so the whole turn has them.
         const retry = this.retryAfterReconnect;
@@ -2009,6 +2026,16 @@ class AcpSession implements HarnessSession {
       },
       async (err: unknown) => {
         await settled();
+        if (superseded()) return;
+        // The harness refused to take the turn over (agy does while the running prompt waits for an approval) and
+        // the running prompt goes on: the message waits until it can go.
+        if (takeover && this.handingOverFrom === previous.gen && this.promptGen === gen && !this.closing) {
+          this.promptGen = previous.gen;
+          this.handingOverFrom = undefined;
+          this.current = previous.current;
+          this.steered.push(prompt);
+          return;
+        }
         const label = this.options.entry.label;
         const code = err instanceof RequestError ? err.code : undefined;
         let message = err instanceof Error ? err.message : "The harness didn't answer.";
@@ -2102,10 +2129,46 @@ class AcpSession implements HarnessSession {
   }
 
   /**
+   * Messages held for the running turn go to a harness that steers by prompt (`acp.steerByPrompt`) as a prompt that
+   * takes the turn over, unless the turn waits on an approval or a question, which agy won't take a prompt during:
+   * they go once it is answered, or as the next prompt when the turn's prompt ends.
+   */
+  private sendHeldMessagesSoon(): void {
+    // After the answer has gone out, so the harness isn't still waiting on it when the prompt arrives.
+    if (this.profile.steerByPrompt && this.steered.length > 0) setTimeout(() => this.sendHeldMessages(), 0);
+  }
+
+  private sendHeldMessages(): void {
+    if (!this.profile.steerByPrompt || !this.promptInFlight || this.steered.length === 0) return;
+    if ([...this.permissions.values()].some((p) => !p.child) || this.elicitations.size > 0) return;
+    const next = this.steered;
+    this.steered = [];
+    this.prompt(next.flat(), false, true);
+  }
+
+  /**
    * A message for the running turn (`_session/steering`). One the harness can no longer take into its prompt (the
    * prompt was ending) is sent as the turn's next prompt.
    */
   async steer(message: UserMessage, _turn: { turnId: string; messageId: string }): Promise<void> {
+    if (!this.steering && this.profile.steerByPrompt) {
+      await this.reconnecting;
+      const content = await this.content(message);
+      // The harness takes the message as a prompt that carries on the running one's work; with none running (the
+      // turn ended as the message came), it goes as a prompt in a turn the job sees.
+      if (this.promptInFlight) {
+        this.steered.push(content);
+        this.sendHeldMessages();
+        return;
+      }
+      if (!this.mapper.turnActive) {
+        const turnId = newId("turn");
+        this.events.push({ kind: "harness.turn_started", turnId, data: {} });
+        this.mapper.beginTurn(turnId);
+      }
+      this.prompt(content);
+      return;
+    }
     if (!this.steering) {
       throw new ApiError("conflict", `${this.options.entry.label} can't take a message while it works.`);
     }
@@ -2404,9 +2467,11 @@ class AcpSession implements HarnessSession {
     if (answer.optionId === JOB_ALWAYS) {
       if (pending.command) this.allowedInJob.add(pending.command);
       pending.resolve(pending.allowOnce);
+      this.sendHeldMessagesSoon();
       return;
     }
     pending.resolve(answer.optionId);
+    this.sendHeldMessagesSoon();
     const note = answer.feedback?.trim();
     if (note && pending.rejectIds.has(answer.optionId) && this.steering && this.promptInFlight)
       await this.steer({ text: `I declined that. ${note}`, attachments: [] }, { turnId: "", messageId: "" });

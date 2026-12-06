@@ -62,6 +62,7 @@ const snapshot: Snapshot = {
   createdBy: null,
   ownerId: null,
   turnActive: false,
+  queued: [],
   plan: null,
   suggestions: null,
   commands: null,
