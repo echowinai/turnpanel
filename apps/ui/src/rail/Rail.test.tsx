@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../api/client";
 import { ApiProvider, createQueryClient } from "../api/hooks";
 import { TipProvider } from "../design/tip";
+import type { ToastOptions } from "../design/toast";
 import { MotionProvider } from "../motion";
 import { findChrome, uiStylesheet } from "../testing/chrome";
 import { fieldNotes, labSpace, makeSpace, marketing, owner, sam, superSpace } from "../testing/fixtures";
@@ -17,6 +18,18 @@ const copied: string[] = [];
 vi.mock("../design/clipboard", () => ({
   writeClipboard: async (text: string) => void copied.push(text),
 }));
+const toasts: ToastOptions[] = [];
+const toastState = () => toasts;
+vi.mock("../design/toast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../design/toast")>();
+  return {
+    ...actual,
+    toast: (input: string | ToastOptions) => {
+      toasts.push(typeof input === "string" ? { title: input } : input);
+      return actual.toast(input);
+    },
+  };
+});
 
 const quietClient = {
   callTool: async () => {
@@ -481,12 +494,38 @@ describe("Rail", () => {
       expect(screen.queryByRole("button", { name: "Arrange spaces" })).not.toBeInTheDocument();
     });
 
-    it("resets the saved order in arrange mode", async () => {
+    it("resets the saved order in arrange mode, with an undo", async () => {
       const onLayoutChange = vi.fn();
-      renderRail({ onLayoutChange });
+      const saved = { order: [fieldNotes.id, marketing.id], more: [] };
+      renderRail({ onLayoutChange, layout: saved });
       await userEvent.click(screen.getByRole("button", { name: "Arrange spaces" }));
-      await userEvent.click(screen.getByRole("button", { name: "Reset space order" }));
+      await userEvent.click(screen.getByRole("button", { name: "Reset order" }));
       expect(onLayoutChange).toHaveBeenCalledWith({ order: [], more: [] });
+      const undo = toastState().at(-1)?.action;
+      expect(undo?.label).toBe("Undo");
+      undo?.run();
+      expect(onLayoutChange).toHaveBeenLastCalledWith(saved);
+    });
+
+    it("offers no reset while the spaces are in their default order", async () => {
+      renderRail({ onLayoutChange: () => {} });
+      await userEvent.click(screen.getByRole("button", { name: "Arrange spaces" }));
+      expect(screen.getByRole("button", { name: "Reset order" })).toBeDisabled();
+    });
+
+    it("fades and disables everything but the spaces while arranging, and Esc leaves", async () => {
+      renderRail({ onLayoutChange: () => {}, onNewSpace: () => {}, onTogglePanel: () => {} });
+      await userEvent.click(screen.getByRole("button", { name: "Arrange spaces" }));
+      for (const name of ["Hide sidebar", "New space", "Search spaces", /Organization menu/]) {
+        expect(screen.getByRole("button", { name }).closest("[inert]")).not.toBeNull();
+      }
+      expect(screen.getByRole("link", { name: "Inbox" }).closest("[inert]")).not.toBeNull();
+      expect(screen.getByLabelText("Marketing, drag to reorder").closest("[inert]")).toBeNull();
+      expect(screen.getByRole("button", { name: "Done arranging" })).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.getByRole("link", { name: "Marketing" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Arrange spaces" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: "New space" }).closest("[inert]")).toBeNull();
     });
 
     it("lists Space settings and Copy MCP address in the menu", async () => {

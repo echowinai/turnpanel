@@ -1,6 +1,4 @@
 import {
-  AdjustmentsHorizontalIcon,
-  ArrowUturnLeftIcon,
   Bars3Icon,
   CheckIcon,
   ChevronRightIcon,
@@ -12,7 +10,7 @@ import {
   WindowIcon,
 } from "@heroicons/react/24/outline";
 import type { Space } from "@turnpanel/api";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { usePublicAddress } from "../api/public-address";
 import type { RailMarkers } from "../api/stream-events";
@@ -30,6 +28,7 @@ import { writeClipboard } from "../design/clipboard";
 import { TravellingIndicator } from "../sidebar/TravellingIndicator";
 import { spacePath } from "../spaces/sections";
 import { mcpAddress } from "../workspace/mcp-address";
+import { DragIndicatorIcon } from "./DragIndicatorIcon";
 import { arrange, moveSpace, type RailLayout, toLayout } from "./layout";
 import { markerFor } from "./markers";
 import { NAV_TILE, SpaceTile } from "./SpaceTile";
@@ -122,13 +121,61 @@ export function Rail({
     if (dragId) apply(dragId, targetId);
   };
 
+  // Arrange and Done are different buttons, so focus follows from one to the other when it was on the first.
+  const arrangeToggle = useRef<HTMLDivElement | null>(null);
+  const focusToggle = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusToggle.current) return;
+    focusToggle.current = false;
+    arrangeToggle.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [editing]);
+  const toggleArranging = (on: boolean) => {
+    focusToggle.current = Boolean(arrangeToggle.current?.contains(document.activeElement));
+    setEditing(on);
+    endDrag();
+  };
+  const stopArranging = useCallback(() => {
+    focusToggle.current = Boolean(arrangeToggle.current?.contains(document.activeElement));
+    setEditing(false);
+    endDrag();
+  }, [endDrag]);
+
+  // Esc leaves arrange mode, unless it was meant for a dialog or menu above the rail. A tooltip's own Esc (Done's,
+  // which has focus) still counts, so one press is enough.
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      stopArranging();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editing, stopArranging]);
+
+  // Reset is a quiet link apart from Done, off while there is nothing to reset, and a toast can undo it.
+  const customOrder = layout.order.length > 0 || layout.more.length > 0;
+  const resetOrder = () => {
+    const before = layout;
+    onLayoutChange?.({ order: [], more: [] });
+    toast({
+      title: "Space order reset",
+      action: { label: "Undo", run: () => onLayoutChange?.(before) },
+    });
+  };
+  /** While arranging, everything that isn't a space fades and stops taking clicks and focus. */
+  const muted = editing ? { inert: true, "data-arrange-muted": "" } : {};
+  /** The same for a group that keeps its children in the rail's own flex column (a `contents` wrapper). */
+  const mutedKids = editing ? { inert: true, "data-arrange-muted": "children" } : {};
+
   const menuFor = (space: Space): ContextMenuNodes => {
     return [
       canEdit && {
         kind: "action",
         id: "arrange",
         label: "Arrange spaces",
-        icon: AdjustmentsHorizontalIcon,
+        icon: DragIndicatorIcon,
         onSelect: () => setEditing(true),
       },
       inDesktopShell() && {
@@ -206,11 +253,11 @@ export function Rail({
       className={
         expanded
           ? "space-rail flex h-full w-full flex-col bg-rail px-2 py-2"
-          : "space-rail relative flex h-full w-14 shrink-0 flex-col bg-transparent sm:mb-2 sm:h-[calc(100%-0.5rem)] sm:w-18"
+          : `space-rail relative flex h-full w-14 shrink-0 flex-col bg-transparent sm:mb-2 sm:h-[calc(100%-0.5rem)] sm:w-18 ${editing ? "is-arranging" : ""}`
       }
     >
       {!expanded && onTogglePanel ? (
-        <div className="rail-tool-row flex h-10 shrink-0 items-center justify-center">
+        <div className="rail-tool-row flex h-10 shrink-0 items-center justify-center" {...muted}>
           <Tip label={panelVisible ? "Hide sidebar" : "Show sidebar"}>
             <button
               type="button"
@@ -228,9 +275,14 @@ export function Rail({
           </Tip>
         </div>
       ) : null}
-      <div className={`flex shrink-0 justify-center ${!expanded && !onTogglePanel ? "pt-2" : ""}`}>
+      <div className={`flex shrink-0 justify-center ${!expanded && !onTogglePanel ? "pt-2" : ""}`} {...muted}>
         <InboxTile expanded={expanded} onNavigate={onNavigate} />
       </div>
+      {editing ? (
+        <p className="rail-arrange-hint" aria-hidden="true">
+          Drag to reorder
+        </p>
+      ) : null}
       <div
         className={`rail-scroll-frame relative min-h-0 flex-1 ${expanded ? "my-1" : ""}`}
         data-scroll-above={scroll.above || undefined}
@@ -281,7 +333,7 @@ export function Rail({
             {!expanded ? <TravellingIndicator selector="[data-rail-selected]" /> : null}
             {/* Computer next: the machine itself, above every space it hosts, at the same spacing as they are. */}
             {superSpace ? (
-              <li key={superSpace.id} className={expanded ? "w-full" : "relative"}>
+              <li key={superSpace.id} className={expanded ? "w-full" : "relative"} {...muted}>
                 {tile(superSpace)}
               </li>
             ) : null}
@@ -298,52 +350,70 @@ export function Rail({
         className={`rail-tools flex w-full shrink-0 flex-col pb-2 ${expanded ? "gap-2 pt-2" : "items-center gap-1"}`}
       >
         {onNewSpace ? (
-          <NewSpaceTile
-            expanded={expanded}
-            onClick={() => {
-              onNewSpace();
-              onNavigate?.();
-            }}
-          />
-        ) : null}
-        {canEdit ? (
-          <div className="rail-tool-row flex h-10 shrink-0 items-center justify-center">
-            <Tip label={editing ? "Done arranging" : "Arrange spaces"}>
-              <button
-                type="button"
-                aria-label={editing ? "Done arranging" : "Arrange spaces"}
-                aria-pressed={editing}
-                data-rail-tile=""
-                onClick={() => {
-                  setEditing((e) => !e);
-                  endDrag();
-                }}
-                className={`${NAV_TILE} h-8 !gap-0 !py-0 ${editing ? "!w-6 is-active" : ""}`}
-              >
-                {editing ? (
-                  <CheckIcon aria-hidden="true" className="size-4 text-splash-ink" />
-                ) : (
-                  <AdjustmentsHorizontalIcon aria-hidden="true" className="size-4" />
-                )}
-              </button>
-            </Tip>
-            {editing ? (
-              <Tip label="Reset space order">
-                <button
-                  type="button"
-                  aria-label="Reset space order"
-                  onClick={() => onLayoutChange?.({ order: [], more: [] })}
-                  className={`${NAV_TILE} h-8 !w-6 !gap-0 !py-0`}
-                >
-                  <ArrowUturnLeftIcon aria-hidden="true" className="size-4" />
-                </button>
-              </Tip>
-            ) : null}
+          <div className="contents" {...mutedKids}>
+            <NewSpaceTile
+              expanded={expanded}
+              onClick={() => {
+                onNewSpace();
+                onNavigate?.();
+              }}
+            />
           </div>
         ) : null}
-        {expanded ? <hr className="my-1 w-8 border-0 border-t border-line" /> : null}
-        <SearchButton expanded={expanded} onSearch={onSearch} />
-        <WorkspaceMenu me={me} expanded={expanded} onSignOut={onSignOut} onNavigate={onNavigate} />
+        {canEdit && editing ? (
+          <div
+            ref={arrangeToggle}
+            className="rail-arrange-actions flex shrink-0 flex-col items-center gap-0.5 py-1"
+          >
+            <Tip label="Done arranging">
+              <button
+                type="button"
+                aria-label="Done arranging"
+                aria-pressed={true}
+                data-rail-tile=""
+                onClick={stopArranging}
+                className="rail-arrange-done inline-flex h-8 w-12 items-center justify-center gap-1 rounded-full bg-primary text-micro font-semibold text-primary-content outline-none focus-visible:ring-2 focus-visible:ring-splash focus-visible:ring-offset-2 focus-visible:ring-offset-rail sm:w-15"
+              >
+                <CheckIcon aria-hidden="true" className="hidden size-3.5 stroke-[2.5] sm:block" />
+                Done
+              </button>
+            </Tip>
+            <button
+              type="button"
+              disabled={!customOrder}
+              onClick={resetOrder}
+              title={
+                customOrder
+                  ? "Put the spaces back in their default order"
+                  : "The spaces are in their default order"
+              }
+              className="rail-arrange-reset rounded-sm px-1 py-0.5 text-[11px] leading-tight text-ink-muted underline underline-offset-2 outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-splash disabled:cursor-default disabled:no-underline disabled:opacity-50 disabled:hover:text-ink-muted"
+            >
+              Reset order
+            </button>
+          </div>
+        ) : null}
+        {canEdit && !editing ? (
+          <div ref={arrangeToggle} className="rail-tool-row flex h-10 shrink-0 items-center justify-center">
+            <Tip label="Arrange spaces">
+              <button
+                type="button"
+                aria-label="Arrange spaces"
+                aria-pressed={false}
+                data-rail-tile=""
+                onClick={() => toggleArranging(true)}
+                className={`${NAV_TILE} h-8 !gap-0 !py-0`}
+              >
+                <DragIndicatorIcon aria-hidden="true" className="size-4" />
+              </button>
+            </Tip>
+          </div>
+        ) : null}
+        <div className="contents" {...mutedKids}>
+          {expanded ? <hr className="my-1 w-8 border-0 border-t border-line" /> : null}
+          <SearchButton expanded={expanded} onSearch={onSearch} />
+          <WorkspaceMenu me={me} expanded={expanded} onSignOut={onSignOut} onNavigate={onNavigate} />
+        </div>
       </div>
     </nav>
   );

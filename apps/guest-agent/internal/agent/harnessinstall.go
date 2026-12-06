@@ -42,7 +42,32 @@ fi
 mv "$stage/prefix" "$target"
 `
 
-const vendorInstallStart = "set -eo pipefail\nmkdir -p \"$1\"\n"
+// A vendor's script installs into the folder it is given as HOME, so it can't be staged elsewhere and moved in
+// (Cursor's links its program by absolute path). It is downloaded whole first: piped into bash, a script that
+// exits early closes the pipe and curl fails with exit 23. The previous install is moved aside, since some scripts
+// (Antigravity's) do nothing when their program is already there, and put back if the new one fails.
+const vendorInstallScript = `set -eo pipefail
+target=$1
+mkdir -p "${target%/*}"
+stage=$(mktemp -d "${target}.install.XXXXXX")
+cleanup() {
+  status=$?
+  if [ "$status" -ne 0 ] && { [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; }; then
+    rm -rf "$target"
+    mv "$stage/previous" "$target"
+  fi
+  rm -rf "$stage"
+  return "$status"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+curl -fsSL "$2" -o "$stage/install.sh"
+if [ -e "$target" ] || [ -L "$target" ]; then
+  mv "$target" "$stage/previous"
+fi
+mkdir -p "$target"
+bash "$stage/install.sh" ${3:+"$3"}
+`
 
 var (
 	harnessID   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -90,15 +115,14 @@ func harnessInstallCommand(p harnessInstallParams) ([]string, map[string]string,
 			return nil, nil, protocol.Errf(protocol.CodeInvalidInput, "%q is not an https address the install script can come from.", p.URL)
 		}
 		env["HOME"] = dir
+		script := vendorInstallScript + afterVendorScript + "chmod -R a+rX \"$1\"\n"
 		if p.Version == "" {
-			script := vendorInstallStart + "curl -fsSL \"$2\" | bash\n" + afterVendorScript + "chmod -R a+rX \"$1\"\n"
 			return []string{"/bin/bash", "-c", script, "bash", dir, p.URL}, env, nil
 		}
 		// A script that takes the version to install as its first argument (Grok's).
 		if !npmVersion.MatchString(p.Version) {
 			return nil, nil, protocol.Errf(protocol.CodeInvalidInput, "%q is not a version the install script can be given.", p.Version)
 		}
-		script := vendorInstallStart + "curl -fsSL \"$2\" | bash -s \"$3\"\n" + afterVendorScript + "chmod -R a+rX \"$1\"\n"
 		return []string{"/bin/bash", "-c", script, "bash", dir, p.URL, p.Version}, env, nil
 	}
 }
