@@ -7,6 +7,7 @@ import type { ContextMenuNodes } from "../context-menu/ContextMenu";
 import { useRowMenu } from "../design/row-menu";
 import { splashStyle, swatchFor, TILE_TINT } from "../design/splash";
 import { Tip } from "../design/tip";
+import { DragIndicatorIcon } from "./DragIndicatorIcon";
 import { describeSpace, ImageUpdateDot, Marker, MigratingChip, migrationOf, useImageMarker } from "./markers";
 import { useSpaceClick } from "./useSpaceClick";
 
@@ -183,7 +184,12 @@ export function SpaceTile({
             <span className="min-w-0 flex-1 truncate text-left text-ui text-ink">{space.name}</span>
           </>
         ) : (
-          <RailGlyph space={space} />
+          <>
+            <RailGlyph space={space} />
+            <span aria-hidden="true" className="rail-arrange-grip">
+              <DragIndicatorIcon className="size-3" />
+            </span>
+          </>
         )}
       </button>
     );
