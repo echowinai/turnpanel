@@ -17,7 +17,7 @@
 ARG NODE_VERSION=24
 ARG DEBIAN=bookworm
 ARG PNPM_VERSION=12.15.0
-ARG GO_VERSION=1.27
+ARG GO_VERSION=1.27.4
 ARG RUST_VERSION=1.99
 # Pinned sources for the pieces Debian does not package. Bump with a release; Renovate watches none of these.
 ARG LIBKRUN_VERSION=1.19.7
