@@ -19,10 +19,8 @@ const ring =
   "focus-visible:outline-none focus-visible:shadow-[0_0_0_1px_var(--color-splash),0_0_0_4px_color-mix(in_oklab,var(--color-splash)_28%,transparent)]";
 
 const MODEL_TILE = (selected: boolean): string =>
-  `flex h-full min-w-0 flex-col justify-center gap-0.5 rounded-md border p-3 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 pointer-coarse:min-h-11 ${
-    selected
-      ? "border-[color-mix(in_oklab,var(--color-accent)_48%,transparent)] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-accent)_12%,var(--color-sheet)),color-mix(in_oklab,var(--color-sky)_7%,var(--color-sheet)))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_10%,transparent)]"
-      : "border-line bg-well/80 hover:bg-wash"
+  `flex h-full min-w-0 flex-col justify-center gap-0.5 rounded-sm border px-2.5 py-1.5 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 pointer-coarse:min-h-11 ${
+    selected ? "border-accent/35 bg-accent/10" : "border-line bg-well/45 hover:bg-wash"
   }`;
 
 /** The model "Default" stands for, in words: the harness's own answer, else the model it marks, else the word. */
@@ -72,6 +70,7 @@ export function HarnessModelPicker({
   onChange,
   presentation = "chip",
   label = "Model",
+  segmentedEffort = false,
 }: {
   spaceId: string;
   harness: HarnessInfo;
@@ -80,6 +79,7 @@ export function HarnessModelPicker({
   onChange: (model: string, options: ModelOptions) => void;
   presentation?: "chip" | "row" | "tiles";
   label?: string;
+  segmentedEffort?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const inlineTiles = presentation === "tiles";
@@ -111,9 +111,7 @@ export function HarnessModelPicker({
 
   const renderOptions = (inPopover: boolean) =>
     chosen && chosen.options.length > 0 ? (
-      <div
-        className={inPopover ? "flex flex-col gap-2" : "flex flex-wrap items-center gap-x-5 gap-y-2.5 pt-1"}
-      >
+      <div className={inPopover ? "flex flex-col gap-2" : "flex flex-wrap items-center gap-x-4 gap-y-2"}>
         {inPopover ? <p className="px-1 text-micro font-semibold text-ink-subtle">Options</p> : null}
         {chosen.options.map((option) => {
           const now = optionValue(option, options);
@@ -139,23 +137,32 @@ export function HarnessModelPicker({
               </div>
             );
           }
+          const isReasoningStrip = segmentedEffort && option.id === "effort";
           const choices = option.choices.map((c) => ({ value: c.id, label: c.label }));
           return (
             <div
               key={option.id}
-              className={inPopover ? "flex min-w-0 flex-col gap-1 px-1" : "flex min-w-0 flex-col gap-1.5"}
+              className={
+                inPopover
+                  ? "flex min-w-0 flex-col gap-1 px-1"
+                  : "flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1"
+              }
             >
               <span id={labelId} className="text-micro font-semibold text-ink-subtle">
                 {option.label}
               </span>
-              {choices.length <= 4 ? (
+              {choices.length <= 4 || isReasoningStrip ? (
                 <RadioGroup
                   variant="segmented"
                   label={option.label}
                   value={String(now)}
                   options={choices}
                   onValueChange={(v) => setOption(option.id, v)}
-                  className="max-w-full flex-wrap"
+                  className={
+                    isReasoningStrip
+                      ? "max-w-full flex-wrap [&>button]:px-2.5 coarse:[&>button]:h-11 [&>button[data-state=checked]]:bg-indigo/15 [&>button[data-state=checked]]:text-swatch-violet-ink"
+                      : "max-w-full flex-wrap"
+                  }
                 />
               ) : (
                 <Select
@@ -189,7 +196,7 @@ export function HarnessModelPicker({
             aria-label={label}
             value={current ?? ""}
             onValueChange={pickModel}
-            className="grid auto-rows-fr grid-cols-1 gap-2 @[24rem]:grid-cols-2 @[38rem]:grid-cols-3"
+            className="grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-1.5"
           >
             {items.map((m) => {
               const selected = m.id === current;
@@ -215,8 +222,7 @@ export function HarnessModelPicker({
         ) : null}
         {custom ? (
           <p className="text-micro text-ink-subtle">
-            {custom === 1 ? "1 custom model is" : `${custom} custom models are`} available in Pi, which runs
-            TurnPanel's models. {harness.label} uses its own.
+            {custom === 1 ? "1 custom model is" : `${custom} custom models are`} available in Pi.
           </p>
         ) : null}
       </div>

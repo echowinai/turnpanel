@@ -1055,7 +1055,7 @@ export function Composer({
             sheet the + opens. */}
         {inline ? (
           <div className="flex min-w-0 flex-col rounded-[inherit]">
-            <div className="relative min-w-0 px-5 pt-5 pb-3">
+            <div className="relative min-w-0 pt-1 pb-2">
               <textarea
                 ref={inputRef}
                 {...slash.inputProps}
@@ -1099,7 +1099,7 @@ export function Composer({
                 </button>
               ) : null}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-[inherit] border-t border-line/65 bg-[color-mix(in_oklab,var(--color-well)_44%,var(--color-sheet))] px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                 {slots.tools?.("popover")}
                 <button
@@ -1112,10 +1112,12 @@ export function Composer({
                   <PaperClipIcon className="size-4" aria-hidden="true" />
                   <span className="hidden sm:inline">Attach</span>
                 </button>
-                <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line/80" />
+                {slots.permission || slots.folder || slots.model ? (
+                  <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line/80" />
+                ) : null}
                 {slots.permission?.("icon")}
                 {slots.folder?.("chip")}
-                <div className="flex shrink-0">{slots.model?.("chip")}</div>
+                {slots.model ? <div className="flex shrink-0">{slots.model("chip")}</div> : null}
                 {hostNode !== undefined ? <HostMarker nodeName={hostNode} /> : null}
                 <span
                   className={`min-w-0 flex-1 truncate px-1 font-mono text-micro ${error ? "text-error-ink" : "text-ink-subtle"}`}

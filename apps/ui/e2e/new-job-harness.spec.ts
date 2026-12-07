@@ -28,7 +28,22 @@ try {
       const box = await plus.boundingBox();
       assert(box && box.width >= 44 && box.height >= 44);
       const name = `${mobile ? "phone" : "desktop"}-${theme}`;
+      await page.getByRole("radio", { name: "Codex", exact: true }).click();
+      const reasoning = page.getByRole("radiogroup", { name: "Reasoning" });
+      const medium = reasoning.getByRole("radio", { name: "Medium", exact: true });
+      const high = reasoning.getByRole("radio", { name: "High", exact: true });
+      assert.equal(await medium.getAttribute("aria-checked"), "true");
+      if (mobile) await high.tap();
+      else {
+        await medium.focus();
+        await page.keyboard.press("ArrowRight");
+        await page.waitForFunction(() => document.activeElement?.textContent === "High");
+        await page.keyboard.press("Space");
+      }
+      await reasoning.getByRole("radio", { name: "High", exact: true, checked: true }).waitFor();
+      await high.blur();
       await page.screenshot({ path: `${shots}/${name}-page.png`, fullPage: true, animations: "disabled" });
+      await page.getByRole("radio", { name: /Pi/ }).click();
       if (mobile) await plus.tap();
       else {
         await plus.focus();
@@ -65,7 +80,7 @@ try {
     }
   }
   console.log(
-    "Desktop and phone, light and dark: direct navigation, sign-in and browser Back with draft preserved passed.",
+    "Desktop and phone, light and dark: reasoning selection, harness navigation, sign-in and draft restoration passed.",
   );
 } finally {
   await browser.close();

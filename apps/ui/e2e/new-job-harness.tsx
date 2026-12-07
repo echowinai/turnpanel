@@ -23,7 +23,22 @@ const capabilities = {
   images: true,
   nativeSkills: false,
 };
-const modes = [{ id: "ask", label: "Ask first", description: "Asks before running commands." }];
+const modes = [
+  { id: "ask", label: "Ask first", description: "Asks before running commands." },
+  { id: "review", label: "Review changes", description: "Prompts before writing files." },
+];
+const reasoning = {
+  id: "effort",
+  kind: "select",
+  label: "Reasoning",
+  choices: [
+    { id: "low", label: "Low" },
+    { id: "medium", label: "Medium", isDefault: true },
+    { id: "high", label: "High" },
+    { id: "xhigh", label: "Extra high" },
+    { id: "max", label: "Max" },
+  ],
+};
 const base = {
   installed: true,
   builtIn: false,
@@ -96,9 +111,11 @@ const client = {
     if (name === "voice.settings.get") return { settings: {}, effective: {} };
     if (name === "harnesses.models")
       return {
+        defaultModel: "default",
         items: [
-          { id: "default", label: "Default", options: [] },
-          { id: "garden-pro", label: "Garden Pro", options: [] },
+          { id: "default", label: "Default", resolvesTo: "GPT-6.2-Sol", options: [reasoning] },
+          { id: "gpt-6.2-sol", label: "GPT-6.2-Sol", options: [reasoning] },
+          { id: "gpt-6.2-astra", label: "GPT-6.2-Astra", options: [reasoning] },
         ],
       };
     if (name === "harnesses.login") {
