@@ -53,7 +53,10 @@ const CLAUDE_MODELS = {
           label: "Effort",
           choices: [
             { id: "low", label: "Low" },
+            { id: "medium", label: "Medium" },
             { id: "high", label: "High", isDefault: true },
+            { id: "xhigh", label: "Extra high" },
+            { id: "max", label: "Max" },
           ],
         },
       ],
@@ -149,25 +152,21 @@ describe("the new job page", () => {
     await waitFor(() => expect(router.state.location.search).toBe(""));
   });
 
-  it("is v1's new chat screen: who does it, the model, the working folder, and the composer at the bottom", async () => {
+  it("shows the composer and launch choices on the new job page", async () => {
     show();
-    expect(await screen.findByRole("heading", { name: "Who should do this job?" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Pick one, or just start typing. This is the default.", { exact: false }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "New job" })).toBeInTheDocument();
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     expect(within(choices).getByRole("radio", { name: /pi/ })).toBeChecked();
     expect(screen.getByText("Model")).toBeInTheDocument();
     expect(await screen.findByRole("radiogroup", { name: "Model" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Model: / })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Model: / })).not.toBeInTheDocument();
     expect(screen.getByText("Working folder")).toBeInTheDocument();
     expect(screen.getByLabelText("Message pi")).toHaveAttribute("placeholder", "What would you like to do?");
     expect(screen.getByRole("button", { name: "Start job" })).toBeDisabled();
-    // On the page as choice tiles under Model, and as the composer's shield.
     expect(screen.getByText("Permissions")).toBeInTheDocument();
     const perms = screen.getByRole("radiogroup", { name: "Permissions" });
     expect(within(perms).getByRole("radio", { name: /Ask first/ })).toBeChecked();
-    expect(screen.getByRole("button", { name: "Permissions: Ask first" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Permissions: Ask first" })).not.toBeInTheDocument();
   });
 
   it("starts the job with the message, the harness and the working folder", async () => {
@@ -340,9 +339,10 @@ describe("the new job page", () => {
     expect(within(list).getAllByRole("radio")).toHaveLength(2);
     expect(screen.queryByText("qwen3-8b")).not.toBeInTheDocument();
     await userEvent.click(within(list).getByRole("radio", { name: "Sonnet 5.5" }));
-    await userEvent.click(
-      within(await screen.findByRole("radiogroup", { name: "Effort" })).getByRole("radio", { name: "Low" }),
-    );
+    const effort = within(await screen.findByRole("radiogroup", { name: "Effort" }));
+    expect(effort.getAllByRole("radio")).toHaveLength(5);
+    expect(effort.getByRole("radio", { name: "High" })).toBeChecked();
+    await userEvent.click(effort.getByRole("radio", { name: "Low" }));
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "Tidy the folder");
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
     await waitFor(() =>
@@ -364,7 +364,7 @@ describe("the new job page", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "Sonnet 5.5" }));
     await userEvent.click(within(choices).getByRole("radio", { name: /pi/ }));
     await userEvent.click(within(choices).getByRole("radio", { name: /Claude Code/ }));
-    expect(await screen.findByRole("button", { name: "Model: Opus 5.5" })).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: /Default.*Opus 5.5/ })).toBeChecked();
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "hello");
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
     await waitFor(() => expect(start).toHaveBeenCalled());
@@ -396,7 +396,7 @@ describe("the new job page", () => {
     });
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await waitFor(() => expect(within(choices).getByRole("radio", { name: /Claude Code/ })).toBeChecked());
-    expect((await screen.findAllByRole("button", { name: "Model: Sonnet 5.5" })).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("radio", { name: "Sonnet 5.5" })).toBeChecked();
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "Tidy the folder");
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
     await waitFor(() =>
@@ -433,10 +433,9 @@ describe("the new job page", () => {
     });
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await waitFor(() => expect(within(choices).getByRole("radio", { name: /Claude Code/ })).toBeChecked());
-    expect((await screen.findAllByRole("button", { name: "Model: Sonnet 5.5" })).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("radio", { name: "Sonnet 5.5" })).toBeChecked();
     const perms = screen.getByRole("radiogroup", { name: "Permissions" });
     expect(within(perms).getByRole("radio", { name: /Auto/ })).toBeChecked();
-    expect(screen.getByRole("button", { name: "Permissions: Auto" })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "Tidy the folder");
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
     await waitFor(() =>

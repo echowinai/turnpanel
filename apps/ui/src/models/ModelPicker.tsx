@@ -25,10 +25,8 @@ const ring =
   "focus-visible:outline-none focus-visible:shadow-[0_0_0_1px_var(--color-splash),0_0_0_4px_color-mix(in_oklab,var(--color-splash)_28%,transparent)]";
 
 const TILE_FACE = (selected: boolean): string =>
-  `flex h-full min-w-0 flex-col justify-between gap-1 rounded-md border p-3 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 disabled:cursor-default disabled:opacity-60 pointer-coarse:min-h-11 ${
-    selected
-      ? "border-[color-mix(in_oklab,var(--color-accent)_48%,transparent)] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-accent)_12%,var(--color-sheet)),color-mix(in_oklab,var(--color-sky)_7%,var(--color-sheet)))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_10%,transparent)]"
-      : "border-line bg-well/80 hover:bg-wash"
+  `flex h-full min-w-0 flex-col justify-between gap-0.5 rounded-sm border px-2.5 py-1.5 text-left transition-[background-color,border-color,box-shadow] duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 disabled:cursor-default disabled:opacity-60 pointer-coarse:min-h-11 ${
+    selected ? "border-accent/35 bg-accent/10" : "border-line bg-well/45 hover:bg-wash"
   }`;
 
 /**
@@ -142,7 +140,7 @@ export function ModelPicker({
               const model = items.find((m) => m.id === id);
               if (model) choose(model);
             }}
-            className="grid auto-rows-fr grid-cols-1 gap-2 @[24rem]:grid-cols-2 @[38rem]:grid-cols-3"
+            className="grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-1.5"
           >
             {allowDefault && !q ? (
               <RadioGroup.Item value={DEFAULT} className={TILE_FACE(value === null)}>
