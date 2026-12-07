@@ -25,7 +25,10 @@ corepack enable && pnpm install
 pnpm dev
 ```
 
-This sets up whatever is missing and starts TurnPanel in development mode: it installs dependencies when they're out of date, builds every package and app, builds the guest agent, `turnpanel-vmm` and the base image when this machine can run space VMs (and says which tools to install when it can't), then runs TypeScript in watch mode over every package, the server on port 7337 restarting on each rebuild, and the UI on Vite with hot reload. Both listen on the local network too, and the addresses to open (on this machine and from other devices) are printed when it starts. The dev organization's data and key live in `.dev/`. `--reset` starts a fresh organization; `--no-vm` skips the VM setup. Space VMs keep running when the server stops and are picked up again on the next start.
+This sets up whatever is missing and starts TurnPanel in development mode: it installs dependencies when they're out of date, builds every package and app, builds the guest agent, `turnpanel-vmm` and the base image when this machine can run space VMs (and says which tools to install when it can't), then runs TypeScript in watch mode over every package, the server on port 7337 restarting on each rebuild, and the UI on Vite with hot reload. Both listen on the local network too, and the addresses to open (on this machine and from other devices) are printed when it starts. The dev organization's data and key live in `.dev/`. Space VMs keep running when the server stops and are picked up again on the next start.
+
+- `pnpm dev --no-vm` skips VM setup and runs with only the Super Space.
+- `pnpm dev --reset` deletes the entire `.dev/` directory, including the development organization's data and key, before starting fresh.
 
 Other commands:
 
