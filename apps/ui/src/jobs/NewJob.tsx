@@ -15,13 +15,7 @@ import { useCan } from "../api/capabilities";
 import { addJobEntry, useTool, useToolMutation } from "../api/hooks";
 import { useSession } from "../auth/session";
 import { newJobDraftKey, writeComposerDraft } from "../composer/drafts";
-import {
-  DEFAULT_FOLDER,
-  FolderChip,
-  FolderField,
-  type FolderValue,
-  workdirFor,
-} from "../composer/FolderControl";
+import { DEFAULT_FOLDER, FolderField, type FolderValue, workdirFor } from "../composer/FolderControl";
 import { requestComposerFocus } from "../composer/focus";
 import { useNewJobCommands } from "../composer/job-commands";
 import { PermissionControl } from "../composer/PermissionControl";
@@ -36,7 +30,7 @@ import { ModelPicker } from "../models/ModelPicker";
 import { GettingStarted } from "../onboarding/checklist";
 import { useSpace } from "../spaces/SpaceLayout";
 import { AddHarness } from "./AddHarness";
-import { Composer, type ComposerSlots } from "./Composer";
+import { Composer } from "./Composer";
 import { rememberedNewJobChoice, usePublishNewJobChoice } from "./new-job-draft";
 
 // Session-only state keyed by history entry: Back restores this draft without changing other new jobs.
@@ -59,17 +53,6 @@ type DefaultHarnessModel = spaceTools.DefaultHarnessModel;
 
 export { workdirFor };
 
-/** One row, one height, whatever state a harness is in: the sign-in need is words under the name. */
-const tileFace = (on: boolean, dim: boolean): string =>
-  `flex h-full min-w-0 items-center gap-2 rounded-md border p-3 transition-[background-color,border-color,box-shadow] duration-[140ms] ${
-    on
-      ? "border-[color-mix(in_oklab,var(--color-accent)_48%,transparent)] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--color-accent)_12%,var(--color-sheet)),color-mix(in_oklab,var(--color-sky)_7%,var(--color-sheet)))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_10%,transparent)]"
-      : "border-line bg-well/80 hover:bg-wash"
-  } ${dim ? "text-ink-subtle" : "text-ink"}`;
-
-const TILE_BUTTON =
-  "flex min-w-0 flex-1 items-center gap-3 rounded-sm text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 disabled:cursor-default pointer-coarse:min-h-11";
-
 function HarnessTile({
   harness,
   on,
@@ -83,34 +66,25 @@ function HarnessTile({
   personId: string;
   onPick: () => void;
 }) {
-  const subtitle = blocked
-    ? "Sign in to use"
-    : harness.capabilities.anyModel
-      ? "Any model you've added"
-      : "Its own models";
   return (
-    <div className={tileFace(on, blocked)} title={loginWords(harness, personId)}>
-      {/* biome-ignore lint/a11y/useSemanticElements: a tile that holds a mark and two lines of text is a radio drawn as a button */}
-      <button type="button" role="radio" aria-checked={on} className={TILE_BUTTON} onClick={onPick}>
-        <span
-          className={`flex size-9 shrink-0 items-center justify-center rounded-sm border font-display text-h3 font-semibold ${
-            on
-              ? "border-[color-mix(in_oklab,var(--color-accent)_34%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_14%,var(--color-sheet))] text-accent-deep"
-              : "border-line bg-sheet text-ink-muted"
-          }`}
-          aria-hidden="true"
-        >
-          <HarnessLogo id={harness.id} label={harness.label} className="size-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 text-ui font-semibold">
-            <span className="truncate">{harness.label}</span>
-            {on ? <CheckIcon className="size-4 shrink-0 text-accent-deep" aria-hidden="true" /> : null}
-          </span>
-          <span className="block truncate text-micro text-ink-subtle">{subtitle}</span>
-        </span>
-      </button>
-    </div>
+    // biome-ignore lint/a11y/useSemanticElements: a harness choice is drawn as a button with a logo and status
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      title={loginWords(harness, personId)}
+      className={`flex min-h-9 min-w-0 items-center gap-2 rounded-sm border px-2.5 py-1.5 text-left text-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky/40 pointer-coarse:min-h-11 ${
+        on ? "border-accent/35 bg-accent/10 text-ink" : "border-line bg-well/45 text-ink-muted hover:bg-wash"
+      }`}
+      onClick={onPick}
+    >
+      <HarnessLogo id={harness.id} label={harness.label} className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{harness.label}</span>
+        {blocked ? <span className="block text-micro text-ink-subtle">Sign in to use</span> : null}
+      </span>
+      {on ? <CheckIcon className="size-3.5 shrink-0 text-accent-deep" aria-hidden="true" /> : null}
+    </button>
   );
 }
 
@@ -130,10 +104,8 @@ function SectionLabel({
       <div className="flex items-center gap-2">
         <span
           aria-hidden="true"
-          className={`flex size-6 shrink-0 items-center justify-center rounded-xs border ${
-            tone === "warning"
-              ? "border-[color-mix(in_oklab,var(--color-warning)_36%,transparent)] bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-sheet))] text-warning-ink"
-              : "border-line bg-well text-ink-muted"
+          className={`flex size-4 shrink-0 items-center justify-center ${
+            tone === "warning" ? "text-warning-ink" : "text-ink-muted"
           }`}
         >
           <Icon className="size-3.5" />
@@ -146,9 +118,8 @@ function SectionLabel({
 }
 
 /**
- * The new job page (screens.md §4): one cohesive Prism Substrate launch surface with the hero composer
- * embedded directly at the top, live launch context pills, and one-click choice tiles underneath for
- * harness, model (with inline options and Custom models link), permissions, and working folder.
+ * The new job page (screens.md §4): a composer with compact launch controls for the harness, model and
+ * options, permissions, and working folder.
  */
 export function NewJob() {
   const space = useSpace();
@@ -255,10 +226,10 @@ export function NewJob() {
   const activePath = workdirFor(folder.base, folder.sub);
 
   /** pi takes TurnPanel's models; every other harness lists its own (harnesses.md section 3, Models). */
-  const modelPicker = (h: HarnessInfo, presentation: "chip" | "row" | "tiles") =>
+  const modelPicker = (h: HarnessInfo) =>
     h.capabilities.anyModel ? (
       <ModelPicker
-        presentation={presentation}
+        presentation="tiles"
         value={model}
         onChange={setModel}
         spaceId={space.id}
@@ -266,7 +237,8 @@ export function NewJob() {
       />
     ) : (
       <HarnessModelPicker
-        presentation={presentation}
+        segmentedEffort
+        presentation="tiles"
         spaceId={space.id}
         harness={h}
         value={model}
@@ -278,31 +250,16 @@ export function NewJob() {
       />
     );
 
-  const permissionControl = (
-    h: HarnessInfo,
-    presentation: "icon" | "field" | "tiles",
-    side?: "top" | "bottom",
-  ) => (
+  const permissionControl = (h: HarnessInfo) => (
     <PermissionControl
-      {...(side ? { side } : {})}
       modes={h.permissionModes}
       value={shownMode}
-      presentation={presentation}
+      presentation="tiles"
       onChange={mayChangeMode ? setMode : undefined}
       confirmScope={`space:${space.id}`}
       locked={mayChangeMode ? undefined : "Set by this space's admins."}
     />
   );
-
-  const slots: ComposerSlots = chosen
-    ? {
-        model: (presentation) => modelPicker(chosen, presentation),
-        permission: (presentation) => permissionControl(chosen, presentation),
-        folder: (presentation) => (
-          <FolderChip value={folder} mounts={mounts} onChange={setFolder} presentation={presentation} />
-        ),
-      }
-    : {};
 
   const capabilities = {
     steering: chosen?.capabilities.steering ?? false,
@@ -324,57 +281,16 @@ export function NewJob() {
 
   return (
     <div className="min-h-full">
-      <h1 className="sr-only">New job in {space.name}</h1>
-      <div className="composer-fade-in mx-auto flex w-full max-w-[54rem] flex-col gap-5 px-4 py-5 motion-reduce:animate-none sm:px-6 md:py-8">
+      <div className="composer-fade-in mx-auto flex w-full max-w-[54rem] flex-col gap-3 px-4 py-4 motion-reduce:animate-none sm:px-6 md:py-6">
         <GettingStarted space={space} />
 
-        {/* Page header: concise context and direct install shortcut */}
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-well px-2.5 text-micro font-medium text-ink-muted">
-                <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
-                <span>{space.name}</span>
-              </span>
-              {chosen && !blocked ? (
-                <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-sheet px-2.5 font-mono text-micro text-ink-subtle">
-                  <HarnessLogo id={chosen.id} label={chosen.label} className="size-3.5" />
-                  <span>{chosen.label}</span>
-                  {activePermission ? (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className={highRiskMode ? "text-warning-ink" : undefined}>
-                        {activePermission.label}
-                      </span>
-                    </>
-                  ) : null}
-                </span>
-              ) : null}
-            </div>
-            <h2 className="font-display text-h2 font-semibold tracking-[-0.02em] text-ink">
-              Who should do this job?
-            </h2>
-            <p className="text-ui text-ink-muted">
-              Pick one, or just start typing. This is the default.
-              {can("harnesses.install") ? (
-                <>
-                  {" "}
-                  <Link
-                    className="font-medium text-sky underline-offset-2 hover:text-accent-deep hover:underline"
-                    to={`/spaces/${space.id}/settings/tools`}
-                  >
-                    Install more
-                  </Link>
-                </>
-              ) : null}
-            </p>
-          </div>
+        <header className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <h1 className="font-display text-h2 font-semibold tracking-[-0.02em] text-ink">New job</h1>
+          <span className="text-ui text-ink-muted">in {space.name}</span>
         </header>
 
-        {/* Unified Prism Substrate Launch Sheet: flush hero prompt canvas integrated directly with every setup control */}
-        <div className="@container/launch relative rounded-xl border border-line bg-sheet shadow-[0_20px_50px_-28px_var(--prism-shadow-color)] transition-[border-color,box-shadow] duration-[180ms] focus-within:border-[color-mix(in_oklab,var(--color-sky)_45%,var(--color-line))] focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-sky)_10%,transparent),0_20px_50px_-28px_var(--prism-shadow-color)] before:pointer-events-none before:absolute before:inset-x-6 before:top-0 before:z-10 before:h-px before:bg-(--prism-line) before:content-['']">
-          {/* 1. Seamless Hero Prompt Canvas (or Sign-in gate when harness is signed out) */}
-          <div className="rounded-t-[calc(var(--radius-xl)-1px)] bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-sheet)_94%,var(--color-sky)_6%),var(--color-sheet)_58%)]">
+        <div className="relative rounded-xl border border-line bg-sheet transition-colors duration-[180ms] has-[textarea:focus-visible]:border-sky/40 before:pointer-events-none before:absolute before:inset-x-6 before:top-0 before:z-10 before:h-px before:bg-(--prism-line) before:content-['']">
+          <div className="px-3 pt-3 sm:px-4">
             {chosen && blocked ? (
               <div className="p-5">
                 <SignInFirst
@@ -403,7 +319,6 @@ export function NewJob() {
                 canAct={can("jobs.start")}
                 draftKey={newJobDraftKey(space.id)}
                 preserveAttachments
-                slots={slots}
                 placeholder="What would you like to do?"
                 sendLabel="Start job"
                 harnessCommands={commands.harnessCommands}
@@ -434,17 +349,8 @@ export function NewJob() {
             )}
           </div>
 
-          {/* 2. Harness choice tiles */}
-          <section className="flex flex-col gap-3 border-t border-line p-4 sm:p-5">
-            <SectionLabel
-              icon={Squares2X2Icon}
-              label="Harness"
-              aside={
-                installed.length > 0 ? (
-                  <span className="font-mono text-micro text-ink-subtle">{installed.length} installed</span>
-                ) : null
-              }
-            />
+          <section className="mx-3 flex flex-col gap-1.5 border-t border-line/65 pt-3 pb-2 sm:mx-4">
+            <SectionLabel icon={Squares2X2Icon} label="Harness" />
             {harnesses.isPending ? (
               <SettingsSkeleton label="Loading harnesses" rows={2} />
             ) : harnesses.isError ? (
@@ -467,7 +373,7 @@ export function NewJob() {
               <div
                 role="radiogroup"
                 aria-label="Who should do this job?"
-                className="grid auto-rows-fr grid-cols-1 gap-2.5 @[24rem]/launch:grid-cols-2 @[46rem]/launch:grid-cols-4"
+                className="grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-1.5"
               >
                 {installed.map((h) => (
                   <HarnessTile
@@ -490,9 +396,8 @@ export function NewJob() {
             )}
           </section>
 
-          {/* 3. Model choice tiles + inline options */}
           {chosen && !blocked ? (
-            <section className="flex flex-col gap-3 border-t border-line p-4 sm:p-5">
+            <section className="flex flex-col gap-1.5 px-3 py-2 sm:px-4">
               <SectionLabel
                 icon={CpuChipIcon}
                 label="Model"
@@ -501,7 +406,7 @@ export function NewJob() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="border border-line/80 bg-well/55 hover:bg-wash"
+                      className="text-ink-muted"
                       onClick={() => navigate("/settings/models?tab=providers")}
                     >
                       <Cog6ToothIcon className="size-3.5" aria-hidden="true" />
@@ -510,25 +415,23 @@ export function NewJob() {
                   ) : null
                 }
               />
-              {modelPicker(chosen, "tiles")}
+              {modelPicker(chosen)}
             </section>
           ) : null}
 
-          {/* 4. Permissions choice tiles (full width so all 3 modes align in one clean row) */}
           {chosen && !blocked ? (
-            <section className="flex flex-col gap-3 border-t border-line p-4 sm:p-5">
+            <section className="flex flex-col gap-1.5 px-3 py-2 sm:px-4">
               <SectionLabel
                 icon={highRiskMode ? ShieldExclamationIcon : ShieldCheckIcon}
                 label="Permissions"
                 tone={highRiskMode ? "warning" : "default"}
               />
-              {permissionControl(chosen, "tiles")}
+              {permissionControl(chosen)}
             </section>
           ) : null}
 
-          {/* 5. Working folder footer band */}
           {!blocked ? (
-            <section className="flex flex-col gap-3 rounded-b-[calc(var(--radius-xl)-1px)] border-t border-line bg-[color-mix(in_oklab,var(--color-well)_46%,var(--color-sheet))] p-4 sm:p-5">
+            <section className="flex flex-col gap-1.5 px-3 pt-2 pb-4 sm:px-4">
               <SectionLabel icon={FolderOpenIcon} label="Working folder" />
               <FolderField
                 value={folder}
