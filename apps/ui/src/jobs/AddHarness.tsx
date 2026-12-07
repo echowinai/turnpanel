@@ -14,7 +14,7 @@ export function AddHarness() {
       aria-label="Add a harness"
       title="Add a harness"
       onClick={() => navigate(`/spaces/${space.id}/settings/tools`)}
-      className="flex min-h-14 min-w-11 items-center justify-center gap-2 rounded-md border border-dashed border-line bg-well/50 p-3 text-ui font-medium text-ink-muted transition-colors hover:border-line-strong hover:bg-wash hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky/40"
+      className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md border border-dashed border-line px-2.5 py-1.5 text-ui font-medium text-ink-muted transition-colors hover:border-line-strong hover:bg-wash hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky/40"
     >
       <PlusIcon className="size-4 shrink-0" aria-hidden="true" />
       <span className="truncate">Add harness</span>

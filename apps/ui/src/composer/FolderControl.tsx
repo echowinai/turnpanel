@@ -160,7 +160,7 @@ export function FolderField({
     : [];
   const roots = ["/work", ...mounts];
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-2">
       {/* One line, every piece the height of the small buttons beside it. */}
       <div className="flex min-w-0 items-center gap-2">
         <span className="inline-flex h-8 min-w-0 items-center gap-2 rounded-sm bg-well px-3 coarse:h-11">
