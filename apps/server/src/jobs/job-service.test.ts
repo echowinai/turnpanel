@@ -1611,6 +1611,14 @@ describe("job titles", () => {
     expect(guidance).toContain("~/.claude/skills");
   });
 
+  it("tells every harness to start sub-agents with jobs_start on the model the person names", async () => {
+    const { service, harness } = setup();
+    await service.start({ owner: "usr_sam", createdBy: sam, message: msg("ask a Fable 5.2 subagent") });
+    const guidance = harness.last.launch.guidance?.join(" ") ?? "";
+    expect(guidance).toContain("always pass that model");
+    expect(guidance).toContain("instead of your harness's own sub-agent tools");
+  });
+
   it("keeps asking a job it named itself to keep its title current, and stops once a person names it", async () => {
     const { service, harness } = setup();
     const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("fix the report") });

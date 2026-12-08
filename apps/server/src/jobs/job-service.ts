@@ -43,6 +43,7 @@ import {
   FILES_GUIDANCE,
   NAMING_GUIDANCE,
   SKILLS_GUIDANCE,
+  SUBAGENT_GUIDANCE,
   SURFACES_GUIDANCE,
 } from "../agent/guidance.js";
 import type {
@@ -1353,6 +1354,9 @@ export class JobService {
           ACTIONS_GUIDANCE,
           // Every harness, whether or not it loads skills itself, saves them in the space (memory-and-skills.md §9).
           SKILLS_GUIDANCE,
+          // Sub-agents go through jobs_start on the model asked for (jobs.md section 3). MCP instructions alone don't
+          // carry this: Claude Code cuts a server's instructions short, well before this part.
+          SUBAGENT_GUIDANCE,
         ],
         ...(from.forkFrom
           ? { forkFrom: from.forkFrom }
