@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GithubDeviceFlow } from "../github/device.js";
 import { requestGithubSignIn } from "../github/job-sign-in.js";
 import { HostLauncher } from "../harnesses/host-launcher.js";
+import type { HarnessSession, JobLaunch } from "../harnesses/types.js";
 import { UsageBurn } from "../harnesses/usage-burn.js";
 import type { BackgroundModel } from "../models/background.js";
 import { chooseJobModel, type JobModelChoice } from "../models/job-model.js";
@@ -1222,6 +1223,47 @@ describe("jobs", () => {
     expect(out).toEqual(["usr_sam/fake"]);
   });
 
+  it("starts a fresh process for the next message after a refused sign-in, so signing in again works in the same job", async () => {
+    // A process keeps the token it started with, as Claude Code does with its sign-in in the environment.
+    let kept = "token-old";
+    const tokens = new Map<object, string>();
+    const harness = new (class extends FakeHarness {
+      override async start(launch: JobLaunch): Promise<HarnessSession> {
+        const session = await super.start(launch);
+        tokens.set(session, kept);
+        return session;
+      }
+    })();
+    const { service, events } = setup({ harness, idleMs: 60_000 });
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("hello") });
+    const first = harness.last;
+    // The token is revoked: the harness refuses the turn.
+    first.emit({
+      kind: "turn.ended",
+      data: {
+        outcome: "failed",
+        error: { code: "auth_required", message: "OAuth token revoked", retryable: false },
+      },
+    });
+    await settle();
+    expect(first.closed).toBe(true);
+    expect(service.get(job.id).status).toBe("idle");
+
+    // The person signs in again; the next message in the same job runs on a fresh process with the new token.
+    kept = "token-new";
+    await expect(service.send(job.id, msg("again"), sam)).resolves.toBe("turn");
+    expect(harness.sessions).toHaveLength(2);
+    const second = harness.last;
+    expect(second).not.toBe(first);
+    expect(tokens.get(second)).toBe("token-new");
+    expect(second.sent.map((s) => s.message.text)).toEqual(["again"]);
+    second.reply("done");
+    await settle();
+    expect(service.get(job.id).status).toBe("idle");
+    const ended = events.read(job.id, 0, 1000).events.filter((e) => e.kind === "turn.ended");
+    expect(ended.at(-1)?.data).toEqual({ outcome: "done" });
+  });
+
   it("records the sign-out when the harness refuses to start for want of a sign-in, and fails as auth_required", async () => {
     const out: string[] = [];
     const { service, harness, events } = setup({ signedOut: (p, h) => out.push(`${p}/${h}`) });
@@ -2222,21 +2264,26 @@ describe("continuing by itself after a usage limit (harnesses.md §6, Continuing
     expect(notices(events, job.id).map((n) => n.code)).toEqual(["account_switched"]);
   });
 
-  it("doesn't switch or continue for failures that aren't a usage limit", async () => {
+  it.each([
+    { code: "auth_required", restarts: true },
+    { code: "provider_error", restarts: false },
+    { code: "harness_error", restarts: false },
+  ])("doesn't switch accounts or automatically continue after $code", async ({ code, restarts }) => {
     const { hooks, calls } = accounts();
     const { service, harness } = setup({ accounts: hooks, autoContinue: on });
     const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("hello") });
-    for (const code of ["auth_required", "provider_error", "harness_error"]) {
-      harness.last.emit({
-        kind: "turn.ended",
-        data: { outcome: "failed", error: { code, message: "rate limit? network down", retryable: true } },
-      });
-      await settle();
-      await service.send(job.id, msg("again"), sam);
-    }
+    const first = harness.last;
+    first.emit({
+      kind: "turn.ended",
+      data: { outcome: "failed", error: { code, message: "rate limit? network down", retryable: true } },
+    });
+    await settle();
     expect(calls).toEqual([]);
-    // Only the refused sign-in ends a process (so a new sign-in is used); the other failures keep theirs.
-    expect(harness.sessions).toHaveLength(2);
+    expect(harness.sessions).toHaveLength(1);
+    expect(first.sent.map((turn) => turn.message.text)).toEqual(["hello"]);
+    expect(first.closed).toBe(restarts);
+    await expect(service.send(job.id, msg("again"), sam)).resolves.toBe("turn");
+    expect(harness.sessions).toHaveLength(restarts ? 2 : 1);
   });
 
   it("with the setting off, a job that ran a tool waits for a message as before", async () => {
