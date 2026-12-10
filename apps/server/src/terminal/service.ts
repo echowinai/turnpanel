@@ -826,7 +826,7 @@ export class TerminalService implements TerminalTopicHooks {
         title: s.title,
         quietMs: Math.max(0, now - Date.parse(s.activityAt)),
         watched: s.viewers > 0,
-        personHas: Boolean(s.controller || s.waiting || s.returned),
+        personHas: Boolean(s.controller || s.waiting || s.handoff),
         waiting: s.promptWaiting,
       }));
   }
@@ -843,7 +843,7 @@ export class TerminalService implements TerminalTopicHooks {
   ): Promise<boolean> {
     const s = this.sessions.get(terminalId);
     if (!s || s.spaceId !== spaceId || s.jobId !== jobId || s.exit) return false;
-    if (s.controller || s.waiting || s.returned) return false;
+    if (s.controller || s.waiting || s.handoff) return false;
     await this.closeSession(s, reason);
     await this.untilEnded(s);
     return true;
