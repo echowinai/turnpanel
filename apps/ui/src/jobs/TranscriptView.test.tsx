@@ -101,6 +101,8 @@ function setup(
       consent: async () => ({}),
       appHref: "/spaces/spc_1/apps",
       automationHref: (id) => `/spaces/spc_1/automations/${id}`,
+      mayCleanup: true,
+      cleanup: async () => ({}),
     },
     expandEdits: options.expandEdits,
     answersPinned: options.answersPinned,
