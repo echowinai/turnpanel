@@ -119,7 +119,14 @@ export type Item =
       /** Who sent it (the turn's starter), when the turn said. */
       by?: ActorRef | undefined;
     }
-  | { type: "steer"; key: string; messageId: string; text: string; at: string }
+  | {
+      type: "steer";
+      key: string;
+      messageId: string;
+      text: string;
+      attachments: JobEventData<"message.user">["attachments"];
+      at: string;
+    }
   | {
       type: "assistant";
       key: string;
@@ -723,6 +730,7 @@ export class TranscriptStore {
             key: `s:${event.data.messageId}`,
             messageId: event.data.messageId,
             text: event.data.text,
+            attachments: event.data.attachments ?? [],
             at: event.at,
           });
           break;

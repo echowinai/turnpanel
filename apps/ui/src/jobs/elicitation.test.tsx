@@ -228,6 +228,8 @@ describe("in the composer's place (the request panel, ticket #63)", () => {
     consent: vi.fn(async () => ({})),
     appHref: "/spaces/spc_1/apps",
     automationHref: (id) => `/spaces/spc_1/automations/${id}`,
+    mayCleanup: true,
+    cleanup: vi.fn(async () => ({})),
   };
 
   function Panel({ items, r }: { items: Item[]; r: Responder }) {

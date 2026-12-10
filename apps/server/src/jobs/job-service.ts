@@ -40,6 +40,7 @@ import {
 } from "@turnpanel/api";
 import {
   ACTIONS_GUIDANCE,
+  CLEANUP_GUIDANCE,
   FILES_GUIDANCE,
   NAMING_GUIDANCE,
   SKILLS_GUIDANCE,
@@ -286,10 +287,7 @@ interface Live {
   idleTimer: ReturnType<typeof setTimeout> | undefined;
   stopTimer: ReturnType<typeof setTimeout> | undefined;
   closing: boolean;
-  /**
-   * End the process after this turn: the permission mode changed to one it can't take (jobs.setPermissionMode), or a
-   * turn failed because its sign-in was refused.
-   */
+  /** The permission mode changed to one the process can't take: end it after this turn (jobs.setPermissionMode). */
   restartAfterTurn?: boolean;
   /** GitHub's rate limit showed in this process's output and was acted on: once per process is enough. */
   githubLimited?: boolean;
@@ -1058,7 +1056,15 @@ export class JobService {
         const messageId = newId("message");
         const continuation = this.turnNotes.get(message);
         this.append(job, [
-          { kind: "steer.user", turnId: live.turn.turnId, data: { messageId, text: message.text } },
+          {
+            kind: "steer.user",
+            turnId: live.turn.turnId,
+            data: {
+              messageId,
+              text: message.text,
+              ...(message.attachments.length ? { attachments: message.attachments } : {}),
+            },
+          },
           ...(continuation
             ? [
                 {
@@ -1360,6 +1366,9 @@ export class JobService {
           // Sub-agents go through jobs_start on the model asked for (jobs.md section 3). MCP instructions alone don't
           // carry this: Claude Code cuts a server's instructions short, well before this part.
           SUBAGENT_GUIDANCE,
+          // Stop terminals and close tabs it opened before the final reply (terminal.md, "When the job is done"), for
+          // the same reason.
+          CLEANUP_GUIDANCE,
         ],
         ...(from.forkFrom
           ? { forkFrom: from.forkFrom }
@@ -1504,8 +1513,7 @@ export class JobService {
       if (e.kind === "message.user" && e.data.messageId === leaveOut) continue;
       if (e.kind === "message.user" || e.kind === "steer.user") {
         steps = [];
-        const files =
-          e.kind === "message.user" ? e.data.attachments.map((a) => `- ${a.path} (${a.name})`) : [];
+        const files = (e.data.attachments ?? []).map((a) => `- ${a.path} (${a.name})`);
         const text = [e.data.text.trim(), files.length ? `Attached files:\n${files.join("\n")}` : ""]
           .filter(Boolean)
           .join("\n\n");
@@ -2674,13 +2682,7 @@ export class JobService {
     }
     // The harness itself says the person isn't signed in: the Tools page and the sign-in button must say so too,
     // whatever the last status check found.
-    // The process keeps the sign-in it started with (a token in its environment), so it would refuse every later turn
-    // even after the person signs in again: it ends after this turn and the next message starts one with the sign-in
-    // kept then (ticket #224).
-    if (error?.code === "auth_required") {
-      this.deps.signedOut?.(job.ownerId, job.harness);
-      live.restartAfterTurn = true;
-    }
+    if (error?.code === "auth_required") this.deps.signedOut?.(job.ownerId, job.harness);
     const turnId = live.turn?.turnId;
     live.turn = undefined;
     for (const [callId, pending] of live.pendingSelfTools) {
@@ -2726,6 +2728,10 @@ export class JobService {
       void this.closeProcess(job.id);
       return;
     }
+    // The process holds the credential it started with (a token goes into its environment): after a refused sign-in
+    // it would refuse every later message too, even once the person signs in again. The next turn gets a new one.
+    if (outcome === "failed" && error?.code === "auth_required" && this.canResume(job))
+      live.restartAfterTurn = true;
     if (live.restartAfterTurn && this.live.get(job.id) === live) {
       void this.restart(job.id, live);
       return;
@@ -4787,6 +4793,25 @@ export class JobService {
       if (live.turn) live.restartAfterTurn = true;
       else void this.restart(jobId, live);
     }
+  }
+
+  /**
+   * A person signed in to `harness` again: a running process keeps the credential it started with, so each live job of
+   * theirs on that harness gets a new process (now when no turn runs, else when the turn ends), and the next turn
+   * resumes the session with the new sign-in.
+   */
+  harnessSignedIn(ownerId: string, harness: string): void {
+    for (const [jobId, live] of this.live) {
+      if (live.closing) continue;
+      const job = this.get(jobId);
+      if (job.ownerId !== ownerId || job.harness !== harness || !this.canResume(job)) continue;
+      if (live.turn) live.restartAfterTurn = true;
+      else void this.restart(jobId, live);
+    }
+  }
+
+  private canResume(job: Job): boolean {
+    return Boolean(this.deps.adapter(job.harness)?.capabilities.resume);
   }
 
   /** Ends a process after its turn so the next turn starts one with the job's new launch settings. */

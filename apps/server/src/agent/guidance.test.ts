@@ -185,3 +185,13 @@ it("teaches shared terminals in both context and MCP guidance", () => {
   expect(guidance).toContain("ports_list");
   expect(guidance).toContain("sidebar");
 });
+
+it("gives the cleanup rule to any credential that can open a terminal or a tab, and to no other", () => {
+  for (const tools of [["terminal.start"], ["browser.open"]]) {
+    const guidance = agentGuidance(tools).join(" ");
+    expect(guidance).toContain("Cleanup rule: before your final reply");
+    expect(guidance).toContain("browser_closeTab");
+    expect(guidance).toContain("say what you kept open and why");
+  }
+  expect(agentGuidance(["context.get"]).join(" ")).not.toContain("Cleanup rule");
+});
