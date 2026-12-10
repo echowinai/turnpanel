@@ -434,6 +434,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // People's harness accounts, kept in the directory under the workspace data key, and the one broker that hands
   // them to their own processes (harnesses.md §6).
   const harnessAccounts = new HarnessAccounts(cluster, () => secrets.dataKey.get());
+  // A running process keeps the credential it started with: a new sign-in (a login, a saved account switched in)
+  // reaches the person's live jobs in every open space.
+  harnessAccounts.onSignIn((personId, harness) => {
+    for (const id of spaces?.openIds() ?? []) spaces?.get(id).jobs.harnessSignedIn(personId, harness);
+  });
   const credentialBroker = new CredentialBroker({
     accounts: harnessAccounts,
     platformOf: (spaceId) => (onHost(spaceId) ? process.platform : "linux"),

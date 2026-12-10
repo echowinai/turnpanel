@@ -470,6 +470,8 @@ export class JobService {
   private readonly stoppingTurns = new WeakSet<Turn>();
   /** Jobs whose harness is being started, with the messages that came in meanwhile; they go after the first turn. */
   private readonly launching = new Map<string, { message: UserMessage; by: ActorRef }[]>();
+  /** Jobs whose process was still starting when its owner signed in again: it restarts once it is up. */
+  private readonly restartWhenStarted = new Set<string>();
   /** Jobs stopped while their harness was starting: their turn ends as soon as it has started. */
   private readonly stopWhenStarted = new Set<string>();
   private readonly approvalTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1431,6 +1433,7 @@ export class JobService {
       for (const callId of [child.origin.callId, ...(child.origin.callIds ?? [])])
         if (callId) live.subagentCalls.set(callId, id);
     }
+    if (this.restartWhenStarted.delete(job.id)) live.restartAfterTurn = true;
     this.live.set(job.id, live);
     void this.pump(job.id, live);
     return live;
@@ -4801,12 +4804,28 @@ export class JobService {
    * resumes the session with the new sign-in.
    */
   harnessSignedIn(ownerId: string, harness: string): void {
+    // The credential a job's process gets is its owner's (`launcherFor`), whoever sends the messages.
     for (const [jobId, live] of this.live) {
       if (live.closing) continue;
-      const job = this.get(jobId);
+      let job: Job;
+      try {
+        job = this.get(jobId);
+      } catch {
+        continue;
+      }
       if (job.ownerId !== ownerId || job.harness !== harness || !this.canResume(job)) continue;
       if (live.turn) live.restartAfterTurn = true;
-      else void this.restart(jobId, live);
+      else void this.restart(jobId, live).catch(() => {});
+    }
+    // A process still starting read the credential before this sign-in: it restarts once it is up.
+    for (const jobId of this.launching.keys()) {
+      try {
+        const job = this.get(jobId);
+        if (job.ownerId === ownerId && job.harness === harness && this.canResume(job))
+          this.restartWhenStarted.add(jobId);
+      } catch {
+        // The job is gone.
+      }
     }
   }
 

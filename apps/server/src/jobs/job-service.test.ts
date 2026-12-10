@@ -1481,6 +1481,25 @@ describe("jobs", () => {
     expect(service.get(others.id).status).not.toBe("failed");
   });
 
+  it("restarts a job for its owner's sign-in, not for the sign-in of whoever sends its messages", async () => {
+    const { service, harness } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.reply("done");
+    await settle();
+    await service.send(job.id, msg("from priya"), priya);
+    harness.last.reply("done");
+    await settle();
+    const session = harness.last;
+
+    service.harnessSignedIn("usr_priya", "fake");
+    await settle();
+    expect(session.closed).toBe(false);
+
+    service.harnessSignedIn("usr_sam", "fake");
+    await settle();
+    expect(session.closed).toBe(true);
+  });
+
   it("keeps the process of a harness that can't resume when what its jobs get changes", async () => {
     const { service, harness } = setup({
       harness: new FakeHarness("fake", { ...FAKE_CAPABILITIES, resume: false }),

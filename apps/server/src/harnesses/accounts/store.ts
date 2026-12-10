@@ -62,6 +62,7 @@ function toRow(r: Raw): HarnessAccountRow {
  */
 export class HarnessAccounts {
   private readonly keyOf: () => Buffer;
+  private readonly signInListeners = new Set<(personId: string, harness: string) => void>();
 
   constructor(
     private readonly db: Database,
@@ -69,6 +70,15 @@ export class HarnessAccounts {
     private readonly clock: () => Date = () => new Date(),
   ) {
     this.keyOf = typeof dataKey === "function" ? dataKey : () => dataKey;
+  }
+
+  /**
+   * Hears of every new sign-in kept (saveSignIn: a login, a saved account switched in), never of a refresh of the
+   * kept credential. Processes already running still hold the credential they started with.
+   */
+  onSignIn(listener: (personId: string, harness: string) => void): () => void {
+    this.signInListeners.add(listener);
+    return () => this.signInListeners.delete(listener);
   }
 
   private now(): string {
@@ -164,6 +174,13 @@ export class HarnessAccounts {
         now,
       ],
     );
+    for (const listener of this.signInListeners) {
+      try {
+        listener(input.personId, input.harness);
+      } catch {
+        // A listener never undoes a sign-in that is already kept.
+      }
+    }
     return this.get(input.personId, input.harness)?.version ?? 0;
   }
 
