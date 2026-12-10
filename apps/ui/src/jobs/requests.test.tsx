@@ -54,6 +54,8 @@ function host(overrides: Partial<RequestHost> = {}): RequestHost {
     consent: vi.fn(async () => ({})),
     appHref: "/spaces/spc_1/apps",
     automationHref: (id) => `/spaces/spc_1/automations/${id}`,
+    mayCleanup: true,
+    cleanup: vi.fn(async () => ({})),
     ...overrides,
   };
 }
@@ -161,5 +163,45 @@ describe("an automation consent request in the chat", () => {
   it("settles into one quiet line", () => {
     show({ ...automation, resolved: { outcome: "declined", by: { type: "person", id: "usr_sam" } } }, host());
     expect(screen.getByText(/not allowed to run as Sam Rivera by you/)).toBeInTheDocument();
+  });
+});
+
+describe("what a job left open, in the chat (ticket #228)", () => {
+  const left: Request = {
+    type: "request",
+    key: "r:req_clean",
+    requestId: "req_clean",
+    request: {
+      kind: "job_cleanup",
+      jobId: "job_report",
+      items: [
+        { id: "terminal:term_dev", kind: "terminal", title: "npm run dev", why: "port" },
+        { id: "tab:t1", kind: "tab", title: "Garden Shop", why: "open" },
+      ],
+    },
+  };
+
+  it("tells someone who can't decide that the owner can", () => {
+    show(left, host({ mayCleanup: false }));
+    expect(
+      screen.getByText(/This job left 1 terminal and 1 browser tab open\. Its owner can close them/),
+    ).toBeInTheDocument();
+  });
+
+  it("settles into one line saying what was decided, and into nothing once withdrawn", () => {
+    const { unmount } = show(
+      { ...left, resolved: { outcome: "approved", by: { type: "person", id: "usr_sam" } } },
+      host(),
+    );
+    expect(screen.getByText(/Closed what this job left open/)).toBeInTheDocument();
+    unmount();
+    const kept = show(
+      { ...left, resolved: { outcome: "dismissed", by: { type: "person", id: "usr_sam" } } },
+      host(),
+    );
+    expect(screen.getByText(/Kept 1 terminal and 1 browser tab open/)).toBeInTheDocument();
+    kept.unmount();
+    const gone = show({ ...left, resolved: { outcome: "superseded", by: "system" } }, host());
+    expect(gone.container.textContent).toBe("");
   });
 });

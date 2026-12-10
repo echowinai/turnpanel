@@ -172,6 +172,7 @@ export const uiTools = {
   "blobs.get": jobTools.blobsGet,
   "ui.respond": surfaceTools.uiRespond,
   "requests.dismiss": requestTools.requestsDismiss,
+  "requests.cleanup": requestTools.requestsCleanup,
 
   "files.list": fileTools.filesList,
   "files.read": fileTools.filesRead,
