@@ -286,7 +286,10 @@ interface Live {
   idleTimer: ReturnType<typeof setTimeout> | undefined;
   stopTimer: ReturnType<typeof setTimeout> | undefined;
   closing: boolean;
-  /** The permission mode changed to one the process can't take: end it after this turn (jobs.setPermissionMode). */
+  /**
+   * End the process after this turn: the permission mode changed to one it can't take (jobs.setPermissionMode), or a
+   * turn failed because its sign-in was refused.
+   */
   restartAfterTurn?: boolean;
   /** GitHub's rate limit showed in this process's output and was acted on: once per process is enough. */
   githubLimited?: boolean;
@@ -2671,7 +2674,13 @@ export class JobService {
     }
     // The harness itself says the person isn't signed in: the Tools page and the sign-in button must say so too,
     // whatever the last status check found.
-    if (error?.code === "auth_required") this.deps.signedOut?.(job.ownerId, job.harness);
+    // The process keeps the sign-in it started with (a token in its environment), so it would refuse every later turn
+    // even after the person signs in again: it ends after this turn and the next message starts one with the sign-in
+    // kept then (ticket #224).
+    if (error?.code === "auth_required") {
+      this.deps.signedOut?.(job.ownerId, job.harness);
+      live.restartAfterTurn = true;
+    }
     const turnId = live.turn?.turnId;
     live.turn = undefined;
     for (const [callId, pending] of live.pendingSelfTools) {
