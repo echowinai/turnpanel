@@ -217,6 +217,66 @@ describe("coming back to a space", () => {
   });
 });
 
+describe("a page opened from another", () => {
+  beforeEach(() => {
+    jobs = ["job_plan", "job_brief"];
+    apps = [budget];
+    homes = {};
+    held = [];
+    Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get: () => 3000 });
+    Object.defineProperty(Element.prototype, "clientHeight", { configurable: true, get: () => 600 });
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+    for (const [name, d] of Object.entries(descriptors)) {
+      if (d) Object.defineProperty(Element.prototype, name, d);
+    }
+  });
+
+  /** A chat open at the end of its transcript, where a job's view leaves the sheet. */
+  async function atTheEndOfAChat() {
+    const result = setup(`/spaces/${fieldNotes.id}/jobs/job_plan`);
+    expect(await screen.findByText("Plan the launch")).toBeInTheDocument();
+    sheet().scrollTop = 2400;
+    sheet().dispatchEvent(new Event("scroll"));
+    return result;
+  }
+
+  it("opens the new job page at its top, the caret in the message box", async () => {
+    const { router } = await atTheEndOfAChat();
+    await router.navigate(`/spaces/${fieldNotes.id}/jobs/new`);
+    expect(await screen.findByRole("heading", { name: "New job" })).toBeInTheDocument();
+    await waitFor(() => expect(sheet().scrollTop).toBe(0));
+    const field = screen.getByRole("textbox", { name: /^Message / });
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(sheet().scrollTop).toBe(0);
+  });
+
+  it("starts any other page at its top", async () => {
+    const { router } = await atTheEndOfAChat();
+    await router.navigate(`/spaces/${fieldNotes.id}/memory`);
+    await waitFor(() => expect(readPlace(owner.id, fieldNotes.id)?.path).toContain("/memory"));
+    await waitFor(() => expect(sheet().scrollTop).toBe(0));
+  });
+
+  it("keeps the scroll when a page only changes its query", async () => {
+    const { router } = setup(`/spaces/${fieldNotes.id}/memory`);
+    await waitFor(() => expect(readPlace(owner.id, fieldNotes.id)?.path).toContain("/memory"));
+    sheet().scrollTop = 500;
+    await router.navigate(`/spaces/${fieldNotes.id}/memory?tab=skills`);
+    await waitFor(() => expect(router.state.location.search).toBe("?tab=skills"));
+    expect(sheet().scrollTop).toBe(500);
+  });
+
+  it("leaves a chat's scroll to the chat", async () => {
+    const { router } = await atTheEndOfAChat();
+    await router.navigate(`/spaces/${fieldNotes.id}/jobs/job_brief`);
+    expect(await screen.findByText("Plan the launch")).toBeInTheDocument();
+    await waitFor(() => expect(readPlace(owner.id, fieldNotes.id)?.path).toContain("/jobs/job_brief"));
+    expect(sheet().scrollTop).not.toBe(0);
+  });
+});
+
 describe("placePath", () => {
   it("keeps a page inside the space with its lasting query", () => {
     expect(placePath("spc_a", "/spaces/spc_a/files", "?path=%2Fdocs")).toBe(
