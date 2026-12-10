@@ -1619,6 +1619,14 @@ describe("job titles", () => {
     expect(guidance).toContain("instead of your harness's own sub-agent tools");
   });
 
+  it("tells every harness at start to close the terminals and tabs it opened before its final reply", async () => {
+    const { service, harness } = setup();
+    await service.start({ owner: "usr_sam", createdBy: sam, message: msg("start the dev server") });
+    const guidance = harness.last.launch.guidance?.join(" ") ?? "";
+    expect(guidance).toContain("before your final reply to a request, stop every terminal you started");
+    expect(guidance).toContain("say what you kept open and why");
+  });
+
   it("keeps asking a job it named itself to keep its title current, and stops once a person names it", async () => {
     const { service, harness } = setup();
     const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("fix the report") });

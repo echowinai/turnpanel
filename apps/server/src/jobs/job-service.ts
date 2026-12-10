@@ -40,6 +40,7 @@ import {
 } from "@turnpanel/api";
 import {
   ACTIONS_GUIDANCE,
+  CLEANUP_GUIDANCE,
   FILES_GUIDANCE,
   NAMING_GUIDANCE,
   SKILLS_GUIDANCE,
@@ -1357,6 +1358,9 @@ export class JobService {
           // Sub-agents go through jobs_start on the model asked for (jobs.md section 3). MCP instructions alone don't
           // carry this: Claude Code cuts a server's instructions short, well before this part.
           SUBAGENT_GUIDANCE,
+          // Stop terminals and close tabs it opened before the final reply (terminal.md, "When the job is done"), for
+          // the same reason.
+          CLEANUP_GUIDANCE,
         ],
         ...(from.forkFrom
           ? { forkFrom: from.forkFrom }
