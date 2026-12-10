@@ -5,7 +5,7 @@ import {
   ShieldExclamationIcon,
 } from "@heroicons/react/24/outline";
 import { Popover } from "radix-ui";
-import { useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { Button } from "../design/button";
 import { ConfirmDialog, TONES } from "../design/kit";
 import { ALWAYS_ALLOW_WARNING, alwaysAllowConfirmed, rememberAlwaysAllow } from "./always-allow";
@@ -64,73 +64,21 @@ export function PermissionControl({
   side?: "top" | "bottom";
 }) {
   const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState<PermissionOption | null>(null);
   const current = modes.find((m) => m.id === value);
   const name = current?.label ?? value;
   const title = `Permissions: ${name}`;
   const high = current?.risk === "high";
   const Icon = high ? ShieldExclamationIcon : ShieldCheckIcon;
-
+  const { choose: pick, ui: confirmationUi } = usePermissionChoice({
+    value,
+    onChange,
+    confirmScope,
+    inlineConfirmation,
+  });
   const choose = (mode: PermissionOption) => {
     setOpen(false);
-    if (!onChange || mode.id === value) return;
-    if (mode.risk === "high" && !(confirmScope && alwaysAllowConfirmed(confirmScope))) setConfirming(mode);
-    else onChange(mode.id);
+    pick(mode);
   };
-  const confirm = (mode: PermissionOption) => {
-    if (confirmScope) rememberAlwaysAllow(confirmScope);
-    onChange?.(mode.id);
-    setConfirming(null);
-  };
-
-  const confirmationUi = (
-    <>
-      {inlineConfirmation && confirming ? (
-        <fieldset
-          aria-label="Confirm permission mode"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              setConfirming(null);
-            }
-          }}
-          className="flex flex-col gap-2 rounded-md bg-warning/15 p-3"
-        >
-          <p role="status" className="text-ui text-warning-ink">
-            {ALWAYS_ALLOW_WARNING}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" autoFocus onClick={() => setConfirming(null)}>
-              Cancel
-            </Button>
-            <Button variant="neutral" onClick={() => confirm(confirming)}>
-              Use {confirming.label}
-            </Button>
-          </div>
-        </fieldset>
-      ) : null}
-      <ConfirmDialog
-        open={!inlineConfirmation && confirming !== null}
-        onOpenChange={(o) => {
-          if (!o) setConfirming(null);
-        }}
-        title="Let the harness act without asking?"
-        confirmLabel="Use this mode"
-        onConfirm={() => {
-          if (confirming) confirm(confirming);
-        }}
-      >
-        {confirming ? (
-          <p className="text-ui text-ink">
-            {confirming.label}: {confirming.description}
-          </p>
-        ) : null}
-        <p className={`rounded-md px-3 py-2 text-ui ${TONES.warning}`}>
-          {ALWAYS_ALLOW_WARNING} Nothing asks for your approval until you switch back.
-        </p>
-      </ConfirmDialog>
-    </>
-  );
 
   if (presentation === "tiles") {
     return (
@@ -224,51 +172,7 @@ export function PermissionControl({
             collisionPadding={8}
             className="composer-fade-in z-[100] max-h-80 w-[300px] overflow-y-auto rounded-md bg-sheet p-1.5 shadow-float dark:bg-well"
           >
-            <div role="listbox" aria-label="Permissions" className="flex flex-col gap-1">
-              {modes.map((m) => {
-                const selected = m.id === value;
-                const risky = m.risk === "high";
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    disabled={!onChange && !selected}
-                    onClick={() => choose(m)}
-                    className={`flex min-h-9 w-full items-start gap-2 rounded-sm px-3 py-2 text-left transition-colors duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-splash/50 disabled:opacity-60 ${
-                      selected ? (risky ? "bg-warning/15" : "bg-splash/10") : onChange ? "hover:bg-wash" : ""
-                    }`}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className={`flex flex-wrap items-center gap-2 text-ui font-semibold ${risky ? RISK_INK : "text-ink"}`}
-                      >
-                        {m.label}
-                        {risky ? (
-                          <span
-                            className={`inline-flex h-5 items-center rounded-full px-2 text-micro font-medium ${TONES.warning}`}
-                          >
-                            Acts without asking
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="mt-0.5 block text-micro leading-snug text-ink-muted">
-                        {m.description}
-                      </span>
-                    </span>
-                    <span className="w-3.5 shrink-0 pt-0.5">
-                      {selected ? (
-                        <CheckIcon
-                          className={`size-3.5 ${risky ? RISK_INK : "text-splash-ink"}`}
-                          aria-hidden="true"
-                        />
-                      ) : null}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <PermissionList modes={modes} value={value} onPick={onChange ? choose : undefined} />
             {locked || note ? (
               <p className="px-3 pb-1 pt-2 text-micro text-ink-subtle">{locked ?? note}</p>
             ) : null}
@@ -277,5 +181,152 @@ export function PermissionControl({
       </Popover.Root>
       {confirmationUi}
     </>
+  );
+}
+
+/**
+ * Choosing a mode, with the ask before one that acts without asking (once per `confirmScope`, else every time):
+ * `choose` for a picked mode, and `ui`, the confirmation to render, inline or as a dialog. Shared by the composer's
+ * shield, the request panel and the job's top bar, so each asks the same way.
+ */
+export function usePermissionChoice({
+  value,
+  onChange,
+  confirmScope,
+  inlineConfirmation = false,
+}: {
+  value: string;
+  onChange?: ((id: string) => void) | undefined;
+  confirmScope?: string | undefined;
+  inlineConfirmation?: boolean;
+}): { choose: (mode: PermissionOption) => void; ui: ReactNode } {
+  const [confirming, setConfirming] = useState<PermissionOption | null>(null);
+  const choose = (mode: PermissionOption) => {
+    if (!onChange || mode.id === value) return;
+    if (mode.risk === "high" && !(confirmScope && alwaysAllowConfirmed(confirmScope))) setConfirming(mode);
+    else onChange(mode.id);
+  };
+  const confirm = (mode: PermissionOption) => {
+    if (confirmScope) rememberAlwaysAllow(confirmScope);
+    onChange?.(mode.id);
+    setConfirming(null);
+  };
+  const ui = (
+    <>
+      {inlineConfirmation && confirming ? (
+        <fieldset
+          aria-label="Confirm permission mode"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setConfirming(null);
+            }
+          }}
+          className="flex flex-col gap-2 rounded-md bg-warning/15 p-3"
+        >
+          <p role="status" className="text-ui text-warning-ink">
+            {ALWAYS_ALLOW_WARNING}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" autoFocus onClick={() => setConfirming(null)}>
+              Cancel
+            </Button>
+            <Button variant="neutral" onClick={() => confirm(confirming)}>
+              Use {confirming.label}
+            </Button>
+          </div>
+        </fieldset>
+      ) : null}
+      <ConfirmDialog
+        open={!inlineConfirmation && confirming !== null}
+        onOpenChange={(o) => {
+          if (!o) setConfirming(null);
+        }}
+        title="Let the harness act without asking?"
+        confirmLabel="Use this mode"
+        onConfirm={() => {
+          if (confirming) confirm(confirming);
+        }}
+      >
+        {confirming ? (
+          <p className="text-ui text-ink">
+            {confirming.label}: {confirming.description}
+          </p>
+        ) : null}
+        <p className={`rounded-md px-3 py-2 text-ui ${TONES.warning}`}>
+          {ALWAYS_ALLOW_WARNING} Nothing asks for your approval until you switch back.
+        </p>
+      </ConfirmDialog>
+    </>
+  );
+  return { choose, ui };
+}
+
+/**
+ * The modes as a list of options, each with its label and what it means, the current one ticked and one that acts
+ * without asking marked. Without `onPick` it only shows them. Arrow keys move between the options.
+ */
+export function PermissionList({
+  modes,
+  value,
+  onPick,
+}: {
+  modes: readonly PermissionOption[];
+  value: string;
+  onPick?: ((mode: PermissionOption) => void) | undefined;
+}) {
+  const move = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const options = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=option]:not(:disabled)")];
+    const at = options.indexOf(document.activeElement as HTMLButtonElement);
+    const next = options[(at + (e.key === "ArrowDown" ? 1 : -1) + options.length) % options.length];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+  };
+  return (
+    <div role="listbox" aria-label="Permissions" className="flex flex-col gap-1" onKeyDown={move}>
+      {modes.map((m) => {
+        const selected = m.id === value;
+        const risky = m.risk === "high";
+        return (
+          <button
+            key={m.id}
+            type="button"
+            role="option"
+            aria-selected={selected}
+            disabled={!onPick && !selected}
+            onClick={() => onPick?.(m)}
+            className={`flex min-h-9 w-full items-start gap-2 rounded-sm px-3 py-2 text-left transition-colors duration-[140ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-splash/50 disabled:opacity-60 pointer-coarse:min-h-11 ${
+              selected ? (risky ? "bg-warning/15" : "bg-splash/10") : onPick ? "hover:bg-wash" : ""
+            }`}
+          >
+            <span className="min-w-0 flex-1">
+              <span
+                className={`flex flex-wrap items-center gap-2 text-ui font-semibold ${risky ? RISK_INK : "text-ink"}`}
+              >
+                {m.label}
+                {risky ? (
+                  <span
+                    className={`inline-flex h-5 items-center rounded-full px-2 text-micro font-medium ${TONES.warning}`}
+                  >
+                    Acts without asking
+                  </span>
+                ) : null}
+              </span>
+              <span className="mt-0.5 block text-micro leading-snug text-ink-muted">{m.description}</span>
+            </span>
+            <span className="w-3.5 shrink-0 pt-0.5">
+              {selected ? (
+                <CheckIcon
+                  className={`size-3.5 ${risky ? RISK_INK : "text-splash-ink"}`}
+                  aria-hidden="true"
+                />
+              ) : null}
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

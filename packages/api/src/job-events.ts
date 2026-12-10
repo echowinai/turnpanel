@@ -121,11 +121,25 @@ export type TaskKind = z.infer<typeof taskKind>;
 export type TaskStatus = z.infer<typeof taskStatus>;
 
 /**
- * What a job's tool call is waiting on someone else to decide, outside the job (job-events.md §2, "People in the
- * loop"): an app that needs its capabilities approved, or an automation that needs a member's consent to run as
- * them. The snapshot is what was asked, so the transcript reads the same later.
+ * One thing a job left open at the end of a turn that TurnPanel would not close by itself (terminal.md, "When the
+ * job is done"): its `id` is `terminal:<terminalId>` or `tab:<tabId>`, and `why` says what keeps it from closing.
  */
-export const REQUEST_KINDS = ["app_install", "automation_consent"] as const;
+export const JOB_CLEANUP_REASONS = ["port", "waiting", "watched", "busy", "open"] as const;
+export const jobCleanupItem = z.object({
+  id: z.string(),
+  kind: z.enum(["terminal", "tab"]),
+  title: z.string(),
+  why: z.enum(JOB_CLEANUP_REASONS),
+});
+export type JobCleanupItem = z.infer<typeof jobCleanupItem>;
+
+/**
+ * What a job's tool call is waiting on someone else to decide, outside the job (job-events.md §2, "People in the
+ * loop"): an app that needs its capabilities approved, an automation that needs a member's consent to run as
+ * them, or what to do with the terminals and tabs a job left open when its turn ended. The snapshot is what was
+ * asked, so the transcript reads the same later.
+ */
+export const REQUEST_KINDS = ["app_install", "automation_consent", "job_cleanup"] as const;
 export const requestSubject = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("app_install"),
@@ -151,6 +165,12 @@ export const requestSubject = z.discriminatedUnion("kind", [
     /** The member whose consent is needed: only they can decide. */
     runAs: personRef,
     runAsName: z.string(),
+  }),
+  z.object({
+    kind: z.literal("job_cleanup"),
+    /** The job that left them open; one open cleanup request per job. */
+    jobId: z.string(),
+    items: z.array(jobCleanupItem).min(1).max(64),
   }),
 ]);
 export type RequestSubject = z.infer<typeof requestSubject>;
@@ -301,7 +321,12 @@ export const JOB_EVENT_DATA = {
     outcome: z.enum(["done", "stopped", "failed", "interrupted"]),
     error: jobError.optional(),
   }),
-  "steer.user": z.object({ messageId: z.string(), text: z.string() }),
+  /** `attachments`: the files sent with it, shown with the message as on `message.user`; absent when none. */
+  "steer.user": z.object({
+    messageId: z.string(),
+    text: z.string(),
+    attachments: z.array(attachment).optional(),
+  }),
   /**
    * What the harness suggests the person might reply next, once the turn in `turnId` ended, most likely first. Only
    * the harness's own suggestions; TurnPanel makes none up (job-events.md section 2).
