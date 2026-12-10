@@ -371,7 +371,7 @@ describe("shared job terminals", () => {
   it("never exposes person-controlled output through agent cursors or snapshots", async () => {
     const { service, procs, inputs } = jobSetup();
     const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
-    await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter password");
+    await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter password", 0);
     service.input(sam, "spc_vm", t.terminalId, { data: "fictional-password\r" });
     procs[0]?.write("fictional-password\r\n");
     await settled();
@@ -462,16 +462,62 @@ it("resumes a handoff when the person gives control back and cancels its request
     handoff: async (_space, _job, _terminal, _reason, abort) => {
       signal = abort;
       await new Promise<void>((resolve) => abort.addEventListener("abort", () => resolve(), { once: true }));
+      return "cancelled";
     },
   });
   const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
   const pending = service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA");
   expect(service.list(sam, "spc_vm")[0]?.waiting).toBe("Enter 2FA");
   service.control(sam, "spc_vm", t.terminalId, false);
-  await pending;
+  expect(await pending).toEqual({ finished: true, outcome: "finished" });
   expect(signal?.aborted).toBe(true);
   expect(service.list(sam, "spc_vm")[0]?.controller).toBeNull();
   await service.send(agentSam, "spc_vm", t.terminalId, "continue");
+  await service.stopAll();
+});
+
+it("gives the terminal back when the person presses I'm done in the request panel", async () => {
+  let answer: (a: "finished" | "declined" | "cancelled") => void = () => {};
+  let asked = 0;
+  const { service } = jobSetup({
+    handoff: () => {
+      asked++;
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    },
+  });
+  const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+  // A slow person: the call answers "still waiting" instead of outlasting the harness's tool timeout.
+  expect(await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 10)).toEqual({
+    finished: false,
+  });
+  expect(service.list(sam, "spc_vm")[0]?.controller).toBe(sam.personId);
+  // Calling again waits on the same handoff; the person isn't asked twice.
+  const again = service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 5000);
+  const read = service.read(agentSam, "spc_vm", { sessionId: t.terminalId, timeoutMs: 5000 });
+  answer("finished");
+  expect(await again).toEqual({ finished: true, outcome: "finished" });
+  expect(asked).toBe(1);
+  expect(service.list(sam, "spc_vm")[0]?.controller).toBeNull();
+  expect(service.list(sam, "spc_vm")[0]?.waiting).toBeUndefined();
+  // A read that waited while the output was hidden carries on once the terminal is back.
+  expect((await read).hidden).toBe(false);
+  await service.send(agentSam, "spc_vm", t.terminalId, "continue");
+  await service.stopAll();
+});
+
+it("keeps waiting in the terminal when the request panel's question is withdrawn", async () => {
+  const { service } = jobSetup({ handoff: async () => "cancelled" });
+  const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+  expect(await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 10)).toEqual({
+    finished: false,
+  });
+  expect(service.list(sam, "spc_vm")[0]?.waiting).toBe("Enter 2FA");
+  await expect(service.send(agentSam, "spc_vm", t.terminalId, "x")).rejects.toThrow(/person controls/);
+  const waiting = service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 5000);
+  service.control(sam, "spc_vm", t.terminalId, false);
+  expect(await waiting).toEqual({ finished: true, outcome: "finished" });
   await service.stopAll();
 });
 
@@ -531,7 +577,7 @@ it("lets only space admins control a space-owned automation terminal", async () 
     mayControl: (principal) => principal.personId === sam.personId,
   });
   const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
-  await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA");
+  await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 0);
   expect(() => service.input(priya, "spc_vm", t.terminalId, { data: "no" })).toThrow(/read-only/);
   service.input(sam, "spc_vm", t.terminalId, { data: "yes" });
   service.control(sam, "spc_vm", t.terminalId, false);

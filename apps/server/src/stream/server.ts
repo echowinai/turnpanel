@@ -222,6 +222,10 @@ export class StreamConnection {
       this.send({ op: "error", sub: "", code: "invalid_input", message: "That isn't a valid stream frame." });
       return;
     }
+    if (frame.op === "ping") {
+      this.send({ op: "pong" });
+      return;
+    }
     if (frame.op === "unsub") {
       this.subs.get(frame.id)?.unsubscribe();
       this.subs.delete(frame.id);
@@ -259,8 +263,14 @@ export class StreamConnection {
             frame.input,
           );
         } catch (err) {
+          // A refused keystroke is a notice, not an error: an error frame would end the subscription, and the
+          // terminal would stop updating for good.
           const e = ApiError.from(err);
-          this.send({ op: "error", sub: frame.sub, code: e.code, message: e.message });
+          this.send({
+            op: "event",
+            sub: frame.sub,
+            event: { type: "notice", code: e.code, message: e.message },
+          });
         }
         return;
       }

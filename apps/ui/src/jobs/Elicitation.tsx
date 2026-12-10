@@ -14,7 +14,7 @@ import {
   validateElicitation,
 } from "@turnpanel/api";
 import { useId, useMemo, useState } from "react";
-import { Link, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { Button, field } from "../design/button";
 import { Check, Outcome, Select } from "../design/kit";
 import { CARD, type Responder, whoWords } from "./Approvals";
@@ -61,9 +61,11 @@ function Resolved({ item, responder }: { item: Elicitation; responder: Responder
   }
   const words =
     r.action === "accept"
-      ? item.mode === "url"
-        ? "Opened"
-        : "Sent"
+      ? item.terminalSessionId
+        ? "Done"
+        : item.mode === "url"
+          ? "Opened"
+          : "Sent"
       : r.action === "decline"
         ? "Declined"
         : "Dismissed";
@@ -100,6 +102,15 @@ export function useElicitationAnswer(item: Elicitation, responder: Responder, on
     }
   };
   const submit = () => {
+    // A terminal handoff has nothing to fill in: I'm done is the answer. A request from before carried one
+    // "finished" checkbox, which pressing I'm done ticks.
+    if (item.terminalSessionId) {
+      void answer(
+        "accept",
+        Object.fromEntries(fields.filter((f) => f.type === "boolean").map((f) => [f.name, true])),
+      );
+      return;
+    }
     const checked = validateElicitation(fields, values);
     if (!checked.ok) {
       setErrors(checked.errors);
@@ -138,17 +149,12 @@ export function ElicitationBody({
   state: AnswerState;
   well: string;
 }) {
-  const { spaceId } = useParams();
+  if (item.terminalSessionId)
+    return item.message ? (
+      <p className="whitespace-pre-wrap text-body [overflow-wrap:anywhere]">{item.message}</p>
+    ) : null;
   return (
     <>
-      {item.terminalSessionId && spaceId ? (
-        <Link
-          className="text-accent underline"
-          to={`/spaces/${spaceId}/terminal?session=${encodeURIComponent(item.terminalSessionId)}`}
-        >
-          Open terminal
-        </Link>
-      ) : null}
       {item.message ? (
         <p className="whitespace-pre-wrap text-body [overflow-wrap:anywhere]">{item.message}</p>
       ) : null}
@@ -207,6 +213,15 @@ export function ElicitationActions({
   primaryClassName?: string;
 }) {
   const { busy, url } = state;
+  if (item.terminalSessionId)
+    return (
+      <TerminalHandoffActions
+        terminalSessionId={item.terminalSessionId}
+        state={state}
+        className={className}
+        primaryClassName={primaryClassName}
+      />
+    );
   return (
     <div className={className}>
       <Button variant="ghost" disabled={busy} onClick={() => void state.answer("cancel")}>
@@ -241,6 +256,48 @@ export function ElicitationActions({
           Send
         </Button>
       )}
+    </div>
+  );
+}
+
+/**
+ * A terminal handed to the person (terminal.handToPerson): open it, do the sensitive part there, then one I'm done.
+ * No checkbox to tick first. Can't do it tells the agent they won't.
+ */
+function TerminalHandoffActions({
+  terminalSessionId,
+  state,
+  className,
+  primaryClassName,
+}: {
+  terminalSessionId: string;
+  state: AnswerState;
+  className: string;
+  primaryClassName: string;
+}) {
+  const { spaceId } = useParams();
+  const navigate = useNavigate();
+  const { busy } = state;
+  return (
+    <div className={className}>
+      <Button variant="ghost" disabled={busy} onClick={() => void state.answer("decline")}>
+        Can't do it
+      </Button>
+      {spaceId ? (
+        <Button
+          variant="neutral"
+          onClick={() =>
+            navigate(`/spaces/${spaceId}/terminal?session=${encodeURIComponent(terminalSessionId)}`)
+          }
+        >
+          <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-4 shrink-0" />
+          Open terminal
+        </Button>
+      ) : null}
+      <Button variant="primary" className={primaryClassName} disabled={busy} onClick={state.submit}>
+        <CheckCircleIcon aria-hidden="true" className="size-4 shrink-0" />
+        I'm done
+      </Button>
     </div>
   );
 }
