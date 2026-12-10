@@ -68,11 +68,28 @@ const JUSTIFY: Record<string, string> = {
   end: "justify-end",
   between: "justify-between",
 };
-const PANE_TRACKS: Record<string, string> = {
-  equal: "minmax(0, 1fr) minmax(0, 1fr)",
-  "wide-start": "minmax(0, 2fr) minmax(0, 1fr)",
-  "wide-end": "minmax(0, 1fr) minmax(0, 2fr)",
-};
+/**
+ * Grid tracks for a `columns` unit: one track per child actually rendered, so the children always
+ * share the full width. `wide-start` and `wide-end` give the first or last child twice the share.
+ */
+export function columnTracks(count: number, ratio: string): string {
+  const n = Math.max(1, Math.floor(count));
+  const tracks = Array.from({ length: n }, () => "minmax(0, 1fr)");
+  if (n > 1 && ratio === "wide-start") tracks[0] = "minmax(0, 2fr)";
+  if (n > 1 && ratio === "wide-end") tracks[n - 1] = "minmax(0, 2fr)";
+  return tracks.join(" ");
+}
+
+/**
+ * A `grid` unit lays its children out in flex lines of at most `columns` (and never more than it has
+ * children), dropping to fewer when the width can't hold 12rem per track. Every line, including a
+ * shorter last one, grows to fill the width. The 1px slack keeps rounding from wrapping a full line early.
+ */
+export function gridColumnCount(columns: number, count: number): number {
+  return Math.max(1, Math.min(Math.floor(columns) || 2, count));
+}
+const GRID_TRACK_BASIS =
+  "min(100%, max(12rem, calc((100% - (var(--cols) - 1) * var(--surface-gap)) / var(--cols) - 1px)))";
 const ALIGN: Record<string, string> = { start: "items-start", center: "items-center", end: "items-end" };
 const WIDE_ROW_ALIGN: Record<string, string> = {
   start: "@[28rem]/surface-row:items-start",
@@ -460,7 +477,11 @@ function Dispatch({ unit, props, isRoot }: { unit: Unit; props: Props; isRoot: b
         <div className="@container/surface-columns w-full min-w-0">
           <div
             className={`grid min-w-0 grid-cols-1 gap-(--surface-gap) @[36rem]/surface-columns:grid-cols-(--surface-columns) [&>*]:min-w-0 ${GAP[str(props.gap) || "md"]}`}
-            style={{ "--surface-columns": PANE_TRACKS[str(props.ratio) || "equal"] } as CSSProperties}
+            style={
+              {
+                "--surface-columns": columnTracks((unit.children ?? []).length, str(props.ratio) || "equal"),
+              } as CSSProperties
+            }
           >
             <Kids unit={unit} />
           </div>
@@ -476,21 +497,18 @@ function Dispatch({ unit, props, isRoot }: { unit: Unit; props: Props; isRoot: b
       );
       return props.stackOnNarrow ? <div className="@container/surface-row w-full min-w-0">{row}</div> : row;
     }
-    case "grid":
+    case "grid": {
+      const cols = gridColumnCount(Number(props.columns), (unit.children ?? []).length);
       return (
         <div
-          className={`grid min-w-0 grid-cols-(--surface-grid) gap-(--surface-gap) [&>*]:min-w-0 ${GAP[str(props.gap) || "md"]}`}
-          style={
-            {
-              "--surface-grid":
-                "repeat(auto-fit, minmax(min(100%, max(12rem, calc((100% - (var(--cols) - 1) * var(--surface-gap)) / var(--cols)))), 1fr))",
-              "--cols": Number(props.columns) || 2,
-            } as CSSProperties
-          }
+          data-grid-cols={cols}
+          className={`flex w-full min-w-0 flex-wrap gap-(--surface-gap) [&>*]:min-w-0 [&>*]:max-w-full [&>*]:grow [&>*]:basis-(--surface-grid) ${GAP[str(props.gap) || "md"]}`}
+          style={{ "--surface-grid": GRID_TRACK_BASIS, "--cols": cols } as CSSProperties}
         >
           <Kids unit={unit} />
         </div>
       );
+    }
     case "section":
       return (
         <section className="flex flex-col gap-3">

@@ -1,10 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { parseInlineTags, type Surface as SurfaceDoc, type SurfaceOutcome } from "@turnpanel/ui-schema";
 import { describe, expect, it, vi } from "vitest";
 import { TipProvider } from "../design/tip";
 import { InlineTag } from "./InlineTag";
-import { balancePaneSpans, Surface, type SurfaceHost } from "./Surface";
+import { balancePaneSpans, columnTracks, gridColumnCount, Surface, type SurfaceHost } from "./Surface";
 
 function host(overrides: Partial<SurfaceHost> = {}) {
   const outcomes: SurfaceOutcome[] = [];
@@ -819,5 +821,78 @@ describe("Surface: default container pane and rich interactive widgets", () => {
     expect(pane).toHaveAttribute("data-span", "12");
     expect(pane).toHaveAttribute("data-span-md", "12");
     expect(screen.getByRole("figure", { name: "Revenue" })).toHaveClass("w-full");
+  });
+});
+
+describe("Surface: layouts fill the panel width", () => {
+  it("gives a columns unit one track per child, with the ratio as a share of the full width", () => {
+    expect(columnTracks(2, "equal")).toBe("minmax(0, 1fr) minmax(0, 1fr)");
+    expect(columnTracks(2, "wide-start")).toBe("minmax(0, 2fr) minmax(0, 1fr)");
+    expect(columnTracks(2, "wide-end")).toBe("minmax(0, 1fr) minmax(0, 2fr)");
+    expect(columnTracks(1, "wide-start")).toBe("minmax(0, 1fr)");
+    expect(columnTracks(3, "equal")).toBe("minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)");
+    expect(columnTracks(4, "equal").split(" minmax")).toHaveLength(4);
+  });
+
+  it("never gives a grid more tracks per line than it has children", () => {
+    expect(gridColumnCount(3, 2)).toBe(2);
+    expect(gridColumnCount(4, 4)).toBe(4);
+    expect(gridColumnCount(2, 1)).toBe(1);
+    expect(gridColumnCount(6, 0)).toBe(1);
+    expect(gridColumnCount(Number.NaN, 5)).toBe(2);
+
+    const { h } = host();
+    for (const count of [1, 2, 3, 4]) {
+      const { container, unmount } = show(
+        {
+          version: 1,
+          root: {
+            type: "grid",
+            columns: 4,
+            children: Array.from({ length: count }, (_, i) => ({ type: "heading", text: `Column ${i + 1}` })),
+          },
+        },
+        h,
+      );
+      const grid = container.querySelector("[data-grid-cols]") as HTMLElement;
+      expect(grid).toHaveAttribute("data-grid-cols", String(count));
+      expect(grid.style.getPropertyValue("--cols")).toBe(String(count));
+      // Flex lines grow to fill the width, so neither a short last line nor fewer children leave a gap.
+      expect(grid).toHaveClass("flex", "flex-wrap", "[&>*]:grow", "[&>*]:min-w-0");
+      expect(grid.className).not.toMatch(/auto-fill|grid-cols/);
+      unmount();
+    }
+  });
+
+  it("applies tiled pane spans only inside the pane group, so nested panes fill their own layout", () => {
+    const css = readFileSync(join(process.cwd(), "apps/ui/src/index.css"), "utf8");
+    const tileRulesWithColumns = [...css.matchAll(/([^{}]*\.tp-surface-tile[^{}]*)\{([^}]*)\}/g)].filter(
+      ([, , body]) => body?.includes("grid-column"),
+    );
+    expect(tileRulesWithColumns.length).toBe(13);
+    for (const [, selector] of tileRulesWithColumns) {
+      expect(selector).toContain(".tp-surface-pane-group > .tp-surface-tile");
+    }
+  });
+
+  it("lets two compare options share the full width instead of a fixed three-column row", () => {
+    const { h } = host();
+    const { container } = show(
+      {
+        version: 1,
+        root: {
+          type: "compare",
+          options: [
+            { id: "a", name: "Plan A", specs: { Seats: "5" } },
+            { id: "b", name: "Plan B", specs: { Seats: "10" } },
+          ],
+        },
+      },
+      h,
+    );
+    const row = container.querySelector("[data-compare-options]") as HTMLElement;
+    expect(row.children).toHaveLength(2);
+    expect(row).toHaveClass("flex", "flex-wrap", "[&>*]:flex-[1_1_14rem]");
+    expect(row.className).not.toMatch(/grid-cols/);
   });
 });

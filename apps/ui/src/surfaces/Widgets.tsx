@@ -318,7 +318,7 @@ export function CompareUnit({ props }: { props: Props }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div data-compare-options className="flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_14rem]">
         {options.map((opt) => {
           const picked = chosenId === opt.id;
           return (
@@ -998,7 +998,7 @@ export function WeatherUnit({ props }: { props: Props }) {
         <Sparkline values={active.hourly} labels={hourlyLabels} color="var(--color-sky)" />
       ) : null}
 
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+      <div data-weather-days className="flex flex-wrap gap-1.5 [&>*]:min-w-0 [&>*]:flex-[1_1_4.5rem]">
         {days.map((d, i) => (
           <button
             key={`${d.day}-${i}`}
