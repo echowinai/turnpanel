@@ -342,6 +342,11 @@ export const harnessUsage = z.object({
   /** When the provider allows the next reading, while it asks for a pause. */
   retryAt: z.string().nullable().optional(),
   /**
+   * Newer numbers only come with the harness's next job (Antigravity's kept sign-in has run out, and only agy renews
+   * it while it runs), so a refresh now can't help: the widget shows the note, not a failed refresh.
+   */
+  untilNextJob: z.boolean().optional(),
+  /**
    * Whose usage it is: the email of the account the harness is signed in with (harnesses.md §6, "Account email"), or
    * null when the harness doesn't say. Never a credential.
    */
