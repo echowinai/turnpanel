@@ -321,7 +321,12 @@ export const JOB_EVENT_DATA = {
     outcome: z.enum(["done", "stopped", "failed", "interrupted"]),
     error: jobError.optional(),
   }),
-  "steer.user": z.object({ messageId: z.string(), text: z.string() }),
+  /** `attachments`: the files sent with it, shown with the message as on `message.user`; absent when none. */
+  "steer.user": z.object({
+    messageId: z.string(),
+    text: z.string(),
+    attachments: z.array(attachment).optional(),
+  }),
   /**
    * What the harness suggests the person might reply next, once the turn in `turnId` ended, most likely first. Only
    * the harness's own suggestions; TurnPanel makes none up (job-events.md section 2).

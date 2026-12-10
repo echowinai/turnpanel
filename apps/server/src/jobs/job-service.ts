@@ -1056,7 +1056,15 @@ export class JobService {
         const messageId = newId("message");
         const continuation = this.turnNotes.get(message);
         this.append(job, [
-          { kind: "steer.user", turnId: live.turn.turnId, data: { messageId, text: message.text } },
+          {
+            kind: "steer.user",
+            turnId: live.turn.turnId,
+            data: {
+              messageId,
+              text: message.text,
+              ...(message.attachments.length ? { attachments: message.attachments } : {}),
+            },
+          },
           ...(continuation
             ? [
                 {
@@ -1505,8 +1513,7 @@ export class JobService {
       if (e.kind === "message.user" && e.data.messageId === leaveOut) continue;
       if (e.kind === "message.user" || e.kind === "steer.user") {
         steps = [];
-        const files =
-          e.kind === "message.user" ? e.data.attachments.map((a) => `- ${a.path} (${a.name})`) : [];
+        const files = (e.data.attachments ?? []).map((a) => `- ${a.path} (${a.name})`);
         const text = [e.data.text.trim(), files.length ? `Attached files:\n${files.join("\n")}` : ""]
           .filter(Boolean)
           .join("\n\n");
