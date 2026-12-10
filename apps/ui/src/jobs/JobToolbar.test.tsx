@@ -210,4 +210,169 @@ describe("the job toolbar", () => {
     expect(await screen.findByRole("menuitem", { name: "Codex" })).toHaveAttribute("data-disabled");
     expect(screen.getByText("Stop the current turn to switch harness.")).toBeVisible();
   });
+
+  describe("changing the job from its pills (ticket #226)", () => {
+    const modes = [
+      { id: "default", label: "Ask first", description: "Asks before acting." },
+      { id: "acceptEdits", label: "Accept edits", description: "Edits files without asking." },
+      { id: "bypass", label: "Always allow", description: "Runs everything without asking.", risk: "high" },
+    ];
+    const withModes = { ...harness, permissionModes: modes } as unknown as HarnessInfo;
+    const accountItem = (
+      id: string,
+      name: string | null,
+      accountLabel: string,
+      active: boolean,
+      position: number,
+    ) => ({
+      id,
+      name,
+      accountLabel,
+      active,
+      rotation: true,
+      position,
+      limitedUntil: null,
+      billsExtra: false,
+      signedInAt: null,
+    });
+
+    it("changes the permission mode from its pill, with the same note and confirmation as the composer", async () => {
+      const onChange = vi.fn();
+      renderPage(
+        <JobToolbar
+          job={{ ...job, id: "job_pill_mode" }}
+          snapshot={new TranscriptStore().getSnapshot()}
+          harnessId="claude-code"
+          harness={withModes}
+          owner={{ id: "usr_sam", name: "Sam Rivera", you: true }}
+          personId="usr_sam"
+          permission={{ onChange, note: "Applies from the next turn." }}
+        />,
+      );
+      const pill = screen.getByRole("button", { name: "Permission mode: Accept edits" });
+      expect(pill).toHaveAttribute("title", "Permission mode: Accept edits. Edits files without asking.");
+      await userEvent.click(pill);
+      expect(await screen.findByRole("option", { name: /Accept edits/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(screen.getByText("Asks before acting.")).toBeInTheDocument();
+      expect(screen.getByText("Applies from the next turn.")).toBeInTheDocument();
+      expect(
+        screen.getByText(/the agent runs commands and edits files without asking you/),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("option", { name: /Ask first/ }));
+      expect(onChange).toHaveBeenCalledWith("default");
+      expect(screen.queryByRole("listbox", { name: "Permissions" })).toBeNull();
+
+      // A mode that acts without asking asks first, as it does in the composer.
+      await userEvent.click(pill);
+      await userEvent.click(await screen.findByRole("option", { name: /Always allow/ }));
+      expect(onChange).toHaveBeenCalledTimes(1);
+      const dialog = await screen.findByRole("dialog", { name: "Let the harness act without asking?" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Use this mode" }));
+      expect(onChange).toHaveBeenLastCalledWith("bypass");
+    });
+
+    it("leaves the mode, account and harness pills plain when they can't be changed", () => {
+      renderPage(
+        <JobToolbar
+          job={job}
+          snapshot={new TranscriptStore().getSnapshot()}
+          harnessId="claude-code"
+          harness={withModes}
+          owner={{ id: "usr_sam", name: "Sam Rivera", you: true }}
+          personId="usr_sam"
+          permission={{ locked: "Only the person who started this job can change it." }}
+        />,
+      );
+      const bar = within(screen.getByRole("region", { name: "Job details" }));
+      expect(bar.queryByRole("button", { name: /Permission mode/ })).toBeNull();
+      expect(bar.getByText("Accept edits")).toBeInTheDocument();
+      expect(bar.queryByRole("button", { name: /Account/ })).toBeNull();
+      expect(bar.queryByRole("button", { name: /switch harness/ })).toBeNull();
+    });
+
+    it("switches between your accounts with the harness from the account pill", async () => {
+      const onSwitch = vi.fn();
+      renderPage(
+        <JobToolbar
+          job={job}
+          snapshot={new TranscriptStore().getSnapshot()}
+          harnessId="claude-code"
+          harness={harness}
+          owner={{ id: "usr_sam", name: "Sam Rivera", you: true }}
+          personId="usr_sam"
+          accounts={{
+            items: [
+              accountItem("acc_work", "Work", "sam@example.org", true, 0),
+              accountItem("acc_home", null, "sam.rivera@example.net", false, 1),
+            ],
+            onSwitch,
+            busy: false,
+          }}
+        />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Account: sam@example.org" }));
+      const list = await screen.findByRole("list", { name: "Your Claude Code accounts" });
+      expect(within(list).getByRole("button", { name: "Work, in use" })).toBeInTheDocument();
+      expect(screen.getByText(/new jobs at once, this one when Claude Code/)).toBeInTheDocument();
+      await userEvent.click(within(list).getByRole("button", { name: "Use sam.rivera@example.net" }));
+      expect(onSwitch).toHaveBeenCalledWith("acc_home");
+    });
+
+    it("shows the whole folder, copies it and opens it in Files from the folder pill", async () => {
+      const onOpen = vi.fn();
+      renderPage(
+        <JobToolbar
+          job={job}
+          snapshot={new TranscriptStore().getSnapshot()}
+          harnessId="claude-code"
+          harness={harness}
+          owner={undefined}
+          personId="usr_sam"
+          onOpenFolder={onOpen}
+        />,
+      );
+      const pill = screen.getByRole("button", { name: "Folder: /work/notes" });
+      expect(pill).toHaveAttribute("title", "Folder: /work/notes");
+      await userEvent.click(pill);
+      expect(
+        await screen.findByText("A job keeps the folder it started in. Start a new job to work in another."),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy path" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Open in Files" }));
+      expect(onOpen).toHaveBeenCalled();
+    });
+
+    it("on a phone, opens the permission menu from the shield as a bottom sheet", async () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query.includes("max-width"),
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+      }));
+      try {
+        const onChange = vi.fn();
+        renderPage(
+          <JobToolbar
+            job={job}
+            snapshot={snapshotWithTurns()}
+            harnessId="claude-code"
+            harness={withModes}
+            owner={{ id: "usr_sam", name: "Sam Rivera", you: true }}
+            personId="usr_sam"
+            permission={{ onChange }}
+            compact
+          />,
+        );
+        await userEvent.click(screen.getByRole("button", { name: "Permission mode: Accept edits" }));
+        const sheet = await screen.findByRole("dialog", { name: "Permission mode" });
+        await userEvent.click(within(sheet).getByRole("option", { name: /Ask first/ }));
+        expect(onChange).toHaveBeenCalledWith("default");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
 });

@@ -10,4 +10,5 @@ Start `terminal.start` for long-running or interactive work: servers and watcher
 3. Use `terminal.send` for text and keys such as Enter, Ctrl-C, Tab and arrows.
 4. For passwords, 2FA, payments or anything sensitive, call `terminal.handToPerson` with a short reason. Never ask for a secret in chat. The person enters it directly in the terminal and confirms completion in the request panel. While they control it, agent input is paused and agent output is hidden.
 5. Report ready URLs; check `ports.list` for a server's listening port. Check sessions periodically with `terminal.list` and `terminal.read`.
-6. Stop sessions you started when finished unless the person wants them kept.
+6. Before your final reply, stop every terminal you started with `terminal.stop` (and close browser tabs you opened with `browser.closeTab`), unless the person asked to keep it or still needs it, such as a dev server they are about to use. Say in that reply what you kept open and why.
+7. If you leave something open anyway, TurnPanel stops terminals that sat idle for a minute after the turn ends and asks the person about the rest (a server on a port, a prompt waiting for input, a screen someone is watching). Never rely on that: close your own work.

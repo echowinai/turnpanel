@@ -8,6 +8,7 @@ import {
   grokUsage,
   HarnessUsageReports,
   probeHarnessUsage,
+  windowName,
 } from "./usage.js";
 
 const reset = "2026-11-01T12:00:00.000Z";
@@ -23,6 +24,22 @@ describe("account allowance normalization", () => {
     expect(windows).toEqual([
       { id: "codex:primary", label: "5 hours", usedPercent: 25, resetsAt: reset },
       { id: "premium:secondary", label: "Premium models · Weekly", usedPercent: null, resetsAt: null },
+    ]);
+  });
+
+  it("names any Codex window length in words, never in raw minutes", () => {
+    const windows = codexUsage({
+      rateLimits: { primary: { usedPercent: 14, windowDurationMins: 43_200, resetsAt: null } },
+    });
+    expect(windows).toEqual([{ id: "codex:primary", label: "30 days", usedPercent: 14, resetsAt: null }]);
+    expect([300, 60, 1_440, 2_880, 10_080, 20_160, 90].map(windowName)).toEqual([
+      "5 hours",
+      "1 hour",
+      "Daily",
+      "2 days",
+      "Weekly",
+      "2 weeks",
+      "90 min",
     ]);
   });
 

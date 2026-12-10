@@ -1,7 +1,7 @@
 import type { ActorRef, JobEvent, Principal } from "@turnpanel/api";
 import { automationTools, requestTools } from "@turnpanel/api";
 import { afterEach, describe, expect, it } from "vitest";
-import { type AppsKit, SAM, SPACE, setupApps, VIEWER } from "../apps/test-kit.js";
+import { type AppsKit, PRIYA, SAM, SPACE, setupApps, VIEWER } from "../apps/test-kit.js";
 import { type Harness, MEMBERS, setup as setupAutomations } from "../automations/test-kit.js";
 import { registerAutomationTools } from "../automations/tools.js";
 import { Broker } from "../broker/broker.js";
@@ -11,7 +11,7 @@ import type { Database } from "../storage/database.js";
 import { apiKey, FakeFacts, jobToken, session } from "../testing/fakes.js";
 import { appInstallRequests, automationConsentRequests, consentDecidedFor } from "./adapters.js";
 import { RequestService } from "./request-service.js";
-import { registerRequestTools } from "./tools.js";
+import { registerCleanupTool, registerRequestTools } from "./tools.js";
 
 const JOB = "job_one";
 const OTHER_JOB = "job_two";
@@ -327,5 +327,69 @@ describe("an automation consent a job asked for", () => {
     })) as { id: string };
     const latest = ctx.service.latest("spc_alpha", "automation_consent", a.id);
     expect(latest?.jobId).toBe(JOB);
+  });
+});
+
+describe("what a job left open when its turn ended (ticket #228)", () => {
+  let kit: AppsKit;
+  afterEach(() => kit.cleanup());
+
+  const items = (...ids: string[]) =>
+    ids.map((id) => ({ id: `tab:${id}`, kind: "tab" as const, title: `Page ${id}`, why: "open" as const }));
+
+  it("keeps one prompt per job, replacing it when what is open changed, and never messages the job", async () => {
+    kit = setupApps();
+    const ctx = requestsOver(kit.db, kit.hub, SPACE);
+    const first = ctx.service.open(SPACE, JOB, { kind: "job_cleanup", jobId: JOB, items: items("t1", "t2") });
+    expect(ctx.service.open(SPACE, JOB, { kind: "job_cleanup", jobId: JOB, items: items("t1", "t2") })).toBe(
+      first,
+    );
+    const second = ctx.service.open(SPACE, JOB, { kind: "job_cleanup", jobId: JOB, items: items("t2") });
+    expect(second).not.toBe(first);
+    ctx.service.open(SPACE, OTHER_JOB, { kind: "job_cleanup", jobId: OTHER_JOB, items: items("t9") });
+    expect(ctx.service.pending(SPACE, "job_cleanup", JOB).map((p) => p.requestId)).toEqual([second]);
+    expect(ctx.service.find(SPACE, JOB, first)).toBeUndefined();
+    expect(ctx.service.find(SPACE, JOB, second)?.request).toMatchObject({ kind: "job_cleanup" });
+
+    await ctx.service.resolve(SPACE, "job_cleanup", JOB, "approved", { type: "person", id: SAM });
+    expect(ctx.service.pending(SPACE, "job_cleanup", JOB)).toEqual([]);
+    expect(ctx.service.pending(SPACE, "job_cleanup", OTHER_JOB)).toHaveLength(1);
+    expect(
+      ctx
+        .of(JOB, "request.resolved")
+        .map((e) => e.kind === "request.resolved" && [e.data.requestId, e.data.outcome]),
+    ).toEqual([
+      [first, "superseded"],
+      [second, "approved"],
+    ]);
+    expect(ctx.sent).toEqual([]);
+  });
+
+  it("is answered with requests.cleanup by the job's owner from a session, never by a job, a viewer or another member", async () => {
+    kit = setupApps();
+    const decided: { close: readonly string[]; personId: string }[] = [];
+    registerCleanupTool(kit.registry, {
+      mayDecide: (personId, _space, jobId) => jobId === JOB && personId === SAM,
+      decide: async (_space, _job, _request, close, personId) => {
+        decided.push({ close, personId });
+        return { closed: [...close], kept: [] };
+      },
+    });
+    const input = { jobId: JOB, requestId: "request_1", close: ["tab:t1"] };
+    await expect(kit.call(jobToken(SAM, SPACE, JOB), "requests.cleanup", input)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(kit.call(session(VIEWER), "requests.cleanup", input)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(kit.call(session(PRIYA), "requests.cleanup", input)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await kit.call(session(SAM), "requests.cleanup", input)).toEqual({
+      ok: true,
+      closed: ["tab:t1"],
+      kept: [],
+    });
+    expect(decided).toEqual([{ close: ["tab:t1"], personId: SAM }]);
   });
 });

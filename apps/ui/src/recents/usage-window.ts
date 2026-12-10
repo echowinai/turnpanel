@@ -4,10 +4,13 @@ import { harnessTools } from "@turnpanel/api";
 export type UsageWindowKind = "session" | "week" | "other";
 
 const WEEK = /week|seven|7\s*-?\s*days?/i;
+const LONG = /\bdays?\b|\bdaily\b|\bweeks?\b|\bmonth/i;
 const SESSION = /hour|session|five|primary|5\s*h/i;
 export function usageWindowKind(
   window: Pick<harnessTools.HarnessUsageWindow, "id" | "label">,
 ): UsageWindowKind {
+  // A label naming days or a month is a long window whatever its id says (Codex's 30-day "primary" bucket).
+  if (LONG.test(window.label)) return "week";
   const text = `${window.id} ${window.label}`;
   return WEEK.test(text) ? "week" : SESSION.test(text) ? "session" : "other";
 }
