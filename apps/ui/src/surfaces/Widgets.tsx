@@ -286,6 +286,19 @@ interface CompareOption {
   specs: Record<string, string>;
 }
 
+/** Narrow cards stack each spec's label above its value; wider cards put them side by side. */
+const SPEC_ROW =
+  "flex flex-col gap-0.5 py-1.5 @[17rem]/compare-card:flex-row @[17rem]/compare-card:items-baseline @[17rem]/compare-card:justify-between @[17rem]/compare-card:gap-3";
+const SPEC_LABEL =
+  "text-micro text-ink-subtle wrap-break-word @[17rem]/compare-card:max-w-[55%] @[17rem]/compare-card:shrink-0";
+const SPEC_VALUE =
+  "min-w-0 font-mono text-micro font-medium text-ink wrap-anywhere @[17rem]/compare-card:flex-1 @[17rem]/compare-card:text-right";
+
+/**
+ * Compare columns follow the unit's own width (the chat column or surface
+ * pane), never the browser window: one card below 34rem, two from 34rem,
+ * three from 52rem, with each row filling the available width.
+ */
 export function CompareUnit({ props }: { props: Props }) {
   const surface = useSurface();
   const options = (props.options as CompareOption[]) ?? [];
@@ -309,7 +322,7 @@ export function CompareUnit({ props }: { props: Props }) {
   );
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="@container/compare flex w-full min-w-0 flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-micro text-ink-subtle">Compare options side by side</span>
         <div className="inline-flex items-center gap-2 text-micro text-ink-muted">
@@ -318,23 +331,31 @@ export function CompareUnit({ props }: { props: Props }) {
         </div>
       </div>
 
-      <div data-compare-options className="flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_14rem]">
+      <div
+        data-compare-options
+        className="flex flex-wrap gap-3 [--cols:1] @[34rem]/compare:[--cols:2] @[52rem]/compare:[--cols:3] [&>*]:min-w-0 [&>*]:grow [&>*]:basis-[calc((100%_+_3*var(--spacing))/var(--cols)_-_3*var(--spacing)_-_1px)]"
+      >
         {options.map((opt) => {
           const picked = chosenId === opt.id;
           return (
             <div
               key={opt.id}
-              className={`relative flex flex-col gap-3 rounded-md border p-4 ${
+              data-compare-card
+              className={`@container/compare-card relative flex min-w-0 flex-col gap-3 rounded-md border p-4 ${
                 opt.recommended
                   ? "border-[color-mix(in_oklab,var(--color-splash)_42%,transparent)] bg-[color-mix(in_oklab,var(--color-splash)_8%,var(--color-sheet))]"
                   : "border-line bg-well"
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 font-display text-body font-semibold text-ink">
-                    {opt.icon ? <SurfaceIcon name={opt.icon} className="size-4 shrink-0" /> : null}
-                    <span>{opt.name}</span>
+              <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
+                <div className="min-w-0 flex-[1_1_9rem]">
+                  <div className="flex items-start gap-1.5 font-display text-body font-semibold text-ink">
+                    {opt.icon ? (
+                      <span className="inline-flex h-[1lh] shrink-0 items-center">
+                        <SurfaceIcon name={opt.icon} className="size-4" />
+                      </span>
+                    ) : null}
+                    <span className="min-w-0 wrap-break-word">{opt.name}</span>
                   </div>
                   {opt.price ? (
                     <div className="mt-0.5 font-mono text-ui font-semibold text-ink">{opt.price}</div>
@@ -342,7 +363,8 @@ export function CompareUnit({ props }: { props: Props }) {
                 </div>
                 {opt.tag ? (
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-micro font-medium ${
+                    title={opt.tag}
+                    className={`max-w-full shrink-0 truncate whitespace-nowrap rounded-full px-2.5 py-0.5 text-micro font-medium ${
                       opt.recommended
                         ? "bg-[color-mix(in_oklab,var(--color-splash)_16%,var(--color-sheet))] text-splash-ink"
                         : "bg-sheet text-ink-muted"
@@ -357,9 +379,9 @@ export function CompareUnit({ props }: { props: Props }) {
                 {specKeys.map((k) => {
                   if (diffOnly && sameKeys.has(k)) return null;
                   return (
-                    <div key={k} className="flex items-baseline justify-between gap-2 py-1.5">
-                      <dt className="text-micro text-ink-subtle">{k}</dt>
-                      <dd className="font-mono text-micro font-medium text-ink">{opt.specs[k] ?? ""}</dd>
+                    <div key={k} className={SPEC_ROW}>
+                      <dt className={SPEC_LABEL}>{k}</dt>
+                      <dd className={SPEC_VALUE}>{opt.specs[k] ?? ""}</dd>
                     </div>
                   );
                 })}
@@ -441,7 +463,7 @@ export function BoardUnit({ props }: { props: Props }) {
         : "bg-well text-ink-subtle";
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="@container/board flex w-full min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <div className="inline-flex gap-0.5 rounded-sm border border-line bg-well p-0.5">
@@ -527,7 +549,7 @@ export function BoardUnit({ props }: { props: Props }) {
           })}
         </ul>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div data-board-grid className="grid grid-cols-1 gap-3 @[36rem]/board:grid-cols-3">
           {BOARD_COLS.map((col, ci) => {
             const colItems = tasks.filter((t) => t.status === col.key);
             return (
@@ -965,7 +987,7 @@ export function WeatherUnit({ props }: { props: Props }) {
   if (!active) return null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="@container/weather flex w-full min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="font-display text-body font-semibold text-ink">{location}</div>
@@ -998,7 +1020,10 @@ export function WeatherUnit({ props }: { props: Props }) {
         <Sparkline values={active.hourly} labels={hourlyLabels} color="var(--color-sky)" />
       ) : null}
 
-      <div data-weather-days className="flex flex-wrap gap-1.5 [&>*]:min-w-0 [&>*]:flex-[1_1_4.5rem]">
+      <div
+        data-weather-days
+        className="flex flex-wrap gap-1.5 [--cols:2] @[22rem]/weather:[--cols:3] @[34rem]/weather:[--cols:5] [&>*]:min-w-0 [&>*]:grow [&>*]:basis-[calc((100%_+_1.5*var(--spacing))/var(--cols)_-_1.5*var(--spacing)_-_1px)]"
+      >
         {days.map((d, i) => (
           <button
             key={`${d.day}-${i}`}

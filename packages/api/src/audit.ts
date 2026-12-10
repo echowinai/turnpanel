@@ -175,6 +175,7 @@ const CATALOGUE = {
     "browser.handoff_requested",
     "browser.handoff_resolved",
     "browser.data_cleared",
+    "browser.tab_closed",
   ],
   voice: ["voice.session_started", "voice.session_ended"],
   model: ["model.downloaded", "model.placed", "model.removed", "model.unloaded", "hosted_model.used"],

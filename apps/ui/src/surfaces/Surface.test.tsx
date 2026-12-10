@@ -892,7 +892,143 @@ describe("Surface: layouts fill the panel width", () => {
     );
     const row = container.querySelector("[data-compare-options]") as HTMLElement;
     expect(row.children).toHaveLength(2);
-    expect(row).toHaveClass("flex", "flex-wrap", "[&>*]:flex-[1_1_14rem]");
+    expect(row).toHaveClass("flex", "flex-wrap", "[&>*]:grow");
     expect(row.className).not.toMatch(/grid-cols/);
+  });
+});
+
+describe("Surface: widgets respond to their container, not the window", () => {
+  // jsdom does not evaluate container queries, so these tests pin the class
+  // contract that lets the browser do it: every multi-column widget layout uses
+  // a named container query on an ancestor and no viewport breakpoint.
+  const VIEWPORT_BREAKPOINT = /(^|\s)(sm|md|lg|xl|2xl):/;
+
+  function containerOf(el: Element, name: string): Element | null {
+    return el.closest(`[class~="@container/${name}"]`);
+  }
+
+  it("lays compare cards out from the unit's own width and keeps long labels and values intact", () => {
+    const { h } = host();
+    show(
+      {
+        version: 1,
+        root: {
+          type: "compare",
+          options: [
+            {
+              id: "archive",
+              name: "Archive to cold storage",
+              icon: "🧊",
+              tag: "Cold insurance",
+              recommended: true,
+              specs: { Effort: "Half a day", "Customer impact": "None", Risk: "Low" },
+            },
+            {
+              id: "keep",
+              name: "Keep the legacy recordings bucket online",
+              tag: "Keep it playable",
+              specs: {
+                Effort: "Ongoing",
+                "Customer impact": "Recordings stay playable",
+                Risk: "call_details_export_2024_q3_full_history.parquet",
+              },
+            },
+            {
+              id: "delete",
+              name: "Delete after export",
+              tag: "Cheapest",
+              specs: { Effort: "One hour", "Customer impact": "Old calls lost", Risk: "High" },
+            },
+          ],
+        },
+      },
+      h,
+    );
+
+    const grid = document.querySelector("[data-compare-options]");
+    expect(grid).not.toBeNull();
+    const gridClass = grid?.getAttribute("class") ?? "";
+    expect(gridClass).not.toMatch(VIEWPORT_BREAKPOINT);
+    // Container width controls how many cards fit per row.
+    expect(grid).toHaveClass("[--cols:1]", "@[34rem]/compare:[--cols:2]", "@[52rem]/compare:[--cols:3]");
+    expect(grid && containerOf(grid, "compare")).not.toBeNull();
+
+    const cards = document.querySelectorAll("[data-compare-card]");
+    expect(cards).toHaveLength(3);
+    for (const card of cards) {
+      expect(card).toHaveClass("@container/compare-card", "min-w-0");
+    }
+
+    // Spec rows stack in a narrow card and sit side by side once the card is wide enough.
+    const label = screen.getAllByText("Customer impact")[0] as HTMLElement;
+    expect(label.tagName).toBe("DT");
+    expect(label.parentElement).toHaveClass("flex-col", "@[17rem]/compare-card:flex-row");
+    expect(label).toHaveClass("@[17rem]/compare-card:shrink-0", "wrap-break-word");
+    expect(label).not.toHaveClass("wrap-anywhere");
+    const longValue = screen.getByText("call_details_export_2024_q3_full_history.parquet");
+    expect(longValue.tagName).toBe("DD");
+    expect(longValue).toHaveClass("min-w-0", "wrap-anywhere", "@[17rem]/compare-card:text-right");
+
+    // The tag never wraps letter by letter and the title block can shrink beside it.
+    const tag = screen.getByText("Keep it playable");
+    expect(tag).toHaveClass("shrink-0", "whitespace-nowrap");
+    const title = screen.getByText("Keep the legacy recordings bucket online");
+    expect(title.closest(".min-w-0.flex-\\[1_1_9rem\\]")).not.toBeNull();
+  });
+
+  it("uses only as many compare columns as there are options", () => {
+    const { h } = host();
+    show(
+      {
+        version: 1,
+        root: {
+          type: "compare",
+          options: [
+            { id: "a", name: "Alpha", specs: { Cost: "$1" } },
+            { id: "b", name: "Beta", specs: { Cost: "$2" } },
+          ],
+        },
+      },
+      h,
+    );
+    const grid = document.querySelector("[data-compare-options]");
+    expect(grid?.children).toHaveLength(2);
+    expect(grid).toHaveClass("flex-wrap", "[&>*]:grow");
+  });
+
+  it("keys the board, weather and map layouts off container width", () => {
+    const { h } = host({ airGap: true });
+    show(
+      {
+        version: 1,
+        root: {
+          type: "stack",
+          children: [
+            { type: "board", items: [{ id: "t1", title: "Ship charts", status: "todo" }] },
+            {
+              type: "weather",
+              location: "Portland Harbor",
+              days: [
+                { day: "Fri", condition: "Clear", high: 64, low: 47 },
+                { day: "Sat", condition: "Rain", high: 55, low: 44 },
+              ],
+            },
+            { type: "map", places: [{ id: "p1", name: "Anchor", lat: 0, lng: 0 }] },
+          ],
+        },
+      },
+      h,
+    );
+    for (const [selector, name] of [
+      ["[data-board-grid]", "board"],
+      ["[data-weather-days]", "weather"],
+      ["[data-map-layout]", "map"],
+    ] as const) {
+      const el = document.querySelector(selector);
+      expect(el, selector).not.toBeNull();
+      expect(el?.getAttribute("class") ?? "", selector).not.toMatch(VIEWPORT_BREAKPOINT);
+      expect(el?.getAttribute("class") ?? "", selector).toContain(name === "weather" ? "/weather:[--cols:" : `/${name}:grid-cols-`);
+      expect(el && containerOf(el, name), selector).not.toBeNull();
+    }
   });
 });

@@ -540,7 +540,7 @@ export function MapUnit({ props }: { props: Props }) {
   const readoutCoord = hoverCoord ?? center;
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="@container/map flex w-full min-w-0 flex-col gap-3">
       {props.title ? (
         <h4 className="font-display text-ui font-semibold text-ink">{str(props.title)}</h4>
       ) : null}
@@ -619,7 +619,7 @@ export function MapUnit({ props }: { props: Props }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_268px]">
+      <div data-map-layout className="grid grid-cols-1 gap-3 @[48rem]/map:grid-cols-[minmax(0,1fr)_268px]">
         <section
           ref={viewportRef}
           data-style={tileStyle}
