@@ -49,6 +49,8 @@ export interface HarnessToolsDeps {
   accounts: HarnessAccounts;
   /** Hands a person's processes their kept sign-in, and keeps what a login wrote. */
   broker: CredentialBroker;
+  /** A person signed in to a harness: their running processes of it still hold the previous credential. */
+  signedIn?(spaceId: string, personId: string, harness: string): void;
   /** People's secrets for every space, where provider API keys for harnesses are saved. */
   personSecrets?: PersonSecrets;
   /** A person's several accounts with a harness: a sign-in that adds one moves the one in use aside first. */
@@ -1726,6 +1728,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
             throw err;
           }
           auditSignIn(ctx.audit, entry, spaceId, "sign_in");
+          deps.signedIn?.(spaceId, personId, entry.id);
           // Who the new token belongs to is learned in the background; the sign-in doesn't wait for it.
           void claudeEmail(entry, personId);
           checked = { state: "signed_in", account: null };
