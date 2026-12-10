@@ -10,6 +10,10 @@ it("tells session, weekly and other windows apart for their icons", () => {
   expect(usageWindowKind(w("seven_day", "Weekly"))).toBe("week");
   expect(usageWindowKind(w("codex:secondary", "7 days"))).toBe("week");
   expect(usageWindowKind(w("seven_day_sonnet", "Sonnet weekly"))).toBe("week");
+  // Codex's 30-day bucket is its "primary" one, but it is no short session.
+  expect(usageWindowKind(w("codex:primary", "30 days"))).toBe("week");
+  expect(usageWindowKind(w("daily", "Daily"))).toBe("week");
+  expect(usageWindowKind(w("gemini-5h", "Gemini · 5 hours"))).toBe("session");
   expect(usageWindowKind(w("credits", "Credits"))).toBe("other");
 });
 

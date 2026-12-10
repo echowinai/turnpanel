@@ -58,6 +58,31 @@ interface Session {
   ended: Promise<void>;
   settle: () => void;
   idleTimer: NodeJS.Timeout | undefined;
+  /** People attached to the screen now (a sidebar's Terminal page), apart from agent reads waiting on output. */
+  viewers: number;
+  /** Why it was stopped, for activity, once something asked it to stop. */
+  stopReason?: TerminalStopReason;
+}
+
+/**
+ * Why a terminal was stopped, as activity records it: the job's own `terminal.stop`, a person, the end-of-turn
+ * cleanup of an idle session (terminal.md, "When the job is done"), the job being archived or deleted, or a
+ * personal shell nobody watched.
+ */
+export type TerminalStopReason = "agent" | "person" | "idle-after-turn" | "job-archived" | "idle";
+
+/** A running job terminal as the end-of-turn cleanup sees it (terminal.md, "When the job is done"). */
+export interface JobTerminal {
+  terminalId: string;
+  title: string;
+  /** Milliseconds since its last output (or since it started). */
+  quietMs: number;
+  /** Someone has its screen open. */
+  watched: boolean;
+  /** A person controls it, or a `terminal.handToPerson` is waiting on them: never closed, never asked about. */
+  personHas: boolean;
+  /** Its last line looks like a question. */
+  waiting: boolean;
 }
 
 /** How long a stop waits after SIGHUP before it sends SIGKILL, and how long it waits for the end after that. */
@@ -86,6 +111,7 @@ export interface TerminalDeps {
     jobId: string | undefined,
     action: "terminal.started" | "terminal.stopped",
     terminalId: string,
+    reason?: TerminalStopReason,
   ): void;
   agent(spaceId: string): GuestAgentClient | undefined;
   /** The person's Linux user in the space; a terminal never runs as anyone else. */
@@ -289,6 +315,7 @@ export class TerminalService implements TerminalTopicHooks {
         ended,
         settle,
         idleTimer: undefined,
+        viewers: 0,
       };
       let activeOwner = true;
       if (principal.jobId) {
@@ -434,7 +461,7 @@ export class TerminalService implements TerminalTopicHooks {
     delete s.waiting;
     s.exit = (await s.proc.exited) ?? { code: null, signal: null };
     this.d.ended?.(s.id);
-    this.d.activity?.(s.spaceId, s.jobId, "terminal.stopped", s.id);
+    this.d.activity?.(s.spaceId, s.jobId, "terminal.stopped", s.id, s.stopReason);
     this.state(s);
     // The sidebar shows the end straight away rather than with the next coalesced change.
     this.notifyChanged(s, true);
@@ -452,7 +479,7 @@ export class TerminalService implements TerminalTopicHooks {
   private armIdle(s: Session): void {
     clearTimeout(s.idleTimer);
     if (s.jobId || s.listeners.size > 0 || s.exit) return;
-    s.idleTimer = setTimeout(() => void this.closeSession(s), this.d.idleMs ?? 15 * 60_000);
+    s.idleTimer = setTimeout(() => void this.closeSession(s, "idle"), this.d.idleMs ?? 15 * 60_000);
     s.idleTimer.unref();
   }
 
@@ -477,8 +504,12 @@ export class TerminalService implements TerminalTopicHooks {
     if (s.exit)
       send({ type: "exit", code: s.exit.code, signal: s.exit.signal } satisfies terminalTools.TerminalEvent);
     s.listeners.add(listener);
+    s.viewers++;
+    let gone = false;
     return () => {
       s.listeners.delete(listener);
+      if (!gone) s.viewers--;
+      gone = true;
       this.armIdle(s);
     };
   }
@@ -516,7 +547,12 @@ export class TerminalService implements TerminalTopicHooks {
   /** Stops a terminal and waits until its process is gone, so the caller's next look shows it ended. */
   async close(principal: Principal, spaceId: string, terminalId: string): Promise<void> {
     const s = this.mine(principal, spaceId, terminalId, true);
-    await this.closeSession(s);
+    await this.closeSession(s, principal.jobId ? "agent" : "person");
+    await this.untilEnded(s);
+  }
+
+  /** Waits for a stopped session's process to be gone, at most the stop's grace and wait. */
+  private async untilEnded(s: Session): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       s.ended,
@@ -688,15 +724,48 @@ export class TerminalService implements TerminalTopicHooks {
 
   async closeJob(spaceId: string, jobId: string): Promise<void> {
     for (const s of this.sessions.values())
-      if (s.spaceId === spaceId && s.jobId === jobId) await this.closeSession(s);
+      if (s.spaceId === spaceId && s.jobId === jobId) await this.closeSession(s, "job-archived");
   }
 
-  private async closeSession(s: Session): Promise<void> {
+  /** The job's running terminals, for the end-of-turn cleanup (terminal.md, "When the job is done"). */
+  jobTerminals(spaceId: string, jobId: string, now = Date.now()): JobTerminal[] {
+    return [...this.sessions.values()]
+      .filter((s) => s.spaceId === spaceId && s.jobId === jobId && !s.exit && !s.stopReason)
+      .map((s) => ({
+        terminalId: s.id,
+        title: s.title,
+        quietMs: Math.max(0, now - Date.parse(s.activityAt)),
+        watched: s.viewers > 0,
+        personHas: Boolean(s.controller || s.waiting || s.returned),
+        waiting: s.promptWaiting,
+      }));
+  }
+
+  /**
+   * Stops one of a job's terminals for the end-of-turn cleanup or the person's answer to it, and waits for it to end.
+   * Never one a person controls or a handoff waits on: false then, and for one that is gone or not the job's.
+   */
+  async stopForJob(
+    spaceId: string,
+    jobId: string,
+    terminalId: string,
+    reason: "idle-after-turn" | "person",
+  ): Promise<boolean> {
+    const s = this.sessions.get(terminalId);
+    if (!s || s.spaceId !== spaceId || s.jobId !== jobId || s.exit) return false;
+    if (s.controller || s.waiting || s.returned) return false;
+    await this.closeSession(s, reason);
+    await this.untilEnded(s);
+    return true;
+  }
+
+  private async closeSession(s: Session, reason?: TerminalStopReason): Promise<void> {
     clearTimeout(s.idleTimer);
     clearTimeout(s.promptTimer);
     if (s.exit) return;
     const agent = this.d.agent(s.spaceId);
     if (!agent) return;
+    if (reason) s.stopReason ??= reason;
     await agent.signal(s.proc.procId, "SIGHUP").catch(() => {});
     if (!s.exit) {
       clearTimeout(s.killTimer);

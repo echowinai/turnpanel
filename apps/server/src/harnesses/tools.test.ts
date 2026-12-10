@@ -1796,11 +1796,16 @@ describe("account allowances", () => {
     expect(launcher.starts.filter((start) => start.argv.includes("app-server"))).toHaveLength(3);
     clockAt = new Date(clockAt.getTime() + 60_000 + 1);
     script = () => ({ code: 1 });
-    expect(await read("usr_priya")).toMatchObject({
+    const failed = await read("usr_priya");
+    expect(failed).toMatchObject({
       stale: true,
       windows: first?.windows,
       checkedAt: refreshed?.checkedAt,
     });
+    // Why it failed, not only that it did: the same reason a harness with nothing kept shows.
+    expect(failed?.note).toMatch(/^\S.*\. Showing the last reported limits\.$/);
+    expect(failed?.note).not.toMatch(/^Refresh failed/);
+    expect(failed?.untilNextJob).toBeFalsy();
     const starts = launcher.starts.length;
     clockAt = new Date(clockAt.getTime() + 60_000);
     await read("usr_priya");
@@ -2484,6 +2489,8 @@ describe("account allowances", () => {
     const kept = await read(true);
     expect(kept).toMatchObject({ stale: true, windows: [{ id: "gemini-5h", usedPercent: 25 }] });
     expect(kept?.note).toContain("next Antigravity job");
+    // Only the next job brings newer numbers, so the widget doesn't offer a retry that can't help.
+    expect(kept?.untilNextJob).toBe(true);
     expect(JSON.stringify(kept)).not.toContain("ya29");
   });
 
