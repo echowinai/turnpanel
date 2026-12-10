@@ -473,10 +473,15 @@ function UserMessage({
   );
 }
 
-function SteerMessage({ item }: { item: Extract<Item, { type: "steer" }> }) {
+function SteerMessage({ item, spaceId }: { item: Extract<Item, { type: "steer" }>; spaceId: string }) {
   return (
     <div className="flex min-w-0 flex-col items-end gap-1">
       <div className={`${BUBBLE} whitespace-pre-wrap text-body`}>
+        {item.attachments.length > 0 ? (
+          <div className={item.text ? "mb-2" : ""}>
+            <SentAttachments spaceId={spaceId} attachments={item.attachments} />
+          </div>
+        ) : null}
         {item.text}
         <Timestamp value={item.at} className="mt-1.5 block text-right" />
       </div>
@@ -1356,7 +1361,7 @@ const TranscriptRow = memo(
         {row.kind === "user" ? (
           <UserMessage item={row.block} ctx={ctx} following={row.following} />
         ) : row.kind === "steer" ? (
-          <SteerMessage item={row.block} />
+          <SteerMessage item={row.block} spaceId={ctx.actions.spaceId} />
         ) : row.kind === "compaction" ? (
           <CompactionDivider text={row.block.text} />
         ) : row.kind === "jobEvent" ? (

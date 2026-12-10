@@ -143,6 +143,71 @@ describe("the transcript view", () => {
     await waitFor(() => expect(document.querySelector(".hljs .hljs-keyword")).not.toBeNull());
   });
 
+  it("shows the files of a message sent while it was working, as on any message", async () => {
+    // The picture loads at once here, as a browser's would once fetched.
+    vi.stubGlobal(
+      "Image",
+      class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    try {
+      setup(
+        {},
+        {
+          turnActive: true,
+          events: () => [
+            ev(
+              "steer.user",
+              {
+                messageId: "s1",
+                text: "Attached: shot.png, notes.pdf",
+                attachments: [
+                  {
+                    name: "shot.png",
+                    mime: "image/png",
+                    bytes: 2048,
+                    path: "/space/.jobs/uploads/u1/shot.png",
+                  },
+                  {
+                    name: "notes.pdf",
+                    mime: "application/pdf",
+                    bytes: 4096,
+                    path: "/space/.jobs/uploads/u1/notes.pdf",
+                  },
+                ],
+              },
+              "t1",
+            ),
+          ],
+        },
+      );
+      expect(screen.getByText("Sent while it was working")).toBeInTheDocument();
+      const files = screen.getByRole("list", { name: "Attachments" });
+      expect(files).toBeInTheDocument();
+      expect(screen.getByTitle("Preview /space/.jobs/uploads/u1/notes.pdf")).toBeInTheDocument();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Open full-size preview of shot.png" }),
+      );
+      expect(await screen.findByRole("dialog", { name: "Preview shot.png" })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows a message sent while it was working without files as its text only", () => {
+    setup(
+      {},
+      { turnActive: true, events: () => [ev("steer.user", { messageId: "s1", text: "Also this" }, "t1")] },
+    );
+    expect(screen.getByText("Also this")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
+  });
+
   it("offers copy, edit, fork and delete on the person's message, and runs edit and delete", async () => {
     const actions = setup();
     expect(screen.getByRole("button", { name: "Copy message" })).toBeInTheDocument();
