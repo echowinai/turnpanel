@@ -2717,6 +2717,10 @@ export class JobService {
       void this.closeProcess(job.id);
       return;
     }
+    // The process holds the credential it started with (a token goes into its environment): after a refused sign-in
+    // it would refuse every later message too, even once the person signs in again. The next turn gets a new one.
+    if (outcome === "failed" && error?.code === "auth_required" && this.canResume(job))
+      live.restartAfterTurn = true;
     if (live.restartAfterTurn && this.live.get(job.id) === live) {
       void this.restart(job.id, live);
       return;
@@ -4778,6 +4782,25 @@ export class JobService {
       if (live.turn) live.restartAfterTurn = true;
       else void this.restart(jobId, live);
     }
+  }
+
+  /**
+   * A person signed in to `harness` again: a running process keeps the credential it started with, so each live job of
+   * theirs on that harness gets a new process (now when no turn runs, else when the turn ends), and the next turn
+   * resumes the session with the new sign-in.
+   */
+  harnessSignedIn(ownerId: string, harness: string): void {
+    for (const [jobId, live] of this.live) {
+      if (live.closing) continue;
+      const job = this.get(jobId);
+      if (job.ownerId !== ownerId || job.harness !== harness || !this.canResume(job)) continue;
+      if (live.turn) live.restartAfterTurn = true;
+      else void this.restart(jobId, live);
+    }
+  }
+
+  private canResume(job: Job): boolean {
+    return Boolean(this.deps.adapter(job.harness)?.capabilities.resume);
   }
 
   /** Ends a process after its turn so the next turn starts one with the job's new launch settings. */
