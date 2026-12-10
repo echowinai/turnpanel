@@ -8,7 +8,16 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import type { HarnessCommand } from "@turnpanel/api";
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router";
 import { useApi, useTool } from "../api/hooks";
@@ -155,11 +164,8 @@ function ComposerNotice({
   );
 }
 
-/** Where the field is auto-sized from: one line, a cap, then it scrolls. */
-const COMPOSER_MAX_H = 280;
-const COMPOSER_LINE_H = { fine: 36, coarse: 44 } as const;
-/** The field's own padding. py-2 is the 36px of the + / mic / send beside it, so one line sits level with them. */
-const COMPOSER_TEXT_BOX = "text-[16px] leading-5 md:text-body px-2 py-2 pointer-coarse:py-3";
+/** Padding and line height keep an empty dock field level with its buttons. */
+const COMPOSER_TEXT_BOX = "text-[16px] leading-5 md:text-body/5 px-2 py-2 pointer-coarse:py-3";
 
 const ComposerSheetTile = ({
   label,
@@ -308,6 +314,7 @@ export function Composer({
 }) {
   const api = useApi();
   const phone = usePhoneComposer();
+  const inline = variant === "inline";
   const [text, setText] = useState(() => (draftKey ? readComposerDraft(draftKey).text : ""));
   const [pastes, setPastes] = useState<ComposerPaste[]>(() =>
     draftKey ? readComposerDraft(draftKey).pastes : [],
@@ -441,21 +448,46 @@ export function Composer({
     return () => cancelAnimationFrame(raf);
   }, [pathname]);
 
-  // Auto-grow: one line to start, a cap, then the field scrolls. Clearing snaps back to one line.
-  useEffect(() => {
-    const ta = inputRef.current;
-    if (!ta) return;
-    const onPhone = phone;
-    const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-    const min = COMPOSER_LINE_H[coarse ? "coarse" : "fine"];
-    if (!text) {
-      ta.style.height = `${min}px`;
-      return;
-    }
-    const max = onPhone ? 144 : COMPOSER_MAX_H;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(Math.max(ta.scrollHeight, min), max)}px`;
-  }, [text, phone]);
+  const resizeField = useCallback(() => {
+    const field = inputRef.current;
+    if (!field) return;
+    const scrollTop = field.scrollTop;
+    field.style.height = "auto";
+    if (!field.value) return;
+    const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
+    const maxHeight = Math.min(phone ? 144 : 280, Math.floor(viewportHeight / 3));
+    field.style.height = `${Math.min(field.scrollHeight, maxHeight)}px`;
+    field.scrollTop = scrollTop;
+  }, [phone]);
+
+  useLayoutEffect(() => {
+    // Run before paint for edits, restored drafts and the reset after sending.
+    resizeField();
+  }, [resizeField, text, inline]);
+
+  useLayoutEffect(() => {
+    const field = inputRef.current;
+    if (!field) return;
+    let width = field.offsetWidth;
+    const observer =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(() => {
+            // Height changes from this effect also notify the observer.
+            if (width === field.offsetWidth) return;
+            width = field.offsetWidth;
+            resizeField();
+          })
+        : undefined;
+    observer?.observe(field);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", resizeField);
+    window.addEventListener("resize", resizeField);
+    return () => {
+      observer?.disconnect();
+      viewport?.removeEventListener("resize", resizeField);
+      window.removeEventListener("resize", resizeField);
+    };
+  }, [resizeField, inline]);
   const focusField = useCallback(() => inputRef.current?.focus(), []);
   const clearField = useCallback(() => setText(""), []);
 
@@ -986,8 +1018,6 @@ export function Composer({
 
   const dropOverlay = dragging ? <DropOverlay anchor={regionHostRef} /> : null;
 
-  const inline = variant === "inline";
-
   return (
     <form
       ref={regionHostRef}
@@ -1060,7 +1090,7 @@ export function Composer({
                 ref={inputRef}
                 {...slash.inputProps}
                 aria-label={`Message ${harnessLabel}`}
-                rows={3}
+                rows={1}
                 placeholder={field}
                 className={`block min-h-[5.75rem] w-full resize-none overflow-y-auto border-0 bg-transparent text-[15px] leading-relaxed text-ink placeholder:text-ink-subtle focus:outline-none sm:text-[16px] ${holding ? "pr-10" : ""}`}
                 value={text}
