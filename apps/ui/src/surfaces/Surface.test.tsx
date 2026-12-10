@@ -1027,7 +1027,9 @@ describe("Surface: widgets respond to their container, not the window", () => {
       const el = document.querySelector(selector);
       expect(el, selector).not.toBeNull();
       expect(el?.getAttribute("class") ?? "", selector).not.toMatch(VIEWPORT_BREAKPOINT);
-      expect(el?.getAttribute("class") ?? "", selector).toContain(name === "weather" ? "/weather:[--cols:" : `/${name}:grid-cols-`);
+      expect(el?.getAttribute("class") ?? "", selector).toContain(
+        name === "weather" ? "/weather:[--cols:" : `/${name}:grid-cols-`,
+      );
       expect(el && containerOf(el, name), selector).not.toBeNull();
     }
   });
