@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GithubDeviceFlow } from "../github/device.js";
 import { requestGithubSignIn } from "../github/job-sign-in.js";
 import { HostLauncher } from "../harnesses/host-launcher.js";
+import type { HarnessSession, JobLaunch } from "../harnesses/types.js";
 import { UsageBurn } from "../harnesses/usage-burn.js";
 import type { BackgroundModel } from "../models/background.js";
 import { chooseJobModel, type JobModelChoice } from "../models/job-model.js";
@@ -693,6 +694,32 @@ describe("jobs", () => {
     expect(steering.kinds(job2.id)).toContain("steer.user");
   });
 
+  it("records the files sent with a steered message, and still hands the harness the whole message", async () => {
+    const steering = setup({ harness: new FakeHarness("fake", { ...FAKE_CAPABILITIES, steering: true }) });
+    const job = await steering.service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    const shot = {
+      name: "shot.png",
+      mime: "image/png",
+      bytes: 2048,
+      path: "/space/.jobs/uploads/u1/shot.png",
+    };
+    const message = { text: "Attached: shot.png", attachments: [shot] };
+    expect(await steering.service.send(job.id, message, sam)).toBe("steer");
+    expect(steering.harness.last.steered.map((m) => m.attachments)).toEqual([[shot]]);
+    const steered = steering.events
+      .read(job.id, 0, 1000)
+      .events.flatMap((e) => (e.kind === "steer.user" ? [e.data] : []));
+    expect(steered).toEqual([
+      { messageId: expect.any(String), text: "Attached: shot.png", attachments: [shot] },
+    ]);
+
+    await steering.service.send(job.id, msg("no files"), sam);
+    const plain = steering.events
+      .read(job.id, 0, 1000)
+      .events.flatMap((e) => (e.kind === "steer.user" && e.data.text === "no files" ? [e.data] : []));
+    expect(plain[0]).not.toHaveProperty("attachments");
+  });
+
   it("queues a message that arrives while the harness is starting instead of starting a second one", async () => {
     const { service, harness } = setup();
     const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
@@ -1196,6 +1223,47 @@ describe("jobs", () => {
     expect(out).toEqual(["usr_sam/fake"]);
   });
 
+  it("starts a fresh process for the next message after a refused sign-in, so signing in again works in the same job", async () => {
+    // A process keeps the token it started with, as Claude Code does with its sign-in in the environment.
+    let kept = "token-old";
+    const tokens = new Map<object, string>();
+    const harness = new (class extends FakeHarness {
+      override async start(launch: JobLaunch): Promise<HarnessSession> {
+        const session = await super.start(launch);
+        tokens.set(session, kept);
+        return session;
+      }
+    })();
+    const { service, events } = setup({ harness, idleMs: 60_000 });
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("hello") });
+    const first = harness.last;
+    // The token is revoked: the harness refuses the turn.
+    first.emit({
+      kind: "turn.ended",
+      data: {
+        outcome: "failed",
+        error: { code: "auth_required", message: "OAuth token revoked", retryable: false },
+      },
+    });
+    await settle();
+    expect(first.closed).toBe(true);
+    expect(service.get(job.id).status).toBe("idle");
+
+    // The person signs in again; the next message in the same job runs on a fresh process with the new token.
+    kept = "token-new";
+    await expect(service.send(job.id, msg("again"), sam)).resolves.toBe("turn");
+    expect(harness.sessions).toHaveLength(2);
+    const second = harness.last;
+    expect(second).not.toBe(first);
+    expect(tokens.get(second)).toBe("token-new");
+    expect(second.sent.map((s) => s.message.text)).toEqual(["again"]);
+    second.reply("done");
+    await settle();
+    expect(service.get(job.id).status).toBe("idle");
+    const ended = events.read(job.id, 0, 1000).events.filter((e) => e.kind === "turn.ended");
+    expect(ended.at(-1)?.data).toEqual({ outcome: "done" });
+  });
+
   it("records the sign-out when the harness refuses to start for want of a sign-in, and fails as auth_required", async () => {
     const out: string[] = [];
     const { service, harness, events } = setup({ signedOut: (p, h) => out.push(`${p}/${h}`) });
@@ -1367,6 +1435,50 @@ describe("jobs", () => {
     await settle();
     expect(othersSession?.closed).toBe(true);
     expect(service.get(others.id).status).toBe("idle");
+  });
+
+  it("starts a new process after a turn the harness refused for want of a sign-in, so a new sign-in is used", async () => {
+    const { service, harness } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("hello") });
+    const stale = harness.last;
+    stale.emit({
+      kind: "turn.ended",
+      data: { outcome: "failed", error: { code: "auth_required", message: "Sign in.", retryable: false } },
+    });
+    await settle();
+    // The process holds the revoked token it started with: it is ended, not kept for the next message.
+    expect(stale.closed).toBe(true);
+    await service.send(job.id, msg("again"), sam);
+    expect(harness.last).not.toBe(stale);
+    expect(harness.last.launch.resumeFrom).toBe(`session-${job.id}`);
+  });
+
+  it("starts a new process for a person's jobs on a harness when they sign in to it again", async () => {
+    const { service, harness } = setup();
+    const idle = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.reply("done");
+    await settle();
+    const busy = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("two") });
+    const others = await service.start({ owner: "usr_priya", createdBy: priya, message: msg("three") });
+    const [idleSession, busySession, othersSession] = harness.sessions;
+
+    service.harnessSignedIn("usr_sam", "other-harness");
+    await settle();
+    expect(idleSession?.closed).toBe(false);
+
+    service.harnessSignedIn("usr_sam", "fake");
+    await settle();
+    expect(idleSession?.closed).toBe(true);
+    expect(busySession?.closed).toBe(false);
+    expect(othersSession?.closed).toBe(false);
+
+    busySession?.reply("done");
+    await settle();
+    expect(busySession?.closed).toBe(true);
+    await service.send(idle.id, msg("again"), sam);
+    expect(harness.last.launch.resumeFrom).toBe(`session-${idle.id}`);
+    expect(service.get(busy.id).status).toBe("idle");
+    expect(service.get(others.id).status).not.toBe("failed");
   });
 
   it("keeps the process of a harness that can't resume when what its jobs get changes", async () => {
@@ -1609,6 +1721,22 @@ describe("job titles", () => {
     expect(guidance).toContain("skills_edit");
     expect(guidance).toContain("/space/skills/<name>/");
     expect(guidance).toContain("~/.claude/skills");
+  });
+
+  it("tells every harness to start sub-agents with jobs_start on the model the person names", async () => {
+    const { service, harness } = setup();
+    await service.start({ owner: "usr_sam", createdBy: sam, message: msg("ask a Fable 5.2 subagent") });
+    const guidance = harness.last.launch.guidance?.join(" ") ?? "";
+    expect(guidance).toContain("always pass that model");
+    expect(guidance).toContain("instead of your harness's own sub-agent tools");
+  });
+
+  it("tells every harness at start to close the terminals and tabs it opened before its final reply", async () => {
+    const { service, harness } = setup();
+    await service.start({ owner: "usr_sam", createdBy: sam, message: msg("start the dev server") });
+    const guidance = harness.last.launch.guidance?.join(" ") ?? "";
+    expect(guidance).toContain("before your final reply to a request, stop every terminal you started");
+    expect(guidance).toContain("say what you kept open and why");
   });
 
   it("keeps asking a job it named itself to keep its title current, and stops once a person names it", async () => {
@@ -2136,20 +2264,26 @@ describe("continuing by itself after a usage limit (harnesses.md §6, Continuing
     expect(notices(events, job.id).map((n) => n.code)).toEqual(["account_switched"]);
   });
 
-  it("doesn't switch or continue for failures that aren't a usage limit", async () => {
+  it.each([
+    { code: "auth_required", restarts: true },
+    { code: "provider_error", restarts: false },
+    { code: "harness_error", restarts: false },
+  ])("doesn't switch accounts or automatically continue after $code", async ({ code, restarts }) => {
     const { hooks, calls } = accounts();
     const { service, harness } = setup({ accounts: hooks, autoContinue: on });
     const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("hello") });
-    for (const code of ["auth_required", "provider_error", "harness_error"]) {
-      harness.last.emit({
-        kind: "turn.ended",
-        data: { outcome: "failed", error: { code, message: "rate limit? network down", retryable: true } },
-      });
-      await settle();
-      await service.send(job.id, msg("again"), sam);
-    }
+    const first = harness.last;
+    first.emit({
+      kind: "turn.ended",
+      data: { outcome: "failed", error: { code, message: "rate limit? network down", retryable: true } },
+    });
+    await settle();
     expect(calls).toEqual([]);
     expect(harness.sessions).toHaveLength(1);
+    expect(first.sent.map((turn) => turn.message.text)).toEqual(["hello"]);
+    expect(first.closed).toBe(restarts);
+    await expect(service.send(job.id, msg("again"), sam)).resolves.toBe("turn");
+    expect(harness.sessions).toHaveLength(restarts ? 2 : 1);
   });
 
   it("with the setting off, a job that ran a tool waits for a message as before", async () => {

@@ -16,3 +16,23 @@ export const requestsDismiss = defineTool({
   exposure: exposedTo("session"),
   scope: "space",
 });
+
+/**
+ * The person's answer to what a job left open at the end of a turn (`job_cleanup`, terminal.md "When the job is
+ * done"): the items in `close` are stopped or closed, every other item in the request is kept open and not asked
+ * about again in this job. An empty `close` is "Keep open".
+ */
+export const requestsCleanup = defineTool({
+  name: "requests.cleanup",
+  description:
+    "Answer the prompt about terminals and tabs a job left open: close the listed items and keep the rest open. Only from the job's own page.",
+  input: z.object({
+    jobId: z.string(),
+    requestId: z.string(),
+    close: z.array(z.string()).max(64),
+  }),
+  output: z.object({ ok: z.literal(true), closed: z.array(z.string()), kept: z.array(z.string()) }),
+  access: "act",
+  exposure: exposedTo("session"),
+  scope: "space",
+});

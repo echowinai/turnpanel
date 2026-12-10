@@ -1,8 +1,15 @@
-import { CheckCircleIcon, ClockIcon, NoSymbolIcon, ShieldExclamationIcon } from "@heroicons/react/24/outline";
+import {
+  CheckCircleIcon,
+  ClockIcon,
+  CommandLineIcon,
+  NoSymbolIcon,
+  ShieldExclamationIcon,
+} from "@heroicons/react/24/outline";
 import { useState } from "react";
 import { Link } from "react-router";
 import { AppIcon } from "../apps/AppIcon";
 import { Button } from "../design/button";
+import { Check } from "../design/controls";
 import { Chip, Outcome } from "../design/kit";
 import { CARD, whoWords } from "./Approvals";
 import { QuietLine } from "./QuietLine";
@@ -11,6 +18,8 @@ import type { Item } from "./transcript";
 type Request = Extract<Item, { type: "request" }>;
 export type AppRequest = Extract<Request["request"], { kind: "app_install" }>;
 export type AutomationRequest = Extract<Request["request"], { kind: "automation_consent" }>;
+export type CleanupRequest = Extract<Request["request"], { kind: "job_cleanup" }>;
+type CleanupItem = CleanupRequest["items"][number];
 
 /**
  * What a request card does and who may do it. The deciding is the same tools the Apps and Automations pages call,
@@ -28,6 +37,10 @@ export interface RequestHost {
   consent(input: { automationId: string; grant: boolean }): Promise<unknown>;
   appHref: string;
   automationHref(automationId: string): string;
+  /** Whether this person may close what the job left open (its owner or a space admin, `requests.cleanup`). */
+  mayCleanup: boolean;
+  /** `requests.cleanup`: closes the items in `close` and keeps the rest of the prompt's items open. */
+  cleanup(input: { requestId: string; close: string[] }): Promise<unknown>;
 }
 
 const errorOf = (e: unknown) => (e instanceof Error ? e : new Error("That didn't go through. Try again."));
@@ -38,11 +51,110 @@ const errorOf = (e: unknown) => (e instanceof Error ? e : new Error("That didn't
  */
 export function RequestCard({ item, host }: { item: Request; host: RequestHost }) {
   const r = item.request;
+  if (r.kind === "job_cleanup") return <CleanupLine item={item} cleanup={r} host={host} />;
   if (item.resolved) return <Settled item={item} host={host} />;
   return r.kind === "app_install" ? (
     <AppCard id={item.requestId} app={r} host={host} />
   ) : (
     <AutomationCard automation={r} host={host} />
+  );
+}
+
+/** "2 terminals and 1 tab": what a cleanup prompt is about, counted by kind. */
+export function cleanupCount(items: readonly CleanupItem[]): string {
+  const terminals = items.filter((i) => i.kind === "terminal").length;
+  const tabs = items.length - terminals;
+  const parts = [
+    terminals ? `${terminals} ${terminals === 1 ? "terminal" : "terminals"}` : "",
+    tabs ? `${tabs} ${tabs === 1 ? "browser tab" : "browser tabs"}` : "",
+  ].filter(Boolean);
+  return parts.join(" and ");
+}
+
+/** The prompt's heading: "This job left 2 terminals and 1 browser tab open." */
+export function cleanupTitle(cleanup: CleanupRequest): string {
+  return `This job left ${cleanupCount(cleanup.items)} open`;
+}
+
+/** Why an item wasn't closed by itself, in a few words. */
+const WHY: Record<CleanupItem["why"], string> = {
+  port: "A server is listening on a port",
+  waiting: "Waiting for input",
+  watched: "Open on someone's screen",
+  busy: "Still printing output",
+  open: "Open in the browser",
+};
+
+/**
+ * The items of a cleanup prompt, each with a box: checked ones close, unchecked ones stay open and aren't asked about
+ * again in this job.
+ */
+export function CleanupItems({
+  cleanup,
+  closing,
+  onChange,
+  disabled,
+}: {
+  cleanup: CleanupRequest;
+  closing: ReadonlySet<string>;
+  onChange(next: Set<string>): void;
+  disabled?: boolean;
+}) {
+  return (
+    <>
+      <p className="text-ui text-ink-muted">
+        Checked items close. Unchecked ones stay open and you won't be asked about them again in this job.
+      </p>
+      <ul className="flex flex-col gap-1">
+        {cleanup.items.map((i) => (
+          <li key={i.id} className="rounded-sm bg-well px-3 py-2">
+            <Check
+              label={
+                <span className="[overflow-wrap:anywhere]">
+                  {i.kind === "terminal" ? "Terminal" : "Tab"}: {i.title}
+                </span>
+              }
+              hint={WHY[i.why]}
+              checked={closing.has(i.id)}
+              disabled={disabled}
+              onCheckedChange={(on) => {
+                const next = new Set(closing);
+                if (on) next.add(i.id);
+                else next.delete(i.id);
+                onChange(next);
+              }}
+            />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/**
+ * The chat's line for a cleanup prompt: the outcome once decided (nothing once withdrawn, since the next turn end
+ * asks again), and while open, for someone who can't decide, who can.
+ */
+function CleanupLine({ item, cleanup, host }: { item: Request; cleanup: CleanupRequest; host: RequestHost }) {
+  const done = item.resolved;
+  if (done?.outcome === "superseded") return null;
+  if (done) {
+    const by = done.by === "system" ? "" : ` ${whoWords(done.by, host.personId)}`;
+    return (
+      <QuietLine
+        icon={done.outcome === "approved" ? CheckCircleIcon : CommandLineIcon}
+        tone={done.outcome === "approved" ? "done" : "neutral"}
+      >
+        {done.outcome === "approved"
+          ? `Closed what this job left open${by}.`
+          : `Kept ${cleanupCount(cleanup.items)} open${by}.`}
+      </QuietLine>
+    );
+  }
+  return (
+    <QuietLine icon={CommandLineIcon}>
+      {`${cleanupTitle(cleanup)}. Its owner can close ${cleanup.items.length === 1 ? "it" : "them"} or keep ${cleanup.items.length === 1 ? "it" : "them"}.`}
+    </QuietLine>
   );
 }
 
@@ -92,6 +204,7 @@ function Settled({ item, host }: { item: Request; host: RequestHost }) {
   const done = item.resolved;
   if (!done) return null;
   const r = item.request;
+  if (r.kind === "job_cleanup") return null;
   const subject = `"${r.name}"`;
   const by = done.by === "system" ? "" : ` ${whoWords(done.by, host.personId)}`;
   if (done.outcome === "approved") {

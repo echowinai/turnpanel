@@ -84,6 +84,8 @@ function host(overrides: Partial<RequestHost> = {}): RequestHost {
     consent: vi.fn(async () => ({})),
     appHref: "/spaces/spc_1/apps",
     automationHref: (id) => `/spaces/spc_1/automations/${id}`,
+    mayCleanup: true,
+    cleanup: vi.fn(async () => ({})),
     ...overrides,
   };
 }
@@ -458,6 +460,76 @@ describe("the request panel", () => {
     expect(within(region()).getByText("Install request")).toBeInTheDocument();
     await userEvent.click(within(region()).getByRole("button", { name: "Approve and install" }));
     expect(h.approveApp).toHaveBeenCalledWith({ appId: "app_reading", manifestHash: "hash-1" });
+  });
+});
+
+const leftOpen = (requestId = "req_clean"): Item => ({
+  type: "request",
+  key: `r:${requestId}`,
+  requestId,
+  request: {
+    kind: "job_cleanup",
+    jobId: "job_report",
+    items: [
+      { id: "terminal:term_dev", kind: "terminal", title: "npm run dev", why: "port" },
+      { id: "terminal:term_repl", kind: "terminal", title: "python3", why: "waiting" },
+      { id: "tab:t3", kind: "tab", title: "Garden Shop", why: "open" },
+    ],
+  },
+});
+
+describe("what a job left open (ticket #228)", () => {
+  it("lists each item with why it is still open, and Close all closes every one", async () => {
+    const h = host();
+    panel([leftOpen()], responder(), h);
+    expect(within(region()).getByText("Left open")).toBeInTheDocument();
+    expect(
+      within(region()).getByRole("heading", { name: "This job left 2 terminals and 1 browser tab open" }),
+    ).toBeInTheDocument();
+    expect(within(region()).getByText("A server is listening on a port")).toBeInTheDocument();
+    expect(within(region()).getByText("Waiting for input")).toBeInTheDocument();
+    await userEvent.click(within(region()).getByRole("button", { name: "Close all" }));
+    expect(h.cleanup).toHaveBeenCalledWith({
+      requestId: "req_clean",
+      close: ["terminal:term_dev", "terminal:term_repl", "tab:t3"],
+    });
+  });
+
+  it("closes only the checked items, and Keep open closes nothing", async () => {
+    const h = host();
+    const view = panel([leftOpen()], responder(), h);
+    await userEvent.click(within(region()).getByRole("checkbox", { name: /npm run dev/ }));
+    await userEvent.click(within(region()).getByRole("button", { name: "Close 2" }));
+    expect(h.cleanup).toHaveBeenLastCalledWith({
+      requestId: "req_clean",
+      close: ["terminal:term_repl", "tab:t3"],
+    });
+    view.unmount();
+    panel([leftOpen("req_two")], responder(), h);
+    await userEvent.click(within(region()).getByRole("button", { name: "Keep open" }));
+    expect(h.cleanup).toHaveBeenLastCalledWith({ requestId: "req_two", close: [] });
+  });
+
+  it("says what was left open in the reminder after Reply instead, not that the job waits", () => {
+    render(
+      <RequestStrip
+        prompts={promptsOf([leftOpen() as never])}
+        harnessLabel="Claude Code"
+        onShow={() => {}}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Claude Code left 2 terminals and 1 browser tab open",
+    );
+  });
+
+  it("is only for someone who may close them, and leaves the chat once decided or withdrawn", () => {
+    expect(pendingForYou([leftOpen()], responder(), host({ mayCleanup: false }))).toEqual([]);
+    const decided = {
+      ...(leftOpen() as Extract<Item, { type: "request" }>),
+      resolved: { outcome: "superseded" as const, by: "system" as const },
+    };
+    expect(pendingForYou([decided], responder(), host())).toEqual([]);
   });
 });
 
