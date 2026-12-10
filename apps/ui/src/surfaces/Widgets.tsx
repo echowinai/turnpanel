@@ -286,15 +286,6 @@ interface CompareOption {
   specs: Record<string, string>;
 }
 
-/**
- * Compare columns follow the unit's own width (the chat column or surface
- * pane), never the browser window: one card below 34rem, two from 34rem,
- * three from 52rem, and never more tracks than there are options.
- */
-const COMPARE_COLUMNS: Record<number, string> = {
-  2: "@[34rem]/compare:grid-cols-2",
-  3: "@[34rem]/compare:grid-cols-2 @[52rem]/compare:grid-cols-3",
-};
 /** Narrow cards stack each spec's label above its value; wider cards put them side by side. */
 const SPEC_ROW =
   "flex flex-col gap-0.5 py-1.5 @[17rem]/compare-card:flex-row @[17rem]/compare-card:items-baseline @[17rem]/compare-card:justify-between @[17rem]/compare-card:gap-3";
@@ -303,6 +294,11 @@ const SPEC_LABEL =
 const SPEC_VALUE =
   "min-w-0 font-mono text-micro font-medium text-ink wrap-anywhere @[17rem]/compare-card:flex-1 @[17rem]/compare-card:text-right";
 
+/**
+ * Compare columns follow the unit's own width (the chat column or surface
+ * pane), never the browser window: one card below 34rem, two from 34rem,
+ * three from 52rem, with each row filling the available width.
+ */
 export function CompareUnit({ props }: { props: Props }) {
   const surface = useSurface();
   const options = (props.options as CompareOption[]) ?? [];
@@ -336,8 +332,8 @@ export function CompareUnit({ props }: { props: Props }) {
       </div>
 
       <div
-        data-compare-grid
-        className={`grid grid-cols-1 gap-3 ${COMPARE_COLUMNS[Math.min(options.length, 3)] ?? ""}`}
+        data-compare-options
+        className="flex flex-wrap gap-3 [--cols:1] @[34rem]/compare:[--cols:2] @[52rem]/compare:[--cols:3] [&>*]:min-w-0 [&>*]:grow [&>*]:basis-[calc((100%_+_3*var(--spacing))/var(--cols)_-_3*var(--spacing)_-_1px)]"
       >
         {options.map((opt) => {
           const picked = chosenId === opt.id;
@@ -1026,7 +1022,7 @@ export function WeatherUnit({ props }: { props: Props }) {
 
       <div
         data-weather-days
-        className="grid grid-cols-2 gap-1.5 @[22rem]/weather:grid-cols-3 @[34rem]/weather:grid-cols-5"
+        className="flex flex-wrap gap-1.5 [--cols:2] @[22rem]/weather:[--cols:3] @[34rem]/weather:[--cols:5] [&>*]:min-w-0 [&>*]:grow [&>*]:basis-[calc((100%_+_1.5*var(--spacing))/var(--cols)_-_1.5*var(--spacing)_-_1px)]"
       >
         {days.map((d, i) => (
           <button

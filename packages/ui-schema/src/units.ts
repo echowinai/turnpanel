@@ -286,7 +286,8 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
   },
   grid: {
     category: "layout",
-    summary: "Equal-width tracks that fit the available space. The columns prop sets the maximum.",
+    summary:
+      "Equal-width tracks that fit the available space and fill every line. The columns prop sets the maximum per line.",
     props: z.strictObject({ columns: z.number().int().min(1).max(6).default(2), gap: gap.optional() }),
     children: "any",
   },
