@@ -968,8 +968,8 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     if (reading.kind === "unavailable") throw new Error(reading.reason);
     const note = `${entry.label} renews its sign-in while a job runs. Its limits update during your next ${entry.label} job.`;
     return cached?.windows.length
-      ? { ...cached, stale: true, note }
-      : { ...base, status: "unavailable", checkedAt, note };
+      ? { ...cached, stale: true, note, untilNextJob: true }
+      : { ...base, status: "unavailable", checkedAt, note, untilNextJob: true };
   };
 
   // Cached by person and account: two viewers never share account allowances or credentials.
@@ -980,8 +980,8 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
   /** Whether what a reading says changed from the one before, so open widgets are only told about news. */
   const differs = (a: harnessTools.HarnessUsage | undefined, b: harnessTools.HarnessUsage) =>
     !a ||
-    JSON.stringify([a.status, a.windows, a.checkedAt, a.stale, a.note, a.retryAt]) !==
-      JSON.stringify([b.status, b.windows, b.checkedAt, b.stale, b.note, b.retryAt]);
+    JSON.stringify([a.status, a.windows, a.checkedAt, a.stale, a.note, a.retryAt, a.untilNextJob]) !==
+      JSON.stringify([b.status, b.windows, b.checkedAt, b.stale, b.note, b.retryAt, b.untilNextJob]);
   /** The person's accounts with the harness, where TurnPanel keeps several; undefined where it doesn't. */
   const savedListOf = (
     entry: HarnessCatalogueEntry,
@@ -1293,7 +1293,13 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
           const reason = (err instanceof Error ? err.message : String(err)).slice(0, 200);
           deps.log?.(`${entry.id} usage read failed in space ${spaceId}: ${reason}`);
           row = cached?.row.windows.length
-            ? { ...cached.row, stale: true, note: "Refresh failed. Showing the last reported limits." }
+            ? {
+                ...cached.row,
+                stale: true,
+                untilNextJob: false,
+                // The reason, as when nothing was kept: what the hover and the details say went wrong.
+                note: `${reason.replace(/[.\s]*$/, "") || "Refresh failed"}. Showing the last reported limits.`,
+              }
             : {
                 ...base,
                 status: "unavailable",
