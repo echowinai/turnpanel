@@ -31,7 +31,7 @@ import { useSession } from "../auth/session";
 import { useSignInMethods } from "../auth/turnpanel";
 import { JobBrowserStrip } from "../browser/JobBrowserStrip";
 import { rememberAlwaysAllow } from "../composer/always-allow";
-import { JobPermissionControl } from "../composer/job-slots";
+import { JobPermissionControl, useJobPermission } from "../composer/job-slots";
 import { usePhoneComposer } from "../composer/Region";
 import { Button, field, floatLayer, IconButton, menuItem } from "../design/button";
 import { copyText } from "../design/clipboard";
@@ -43,6 +43,7 @@ import { toast } from "../design/toast";
 import { useServerBuild } from "../developer/build";
 import { downloadSpaceFile, FilePreviewDialog } from "../files/FilePreviewDialog";
 import { previewableKind, rawFileUrl } from "../files/raw";
+import { refreshAccountViews } from "../harnesses/accounts-live";
 import { HarnessSignInDialog } from "../harnesses/HarnessLogin";
 import { HarnessLogo } from "../harnesses/HarnessLogo";
 import { TypingIndicator, TypingReporter } from "../people/PresenceViews";
@@ -244,6 +245,9 @@ export function JobView({
     space: space.id,
   });
   const consent = useToolMutation("automations.consent", {
+    space: space.id,
+  });
+  const cleanup = useToolMutation("requests.cleanup", {
     space: space.id,
   });
   const rename = useToolMutation("jobs.rename", {
@@ -571,6 +575,7 @@ export function JobView({
   const installAppAsync = installApp.mutateAsync;
   const dismissRequestAsync = dismissRequest.mutateAsync;
   const consentAsync = consent.mutateAsync;
+  const cleanupAsync = cleanup.mutateAsync;
   const editAsync = edit.mutateAsync;
   const retryAsync = retry.mutateAsync;
   const removeMessageAsync = removeMessage.mutateAsync;
@@ -767,6 +772,27 @@ export function JobView({
       ? alwaysMode.id
       : undefined;
   const { mutateAsync: setModeAsync } = setMode;
+  // The top bar's pills change the job the same way the composer does (ticket #226).
+  const toolbarPermission = useJobPermission({
+    space,
+    spaceId: space.id,
+    jobId,
+    harness,
+    canAct: !archived && !appReadOnly && !subagent && can("jobs.send"),
+    ownJob: isOwner,
+  });
+  const accountsEnabled = Boolean(
+    isOwner && harness && harness.loginFlow !== "none" && !appReadOnly && !subagent,
+  );
+  const myAccounts = useTool(
+    "accounts.list",
+    { service: harness?.id ?? "" },
+    { enabled: accountsEnabled, staleTime: 60_000 },
+  );
+  const switchAccount = useToolMutation("accounts.switch", {
+    onSuccess: () => refreshAccountViews(client),
+    onError: (e) => toast({ title: "Couldn't switch the account", body: e.message, tone: "error" }),
+  });
   const ctx: TranscriptContext = useMemo(
     () => ({
       store,
@@ -877,6 +903,11 @@ export function JobView({
         },
         appHref: `/spaces/${space.id}/apps`,
         automationHref: (id) => `/spaces/${space.id}/automations/${id}`,
+        // Closing what a job left open stops its owner's processes: the owner or a space admin decides.
+        mayCleanup: !appReadOnly && can("requests.cleanup") && (isOwner || isAdmin),
+        cleanup: async ({ requestId, close }) => {
+          await cleanupAsync({ jobId, requestId, close });
+        },
       },
       responder: {
         personId,
@@ -928,6 +959,7 @@ export function JobView({
       installAppAsync,
       dismissRequestAsync,
       consentAsync,
+      cleanupAsync,
       client,
       jobId,
       space.id,
@@ -997,6 +1029,25 @@ export function JobView({
       owner={owner}
       personId={personId}
       onSignIn={harness && harness.loginFlow !== "none" ? () => setSigningIn(true) : undefined}
+      permission={toolbarPermission}
+      accounts={
+        accountsEnabled && harness && (myAccounts.data?.items.length ?? 0) > 1
+          ? {
+              items: myAccounts.data?.items ?? [],
+              busy: switchAccount.isPending,
+              onSwitch: (accountId) => switchAccount.mutate({ service: harness.id, accountId }),
+            }
+          : undefined
+      }
+      onOpenFolder={
+        job?.workdir && uiActions?.check("files.open", { path: job.workdir }).ok
+          ? () => {
+              const verdict = uiActions.run("files.open", { path: job.workdir });
+              if (!verdict.ok)
+                toast({ title: "Couldn't open the folder", body: verdict.reason, tone: "error" });
+            }
+          : undefined
+      }
       compact={phone || embed !== undefined}
       lead={
         <span className={`inline-flex shrink-0 items-center ${phone ? "gap-1.5" : "mr-1 gap-2"}`}>

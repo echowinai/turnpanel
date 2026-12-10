@@ -80,7 +80,7 @@ Actions are `noun.verb`, listed in `packages/api` beside the tools, each with it
 | `app` | `app.installed`, `app.updated`, `app.permission_granted`, `app.uninstalled`, `app.tool_called`, `app.copied` and `app.moved` (in both spaces, with the other space and app id, apps.md section 3b) |
 | `extension` | `extension.installed`, `extension.updated`, `extension.removed`, `extension.published` |
 | `integration` | `integration.connected` (with `copiedFrom` when copied from another space), `integration.reauthorized`, `integration.updated`, `integration.disconnected`, `integration.failed` |
-| `browser` | `browser.started`, `browser.stopped`, `browser.control_taken`, `browser.control_returned`, `browser.handoff_requested`, `browser.handoff_resolved`, `browser.data_cleared` |
+| `browser` | `browser.started`, `browser.stopped`, `browser.control_taken`, `browser.control_returned`, `browser.handoff_requested`, `browser.handoff_resolved`, `browser.data_cleared`, `browser.tab_closed` |
 | `voice` | `voice.session_started`, `voice.session_ended` |
 | `model` | `model.downloaded`, `model.placed`, `model.removed`, `model.unloaded`, `hosted_model.used` (per job, with reported usage) |
 | `network` | `egress.connection` (per connection: host, port, bytes, allowed or blocked; batched, §4), `preview.opened`, `tunnel.connected`, `tunnel.disconnected` |
