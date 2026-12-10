@@ -247,6 +247,9 @@ export function JobView({
   const consent = useToolMutation("automations.consent", {
     space: space.id,
   });
+  const cleanup = useToolMutation("requests.cleanup", {
+    space: space.id,
+  });
   const rename = useToolMutation("jobs.rename", {
     space: space.id,
   });
@@ -572,6 +575,7 @@ export function JobView({
   const installAppAsync = installApp.mutateAsync;
   const dismissRequestAsync = dismissRequest.mutateAsync;
   const consentAsync = consent.mutateAsync;
+  const cleanupAsync = cleanup.mutateAsync;
   const editAsync = edit.mutateAsync;
   const retryAsync = retry.mutateAsync;
   const removeMessageAsync = removeMessage.mutateAsync;
@@ -899,6 +903,11 @@ export function JobView({
         },
         appHref: `/spaces/${space.id}/apps`,
         automationHref: (id) => `/spaces/${space.id}/automations/${id}`,
+        // Closing what a job left open stops its owner's processes: the owner or a space admin decides.
+        mayCleanup: !appReadOnly && can("requests.cleanup") && (isOwner || isAdmin),
+        cleanup: async ({ requestId, close }) => {
+          await cleanupAsync({ jobId, requestId, close });
+        },
       },
       responder: {
         personId,
@@ -950,6 +959,7 @@ export function JobView({
       installAppAsync,
       dismissRequestAsync,
       consentAsync,
+      cleanupAsync,
       client,
       jobId,
       space.id,

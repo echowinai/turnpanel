@@ -317,8 +317,9 @@ function HarnessUsage({
   busy: boolean;
 }) {
   const others = (item.allAccounts ?? []).filter((account) => !account.active);
-  // A failed refresh (not a pause the provider asked for, which says when it checks again).
-  const couldNotRefresh = item.stale && !item.retryAt;
+  // A failed refresh (not a pause the provider asked for, which says when it checks again, nor numbers that only the
+  // harness's next job brings, which a retry can't).
+  const couldNotRefresh = item.stale && !item.retryAt && !item.untilNextJob;
   const hasBars = item.windows.length > 0;
   // Whose usage it is only names an account that has usage to show.
   const who = hasBars ? usageAccountLabel(item) : undefined;
@@ -457,7 +458,7 @@ function UsageDetails({ items, now }: { items: harnessTools.HarnessUsage[]; now:
     const email = who ? item.account?.trim() || null : null;
     // A routine note ("As of your last Claude Code job.") goes on hover; one about a problem stays in view.
     const trouble =
-      item.stale ||
+      (item.stale && !item.untilNextJob) ||
       item.status === "expired" ||
       item.status === "unavailable" ||
       item.status === "rate_limited";
