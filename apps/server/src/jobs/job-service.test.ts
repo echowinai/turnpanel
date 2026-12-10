@@ -693,6 +693,32 @@ describe("jobs", () => {
     expect(steering.kinds(job2.id)).toContain("steer.user");
   });
 
+  it("records the files sent with a steered message, and still hands the harness the whole message", async () => {
+    const steering = setup({ harness: new FakeHarness("fake", { ...FAKE_CAPABILITIES, steering: true }) });
+    const job = await steering.service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    const shot = {
+      name: "shot.png",
+      mime: "image/png",
+      bytes: 2048,
+      path: "/space/.jobs/uploads/u1/shot.png",
+    };
+    const message = { text: "Attached: shot.png", attachments: [shot] };
+    expect(await steering.service.send(job.id, message, sam)).toBe("steer");
+    expect(steering.harness.last.steered.map((m) => m.attachments)).toEqual([[shot]]);
+    const steered = steering.events
+      .read(job.id, 0, 1000)
+      .events.flatMap((e) => (e.kind === "steer.user" ? [e.data] : []));
+    expect(steered).toEqual([
+      { messageId: expect.any(String), text: "Attached: shot.png", attachments: [shot] },
+    ]);
+
+    await steering.service.send(job.id, msg("no files"), sam);
+    const plain = steering.events
+      .read(job.id, 0, 1000)
+      .events.flatMap((e) => (e.kind === "steer.user" && e.data.text === "no files" ? [e.data] : []));
+    expect(plain[0]).not.toHaveProperty("attachments");
+  });
+
   it("queues a message that arrives while the harness is starting instead of starting a second one", async () => {
     const { service, harness } = setup();
     const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
