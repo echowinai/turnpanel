@@ -1158,6 +1158,10 @@ html.page-hidden .typing-dot {
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+  /* Spans place a tile only in its own pane group's 12-column grid. A pane nested in columns, grid or
+     row fills the track it is given; a span there would add implicit tracks and leave the row part empty. */
+  .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile {
     grid-column: span 12 / span 12;
   }
   .tp-surface-pane[data-layout="single"] .tp-surface-tile:last-child {
@@ -1165,42 +1169,42 @@ html.page-hidden .typing-dot {
   }
 
   @container surface-pane (min-width: 38rem) {
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span-md="6"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span-md="6"] {
       grid-column: span 6 / span 6;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span-md="12"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span-md="12"] {
       grid-column: span 12 / span 12;
     }
   }
   @container surface-pane (min-width: 50rem) {
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="3"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="3"] {
       grid-column: span 3 / span 3;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="4"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="4"] {
       grid-column: span 4 / span 4;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="5"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="5"] {
       grid-column: span 5 / span 5;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="6"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="6"] {
       grid-column: span 6 / span 6;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="7"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="7"] {
       grid-column: span 7 / span 7;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="8"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="8"] {
       grid-column: span 8 / span 8;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="9"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="9"] {
       grid-column: span 9 / span 9;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="10"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="10"] {
       grid-column: span 10 / span 10;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="11"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="11"] {
       grid-column: span 11 / span 11;
     }
-    .tp-surface-pane[data-layout="tiled"] .tp-surface-tile[data-span="12"] {
+    .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="12"] {
       grid-column: span 12 / span 12;
     }
   }
