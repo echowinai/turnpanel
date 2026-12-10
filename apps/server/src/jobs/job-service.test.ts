@@ -2186,20 +2186,26 @@ describe("continuing by itself after a usage limit (harnesses.md §6, Continuing
     expect(notices(events, job.id).map((n) => n.code)).toEqual(["account_switched"]);
   });
 
-  it("doesn't switch or continue for failures that aren't a usage limit", async () => {
+  it.each([
+    { code: "auth_required", restarts: true },
+    { code: "provider_error", restarts: false },
+    { code: "harness_error", restarts: false },
+  ])("doesn't switch accounts or automatically continue after $code", async ({ code, restarts }) => {
     const { hooks, calls } = accounts();
     const { service, harness } = setup({ accounts: hooks, autoContinue: on });
     const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("hello") });
-    for (const code of ["auth_required", "provider_error", "harness_error"]) {
-      harness.last.emit({
-        kind: "turn.ended",
-        data: { outcome: "failed", error: { code, message: "rate limit? network down", retryable: true } },
-      });
-      await settle();
-      await service.send(job.id, msg("again"), sam);
-    }
+    const first = harness.last;
+    first.emit({
+      kind: "turn.ended",
+      data: { outcome: "failed", error: { code, message: "rate limit? network down", retryable: true } },
+    });
+    await settle();
     expect(calls).toEqual([]);
     expect(harness.sessions).toHaveLength(1);
+    expect(first.sent.map((turn) => turn.message.text)).toEqual(["hello"]);
+    expect(first.closed).toBe(restarts);
+    await expect(service.send(job.id, msg("again"), sam)).resolves.toBe("turn");
+    expect(harness.sessions).toHaveLength(restarts ? 2 : 1);
   });
 
   it("with the setting off, a job that ran a tool waits for a message as before", async () => {
