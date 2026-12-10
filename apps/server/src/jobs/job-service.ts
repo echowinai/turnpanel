@@ -472,6 +472,8 @@ export class JobService {
   private readonly launching = new Map<string, { message: UserMessage; by: ActorRef }[]>();
   /** Jobs whose process was still starting when its owner signed in again: it restarts once it is up. */
   private readonly restartWhenStarted = new Set<string>();
+  /** Jobs whose process was restarted after a refused sign-in and hasn't had a turn done or a new sign-in since. */
+  private readonly authRestarted = new Set<string>();
   /** Jobs stopped while their harness was starting: their turn ends as soon as it has started. */
   private readonly stopWhenStarted = new Set<string>();
   private readonly approvalTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -2733,8 +2735,14 @@ export class JobService {
     }
     // The process holds the credential it started with (a token goes into its environment): after a refused sign-in
     // it would refuse every later message too, even once the person signs in again. The next turn gets a new one.
-    if (outcome === "failed" && error?.code === "auth_required" && this.canResume(job))
-      live.restartAfterTurn = true;
+    // Once: a process that started after a refusal and was refused again means the sign-in itself is bad, and
+    // restarting on each refusal would only loop through the queued messages. A new sign-in clears it.
+    if (outcome === "failed" && error?.code === "auth_required" && this.canResume(job)) {
+      if (!this.authRestarted.has(job.id)) {
+        this.authRestarted.add(job.id);
+        live.restartAfterTurn = true;
+      }
+    } else if (outcome === "done") this.authRestarted.delete(job.id);
     if (live.restartAfterTurn && this.live.get(job.id) === live) {
       void this.restart(job.id, live);
       return;
@@ -4814,7 +4822,9 @@ export class JobService {
         continue;
       }
       if (job.ownerId !== ownerId || job.harness !== harness || !this.canResume(job)) continue;
-      if (live.turn) live.restartAfterTurn = true;
+      this.authRestarted.delete(jobId);
+      // A process running a turn, or holding background work the job waits on, restarts when that ends.
+      if (live.turn || this.waitsInBackground(jobId, live)) live.restartAfterTurn = true;
       else void this.restart(jobId, live).catch(() => {});
     }
     // A process still starting read the credential before this sign-in: it restarts once it is up.
