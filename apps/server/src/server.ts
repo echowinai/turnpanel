@@ -1724,6 +1724,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     mayControl: (principal, spaceId) =>
       Boolean(principal.personId && broker.effectiveSpaceRole(principal.personId, spaceId) === "admin"),
     handoff: async (spaceId, jobId, terminalSessionId, reason, signal) => {
+      // No form to fill in: the request panel shows Open terminal and one I'm done button (terminal.md).
       const answer = await spaceCtx(spaceId).jobs.ask(
         jobId,
         {
@@ -1731,20 +1732,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           mode: "form",
           terminalSessionId,
           title: "Terminal needs you",
-          message: `${reason}. Enter sensitive information only in the terminal, then confirm you are finished.`,
-          requestedSchema: {
-            type: "object",
-            properties: { finished: { type: "boolean", title: "I finished in the terminal" } },
-            required: ["finished"],
-          },
+          message: `${reason}. Enter sensitive information only in the terminal, then press I'm done.`,
+          requestedSchema: { type: "object", properties: {} },
         },
         signal,
       );
-      if (answer.action !== "accept" || answer.content?.finished !== true)
-        throw new ApiError(
-          "conflict",
-          "The terminal is still waiting for the person. Do not type until they give it back.",
-        );
+      return answer.action === "accept" ? "finished" : answer.action === "decline" ? "declined" : "cancelled";
     },
     approve: async (spaceId, jobId, action) => {
       const jobs = spaceCtx(spaceId).jobs;

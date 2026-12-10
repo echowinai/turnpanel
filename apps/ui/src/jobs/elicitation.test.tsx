@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Responder } from "./Approvals";
 import { ElicitationCard } from "./Elicitation";
@@ -261,5 +261,65 @@ describe("in the composer's place (the request panel, ticket #63)", () => {
     // Answered from here, it leaves at once and the next one takes its place.
     const next = await screen.findByRole("region", { name: "bookings asks you to open a page" });
     expect(within(next).getByText(/Page to open: bookings/)).toBeInTheDocument();
+  });
+});
+
+describe("a terminal handed to the person", () => {
+  const handoff: Elicitation = {
+    type: "elicitation",
+    key: "e:el3",
+    elicitationId: "el3",
+    server: "terminal",
+    title: "Terminal needs you",
+    message:
+      "Enter the deploy key passphrase. Enter sensitive information only in the terminal, then press I'm done.",
+    mode: "form",
+    terminalSessionId: "term_7",
+    requestedSchema: { type: "object", properties: {} },
+  };
+  const inSpace = (item: Elicitation, r: Responder) => (
+    <MemoryRouter initialEntries={["/spaces/spc_1/jobs/job_1"]}>
+      <Routes>
+        <Route path="/spaces/:spaceId/jobs/:jobId" element={<ElicitationCard item={item} responder={r} />} />
+        <Route path="/spaces/:spaceId/terminal" element={<p>Terminal page</p>} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  it("asks for nothing to tick: one I'm done button answers it", async () => {
+    const r = responder();
+    render(inSpace(handoff, r));
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "I'm done" }));
+    expect(r.respond).toHaveBeenCalledWith({ requestId: "el3", action: "accept", content: {} });
+  });
+
+  it("still answers a request that carried the old finished checkbox", async () => {
+    const r = responder();
+    const older: Elicitation = {
+      ...handoff,
+      requestedSchema: {
+        type: "object",
+        properties: { finished: { type: "boolean", title: "I finished in the terminal" } },
+        required: ["finished"],
+      },
+    };
+    render(inSpace(older, r));
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "I'm done" }));
+    expect(r.respond).toHaveBeenCalledWith({
+      requestId: "el3",
+      action: "accept",
+      content: { finished: true },
+    });
+  });
+
+  it("opens the terminal, or says the person can't do it", async () => {
+    const r = responder();
+    render(inSpace(handoff, r));
+    await userEvent.click(screen.getByRole("button", { name: "Can't do it" }));
+    expect(r.respond).toHaveBeenCalledWith({ requestId: "el3", action: "decline" });
+    await userEvent.click(screen.getByRole("button", { name: "Open terminal" }));
+    expect(screen.getByText("Terminal page")).toBeInTheDocument();
   });
 });
