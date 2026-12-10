@@ -290,6 +290,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `ui.describe`, `ui.show`, `ui.update` (surfaces.md) | act | | | ✔ | ✔ | |
 | `ui.respond` (a person's answer on a surface) | act | ✔ | | | | |
 | `requests.dismiss` ("Not now" on an app install a job asked for, job-events.md "Requests") | manage | ✔ | | | | |
+| `requests.cleanup` (`{ jobId, requestId, close }`: close the listed items of a `job_cleanup` prompt and keep the rest, terminal.md "When the job is done"; the job's owner or a space admin) | act | ✔ | | | | |
 | `apps.open` | read | | | ✔ | | |
 | `extensions.list`, `extensions.plan`, `extensions.export` | read | ✔ | ✔ | ✔ | | |
 | `extensions.install`, `extensions.update`, `extensions.remove` | space_admin | ✔ | | | | |

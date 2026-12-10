@@ -707,3 +707,76 @@ describe("stopping and ending job terminals (ticket #204)", () => {
     expect(changes).toEqual([]);
   });
 });
+
+describe("when the job is done (ticket #228)", () => {
+  it("lists the job's running terminals with what keeps each from closing", async () => {
+    const { service, procs } = jobSetup();
+    const quiet = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24, command: "tail -f log" });
+    const seen = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24, command: "npm run dev" });
+    const asking = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24, command: "npx create-app" });
+    await service.open(sam, "spc_vm", { cols: 80, rows: 24 });
+    const detach = service.attach(sam, "spc_vm", seen.terminalId, () => {});
+    procs[2]?.write("Project name? ");
+    await new Promise((r) => setTimeout(r, 900));
+
+    const later = Date.now() + 90_000;
+    const listed = service.jobTerminals("spc_vm", "job_build", later);
+    // A personal shell is never the job's.
+    expect(listed.map((t) => t.terminalId)).toEqual([quiet.terminalId, seen.terminalId, asking.terminalId]);
+    expect(listed[0]).toMatchObject({ watched: false, personHas: false, waiting: false });
+    expect(listed[0]?.quietMs).toBeGreaterThanOrEqual(89_000);
+    expect(listed[1]).toMatchObject({ watched: true });
+    expect(listed[2]).toMatchObject({ waiting: true });
+    // A waiting agent read is not a viewer.
+    const reading = service.read(agentSam, "spc_vm", {
+      sessionId: quiet.terminalId,
+      waitFor: "never",
+      timeoutMs: 200,
+    });
+    expect(service.jobTerminals("spc_vm", "job_build")[0]?.watched).toBe(false);
+    await reading;
+    detach();
+    detach();
+    expect(service.jobTerminals("spc_vm", "job_build")[1]?.watched).toBe(false);
+    await service.stopAll();
+  });
+
+  it("stops a job's terminal with the reason in activity, but never one a person controls or a handoff waits on", async () => {
+    const activity: [string, string | undefined][] = [];
+    const { service } = jobSetup({
+      activity: (_space, _job, action, _id, reason) => activity.push([action, reason]),
+    });
+    const idle = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+    const held = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+    const handoff = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+    service.control(sam, "spc_vm", held.terminalId, true);
+    void service.handToPerson(agentSam, "spc_vm", handoff.terminalId, "Enter the 2FA code").catch(() => {});
+
+    expect(service.jobTerminals("spc_vm", "job_build").map((t) => [t.terminalId, t.personHas])).toEqual([
+      [idle.terminalId, false],
+      [held.terminalId, true],
+      [handoff.terminalId, true],
+    ]);
+    expect(await service.stopForJob("spc_vm", "job_build", held.terminalId, "idle-after-turn")).toBe(false);
+    expect(await service.stopForJob("spc_vm", "job_build", handoff.terminalId, "person")).toBe(false);
+    expect(await service.stopForJob("spc_vm", "job_other", idle.terminalId, "person")).toBe(false);
+    expect(await service.stopForJob("spc_vm", "job_build", idle.terminalId, "idle-after-turn")).toBe(true);
+    expect(service.jobTerminals("spc_vm", "job_build").map((t) => t.terminalId)).toEqual([
+      held.terminalId,
+      handoff.terminalId,
+    ]);
+    expect(activity.filter(([a]) => a === "terminal.stopped")).toEqual([
+      ["terminal.stopped", "idle-after-turn"],
+    ]);
+
+    await service.close(
+      agentSam,
+      "spc_vm",
+      (await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 })).terminalId,
+    );
+    expect(activity.at(-1)).toEqual(["terminal.stopped", "agent"]);
+    await service.closeJob("spc_vm", "job_build");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(activity.filter(([a, r]) => a === "terminal.stopped" && r === "job-archived")).toHaveLength(2);
+  });
+});
