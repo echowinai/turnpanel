@@ -62,7 +62,7 @@ try {
       assert.equal(await height(), restingHeight);
       const pastedDraft = "Spring garden plan\nPrepare the beds\nCheck the seeds\nSet a planting date\n";
       await page.evaluate((draft) => navigator.clipboard.writeText(draft), pastedDraft);
-      await field.press("Control+v");
+      await field.press("ControlOrMeta+v");
       assert.equal(await field.inputValue(), pastedDraft, "The short paste stays in the field");
       assert((await height()) > restingHeight, "Pasting multiline text grows the field");
 
@@ -79,6 +79,24 @@ try {
         el.scrollTop = el.scrollHeight;
       });
       assert(await field.evaluate((el) => el.scrollTop > 0), "The long draft scrolls");
+
+      if (mobile) {
+        // Headless Chromium has no phone keyboard. Simulate the change to the visual viewport alone.
+        await page.evaluate(() => {
+          const visual = window.visualViewport;
+          if (!visual) throw new Error("Visual viewport unavailable");
+          Object.defineProperty(visual, "height", { configurable: true, value: 240 });
+          visual.dispatchEvent(new Event("resize"));
+        });
+        assert((await height()) <= 80, "A smaller visual viewport lowers the height limit");
+        await page.evaluate(() => {
+          const visual = window.visualViewport;
+          if (!visual) return;
+          Reflect.deleteProperty(visual, "height");
+          visual.dispatchEvent(new Event("resize"));
+        });
+        assert.equal(await height(), cappedHeight);
+      }
 
       await page.setViewportSize({ width: viewport.width, height: 320 });
       await page.waitForFunction(
