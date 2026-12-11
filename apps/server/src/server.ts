@@ -437,7 +437,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // A running process keeps the credential it started with: a new sign-in (a login, a saved account switched in)
   // reaches the person's live jobs in every open space.
   harnessAccounts.onSignIn((personId, harness) => {
-    for (const id of spaces?.openIds() ?? []) spaces?.get(id).jobs.harnessSignedIn(personId, harness);
+    // One space failing leaves the person's jobs in the others on the old credential, so each is tried and logged.
+    for (const id of spaces?.openIds() ?? []) {
+      try {
+        spaces?.get(id).jobs.harnessSignedIn(personId, harness);
+      } catch (err) {
+        nodeLog.warn(
+          `Restarting ${harness} jobs after a sign-in failed in space ${id}: ${(err as Error).message}`,
+        );
+      }
+    }
   });
   const credentialBroker = new CredentialBroker({
     accounts: harnessAccounts,

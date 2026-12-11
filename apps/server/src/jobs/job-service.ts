@@ -1215,6 +1215,7 @@ export class JobService {
     const unsent = this.launching.get(job.id)?.length ?? 0;
     this.launching.delete(job.id);
     this.stopWhenStarted.delete(job.id);
+    this.restartWhenStarted.delete(job.id);
     const label = this.deps.adapter(job.harness)?.label ?? job.harness;
     this.append(job, [
       ...(err instanceof Object && startFailures.has(err)
@@ -4812,6 +4813,15 @@ export class JobService {
    * resumes the session with the new sign-in.
    */
   harnessSignedIn(ownerId: string, harness: string): void {
+    // A new sign-in is a fresh start for a job refused before, live or not.
+    for (const jobId of [...this.authRestarted]) {
+      try {
+        const job = this.get(jobId);
+        if (job.ownerId === ownerId && job.harness === harness) this.authRestarted.delete(jobId);
+      } catch {
+        this.authRestarted.delete(jobId);
+      }
+    }
     // The credential a job's process gets is its owner's (`launcherFor`), whoever sends the messages.
     for (const [jobId, live] of this.live) {
       if (live.closing) continue;
@@ -5030,6 +5040,8 @@ export class JobService {
     live.closing = true;
     this.clearIdle(live);
     this.live.delete(jobId);
+    this.authRestarted.delete(jobId);
+    this.restartWhenStarted.delete(jobId);
     if (live.turn) this.endTurn(this.get(jobId), live, "stopped");
     this.clearIdle(live);
     await live.session.close().catch(() => {});

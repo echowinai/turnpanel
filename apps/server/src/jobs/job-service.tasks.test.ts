@@ -184,6 +184,25 @@ describe("a job's background tasks", () => {
     expect(s.closed).toBe(true);
   });
 
+  it("keeps the process through a new sign-in while background work runs, then the next message gets a new one", async () => {
+    const { service, harness, job, s } = await started({ idleMs: 20 });
+    s.emit(task("b1", "running"));
+    s.reply("Waiting for the build");
+    await settle();
+    service.harnessSignedIn("usr_sam", "fake");
+    await settle();
+    // The work the job waits on isn't killed by the sign-in.
+    expect(s.closed).toBe(false);
+    s.emit(task("b1", "done"));
+    await settle();
+    await new Promise((r) => setTimeout(r, 70));
+    // With no turn to end, the idle release is what lets go of the process that holds the old credential.
+    expect(s.closed).toBe(true);
+    await service.send(job.id, msg("how did it go?"), sam);
+    expect(harness.last).not.toBe(s);
+    expect(harness.last.launch.resumeFrom).toBe(`session-${job.id}`);
+  });
+
   it("keeps it for a scheduled wake-up only until a while after it was due", async () => {
     const { job, s } = await started({ idleMs: 20 });
     const wake = (dueAt: string): HarnessEvent => ({
