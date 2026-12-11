@@ -62,6 +62,7 @@ Every call core makes to anything outside the organization's own nodes goes thro
 | Space base image (first run and updates) | The release bucket (`baseImage`: `<releases base>/base-images`, set by official builds only); a build from source takes the image from a file | None while regular spaces are used; air-gapped installs import the file instead | No |
 | Model catalogue and downloads | Hugging Face | Per download | No |
 | Harness installs (Claude Code, Codex…) | npm, vendors' installers | Per space (environment file) | No |
+| The newest release of a harness and its ACP package, for spaces on a harness's latest channel (harnesses.md §6, "Release channel") | `registry.npmjs.org/<package>/latest` (`npmRegistry`), at most once per package every 10 minutes | Air-gapped mode; such spaces keep what they have, and new installs take the pins | No |
 | Extension marketplace | The default one through the add-on (addon.md §8); a custom URL directly | `TURNPANEL_MARKETPLACE=off`, or a custom URL | To publish |
 | Problem reports sent to support | Through the add-on in official builds (addon.md §9); none in a build from source unless `TURNPANEL_SUPPORT_REPORTS` is a URL | Off by default; `TURNPANEL_SUPPORT_REPORTS=off`; always off in air-gapped mode | No |
 | Telemetry | Through the add-on in official builds (§5, addon.md §9), or `TURNPANEL_TELEMETRY_COLLECTOR` | Off by default | No |

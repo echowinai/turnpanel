@@ -1298,6 +1298,14 @@ export function installsPinnedVersion(entry: HarnessCatalogueEntry): boolean {
 }
 
 /**
+ * Whether a space may install the harness from the latest channel (harnesses.md §6, "Release channel"): only an npm
+ * install, whose newest release the registry names exactly. A vendor's script can't be asked for its latest version.
+ */
+export function offersLatest(entry: HarnessCatalogueEntry): boolean {
+  return entry.install.kind === "npm";
+}
+
+/**
  * Whether an installed version is behind what this TurnPanel pins. An install that takes the pin must be exactly it.
  * A vendor's script that installs its latest is behind only when it is older than the pin, so a reinstall (which gives
  * the latest) brings it current: agy 1.5.0 ended its turns while its background commands still ran, which 1.5.x after

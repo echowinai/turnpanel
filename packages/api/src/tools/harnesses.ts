@@ -35,6 +35,15 @@ export const harnessHealth = z.object({
 });
 export type HarnessHealth = z.infer<typeof harnessHealth>;
 
+/**
+ * Which releases a space installs of a harness (harnesses.md §6, "Release channel"). `pinned`: the version this
+ * TurnPanel pins and tests (the default). `latest`: the newest release, with the newest release of its ACP package,
+ * which TurnPanel hasn't tested. Only harnesses installed with npm offer `latest`.
+ */
+export const HARNESS_CHANNELS = ["pinned", "latest"] as const;
+export const harnessChannel = z.enum(HARNESS_CHANNELS);
+export type HarnessChannel = z.infer<typeof harnessChannel>;
+
 /** One row of the Tools page. */
 export const harnessInfo = z.object({
   id: z.string(),
@@ -44,8 +53,19 @@ export const harnessInfo = z.object({
   installed: z.boolean(),
   /** The version the harness reports, when installed. */
   version: z.string().nullable(),
-  /** The version the catalogue pins; installing or updating moves to it. */
+  /** The version the catalogue pins; installing or updating moves to it on the pinned channel. */
   pinnedVersion: z.string().nullable(),
+  /** The release channel this space installs the harness from. */
+  channel: harnessChannel,
+  /** Whether the harness offers the latest channel (installed with npm). */
+  offersLatest: z.boolean(),
+  /**
+   * On the latest channel, the newest release found and, where it has one, its ACP package's; null when it can't be
+   * looked up (air-gapped, the registry switched off or not answering), or on the pinned channel.
+   */
+  latestVersion: z.string().nullable(),
+  latestAcpVersion: z.string().nullable(),
+  /** Installing or updating would change the installed version: the harness's or its ACP package's. */
   updateAvailable: z.boolean(),
   health: harnessHealth,
   installedAt: z.string().nullable(),
@@ -91,7 +111,7 @@ export const harnessesInstall = defineTool({
 export const harnessesUpdate = defineTool({
   name: "harnesses.update",
   description:
-    "Move an installed harness to the version the catalogue now pins. Running jobs keep the old one until they restart.",
+    "Move an installed harness to the version its release channel names: the version the catalogue now pins, or on the latest channel its newest release. Running jobs keep the old one until they restart.",
   input: z.object({ harness: harnessId }),
   output: harnessInfo,
   access: "space_admin",
@@ -99,6 +119,18 @@ export const harnessesUpdate = defineTool({
   scope: "space",
   needsOutside: true,
   auditInput: ["harness"],
+});
+
+export const harnessesSetChannel = defineTool({
+  name: "harnesses.setChannel",
+  description:
+    "Choose whether this space installs a harness at the version TurnPanel pins and tests (pinned) or at its newest release, with the newest release of its ACP package (latest, untested). Only harnesses installed with npm offer latest. Takes effect at the next update; switching back to pinned offers the pinned version as an update.",
+  input: z.object({ harness: harnessId, channel: harnessChannel }),
+  output: harnessInfo,
+  access: "space_admin",
+  exposure: exposedTo("session"),
+  scope: "space",
+  auditInput: ["harness", "channel"],
 });
 
 export const harnessesCheck = defineTool({

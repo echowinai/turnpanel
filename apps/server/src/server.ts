@@ -87,6 +87,7 @@ import { completeWithAgent } from "./harnesses/background-completion.js";
 import { listProjectCommands } from "./harnesses/claude-code/project-commands.js";
 import { ClaudeUsageApi } from "./harnesses/claude-usage-api.js";
 import { HostLauncher } from "./harnesses/host-launcher.js";
+import { LatestReleases, npmLatestLookup } from "./harnesses/latest-releases.js";
 import { installedHarnesses } from "./harnesses/tools.js";
 import type { HarnessAdapter, ProcessLauncher } from "./harnesses/types.js";
 import { UsageSnapshots } from "./harnesses/usage-snapshots.js";
@@ -1194,6 +1195,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     claudeUsage: new ClaudeUsageApi({
       config: opts.config,
     }),
+    latestReleases: new LatestReleases(npmLatestLookup({ config: opts.config })),
     antigravityUsage: (file) => {
       const answer = endpoint("antigravityQuota", opts.config);
       return "off" in answer
