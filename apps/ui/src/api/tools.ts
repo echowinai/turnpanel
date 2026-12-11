@@ -275,6 +275,7 @@ export const uiTools = {
   "harnesses.logout": harnessTools.harnessesLogout,
   "harnesses.accounts": harnessTools.harnessesAccounts,
   "harnesses.setPermissionMode": harnessTools.harnessesSetPermissionMode,
+  "harnesses.setChannel": harnessTools.harnessesSetChannel,
   "harnesses.models": harnessTools.harnessesModels,
 
   "models.list": modelTools.modelsList,
