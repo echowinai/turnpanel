@@ -118,6 +118,7 @@ import { registerJobMoves } from "./jobs/move.js";
 import { JobMoveFolders } from "./jobs/move-folders.js";
 import { SPACE_OWNER, SPACE_RUNNER_USER } from "./jobs/space-owner.js";
 import { registerJobTools } from "./jobs/tools.js";
+import { TurnCleanup } from "./jobs/turn-cleanup.js";
 import { withHostCpuCount } from "./machine/vitals.js";
 import { mountMcp } from "./mcp/mcp.js";
 import { readMemorySettings } from "./memory/tools.js";
@@ -140,7 +141,7 @@ import { ServerForwards } from "./ports/server-forwards.js";
 import { PortTunnels } from "./ports/tunnel.js";
 import { PublicAddress } from "./reaching/public-address.js";
 import { ToolRegistry } from "./registry/registry.js";
-import { RequestService, registerRequestTools } from "./requests/index.js";
+import { RequestService, registerCleanupTool, registerRequestTools } from "./requests/index.js";
 import { GuestLauncher } from "./runtime/guest-launcher.js";
 import { GuestUsers } from "./runtime/guest-users.js";
 import type { RuntimeCapabilities, SpaceRuntime } from "./runtime/types.js";
@@ -1723,6 +1724,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     mayControl: (principal, spaceId) =>
       Boolean(principal.personId && broker.effectiveSpaceRole(principal.personId, spaceId) === "admin"),
     handoff: async (spaceId, jobId, terminalSessionId, reason, signal) => {
+      // No form to fill in: the request panel shows Open terminal and one I'm done button (terminal.md).
       const answer = await spaceCtx(spaceId).jobs.ask(
         jobId,
         {
@@ -1730,20 +1732,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           mode: "form",
           terminalSessionId,
           title: "Terminal needs you",
-          message: `${reason}. Enter sensitive information only in the terminal, then confirm you are finished.`,
-          requestedSchema: {
-            type: "object",
-            properties: { finished: { type: "boolean", title: "I finished in the terminal" } },
-            required: ["finished"],
-          },
+          message: `${reason}. Enter sensitive information only in the terminal, then press I'm done.`,
+          requestedSchema: { type: "object", properties: {} },
         },
         signal,
       );
-      if (answer.action !== "accept" || answer.content?.finished !== true)
-        throw new ApiError(
-          "conflict",
-          "The terminal is still waiting for the person. Do not type until they give it back.",
-        );
+      return answer.action === "accept" ? "finished" : answer.action === "decline" ? "declined" : "cancelled";
     },
     approve: async (spaceId, jobId, action) => {
       const jobs = spaceCtx(spaceId).jobs;
@@ -1765,14 +1759,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (answer.action !== "accept" || answer.content?.allow !== true)
         throw new ApiError("forbidden", "The person did not approve this terminal action.");
     },
-    activity: (spaceId, jobId, action, terminalId) =>
+    activity: (spaceId, jobId, action, terminalId, reason) =>
       audit.record({
         actor: jobId ? { type: "job", id: jobId } : { type: "system", id: "system" },
         action,
         outcome: "success",
         target: { type: "space", id: spaceId },
         context: { space: spaceId, ...(jobId ? { job: jobId } : {}) },
-        details: { terminalId },
+        details: { terminalId, ...(reason ? { reason } : {}) },
       }),
     // Open sidebars list a job's terminals again as soon as one starts, changes or ends.
     changed: (spaceId) => hub.publish(`space:${spaceId}:jobs`, { type: "terminals.changed" }),
@@ -1828,6 +1822,55 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     spaceAdmins: notifications.spaceAdmins,
     audit,
   });
+  // What a job left open when a turn ended (terminal.md and browser.md, "When the job is done"): idle terminals stop,
+  // the rest is asked about once on the job, through the request panel.
+  const turnCleanup = new TurnCleanup({
+    settled: (spaceId, jobId) => {
+      try {
+        const job = spaceCtx(spaceId).jobs.get(jobId);
+        return !job.archivedAt && !["queued", "starting", "running", "waiting"].includes(job.status);
+      } catch {
+        return false;
+      }
+    },
+    terminals: (spaceId, jobId) => terminals.jobTerminals(spaceId, jobId),
+    stopTerminal: (spaceId, jobId, terminalId, reason) =>
+      terminals.stopForJob(spaceId, jobId, terminalId, reason),
+    tabs: (spaceId, jobId) => browser.jobTabs(spaceId, jobId),
+    closeTabs: (spaceId, jobId, tabIds) => browser.closeJobTabs(spaceId, jobId, "person", tabIds),
+    // Archiving or deleting a job closes its tabs, as it stops its terminals (above).
+    closeAllTabs: (spaceId, jobId) => browser.closeJobTabs(spaceId, jobId, "job-archived"),
+    listens: async (spaceId, jobId) =>
+      runtime && !onHost(spaceId) && runtime.status(spaceId) === "running"
+        ? (await runtime.agent(spaceId).listPorts()).some((p) => p.jobId === jobId)
+        : false,
+    ask: (spaceId, jobId, items) => requests.open(spaceId, jobId, { kind: "job_cleanup", jobId, items }),
+    withdraw: (spaceId, jobId) => {
+      try {
+        if (requests.pending(spaceId, "job_cleanup", jobId).length)
+          void requests.resolve(spaceId, "job_cleanup", jobId, "superseded", "system").catch(() => {});
+      } catch {
+        // A deleted job has no prompt left to withdraw.
+      }
+    },
+    asked: (spaceId, jobId, requestId) => {
+      const open = requests.find(spaceId, jobId, requestId);
+      return open?.request.kind === "job_cleanup" ? open.request.items : undefined;
+    },
+    answered: (spaceId, jobId, closedAny, personId) =>
+      requests.resolve(spaceId, "job_cleanup", jobId, closedAny ? "approved" : "dismissed", {
+        type: "person",
+        id: personId,
+      }),
+  });
+  registerCleanupTool(registry, {
+    mayDecide: (personId, spaceId, jobId) =>
+      spaceCtx(spaceId).jobs.get(jobId).ownerId === personId ||
+      broker.effectiveSpaceRole(personId, spaceId) === "admin",
+    decide: (spaceId, jobId, requestId, close, personId) =>
+      turnCleanup.decide(spaceId, jobId, requestId, close, personId),
+  });
+  hub.tap((topic, raw) => turnCleanup.tap(topic, raw));
   // Port forwarding (vm-networking.md section 5a): the list each person's devices work from, and the tunnels they open.
   const portForwarding = new PortForwarding({
     db: (id) => spaceCtx(id).db,
@@ -3416,7 +3459,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           ["notifications", () => notifications.stop()],
           ["TLS", () => tlsController.stop()],
           ["event streams", () => stream.closeAll()],
-          ["terminals", () => terminals.stopAll()],
+          [
+            "terminals",
+            () => {
+              turnCleanup.stopAll();
+              return terminals.stopAll();
+            },
+          ],
           ["browser", () => browser.disconnectAll()],
           ["tunnel", () => settingsParts?.tunnel.stop()],
           // Last delivery attempt while the add-on is still up.

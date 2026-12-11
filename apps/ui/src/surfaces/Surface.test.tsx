@@ -1,10 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { parseInlineTags, type Surface as SurfaceDoc, type SurfaceOutcome } from "@turnpanel/ui-schema";
 import { describe, expect, it, vi } from "vitest";
 import { TipProvider } from "../design/tip";
 import { InlineTag } from "./InlineTag";
-import { balancePaneSpans, Surface, type SurfaceHost } from "./Surface";
+import { balancePaneSpans, columnTracks, gridColumnCount, Surface, type SurfaceHost } from "./Surface";
 
 function host(overrides: Partial<SurfaceHost> = {}) {
   const outcomes: SurfaceOutcome[] = [];
@@ -819,5 +821,216 @@ describe("Surface: default container pane and rich interactive widgets", () => {
     expect(pane).toHaveAttribute("data-span", "12");
     expect(pane).toHaveAttribute("data-span-md", "12");
     expect(screen.getByRole("figure", { name: "Revenue" })).toHaveClass("w-full");
+  });
+});
+
+describe("Surface: layouts fill the panel width", () => {
+  it("gives a columns unit one track per child, with the ratio as a share of the full width", () => {
+    expect(columnTracks(2, "equal")).toBe("minmax(0, 1fr) minmax(0, 1fr)");
+    expect(columnTracks(2, "wide-start")).toBe("minmax(0, 2fr) minmax(0, 1fr)");
+    expect(columnTracks(2, "wide-end")).toBe("minmax(0, 1fr) minmax(0, 2fr)");
+    expect(columnTracks(1, "wide-start")).toBe("minmax(0, 1fr)");
+    expect(columnTracks(3, "equal")).toBe("minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)");
+    expect(columnTracks(4, "equal").split(" minmax")).toHaveLength(4);
+  });
+
+  it("never gives a grid more tracks per line than it has children", () => {
+    expect(gridColumnCount(3, 2)).toBe(2);
+    expect(gridColumnCount(4, 4)).toBe(4);
+    expect(gridColumnCount(2, 1)).toBe(1);
+    expect(gridColumnCount(6, 0)).toBe(1);
+    expect(gridColumnCount(Number.NaN, 5)).toBe(2);
+
+    const { h } = host();
+    for (const count of [1, 2, 3, 4]) {
+      const { container, unmount } = show(
+        {
+          version: 1,
+          root: {
+            type: "grid",
+            columns: 4,
+            children: Array.from({ length: count }, (_, i) => ({ type: "heading", text: `Column ${i + 1}` })),
+          },
+        },
+        h,
+      );
+      const grid = container.querySelector("[data-grid-cols]") as HTMLElement;
+      expect(grid).toHaveAttribute("data-grid-cols", String(count));
+      expect(grid.style.getPropertyValue("--cols")).toBe(String(count));
+      // Flex lines grow to fill the width, so neither a short last line nor fewer children leave a gap.
+      expect(grid).toHaveClass("flex", "flex-wrap", "[&>*]:grow", "[&>*]:min-w-0");
+      expect(grid.className).not.toMatch(/auto-fill|grid-cols/);
+      unmount();
+    }
+  });
+
+  it("applies tiled pane spans only inside the pane group, so nested panes fill their own layout", () => {
+    const css = readFileSync(join(process.cwd(), "apps/ui/src/index.css"), "utf8");
+    const tileRulesWithColumns = [...css.matchAll(/([^{}]*\.tp-surface-tile[^{}]*)\{([^}]*)\}/g)].filter(
+      ([, , body]) => body?.includes("grid-column"),
+    );
+    expect(tileRulesWithColumns.length).toBe(13);
+    for (const [, selector] of tileRulesWithColumns) {
+      expect(selector).toContain(".tp-surface-pane-group > .tp-surface-tile");
+    }
+  });
+
+  it("lets two compare options share the full width instead of a fixed three-column row", () => {
+    const { h } = host();
+    const { container } = show(
+      {
+        version: 1,
+        root: {
+          type: "compare",
+          options: [
+            { id: "a", name: "Plan A", specs: { Seats: "5" } },
+            { id: "b", name: "Plan B", specs: { Seats: "10" } },
+          ],
+        },
+      },
+      h,
+    );
+    const row = container.querySelector("[data-compare-options]") as HTMLElement;
+    expect(row.children).toHaveLength(2);
+    expect(row).toHaveClass("flex", "flex-wrap", "[&>*]:grow");
+    expect(row.className).not.toMatch(/grid-cols/);
+  });
+});
+
+describe("Surface: widgets respond to their container, not the window", () => {
+  // jsdom does not evaluate container queries, so these tests pin the class
+  // contract that lets the browser do it: every multi-column widget layout uses
+  // a named container query on an ancestor and no viewport breakpoint.
+  const VIEWPORT_BREAKPOINT = /(^|\s)(sm|md|lg|xl|2xl):/;
+
+  function containerOf(el: Element, name: string): Element | null {
+    return el.closest(`[class~="@container/${name}"]`);
+  }
+
+  it("lays compare cards out from the unit's own width and keeps long labels and values intact", () => {
+    const { h } = host();
+    show(
+      {
+        version: 1,
+        root: {
+          type: "compare",
+          options: [
+            {
+              id: "archive",
+              name: "Archive to cold storage",
+              icon: "🧊",
+              tag: "Cold insurance",
+              recommended: true,
+              specs: { Effort: "Half a day", "Customer impact": "None", Risk: "Low" },
+            },
+            {
+              id: "keep",
+              name: "Keep the legacy recordings bucket online",
+              tag: "Keep it playable",
+              specs: {
+                Effort: "Ongoing",
+                "Customer impact": "Recordings stay playable",
+                Risk: "call_details_export_2024_q3_full_history.parquet",
+              },
+            },
+            {
+              id: "delete",
+              name: "Delete after export",
+              tag: "Cheapest",
+              specs: { Effort: "One hour", "Customer impact": "Old calls lost", Risk: "High" },
+            },
+          ],
+        },
+      },
+      h,
+    );
+
+    const grid = document.querySelector("[data-compare-options]");
+    expect(grid).not.toBeNull();
+    const gridClass = grid?.getAttribute("class") ?? "";
+    expect(gridClass).not.toMatch(VIEWPORT_BREAKPOINT);
+    // Container width controls how many cards fit per row.
+    expect(grid).toHaveClass("[--cols:1]", "@[34rem]/compare:[--cols:2]", "@[52rem]/compare:[--cols:3]");
+    expect(grid && containerOf(grid, "compare")).not.toBeNull();
+
+    const cards = document.querySelectorAll("[data-compare-card]");
+    expect(cards).toHaveLength(3);
+    for (const card of cards) {
+      expect(card).toHaveClass("@container/compare-card", "min-w-0");
+    }
+
+    // Spec rows stack in a narrow card and sit side by side once the card is wide enough.
+    const label = screen.getAllByText("Customer impact")[0] as HTMLElement;
+    expect(label.tagName).toBe("DT");
+    expect(label.parentElement).toHaveClass("flex-col", "@[17rem]/compare-card:flex-row");
+    expect(label).toHaveClass("@[17rem]/compare-card:shrink-0", "wrap-break-word");
+    expect(label).not.toHaveClass("wrap-anywhere");
+    const longValue = screen.getByText("call_details_export_2024_q3_full_history.parquet");
+    expect(longValue.tagName).toBe("DD");
+    expect(longValue).toHaveClass("min-w-0", "wrap-anywhere", "@[17rem]/compare-card:text-right");
+
+    // The tag never wraps letter by letter and the title block can shrink beside it.
+    const tag = screen.getByText("Keep it playable");
+    expect(tag).toHaveClass("shrink-0", "whitespace-nowrap");
+    const title = screen.getByText("Keep the legacy recordings bucket online");
+    expect(title.closest(".min-w-0.flex-\\[1_1_9rem\\]")).not.toBeNull();
+  });
+
+  it("uses only as many compare columns as there are options", () => {
+    const { h } = host();
+    show(
+      {
+        version: 1,
+        root: {
+          type: "compare",
+          options: [
+            { id: "a", name: "Alpha", specs: { Cost: "$1" } },
+            { id: "b", name: "Beta", specs: { Cost: "$2" } },
+          ],
+        },
+      },
+      h,
+    );
+    const grid = document.querySelector("[data-compare-options]");
+    expect(grid?.children).toHaveLength(2);
+    expect(grid).toHaveClass("flex-wrap", "[&>*]:grow");
+  });
+
+  it("keys the board, weather and map layouts off container width", () => {
+    const { h } = host({ airGap: true });
+    show(
+      {
+        version: 1,
+        root: {
+          type: "stack",
+          children: [
+            { type: "board", items: [{ id: "t1", title: "Ship charts", status: "todo" }] },
+            {
+              type: "weather",
+              location: "Portland Harbor",
+              days: [
+                { day: "Fri", condition: "Clear", high: 64, low: 47 },
+                { day: "Sat", condition: "Rain", high: 55, low: 44 },
+              ],
+            },
+            { type: "map", places: [{ id: "p1", name: "Anchor", lat: 0, lng: 0 }] },
+          ],
+        },
+      },
+      h,
+    );
+    for (const [selector, name] of [
+      ["[data-board-grid]", "board"],
+      ["[data-weather-days]", "weather"],
+      ["[data-map-layout]", "map"],
+    ] as const) {
+      const el = document.querySelector(selector);
+      expect(el, selector).not.toBeNull();
+      expect(el?.getAttribute("class") ?? "", selector).not.toMatch(VIEWPORT_BREAKPOINT);
+      expect(el?.getAttribute("class") ?? "", selector).toContain(
+        name === "weather" ? "/weather:[--cols:" : `/${name}:grid-cols-`,
+      );
+      expect(el && containerOf(el, name), selector).not.toBeNull();
+    }
   });
 });

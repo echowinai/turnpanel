@@ -41,7 +41,8 @@ interface Session {
   agentScreen: TerminalScreen;
   hidden: boolean;
   promptWaiting: boolean;
-  returned?: () => void;
+  /** A sensitive handoff the person hasn't finished yet (terminal.handToPerson). */
+  handoff?: Handoff;
   promptTimer?: NodeJS.Timeout;
   killTimer?: NodeJS.Timeout;
   spaceId: string;
@@ -58,7 +59,48 @@ interface Session {
   ended: Promise<void>;
   settle: () => void;
   idleTimer: NodeJS.Timeout | undefined;
+  /** People attached to the screen now (a sidebar's Terminal page), apart from agent reads waiting on output. */
+  viewers: number;
+  /** Why it was stopped, for activity, once something asked it to stop. */
+  stopReason?: TerminalStopReason;
 }
+
+/**
+ * Why a terminal was stopped, as activity records it: the job's own `terminal.stop`, a person, the end-of-turn
+ * cleanup of an idle session (terminal.md, "When the job is done"), the job being archived or deleted, or a
+ * personal shell nobody watched.
+ */
+export type TerminalStopReason = "agent" | "person" | "idle-after-turn" | "job-archived" | "idle";
+
+/** A running job terminal as the end-of-turn cleanup sees it (terminal.md, "When the job is done"). */
+export interface JobTerminal {
+  terminalId: string;
+  title: string;
+  /** Milliseconds since its last output (or since it started). */
+  quietMs: number;
+  /** Someone has its screen open. */
+  watched: boolean;
+  /** A person controls it, or a `terminal.handToPerson` is waiting on them: never closed, never asked about. */
+  personHas: boolean;
+  /** Its last line looks like a question. */
+  waiting: boolean;
+}
+
+/** How a handoff ended: the person said they were done, turned it down, or the terminal ended first. */
+export type HandoffOutcome = "finished" | "declined" | "ended";
+
+interface Handoff {
+  done: Promise<HandoffOutcome>;
+  resolve(outcome: HandoffOutcome): void;
+  /** Withdraws the request panel's question once the handoff ends some other way. */
+  abort: AbortController;
+}
+
+/**
+ * How long one terminal.handToPerson call waits for the person before it answers "still waiting". It stays well
+ * under the tool-call timeouts harnesses apply, so the agent never loses track of a handoff that outlives one call.
+ */
+export const HANDOFF_WAIT_MS = 45_000;
 
 /** How long a stop waits after SIGHUP before it sends SIGKILL, and how long it waits for the end after that. */
 const STOP_GRACE_MS = 1000;
@@ -68,13 +110,17 @@ export interface TerminalDeps {
   /** The space's guest agent, or undefined when the space has no running VM (or runs on the host, which has no guest). */
   job?(spaceId: string, jobId: string): Job;
   mayControl?(principal: Principal, spaceId: string): boolean;
+  /**
+   * Asks the person, in the job's request panel, to finish in the terminal. Settles with their answer, or with
+   * "cancelled" when the question was withdrawn (the signal aborted, or the job's turn ended).
+   */
   handoff?(
     spaceId: string,
     jobId: string,
     terminalId: string,
     reason: string,
     signal: AbortSignal,
-  ): Promise<void>;
+  ): Promise<"finished" | "declined" | "cancelled">;
   approve?(spaceId: string, jobId: string, action: string): Promise<void>;
   /**
    * A job's terminals changed (one started, changed state or ended), so open sidebars list them again. Bursts are
@@ -86,6 +132,7 @@ export interface TerminalDeps {
     jobId: string | undefined,
     action: "terminal.started" | "terminal.stopped",
     terminalId: string,
+    reason?: TerminalStopReason,
   ): void;
   agent(spaceId: string): GuestAgentClient | undefined;
   /** The person's Linux user in the space; a terminal never runs as anyone else. */
@@ -289,6 +336,7 @@ export class TerminalService implements TerminalTopicHooks {
         ended,
         settle,
         idleTimer: undefined,
+        viewers: 0,
       };
       let activeOwner = true;
       if (principal.jobId) {
@@ -432,9 +480,10 @@ export class TerminalService implements TerminalTopicHooks {
     // A pending SIGKILL from a stop still goes out: the guest sends it to whatever the shell left running.
     s.promptWaiting = false;
     delete s.waiting;
+    this.endHandoff(s, "ended");
     s.exit = (await s.proc.exited) ?? { code: null, signal: null };
     this.d.ended?.(s.id);
-    this.d.activity?.(s.spaceId, s.jobId, "terminal.stopped", s.id);
+    this.d.activity?.(s.spaceId, s.jobId, "terminal.stopped", s.id, s.stopReason);
     this.state(s);
     // The sidebar shows the end straight away rather than with the next coalesced change.
     this.notifyChanged(s, true);
@@ -452,7 +501,7 @@ export class TerminalService implements TerminalTopicHooks {
   private armIdle(s: Session): void {
     clearTimeout(s.idleTimer);
     if (s.jobId || s.listeners.size > 0 || s.exit) return;
-    s.idleTimer = setTimeout(() => void this.closeSession(s), this.d.idleMs ?? 15 * 60_000);
+    s.idleTimer = setTimeout(() => void this.closeSession(s, "idle"), this.d.idleMs ?? 15 * 60_000);
     s.idleTimer.unref();
   }
 
@@ -477,8 +526,12 @@ export class TerminalService implements TerminalTopicHooks {
     if (s.exit)
       send({ type: "exit", code: s.exit.code, signal: s.exit.signal } satisfies terminalTools.TerminalEvent);
     s.listeners.add(listener);
+    s.viewers++;
+    let gone = false;
     return () => {
       s.listeners.delete(listener);
+      if (!gone) s.viewers--;
+      gone = true;
       this.armIdle(s);
     };
   }
@@ -516,7 +569,12 @@ export class TerminalService implements TerminalTopicHooks {
   /** Stops a terminal and waits until its process is gone, so the caller's next look shows it ended. */
   async close(principal: Principal, spaceId: string, terminalId: string): Promise<void> {
     const s = this.mine(principal, spaceId, terminalId, true);
-    await this.closeSession(s);
+    await this.closeSession(s, principal.jobId ? "agent" : "person");
+    await this.untilEnded(s);
+  }
+
+  /** Waits for a stopped session's process to be gone, at most the stop's grace and wait. */
+  private async untilEnded(s: Session): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       s.ended,
@@ -556,42 +614,95 @@ export class TerminalService implements TerminalTopicHooks {
       !(s.personId === "space" && this.d.mayControl?.(principal, spaceId))
     )
       throw new ApiError("forbidden", "Only the owner can hand this terminal to another member.");
-    s.controller = take ? (personId ?? principal.personId ?? null) : null;
-    s.hidden = take;
     if (!take) {
-      s.returned?.();
-      delete s.waiting;
-      // Discard sensitive screen cells rather than copying the person's screen into agent reads.
-      s.agentScreen.dispose();
-      s.agentScreen = new TerminalScreen({ cols: s.cols, rows: s.rows }, { unicode11: true });
-      s.chunks = [];
-      s.outputBytes = 0;
-      s.readCursor = s.cursor;
-      s.decoder = new TextDecoder();
+      this.endHandoff(s, "finished");
+      this.release(s);
+      return;
     }
+    s.controller = personId ?? principal.personId ?? null;
+    s.hidden = true;
     this.state(s);
   }
 
-  async handToPerson(principal: Principal, spaceId: string, id: string, reason: string): Promise<void> {
-    const s = this.mine(principal, spaceId, id, true);
-    s.waiting = reason;
-    s.controller = s.personId;
-    s.hidden = true;
+  /** Control goes back to the agent, which sees only what the terminal prints from now on. */
+  private release(s: Session): void {
+    s.controller = null;
+    s.hidden = false;
+    delete s.waiting;
+    // Discard sensitive screen cells rather than copying the person's screen into agent reads.
+    s.agentScreen.dispose();
+    s.agentScreen = new TerminalScreen({ cols: s.cols, rows: s.rows }, { unicode11: true });
+    s.chunks = [];
+    s.outputBytes = 0;
+    s.readCursor = s.cursor;
+    s.decoder = new TextDecoder();
     this.state(s);
-    if (s.jobId && this.d.handoff) {
-      const abort = new AbortController();
-      const returned = new Promise<void>((resolve) => {
-        s.returned = resolve;
+  }
+
+  /**
+   * Hides the terminal from the agent and asks its person to finish in it. The person ends the handoff with I'm done,
+   * in the request panel or on the terminal itself. The call waits at most `waitMs` and then answers that the person
+   * is still busy, so a slow person never outlasts the harness's tool timeout; calling again keeps waiting on the same
+   * handoff rather than starting a second one.
+   */
+  async handToPerson(
+    principal: Principal,
+    spaceId: string,
+    id: string,
+    reason: string,
+    waitMs = HANDOFF_WAIT_MS,
+  ): Promise<{ finished: boolean; outcome?: HandoffOutcome }> {
+    const found = this.mine(principal, spaceId, id);
+    const s = found.handoff ? found : this.mine(principal, spaceId, id, true);
+    if (s.exit) throw new ApiError("conflict", "The terminal has exited.");
+    let h = s.handoff;
+    if (!h) {
+      let resolve!: (outcome: HandoffOutcome) => void;
+      const done = new Promise<HandoffOutcome>((r) => {
+        resolve = r;
       });
-      try {
-        await Promise.race([this.d.handoff(spaceId, s.jobId, id, reason, abort.signal), returned]);
-        const { jobId: _jobId, ...person } = principal;
-        this.control({ ...person, caller: "session", personId: s.personId }, spaceId, id, false);
-      } finally {
-        delete s.returned;
-        abort.abort();
+      const started: Handoff = { done, resolve, abort: new AbortController() };
+      h = started;
+      s.handoff = started;
+      s.waiting = reason;
+      s.controller = s.personId;
+      s.hidden = true;
+      this.state(s);
+      if (s.jobId && this.d.handoff) {
+        void this.d
+          .handoff(spaceId, s.jobId, id, reason, started.abort.signal)
+          .then((answer) => {
+            // Withdrawn questions (the turn ended) leave the terminal waiting: I'm done on the terminal still ends it.
+            if (s.handoff !== started || answer === "cancelled") return;
+            this.giveBack(s, answer);
+          })
+          .catch(() => {});
       }
     }
+    let timer: NodeJS.Timeout | undefined;
+    const outcome = await Promise.race([
+      h.done,
+      new Promise<undefined>((r) => {
+        timer = setTimeout(() => r(undefined), waitMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    return outcome ? { finished: true, outcome } : { finished: false };
+  }
+
+  /** The handoff is over: the request panel's question goes and a waiting handToPerson call answers. */
+  private endHandoff(s: Session, outcome: HandoffOutcome): void {
+    const h = s.handoff;
+    if (!h) return;
+    delete s.handoff;
+    h.abort.abort();
+    h.resolve(outcome);
+  }
+
+  /** Control returns to the agent after a handoff the person answered in the request panel. */
+  private giveBack(s: Session, outcome: "finished" | "declined"): void {
+    this.endHandoff(s, outcome);
+    this.release(s);
   }
 
   async read(
@@ -620,8 +731,21 @@ export class TerminalService implements TerminalTopicHooks {
     do {
       await s.agentScreen.settled();
       if (s.hidden) {
+        // Wait for the person to give it back (a state change), up to the read's timeout.
         output = "[Output hidden while the person controls this terminal]";
-        break;
+        renderedCursor = -1;
+        if (s.exit || Date.now() >= until) break;
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            clearTimeout(timer);
+            s.listeners.delete(wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, Math.max(0, until - Date.now()));
+          s.listeners.add(wake);
+        });
+        idleSince = Date.now();
+        continue;
       }
       if (s.cursor !== lastCursor) {
         idleSince = Date.now();
@@ -669,6 +793,8 @@ export class TerminalService implements TerminalTopicHooks {
       truncated,
       running: !s.exit,
       exitCode: s.exit?.code ?? null,
+      hidden: s.hidden,
+      ...(s.handoff ? { waitingForPerson: true } : {}),
     };
   }
 
@@ -688,15 +814,48 @@ export class TerminalService implements TerminalTopicHooks {
 
   async closeJob(spaceId: string, jobId: string): Promise<void> {
     for (const s of this.sessions.values())
-      if (s.spaceId === spaceId && s.jobId === jobId) await this.closeSession(s);
+      if (s.spaceId === spaceId && s.jobId === jobId) await this.closeSession(s, "job-archived");
   }
 
-  private async closeSession(s: Session): Promise<void> {
+  /** The job's running terminals, for the end-of-turn cleanup (terminal.md, "When the job is done"). */
+  jobTerminals(spaceId: string, jobId: string, now = Date.now()): JobTerminal[] {
+    return [...this.sessions.values()]
+      .filter((s) => s.spaceId === spaceId && s.jobId === jobId && !s.exit && !s.stopReason)
+      .map((s) => ({
+        terminalId: s.id,
+        title: s.title,
+        quietMs: Math.max(0, now - Date.parse(s.activityAt)),
+        watched: s.viewers > 0,
+        personHas: Boolean(s.controller || s.waiting || s.handoff),
+        waiting: s.promptWaiting,
+      }));
+  }
+
+  /**
+   * Stops one of a job's terminals for the end-of-turn cleanup or the person's answer to it, and waits for it to end.
+   * Never one a person controls or a handoff waits on: false then, and for one that is gone or not the job's.
+   */
+  async stopForJob(
+    spaceId: string,
+    jobId: string,
+    terminalId: string,
+    reason: "idle-after-turn" | "person",
+  ): Promise<boolean> {
+    const s = this.sessions.get(terminalId);
+    if (!s || s.spaceId !== spaceId || s.jobId !== jobId || s.exit) return false;
+    if (s.controller || s.waiting || s.handoff) return false;
+    await this.closeSession(s, reason);
+    await this.untilEnded(s);
+    return true;
+  }
+
+  private async closeSession(s: Session, reason?: TerminalStopReason): Promise<void> {
     clearTimeout(s.idleTimer);
     clearTimeout(s.promptTimer);
     if (s.exit) return;
     const agent = this.d.agent(s.spaceId);
     if (!agent) return;
+    if (reason) s.stopReason ??= reason;
     await agent.signal(s.proc.procId, "SIGHUP").catch(() => {});
     if (!s.exit) {
       clearTimeout(s.killTimer);
@@ -726,6 +885,16 @@ function clampResize(input: unknown): unknown {
   return { resize: terminalTools.clampTerminalSize(resize.cols, resize.rows) };
 }
 
+/** What the agent should do next after one terminal.handToPerson call. */
+function handoffNote(outcome: HandoffOutcome | undefined): string {
+  if (outcome === "finished")
+    return "The person is done and gave the terminal back. Read on with terminal.read; earlier output stays hidden.";
+  if (outcome === "declined")
+    return "The person declined and gave the terminal back. Ask them in chat how to continue; don't retry the sensitive step yourself.";
+  if (outcome === "ended") return "The terminal ended before the person finished.";
+  return "The person hasn't finished yet. Call terminal.handToPerson again with the same sessionId to keep waiting, or terminal.read with a timeout; don't type in the meantime.";
+}
+
 export function registerTerminalTools(registry: ToolRegistry, deps: { terminals: TerminalService }): void {
   registry.implement(terminalTools.terminalStart, async (input, ctx) => {
     const opened = await deps.terminals.open(ctx.principal, ctx.spaceId as string, input);
@@ -747,8 +916,13 @@ export function registerTerminalTools(registry: ToolRegistry, deps: { terminals:
     return { ok: true as const };
   });
   registry.implement(terminalTools.terminalHandToPerson, async (input, ctx) => {
-    await deps.terminals.handToPerson(ctx.principal, ctx.spaceId as string, input.sessionId, input.reason);
-    return { ok: true as const };
+    const r = await deps.terminals.handToPerson(
+      ctx.principal,
+      ctx.spaceId as string,
+      input.sessionId,
+      input.reason,
+    );
+    return { ok: true as const, ...r, note: handoffNote(r.finished ? r.outcome : undefined) };
   });
   registry.implement(terminalTools.terminalRestart, (input, ctx) =>
     deps.terminals.restart(ctx.principal, ctx.spaceId as string, input.sessionId),

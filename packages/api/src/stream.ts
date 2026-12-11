@@ -36,12 +36,15 @@ export const clientFrame = z.discriminatedUnion("op", [
   }),
   z.object({ op: z.literal("unsub"), id: z.string() }),
   z.object({ op: z.literal("input"), sub: z.string(), input: z.unknown() }),
+  /** A heartbeat: the server answers with pong, so a client can tell a live socket from one that died silently. */
+  z.object({ op: z.literal("ping") }),
 ]);
 export type ClientFrame = z.infer<typeof clientFrame>;
 
 export type ServerFrame =
   | { op: "event"; sub: string; event: unknown }
-  | { op: "error"; sub: string; code: string; message: string };
+  | { op: "error"; sub: string; code: string; message: string }
+  | { op: "pong" };
 
 export type TopicKind =
   | "job"

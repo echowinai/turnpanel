@@ -179,36 +179,7 @@ export function JobPermissionControl({
   presentation?: "icon" | "field";
   inlineConfirmation?: boolean;
 }) {
-  const setMode = useToolMutation("jobs.setPermissionMode", { space: spaceId });
-  const can = useCan(space);
-  const failed = (title: string) => (e: Error) => toast({ title, body: e.message, tone: "error" });
-  /** Who may change the mode is the server's rule (the job's owner or a space admin); this only keeps the control honest. */
-  const permissionProps = (h: HarnessInfo) => {
-    const switchable = h.capabilities.permissionSwitch;
-    if (!switchable)
-      return {
-        locked: `${h.label} can't change this in a running job. Start a new job to use another mode.`,
-      };
-    if (!canAct || !can("jobs.setPermissionMode") || !(ownJob || can("harnesses.setPermissionMode")))
-      return {
-        locked:
-          "Only the person who started this job, or this space's admins, can change its permission mode.",
-      };
-    return {
-      note: switchable === "next_turn" ? "Applies from the next turn." : undefined,
-      onChange: (mode: string) =>
-        setMode.mutate(
-          { jobId, mode },
-          {
-            onSuccess: (r) => {
-              if (r.applies === "next_turn") toast("The new permission mode applies from the next turn");
-            },
-            onError: failed("Couldn't change the permission mode"),
-          },
-        ),
-    };
-  };
-
+  const permission = useJobPermission({ space, spaceId, jobId, harness, canAct, ownJob });
   return (
     <PermissionControl
       modes={harness.permissionModes}
@@ -216,7 +187,62 @@ export function JobPermissionControl({
       presentation={presentation}
       inlineConfirmation={inlineConfirmation}
       confirmScope={`job:${jobId}`}
-      {...permissionProps(harness)}
+      {...permission}
     />
   );
+}
+
+/** What a job's permission control may do: change the mode (with a note when that waits for the next turn), or why not. */
+export interface JobPermission {
+  onChange?: ((mode: string) => void) | undefined;
+  note?: string | undefined;
+  locked?: string | undefined;
+}
+
+/**
+ * The one rule for changing a job's permission mode, wherever the control is (the composer, the request panel, the
+ * job's top bar): through `jobs.setPermissionMode` where the harness can and the person may (the job's owner or a
+ * space admin); otherwise it says why. Who may is the server's rule; this only keeps the control honest.
+ */
+export function useJobPermission({
+  space,
+  spaceId,
+  jobId,
+  harness,
+  canAct,
+  ownJob,
+}: {
+  space?: Pick<Space, "role"> | undefined;
+  spaceId: string;
+  jobId: string;
+  harness: HarnessInfo | undefined;
+  canAct: boolean;
+  ownJob: boolean;
+}): JobPermission {
+  const setMode = useToolMutation("jobs.setPermissionMode", { space: spaceId });
+  const can = useCan(space);
+  if (!harness) return {};
+  const switchable = harness.capabilities.permissionSwitch;
+  if (!switchable)
+    return {
+      locked: `${harness.label} can't change this in a running job. Start a new job to use another mode.`,
+    };
+  if (!canAct || !can("jobs.setPermissionMode") || !(ownJob || can("harnesses.setPermissionMode")))
+    return {
+      locked: "Only the person who started this job, or this space's admins, can change its permission mode.",
+    };
+  return {
+    note: switchable === "next_turn" ? "Applies from the next turn." : undefined,
+    onChange: (mode: string) =>
+      setMode.mutate(
+        { jobId, mode },
+        {
+          onSuccess: (r) => {
+            if (r.applies === "next_turn") toast("The new permission mode applies from the next turn");
+          },
+          onError: (e) =>
+            toast({ title: "Couldn't change the permission mode", body: e.message, tone: "error" }),
+        },
+      ),
+  };
 }

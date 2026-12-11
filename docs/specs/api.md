@@ -64,12 +64,14 @@ One WebSocket per client, multiplexing subscriptions:
 { op: "sub", id: string, topic: Topic, afterSeq?: number }
 { op: "unsub", id: string }
 { op: "input", sub: string, input: unknown }   // only on topics that take input (browser:<spaceId>, voice:<sessionId>)
+{ op: "ping" }                                 // heartbeat
 // server → client
 { op: "event", sub: string, event: unknown }
 { op: "error", sub: string, code: string, message: string }
+{ op: "pong" }                                 // answers ping
 ```
 
-The client puts every subscription back after the socket drops, a job topic after the last event it saw. A page that comes back after 30 seconds or more hidden (a phone's background) connects again at once, since its socket may have died without closing. Other topics restart from now, so after any reconnect the UI fetches the space's job lists again rather than keep a status it missed.
+The client puts every subscription back after the socket drops, a job topic after the last event it saw. A page that comes back after 30 seconds or more hidden (a phone's background), or whose network comes back (`online`), connects again at once, since its socket may have died without closing. While open, the client sends `ping` after 20 seconds without one and takes a socket with no frame from the server 10 seconds after a ping for dead, replacing it the same way (a sleeping laptop, a proxy's idle timeout). The check runs against the ping's own send time, so a background tab's late timers never replace a live socket. Other topics restart from now, so after any reconnect the UI fetches the space's job lists again rather than keep a status it missed.
 
 | Topic | Delivers |
 |---|---|
@@ -288,6 +290,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `ui.describe`, `ui.show`, `ui.update` (surfaces.md) | act | | | ✔ | ✔ | |
 | `ui.respond` (a person's answer on a surface) | act | ✔ | | | | |
 | `requests.dismiss` ("Not now" on an app install a job asked for, job-events.md "Requests") | manage | ✔ | | | | |
+| `requests.cleanup` (`{ jobId, requestId, close }`: close the listed items of a `job_cleanup` prompt and keep the rest, terminal.md "When the job is done"; the job's owner or a space admin) | act | ✔ | | | | |
 | `apps.open` | read | | | ✔ | | |
 | `extensions.list`, `extensions.plan`, `extensions.export` | read | ✔ | ✔ | ✔ | | |
 | `extensions.install`, `extensions.update`, `extensions.remove` | space_admin | ✔ | | | | |

@@ -371,7 +371,7 @@ describe("shared job terminals", () => {
   it("never exposes person-controlled output through agent cursors or snapshots", async () => {
     const { service, procs, inputs } = jobSetup();
     const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
-    await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter password");
+    await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter password", 0);
     service.input(sam, "spc_vm", t.terminalId, { data: "fictional-password\r" });
     procs[0]?.write("fictional-password\r\n");
     await settled();
@@ -462,16 +462,62 @@ it("resumes a handoff when the person gives control back and cancels its request
     handoff: async (_space, _job, _terminal, _reason, abort) => {
       signal = abort;
       await new Promise<void>((resolve) => abort.addEventListener("abort", () => resolve(), { once: true }));
+      return "cancelled";
     },
   });
   const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
   const pending = service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA");
   expect(service.list(sam, "spc_vm")[0]?.waiting).toBe("Enter 2FA");
   service.control(sam, "spc_vm", t.terminalId, false);
-  await pending;
+  expect(await pending).toEqual({ finished: true, outcome: "finished" });
   expect(signal?.aborted).toBe(true);
   expect(service.list(sam, "spc_vm")[0]?.controller).toBeNull();
   await service.send(agentSam, "spc_vm", t.terminalId, "continue");
+  await service.stopAll();
+});
+
+it("gives the terminal back when the person presses I'm done in the request panel", async () => {
+  let answer: (a: "finished" | "declined" | "cancelled") => void = () => {};
+  let asked = 0;
+  const { service } = jobSetup({
+    handoff: () => {
+      asked++;
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    },
+  });
+  const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+  // A slow person: the call answers "still waiting" instead of outlasting the harness's tool timeout.
+  expect(await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 10)).toEqual({
+    finished: false,
+  });
+  expect(service.list(sam, "spc_vm")[0]?.controller).toBe(sam.personId);
+  // Calling again waits on the same handoff; the person isn't asked twice.
+  const again = service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 5000);
+  const read = service.read(agentSam, "spc_vm", { sessionId: t.terminalId, timeoutMs: 5000 });
+  answer("finished");
+  expect(await again).toEqual({ finished: true, outcome: "finished" });
+  expect(asked).toBe(1);
+  expect(service.list(sam, "spc_vm")[0]?.controller).toBeNull();
+  expect(service.list(sam, "spc_vm")[0]?.waiting).toBeUndefined();
+  // A read that waited while the output was hidden carries on once the terminal is back.
+  expect((await read).hidden).toBe(false);
+  await service.send(agentSam, "spc_vm", t.terminalId, "continue");
+  await service.stopAll();
+});
+
+it("keeps waiting in the terminal when the request panel's question is withdrawn", async () => {
+  const { service } = jobSetup({ handoff: async () => "cancelled" });
+  const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+  expect(await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 10)).toEqual({
+    finished: false,
+  });
+  expect(service.list(sam, "spc_vm")[0]?.waiting).toBe("Enter 2FA");
+  await expect(service.send(agentSam, "spc_vm", t.terminalId, "x")).rejects.toThrow(/person controls/);
+  const waiting = service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 5000);
+  service.control(sam, "spc_vm", t.terminalId, false);
+  expect(await waiting).toEqual({ finished: true, outcome: "finished" });
   await service.stopAll();
 });
 
@@ -531,7 +577,7 @@ it("lets only space admins control a space-owned automation terminal", async () 
     mayControl: (principal) => principal.personId === sam.personId,
   });
   const t = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
-  await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA");
+  await service.handToPerson(agentSam, "spc_vm", t.terminalId, "Enter 2FA", 0);
   expect(() => service.input(priya, "spc_vm", t.terminalId, { data: "no" })).toThrow(/read-only/);
   service.input(sam, "spc_vm", t.terminalId, { data: "yes" });
   service.control(sam, "spc_vm", t.terminalId, false);
@@ -659,5 +705,78 @@ describe("stopping and ending job terminals (ticket #204)", () => {
     procs[0]?.end(0);
     await settled();
     expect(changes).toEqual([]);
+  });
+});
+
+describe("when the job is done (ticket #228)", () => {
+  it("lists the job's running terminals with what keeps each from closing", async () => {
+    const { service, procs } = jobSetup();
+    const quiet = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24, command: "tail -f log" });
+    const seen = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24, command: "npm run dev" });
+    const asking = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24, command: "npx create-app" });
+    await service.open(sam, "spc_vm", { cols: 80, rows: 24 });
+    const detach = service.attach(sam, "spc_vm", seen.terminalId, () => {});
+    procs[2]?.write("Project name? ");
+    await new Promise((r) => setTimeout(r, 900));
+
+    const later = Date.now() + 90_000;
+    const listed = service.jobTerminals("spc_vm", "job_build", later);
+    // A personal shell is never the job's.
+    expect(listed.map((t) => t.terminalId)).toEqual([quiet.terminalId, seen.terminalId, asking.terminalId]);
+    expect(listed[0]).toMatchObject({ watched: false, personHas: false, waiting: false });
+    expect(listed[0]?.quietMs).toBeGreaterThanOrEqual(89_000);
+    expect(listed[1]).toMatchObject({ watched: true });
+    expect(listed[2]).toMatchObject({ waiting: true });
+    // A waiting agent read is not a viewer.
+    const reading = service.read(agentSam, "spc_vm", {
+      sessionId: quiet.terminalId,
+      waitFor: "never",
+      timeoutMs: 200,
+    });
+    expect(service.jobTerminals("spc_vm", "job_build")[0]?.watched).toBe(false);
+    await reading;
+    detach();
+    detach();
+    expect(service.jobTerminals("spc_vm", "job_build")[1]?.watched).toBe(false);
+    await service.stopAll();
+  });
+
+  it("stops a job's terminal with the reason in activity, but never one a person controls or a handoff waits on", async () => {
+    const activity: [string, string | undefined][] = [];
+    const { service } = jobSetup({
+      activity: (_space, _job, action, _id, reason) => activity.push([action, reason]),
+    });
+    const idle = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+    const held = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+    const handoff = await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 });
+    service.control(sam, "spc_vm", held.terminalId, true);
+    void service.handToPerson(agentSam, "spc_vm", handoff.terminalId, "Enter the 2FA code").catch(() => {});
+
+    expect(service.jobTerminals("spc_vm", "job_build").map((t) => [t.terminalId, t.personHas])).toEqual([
+      [idle.terminalId, false],
+      [held.terminalId, true],
+      [handoff.terminalId, true],
+    ]);
+    expect(await service.stopForJob("spc_vm", "job_build", held.terminalId, "idle-after-turn")).toBe(false);
+    expect(await service.stopForJob("spc_vm", "job_build", handoff.terminalId, "person")).toBe(false);
+    expect(await service.stopForJob("spc_vm", "job_other", idle.terminalId, "person")).toBe(false);
+    expect(await service.stopForJob("spc_vm", "job_build", idle.terminalId, "idle-after-turn")).toBe(true);
+    expect(service.jobTerminals("spc_vm", "job_build").map((t) => t.terminalId)).toEqual([
+      held.terminalId,
+      handoff.terminalId,
+    ]);
+    expect(activity.filter(([a]) => a === "terminal.stopped")).toEqual([
+      ["terminal.stopped", "idle-after-turn"],
+    ]);
+
+    await service.close(
+      agentSam,
+      "spc_vm",
+      (await service.open(agentSam, "spc_vm", { cols: 80, rows: 24 })).terminalId,
+    );
+    expect(activity.at(-1)).toEqual(["terminal.stopped", "agent"]);
+    await service.closeJob("spc_vm", "job_build");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(activity.filter(([a, r]) => a === "terminal.stopped" && r === "job-archived")).toHaveLength(2);
   });
 });

@@ -67,7 +67,14 @@ export const INTEGRATIONS_GUIDANCE =
   "This space's integrations are TurnPanel tools: int_<connection>_<tool> for you, int.<connection>.<tool> for the turnpanel command, so a script uses one the same way, for example `turnpanel call int.<connection>.<tool> --json '{...}' --json`. TurnPanel holds their credentials: never ask the person for an integration's key or token, or call the service directly, to use it from a script.";
 
 export const TERMINAL_GUIDANCE =
-  "Use terminal_start for long-running servers and watchers, REPLs, interactive installers and CLIs, TUIs, ssh and database shells, or anything the person may want to watch or step into. Use terminal_read with waitFor for a ready line or prompt instead of sleeping, terminal_send for answers, and check output periodically. Tell the person you started a terminal they can open under the job in the sidebar; report ready URLs and use ports_list for servers. For passwords, 2FA, payments and sensitive prompts call terminal_handToPerson. Never ask for secrets in chat. Person-controlled output is hidden; wait until they give control back. Stop sessions you started when the task ends unless the person wants them kept.";
+  "Use terminal_start for long-running servers and watchers, REPLs, interactive installers and CLIs, TUIs, ssh and database shells, or anything the person may want to watch or step into. Use terminal_read with waitFor for a ready line or prompt instead of sleeping, terminal_send for answers, and check output periodically. Tell the person you started a terminal they can open under the job in the sidebar; report ready URLs and use ports_list for servers. For passwords, 2FA, payments and sensitive prompts call terminal_handToPerson. Never ask for secrets in chat. Person-controlled output is hidden; if terminal_handToPerson answers finished false, call it again with the same sessionId to keep waiting until they press I'm done. Close what you started before your final reply, as the cleanup rule says.";
+
+/**
+ * The rule for what a job opened (terminal.md and browser.md, "When the job is done"). Every job gets it at start as
+ * well as in the MCP instructions and `context.get`, since Claude Code cuts a server's instructions short.
+ */
+export const CLEANUP_GUIDANCE =
+  "Cleanup rule: before your final reply to a request, stop every terminal you started (terminal_stop) and close every browser tab you opened (browser_closeTab), unless the person asked to keep it or still needs it, such as a dev server they are about to use. In that reply, say what you kept open and why. When a turn ends, TurnPanel stops terminals that sat idle for a minute and asks the person about anything else you left open, so close your own work rather than leave it to them.";
 
 /** Something meant to keep running after the job is a service, not a job's process (services.md). */
 export const SERVICES_GUIDANCE =
@@ -87,6 +94,8 @@ export function agentGuidance(toolNames: readonly string[]): string[] {
   if (toolNames.includes("jobs.setTitle") && toolNames.includes("actions.list")) lines.push(ACTIONS_GUIDANCE);
   if (toolNames.some((n) => n.startsWith("int."))) lines.push(INTEGRATIONS_GUIDANCE);
   if (toolNames.includes("browser.open")) lines.push(BROWSER_GUIDANCE);
+  if (toolNames.includes("terminal.start") || toolNames.includes("browser.open"))
+    lines.push(CLEANUP_GUIDANCE);
   if (toolNames.includes("jobs.subAgentOptions") && toolNames.includes("jobs.start"))
     lines.push(SUBAGENT_GUIDANCE);
   if (toolNames.includes("apps.create")) lines.push(APPS_GUIDANCE);

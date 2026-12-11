@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, FolderIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ChevronDownIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
 import type { Job } from "@turnpanel/api";
 import { DropdownMenu } from "radix-ui";
 import {
@@ -10,6 +10,8 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ToolOutput } from "../api/tools";
+import type { JobPermission } from "../composer/job-slots";
 import { PersonAvatar } from "../design/avatar";
 import { floatLayer, menuItem } from "../design/button";
 import { formatTokens, pluralise } from "../design/format";
@@ -18,10 +20,20 @@ import type { HarnessInfo } from "../harnesses/harness";
 import { useModelName } from "../models/useModelName";
 import type { JobOwner } from "../sidebar/JobRow";
 import { between, formatDuration } from "./format";
+import { AccountPillMenu, FolderPillMenu, PermissionPillMenu, pillClass } from "./JobToolbarMenus";
 import { resumeContext } from "./resume-context";
 import type { Snapshot } from "./transcript";
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
+type SavedAccount = ToolOutput<"accounts.list">["items"][number];
+
+/** Your other accounts with the job's harness, to switch to from the account pill (harnesses.md §6). */
+export interface AccountSwitch {
+  /** Every account, the one in use marked `active`. Only given with two or more. */
+  items: readonly SavedAccount[];
+  onSwitch: (accountId: string) => void;
+  busy: boolean;
+}
 
 /** The other harnesses a job can switch to from its harness pill (jobs.md section 5c). */
 export interface HarnessSwitch {
@@ -51,6 +63,9 @@ export function JobToolbar({
   lead,
   compact = false,
   switchHarness,
+  permission,
+  accounts,
+  onOpenFolder,
 }: {
   job: Job | null | undefined;
   snapshot: Snapshot;
@@ -64,11 +79,21 @@ export function JobToolbar({
   lead?: ReactNode;
   /**
    * The phone form: one line that never wraps, with what matters while reading (the model, anything that needs
-   * you, the stats). Who owns the job, the folder and an ordinary permission mode are left to the wide form.
+   * you, the permission shield where it can be changed, the stats). Who owns the job, the folder and an ordinary
+   * permission mode that can't be changed are left to the wide form.
    */
   compact?: boolean;
   /** Makes the harness pill a menu for switching the job to another harness. */
   switchHarness?: HarnessSwitch | undefined;
+  /**
+   * The job's permission rule (`useJobPermission`): with `onChange` the mode pill is a menu for changing it, as the
+   * composer's shield is; without, it is the plain pill.
+   */
+  permission?: JobPermission | undefined;
+  /** Makes your account pill a menu for switching between your accounts with the harness. */
+  accounts?: AccountSwitch | undefined;
+  /** Opens the job's folder in Files, offered in the folder pill's menu. */
+  onOpenFolder?: (() => void) | undefined;
 }) {
   const label = harness?.label ?? harnessId;
   const model = useModelName(job?.spaceId ?? "", harnessId, snapshot.model ?? job?.model ?? null);
@@ -77,6 +102,19 @@ export function JobToolbar({
   const mode = modeId ? (harness?.permissionModes?.find((m) => m.id === modeId) ?? null) : null;
   const account = accountOf(harness, owner, personId);
   const stats = useJobStats(snapshot, harnessId);
+  const jobId = job?.id ?? "";
+  const changeMode = permission?.onChange;
+  const modePill = (small: boolean) =>
+    mode && changeMode && harness ? (
+      <PermissionPillMenu
+        modes={harness.permissionModes}
+        mode={mode}
+        permission={{ ...permission, onChange: changeMode }}
+        confirmScope={`job:${jobId}`}
+        compact={small}
+      />
+    ) : null;
+  const switchAccount = account && !account.signedOut && owner?.you && accounts && accounts.items.length > 1;
 
   if (compact) {
     const line = stats.map((st) => st.text);
@@ -109,14 +147,15 @@ export function JobToolbar({
             Sign in
           </button>
         ) : null}
-        {mode?.risk === "high" ? (
-          <span
-            title={`Permission mode: ${mode.label}. ${mode.description}`}
-            className="shrink-0 text-warning-ink"
-          >
-            <ShieldCheckIcon aria-label={`Permission mode: ${mode.label}`} className="size-3.5" />
-          </span>
-        ) : null}
+        {modePill(true) ??
+          (mode?.risk === "high" ? (
+            <span
+              title={`Permission mode: ${mode.label}. ${mode.description}`}
+              className="shrink-0 text-warning-ink"
+            >
+              <ShieldCheckIcon aria-label={`Permission mode: ${mode.label}`} className="size-3.5" />
+            </span>
+          ) : null)}
         {line.length > 0 ? (
           <span
             title={stats.map((st) => st.title).join(". ")}
@@ -158,7 +197,19 @@ export function JobToolbar({
           </Pill>
         </HarnessMenu>
       ) : null}
-      {account ? (
+      {account && switchAccount && harness ? (
+        <AccountPillMenu
+          harnessLabel={harness.label}
+          text={account.text}
+          title={account.title}
+          avatar={
+            owner ? <PersonAvatar name={owner.name} id={owner.id} image={owner.image} size="2xs" /> : null
+          }
+          accounts={accounts.items}
+          onSwitch={accounts.onSwitch}
+          busy={accounts.busy}
+        />
+      ) : account ? (
         <Pill
           title={account.title}
           tone={account.signedOut ? "warning" : undefined}
@@ -177,21 +228,18 @@ export function JobToolbar({
           ) : null}
         </Pill>
       ) : null}
-      {mode ? (
-        <Pill
-          icon={ShieldCheckIcon}
-          title={`Permission mode: ${mode.label}. ${mode.description}`}
-          tone={mode.risk === "high" ? "warning" : undefined}
-          fixed
-        >
-          <span>{mode.label}</span>
-        </Pill>
-      ) : null}
-      {job?.workdir ? (
-        <Pill icon={FolderIcon} title={`Folder: ${job.workdir}`}>
-          <span className="max-w-[24ch] truncate font-mono">{job.workdir}</span>
-        </Pill>
-      ) : null}
+      {modePill(false) ??
+        (mode ? (
+          <Pill
+            icon={ShieldCheckIcon}
+            title={`Permission mode: ${mode.label}. ${mode.description}`}
+            tone={mode.risk === "high" ? "warning" : undefined}
+            fixed
+          >
+            <span>{mode.label}</span>
+          </Pill>
+        ) : null)}
+      {job?.workdir ? <FolderPillMenu path={job.workdir} onOpen={onOpenFolder} /> : null}
     </ScrollLine>
   );
 }
@@ -435,13 +483,7 @@ function Pill({
   return (
     <span
       title={title}
-      className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full border px-2 ${className ?? (fixed ? "shrink-0" : "min-w-[4.5rem] shrink")} ${
-        tone === "warning"
-          ? "border-[color-mix(in_oklab,var(--color-warning)_34%,transparent)] bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-sheet))] text-warning-ink"
-          : tone === "accent"
-            ? "border-[color-mix(in_oklab,var(--color-accent)_32%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_10%,var(--color-sheet))] text-accent-deep"
-            : "border-line bg-well/80"
-      }`}
+      className={pillClass(tone, className ?? (fixed ? "shrink-0" : "min-w-[4.5rem] shrink"))}
     >
       {I ? <I aria-hidden="true" className="size-3.5 shrink-0" /> : null}
       {children}
