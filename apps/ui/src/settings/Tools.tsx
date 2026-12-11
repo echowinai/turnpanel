@@ -94,12 +94,17 @@ export function ToolCard({
   const me = useSession().data;
   const navigate = useNavigate();
   const refresh = () => client.invalidateQueries({ queryKey: toolKey("harnesses.list", spaceId) });
-  const install = useToolMutation("harnesses.install", { space: spaceId, onSuccess: () => void refresh() });
-  const update = useToolMutation("harnesses.update", { space: spaceId, onSuccess: () => void refresh() });
-  const remove = useToolMutation("harnesses.remove", { space: spaceId, onSuccess: () => void refresh() });
+  // Another version may list other models: the picker asks again rather than keep the list from before.
+  const refreshInstall = () => {
+    void refresh();
+    void client.invalidateQueries({ queryKey: toolKey("harnesses.models", spaceId, { harness: h.id }) });
+  };
+  const install = useToolMutation("harnesses.install", { space: spaceId, onSuccess: refreshInstall });
+  const update = useToolMutation("harnesses.update", { space: spaceId, onSuccess: refreshInstall });
+  const remove = useToolMutation("harnesses.remove", { space: spaceId, onSuccess: refreshInstall });
   const reinstall = useToolMutation("harnesses.reinstall", {
     space: spaceId,
-    onSettled: () => void refresh(),
+    onSettled: refreshInstall,
   });
   const check = useToolMutation("harnesses.check", { space: spaceId, onSuccess: () => void refresh() });
   const setChannel = useToolMutation("harnesses.setChannel", {

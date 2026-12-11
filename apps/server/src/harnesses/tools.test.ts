@@ -18,6 +18,7 @@ import { ClaudeUsageApi } from "./claude-usage-api.js";
 import { readHarnessPins, withHarnessPin, withoutHarnessPin } from "./env-harnesses.js";
 import { FakeLauncher, type FakeProcess, type FakeStart } from "./fake-process.js";
 import { LatestReleases } from "./latest-releases.js";
+import { HarnessModelReports } from "./models.js";
 import { type HarnessUpdates, plain, registerHarnessTools, tokenOf, VENDOR_INSTALL_SCRIPT } from "./tools.js";
 import { HarnessUsageReports } from "./usage.js";
 import { UsageSnapshots } from "./usage-snapshots.js";
@@ -93,6 +94,7 @@ let runningJobs: number;
 /** The npm registry's newest release of each package, as the tests answer it; and what was asked. */
 let newest: Record<string, string | undefined>;
 let lookedUp: string[];
+let modelReports: HarnessModelReports;
 /** Who was told a newer usage reading is in the cache (`usage.changed`). */
 let fetched: string[];
 let restart: (installDir?: (spaceId: string, harness: string) => string) => void;
@@ -132,6 +134,7 @@ beforeEach(() => {
   runningJobs = 0;
   newest = {};
   lookedUp = [];
+  modelReports = new HarnessModelReports(() => clockAt.getTime());
   fetched = [];
   warningReadings = [];
   // A server start: the tools again, over the same databases, with nothing in memory.
@@ -190,6 +193,7 @@ beforeEach(() => {
         warningReadings.push({ person, harness, windows }),
       runningSubagents: () => 3,
       runningProcesses: () => runningJobs,
+      modelReports,
       latestReleases: new LatestReleases(
         async (pkg) => {
           lookedUp.push(pkg);
@@ -603,6 +607,95 @@ describe("updating and removing", () => {
     await expect(call("usr_priya", "harnesses.remove", { harness: "codex" })).rejects.toMatchObject({
       code: "forbidden",
     });
+  });
+});
+
+describe("models after an install changes", () => {
+  type ModelsOut = { source: string; items: { id: string }[] };
+  /** Codex's app server answers model/list with `listed`, after `answer` resolves; everything else installs `version`. */
+  let listed: string[];
+  let answer: Promise<void>;
+  const prepareCodex = (version: string) => {
+    launcher.prepare = (process, start) => {
+      if (start.argv[1] === "app-server") {
+        process.onWrite = (record, proc) => {
+          if (record.method === "initialize") proc.emit({ id: record.id, result: {} });
+          if (record.method === "model/list") {
+            const ids = [...listed];
+            void answer.then(() =>
+              proc.emit({
+                id: record.id,
+                result: { data: ids.map((id) => ({ id, displayName: id })), nextCursor: null },
+              }),
+            );
+          }
+        };
+        return;
+      }
+      const result = installScript(version)(start, process);
+      queueMicrotask(() => {
+        if (result?.out) process.print(result.out);
+        process.exit(result?.code ?? 0);
+      });
+    };
+  };
+  const codexModels = async () =>
+    (await call("usr_priya", "harnesses.models", { harness: "codex" })) as ModelsOut;
+  beforeEach(() => {
+    listed = ["gpt-6.2-astra"];
+    answer = Promise.resolve();
+    db.run(
+      "insert into harness_installs (harness, version, installed_at, installed_by, acp_version) values ('codex', '0.150.0', 'x', 'usr_sam', '2.12.1')",
+    );
+  });
+
+  it("asks the updated harness for its models instead of reusing the list from the version before", async () => {
+    prepareCodex("0.172.0");
+    expect((await codexModels()).items.map((m) => m.id)).toEqual(["gpt-6.2-astra"]);
+    expect((await codexModels()).source).toBe("reported");
+
+    listed = ["gpt-6.3-astra", "gpt-6.2-astra"];
+    await call("usr_sam", "harnesses.update", { harness: "codex" });
+    const after = await codexModels();
+    expect(after).toMatchObject({ source: "harness" });
+    expect(after.items.map((m) => m.id)).toEqual(["gpt-6.3-astra", "gpt-6.2-astra"]);
+  });
+
+  it("forgets the list when the harness is updated by itself, reinstalled or removed", async () => {
+    prepareCodex("0.172.0");
+    modelReports.report(SPACE, "codex", {
+      items: [{ id: "old", label: "Old", options: [] }],
+      defaultModel: null,
+    });
+    await updates.bringCurrent(SPACE, "codex");
+    expect(modelReports.get(SPACE, "codex")).toBeUndefined();
+    modelReports.report(SPACE, "codex", {
+      items: [{ id: "old", label: "Old", options: [] }],
+      defaultModel: null,
+    });
+    await call("usr_sam", "harnesses.reinstall", { harness: "codex" });
+    expect(modelReports.get(SPACE, "codex")).toBeUndefined();
+    modelReports.report(SPACE, "codex", {
+      items: [{ id: "old", label: "Old", options: [] }],
+      defaultModel: null,
+    });
+    await call("usr_sam", "harnesses.remove", { harness: "codex" });
+    expect(modelReports.get(SPACE, "codex")).toBeUndefined();
+  });
+
+  it("doesn't keep a list a probe of the version before finished after the update", async () => {
+    prepareCodex("0.172.0");
+    let release = () => {};
+    answer = new Promise((r) => {
+      release = r;
+    });
+    const before = codexModels();
+    await vi.waitFor(() => expect(launcher.starts.some((s) => s.argv[1] === "app-server")).toBe(true));
+    await call("usr_sam", "harnesses.update", { harness: "codex" });
+    release();
+    // The caller who asked still gets the answer; the space doesn't keep it.
+    expect((await before).items.map((m) => m.id)).toEqual(["gpt-6.2-astra"]);
+    expect(modelReports.get(SPACE, "codex")).toBeUndefined();
   });
 });
 

@@ -129,7 +129,7 @@ The id `default` means "the harness's own default": the harness starts with no m
 
 If a space VM is still starting and a model lookup cannot launch its probe, Codex returns its catalogue with a note and an ACP harness without a reported list returns an empty list with a note. This fallback does not prevent a later lookup from probing once the VM is running. Concurrent lookups for the same person, space and harness share only the pending probe.
 
-Reported lists are kept in memory per space and harness, so they are rebuilt after a restart by the next job. A sign-in that finishes in the sign-in dialog asks for that harness's models again, so the picker doesn't keep the answer it got before ("Sign in to see its models").
+Reported lists are kept in memory per space and harness, so they are rebuilt after a restart by the next job. A sign-in that finishes in the sign-in dialog asks for that harness's models again, so the picker doesn't keep the answer it got before ("Sign in to see its models"). Installing, updating (by hand or by itself), reinstalling or removing a harness forgets its list in that space, since another version may list other models: the next `harnesses.models` asks the harness again, a probe that started before the change answers its caller but isn't kept, and the Tools page has open pickers ask again (decided 2026-12-11, after a Codex update that added a model kept showing the previous list for up to 10 minutes).
 
 ## 4. TurnPanel's pi extension
 
