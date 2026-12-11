@@ -38,7 +38,11 @@ export async function bundleGithubCli({ platform, outDir, fetchImpl = fetch, loc
           "-NoProfile",
           "-NonInteractive",
           "-Command",
-          "$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath $env:GH_BUNDLE_ARCHIVE -DestinationPath $env:GH_BUNDLE_UNPACKED",
+          [
+            "$ErrorActionPreference = 'Stop'",
+            "Add-Type -AssemblyName System.IO.Compression.FileSystem",
+            "[System.IO.Compression.ZipFile]::ExtractToDirectory($env:GH_BUNDLE_ARCHIVE, $env:GH_BUNDLE_UNPACKED)",
+          ].join("; "),
         ],
         {
           encoding: "utf8",
