@@ -204,7 +204,6 @@ export function composeHarnesses(o: {
     usageBurn,
     usageChanged: (spaceId, personId, harness, key, windows) =>
       o.space(spaceId).jobs.warnUsage(personId, harness, key, windows),
-    signedIn: (spaceId, personId, harness) => o.space(spaceId).jobs.harnessSignedIn(personId, harness),
     runningSubagents: (spaceId, jobId) => o.space(spaceId).jobs.runningSubagents(jobId),
     runningProcesses: (spaceId, harness) => o.space(spaceId).jobs.runningProcesses(harness),
     alwaysAllowed: (spaceId) => o.space(spaceId).jobs.alwaysAllowed(),
