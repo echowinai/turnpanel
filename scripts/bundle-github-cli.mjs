@@ -2,7 +2,7 @@
 // Builds carry GitHub CLI for native git/gh commands. The upstream release archive and licence are checksum pinned.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -18,27 +18,56 @@ export async function bundleGithubCli({ platform, outDir, fetchImpl = fetch, loc
   if (createHash("sha256").update(bytes).digest("hex") !== pin.sha256)
     throw Error("GitHub CLI checksum mismatch");
   mkdirSync(join(outDir, "bin"), { recursive: true });
-  const archive = join(outDir, ".github-cli-archive");
-  writeFileSync(archive, bytes);
+  const zip = pin.url.endsWith(".zip");
+  const windows = platform.startsWith("win32-");
+  const nativeWindowsZip = zip && process.platform === "win32";
   const prefix = new URL(pin.url).pathname
     .split("/")
     .pop()
     .replace(/\.tar\.gz$|\.zip$/, "");
-  const zip = pin.url.endsWith(".zip");
-  const windows = platform.startsWith("win32-");
-  const extract = (member) => {
-    const entry = windows ? member : `${prefix}/${member}`;
-    let result = spawnSync(zip ? "unzip" : "tar", zip ? ["-p", archive, entry] : ["-xzOf", archive, entry], {
-      maxBuffer: 128 * 1024 * 1024,
-    });
-    if (zip && result.status !== 0)
-      result = spawnSync("tar", ["-xOf", archive, entry], { maxBuffer: 128 * 1024 * 1024 });
-    if (result.status !== 0)
-      throw Error("Could not unpack GitHub CLI; install tar and unzip on the build machine");
-    return result.stdout;
-  };
+  const scratch = mkdtempSync(join(outDir, ".github-cli-"));
+  const archive = join(scratch, zip ? "github-cli.zip" : "github-cli.tar.gz");
+  const unpacked = join(scratch, "unpacked");
   const binary = join(outDir, "bin", windows ? "gh.exe" : "gh");
   try {
+    writeFileSync(archive, bytes);
+    if (nativeWindowsZip) {
+      const result = spawnSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath $env:GH_BUNDLE_ARCHIVE -DestinationPath $env:GH_BUNDLE_UNPACKED",
+        ],
+        {
+          encoding: "utf8",
+          env: { ...process.env, GH_BUNDLE_ARCHIVE: archive, GH_BUNDLE_UNPACKED: unpacked },
+        },
+      );
+      if (result.status !== 0)
+        throw Error(`Could not unpack GitHub CLI ZIP: ${result.error?.message ?? result.stderr.trim()}`);
+    }
+
+    const extract = (member) => {
+      const entry = windows ? member : `${prefix}/${member}`;
+      if (nativeWindowsZip) return readFileSync(join(unpacked, entry));
+
+      let result = spawnSync(
+        zip ? "unzip" : "tar",
+        zip ? ["-p", archive, entry] : ["-xzOf", archive, entry],
+        {
+          maxBuffer: 128 * 1024 * 1024,
+        },
+      );
+      if (zip && result.status !== 0)
+        result = spawnSync("tar", ["-xOf", archive, entry], { maxBuffer: 128 * 1024 * 1024 });
+      if (result.status !== 0)
+        throw Error(
+          `Could not extract ${entry} from GitHub CLI: ${result.error?.message ?? result.stderr.toString().trim()}`,
+        );
+      return result.stdout;
+    };
     writeFileSync(binary, extract(windows ? "bin/gh.exe" : "bin/gh"), { mode: 0o755 });
     chmodSync(binary, 0o755);
     writeFileSync(`${binary}.LICENSE`, extract("LICENSE"));
@@ -52,7 +81,7 @@ export async function bundleGithubCli({ platform, outDir, fetchImpl = fetch, loc
     rmSync(binary, { force: true });
     throw error;
   } finally {
-    rmSync(archive, { force: true });
+    rmSync(scratch, { recursive: true, force: true });
   }
 }
 
