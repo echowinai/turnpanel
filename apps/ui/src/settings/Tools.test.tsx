@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
+import { toolKey } from "../api/hooks";
 import { marketing } from "../testing/fixtures";
 import { renderPage } from "../testing/harness";
 import { ToolsSettings } from "./Tools";
@@ -54,6 +55,28 @@ describe("tools settings", () => {
     expect(calls).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Install" }));
     await waitFor(() => expect(calls).toEqual([{ harness: "codex" }]));
+  });
+
+  it("drops the harness's cached models after an install, so the picker asks the new version", async () => {
+    const { queryClient } = renderPage(<ToolsSettings />, {
+      space,
+      tools: {
+        "harnesses.list": () => ({ items: [harness({})] }),
+        "harnesses.install": () => harness({ installed: true, version: "0.9.0" }),
+      },
+    });
+    const key = toolKey("harnesses.models", space.id, { harness: "codex" });
+    queryClient.setQueryData(key, {
+      harness: "codex",
+      items: [],
+      defaultModel: null,
+      source: "reported",
+      note: null,
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Install" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Install" }));
+    await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true));
   });
 
   it("shows the output of a failed install and tries again", async () => {

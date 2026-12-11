@@ -458,6 +458,20 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
   };
 
   const health = deps.health ?? new HarnessHealthStore(deps.clock);
+
+  // A harness's own models (harnesses.md section 3, Models): probes in flight, by harness, space and person, and a
+  // count of the installs each space's harness has had, so a probe of the version before doesn't report its list.
+  type ModelsOutput = ReturnType<typeof harnessTools.harnessesModels.output.parse>;
+  const probes = new Map<string, Promise<ModelsOutput>>();
+  const installGeneration = new Map<string, number>();
+  const generationOf = (spaceId: string, harness: string) =>
+    installGeneration.get(`${spaceId}/${harness}`) ?? 0;
+  /** The harness changed in the space: its model list is asked for again, not reused from the version before. */
+  const forgetModels = (spaceId: string, harness: string) => {
+    installGeneration.set(`${spaceId}/${harness}`, generationOf(spaceId, harness) + 1);
+    deps.modelReports?.forget(spaceId, harness);
+    for (const key of probes.keys()) if (key.startsWith(`${harness}/${spaceId}/`)) probes.delete(key);
+  };
   const dirOf = (spaceId: string, id: string) => deps.installDir?.(spaceId, id) ?? harnessInstallDir(id);
   const binPath = (spaceId: string, entry: HarnessCatalogueEntry) =>
     harnessBinary(entry, dirOf(spaceId, entry.id));
@@ -799,6 +813,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
       const path = deps.envFilePath(spaceId);
       writeEnvText(path, withHarnessPin(readEnvText(path), entry.id, version));
       deps.envChanged?.(spaceId);
+      forgetModels(spaceId, entry.id);
       deps.installedChanged?.(spaceId, entry.id);
     } finally {
       busy.delete(key);
@@ -943,6 +958,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     await wipe(spaceId, entry);
     db.run("delete from harness_installs where harness = ?", [entry.id]);
     health.forget(spaceId, entry.id);
+    forgetModels(spaceId, entry.id);
     const path = deps.envFilePath(spaceId);
     writeEnvText(path, withoutHarnessPin(readEnvText(path), entry.id));
     deps.envChanged?.(spaceId);
@@ -992,6 +1008,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     }
     // From scratch: an install over a damaged folder can keep what is damaged (npm sees the package and skips it).
     await wipe(spaceId, entry);
+    forgetModels(spaceId, entry.id);
     deps.installedChanged?.(spaceId, entry.id);
     try {
       await install(spaceId, entry, ctx.principal.personId);
@@ -2240,8 +2257,6 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
 
   // A harness's own models (harnesses.md section 3, Models)
 
-  type ModelsOutput = ReturnType<typeof harnessTools.harnessesModels.output.parse>;
-  const probes = new Map<string, Promise<ModelsOutput>>();
   /** A Codex list asked for less than this long ago is reused rather than starting Codex again. */
   const PROBE_REUSE_MS = 10 * 60_000;
   /**
@@ -2283,6 +2298,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     const key = `${entry.id}/${spaceId}/${personId}`;
     const running = probes.get(key);
     if (running) return running;
+    const generation = generationOf(spaceId, entry.id);
     // asPerson throws while the space's VM isn't running, so it stays inside the try: that gives the usual fallback.
     const probe = (async (): Promise<ModelsOutput> => {
       try {
@@ -2297,7 +2313,8 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
         if (items.length === 0)
           return fallback(`${entry.label} listed no models, so these are the ones it usually offers.`);
         const defaultModel = items.find((m) => m.isDefault)?.id ?? null;
-        deps.modelReports?.report(spaceId, entry.id, { items, defaultModel });
+        if (generationOf(spaceId, entry.id) === generation)
+          deps.modelReports?.report(spaceId, entry.id, { items, defaultModel });
         return { harness: entry.id, items, defaultModel, source: "harness", note: null };
       } catch {
         return fallback(
@@ -2334,6 +2351,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     const key = `${entry.id}/${spaceId}/${personId}`;
     const running = probes.get(key);
     if (running) return running;
+    const generation = generationOf(spaceId, entry.id);
     const probe = (async (): Promise<ModelsOutput> => {
       try {
         // Inside the try, as in codexModels: a VM that isn't running gives the usual answer, not an error.
@@ -2347,7 +2365,8 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
           timeoutMs: deps.modelProbeTimeoutMs ?? 30_000,
         });
         if (found.items.length === 0) return none(`${entry.label} listed no models.`);
-        deps.modelReports?.report(spaceId, entry.id, found);
+        if (generationOf(spaceId, entry.id) === generation)
+          deps.modelReports?.report(spaceId, entry.id, found);
         return { harness: entry.id, ...found, source: "harness", note: null };
       } catch (err) {
         return none(
