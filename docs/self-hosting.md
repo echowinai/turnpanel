@@ -16,7 +16,7 @@ chmod 600 secret.key
 sudo chown 1000 secret.key        # the container runs as uid 1000
 ```
 
-**With KVM** (regular spaces):
+**With KVM** (regular spaces): run this from the repository root, with `secret.key` in that directory.
 
 ```sh
 docker run -d --name turnpanel --restart unless-stopped \
@@ -32,9 +32,26 @@ docker run -d --name turnpanel --restart unless-stopped \
 
 **Without KVM** (Super Space only): the same command without `--device /dev/kvm` and the `--security-opt` line. Settings shows that regular spaces are unavailable and why.
 
-`packaging/docker/compose.yaml` is the same thing as a compose file. The seccomp profile is a deny list: it allows what libkrun and Chromium need (KVM ioctls and user namespaces) and blocks things nothing here needs, such as loading kernel modules.
+### Docker Compose
 
-First start: the server prints a setup link in the logs (`docker logs turnpanel`). Open it to create the owner account.
+To use [the Compose example](../packaging/docker/compose.yaml), create the key
+using the commands above from the `packaging/docker` directory. Compose resolves
+the `./secret.key` bind mount relative to the Compose file. Set
+`TURNPANEL_PUBLIC_URL` in the file to the address people will use. For a Super
+Space-only setup, remove the `devices` and `security_opt` sections.
+
+From `packaging/docker`, run:
+
+```sh
+docker compose up -d
+docker compose logs turnpanel
+```
+
+The [seccomp profile](../packaging/docker/seccomp.json) sits alongside the
+Compose file. It allows the operations libkrun and Chromium need and blocks
+operations such as loading kernel modules.
+
+First start: the server prints a setup link in the logs (`docker logs turnpanel` for `docker run` or `docker compose logs turnpanel` for Compose). Open it to create the owner account.
 
 Updates: `docker pull ghcr.io/echowinai/turnpanel:stable`, then recreate the container. Back up `/data` first, because database changes are forward only. The in-app updater is off inside a container. Images are signed with cosign; verify with `cosign verify ghcr.io/echowinai/turnpanel:<version>` (use the signer identity named in the release notes).
 
