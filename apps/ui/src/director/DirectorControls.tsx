@@ -1,4 +1,9 @@
-import { DIRECTOR_DEFAULTS, DIRECTOR_LIMITS, type DirectorStatus } from "@turnpanel/api";
+import {
+  DIRECTOR_DEFAULT_NAME,
+  DIRECTOR_DEFAULTS,
+  DIRECTOR_LIMITS,
+  type DirectorStatus,
+} from "@turnpanel/api";
 import { useState } from "react";
 import { useTool } from "../api/hooks";
 import { Button, field } from "../design/button";
@@ -220,6 +225,68 @@ export function Budget({
       {invalid ? (
         <Outcome error={new Error(`Enter a budget from $${min} to $${max}, or leave it empty.`)} />
       ) : null}
+    </form>
+  );
+}
+
+/**
+ * What the person calls their Director (director.md section 10): a text field saved with `director.settings.set`.
+ * Empty goes back to "Director". `onSaved` runs after a save, or at once when nothing changed.
+ */
+export function DirectorNameField({
+  status,
+  save,
+  submitLabel = "Save",
+  onSaved,
+}: {
+  status: DirectorStatus;
+  save: Settings;
+  submitLabel?: string;
+  onSaved?: () => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? status.name;
+  const { max } = DIRECTOR_LIMITS.name;
+  const dirty =
+    shown.trim() !== status.name && !(shown.trim() === "" && status.name === DIRECTOR_DEFAULT_NAME);
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!dirty) {
+          onSaved?.();
+          return;
+        }
+        save.mutate(
+          { name: shown.trim() || null },
+          {
+            onSuccess: () => {
+              setText(null);
+              onSaved?.();
+            },
+          },
+        );
+      }}
+    >
+      <input
+        type="text"
+        aria-label="Director's name"
+        placeholder={DIRECTOR_DEFAULT_NAME}
+        maxLength={max}
+        className={`${field} !w-56`}
+        value={shown}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <Button
+        type="submit"
+        size="sm"
+        variant="primary"
+        disabled={save.isPending || (!dirty && !onSaved)}
+        aria-label={submitLabel === "Save" ? "Save name" : undefined}
+      >
+        {submitLabel}
+      </Button>
     </form>
   );
 }

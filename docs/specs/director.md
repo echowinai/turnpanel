@@ -170,7 +170,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 
 | Tool | Does |
 |---|---|
-| `director.get` | `{ available, unavailableReason?, enabled, setUp, state: "off" \| "starting" \| "running" \| "idle" \| "paused", pausedReason?: "person" \| "budget" \| "lost_access" \| "organization", spaceId?, jobId?, harness, model, modelOptions, permissionMode, budget: { capUsd?, spentUsd, periodStart }, heartbeatMinutes, answerAfterMinutes }` |
+| `director.get` | `{ available, unavailableReason?, enabled, setUp, name, state: "off" \| "starting" \| "running" \| "idle" \| "paused", pausedReason?: "person" \| "budget" \| "lost_access" \| "organization", spaceId?, jobId?, harness, model, modelOptions, permissionMode, budget: { capUsd?, spentUsd, periodStart }, heartbeatMinutes, answerAfterMinutes }` |
 | `director.prepare` | Makes the Director space (first time only) and brings it up without turning Director on or starting a job, so setup (§11) can install harnesses into it and list their models. `unavailable` with the reason when §1 doesn't allow it |
 | `director.setup.restart` | Shows setup (§11) again: clears `setUp` only. Settings are kept as setup's starting point and a running Director keeps running; finishing setup calls `director.enable`, which starts no second job |
 | `director.enable` | Turns Director on: makes the Director space (first time only) and a Director job, and records that setup is done (`setUp`). `unavailable` with the reason when §1 doesn't allow it |
@@ -179,7 +179,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 | `director.reset` | Start over (§3) |
 | `director.work` | `{ limit? }` → `{ items }`: the jobs the person's Director started that aren't archived, in the spaces on this node, waiting first, then running, then by latest activity. Each has its space, title, status (waiting when a request is open under it), the requests open in it and its sub-jobs (`{ jobId, requestId, kind, text, options? }`) and the start of its last message. The one tool here that is `allow` for Director, which reads its own work with it |
 | `director.confirm` | `{ requestId, allow, note? }`: answers a `director_confirm` request (§4.1). On allow it runs the recorded call and answers its result or error |
-| `director.settings.set` | `{ harness?, model?, modelOptions?, permissionMode?, budgetUsdMonth?: number \| null, heartbeatMinutes?: number \| null, answerAfterMinutes?: number \| null }`. A harness or model change applies between turns |
+| `director.settings.set` | `{ name?: string \| null (up to 40 characters; empty or null is "Director"), harness?, model?, modelOptions?, permissionMode?, budgetUsdMonth?: number \| null, heartbeatMinutes?: number \| null, answerAfterMinutes?: number \| null }`. A harness or model change applies between turns |
 
 **Live updates.** The stream topic `director:<personId>` (api.md §4), which only that person may subscribe to, carries `{ type: "director.changed" }` whenever the Director's state, settings, budget or open requests change, and when a job it started changes status or opens or closes a request. The page, the tile and settings read `director.get` and `director.work` again; the poll is the fallback.
 
@@ -190,13 +190,16 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 - **The rail:** a **Director** tile under Inbox and above Computer, for organization admins where Director is available, pinned like Inbox. It carries the rail's markers (screens.md §1): a solid dot for an open `director_confirm` request or a question to the person, the breathing glow while Director's turn runs. With Director off it opens the page's off state.
 - **The Director page** (`/director`) is a job view of the current Director job, with its own header in place of a job's: "Director", its state, the harness and model picker, **Start over**, and a settings button for Settings, Director. Until setup is done (`setUp` false: before Director is first turned on, or after **Run setup again**), the page is Director's **setup**, a few steps in the page itself, each choice saved with `director.settings.set` as it is made so leaving halfway keeps it:
   1. **Welcome:** what Director does, in three lines. **Set up Director** calls `director.prepare`; **Use the defaults** turns it on at once with `director.enable`.
-  2. **Harnesses:** the harness cards of the Director space (install, update, sign in), as on a space's Tools page. Continue needs one installed.
-  3. **Harness and model:** Director's harness and model.
-  4. **Permissions:** the harness's permission modes for Director's own shell commands and file edits, with the usual one-time warning for a mode that acts without asking (harnesses.md §7), and how long Director waits before answering the person's own jobs (§5). It says that the confirm and never tiers (§4) apply whatever is chosen.
-  5. **Waking and budget:** the heartbeat (§6) and the monthly budget (§8).
-  6. **Turn on:** the choices in one list and **Turn on Director**.
+  2. **Name:** what to call it, "Director" until changed.
+  3. **Harnesses:** the harness cards of the Director space (install, update, sign in), as on a space's Tools page. Continue needs one installed.
+  4. **Harness and model:** Director's harness and model.
+  5. **Permissions:** the harness's permission modes for Director's own shell commands and file edits, with the usual one-time warning for a mode that acts without asking (harnesses.md §7), and how long Director waits before answering the person's own jobs (§5). It says that the confirm and never tiers (§4) apply whatever is chosen.
+  6. **Waking and budget:** the heartbeat (§6) and the monthly budget (§8).
+  7. **Turn on:** the choices in one list and **Turn on Director**.
 
   Run again while Director is on, the welcome says so, **Keep my settings** leaves setup unchanged, and the last step is **Finish setup**. Settings, Director offers **Set up Director** (a link to the page) in place of the switch until the first setup, and **Run setup again** (`director.setup.restart`, then the page) after it. Off after setup, the page explains Director in two sentences with **Turn on Director**. Paused, a bar says why with **Resume** (or what to change).
+- **Its name:** the person names their Director (setup, and Settings, Director); "Director" until then. The name heads the Director page and each of its replies in place of the harness's name, and its instructions (§12) tell it the name. A rename reaches a running Director as a `director.renamed` note that needs no reply. The rail tile and the Settings section stay "Director".
+- **One reply at a time:** in the Director chat, its runs with no message from the person between them read as one reply: one header, a short rule with the time where each later run began, and one footer (stats, rating, copy) after the last.
 - **Work panel:** a **Work** button in the Director page's header (with the number waiting on an answer, else the number open) shows `director.work` in a panel beside the chat, over it on a narrow screen; open or closed is remembered on the device, open at first where it fits. Each row is a job with its status, space, the first open request or the start of its last message, and opens the job. It follows the `director:<personId>` topic, which also carries changes to the jobs Director started and their requests.
 - **In other job views:** an answer from Director shows "Answered by Director" with its reason. A job Director started shows "Started by Director" in its header next to the owner.
 - **Activity** names Director's actions "Sam Rivera, via Director" (§12).
@@ -225,7 +228,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 
 - Cluster directory (data-schemas.md §2):
   - `spaces.kind` gains `director`, and `spaces.owner_person_id`, set only for it.
-  - A new table `director_settings`: `person_id` (key), `space_id`, `job_id`, `enabled`, `paused_reason`, `harness`, `model`, `model_options` (JSON), `permission_mode`, `budget_usd_month`, `heartbeat_minutes`, `answer_after_minutes`, `budget_warned_period`, `set_up_at` (when the first `director.enable` ran), `created_at`, `updated_at`.
+  - A new table `director_settings`: `person_id` (key), `space_id`, `job_id`, `enabled`, `paused_reason`, `harness`, `model`, `model_options` (JSON), `permission_mode`, `budget_usd_month`, `heartbeat_minutes`, `answer_after_minutes`, `budget_warned_period`, `set_up_at` (when the first `director.enable` ran), `name` (null: "Director"), `created_at`, `updated_at`.
 - Per space (data-schemas.md §3):
   - `jobs.origin` gains `director: true` for jobs Director started.
   - `automations`, `apps` and `services` rows gain `created_via` (`"director"` or null). A space Director created carries it in `spaces.created_via`. The server sets it after a Director's `automations.create`, `apps.create`, `apps.install`, `services.create` or `spaces.create` succeeds. `automations.list` shows it as `createdVia`.

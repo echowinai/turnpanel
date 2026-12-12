@@ -359,3 +359,22 @@ describe("DirectorService setup", () => {
     expect(t.made()).toBe(0);
   });
 });
+
+describe("DirectorService name", () => {
+  it("is Director until named, and a running Director hears its new name", async () => {
+    const t = setup();
+    expect(t.service.status(PERSON).name).toBe("Director");
+    await t.service.enable(PERSON);
+    const named = await t.service.setSettings(PERSON, { name: "  Atlas " });
+    expect(named.name).toBe("Atlas");
+    expect(t.jobs.notes.at(-1)?.note).toMatchObject({
+      kind: "director.renamed",
+      summary: "Renamed to Atlas",
+    });
+    expect(t.jobs.notes.at(-1)?.note.agentText).toContain("[quiet]");
+    // The same name again says nothing; an empty one goes back to Director.
+    await t.service.setSettings(PERSON, { name: "Atlas" });
+    expect(t.jobs.notes.filter((n) => n.note.kind === "director.renamed")).toHaveLength(1);
+    expect((await t.service.setSettings(PERSON, { name: "" })).name).toBe("Director");
+  });
+});

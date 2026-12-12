@@ -13,6 +13,7 @@ import {
   Budget,
   DirectorHarnessSelect,
   DirectorModelPicker,
+  DirectorNameField,
   HeartbeatSelect,
   minutesWords,
   useDirectorHarnesses,
@@ -26,6 +27,7 @@ import { useDirectorAction } from "./useDirector";
  */
 const STEPS = [
   { id: "welcome", label: "Welcome" },
+  { id: "name", label: "Name" },
   { id: "harnesses", label: "Harnesses" },
   { id: "agent", label: "Harness and model" },
   { id: "permissions", label: "Permissions" },
@@ -152,6 +154,20 @@ function InSpace({
   const current = harnesses.installed.find((h) => h.id === status.harness);
   const saveError = save.error ? <Outcome error={save.error} /> : null;
   switch (step) {
+    case "name":
+      return (
+        <>
+          <StepHeading
+            title="What should it be called?"
+            intro="Its name shows on its replies and is what it calls itself. Leave it as Director, or pick something of your own."
+          />
+          <Rise>
+            <DirectorNameField status={status} save={save} submitLabel="Continue" onSaved={next} />
+          </Rise>
+          {saveError}
+          <StepFooter onBack={back} primary={null} />
+        </>
+      );
     case "harnesses":
       return (
         <>
@@ -339,6 +355,7 @@ function Review({
     (p) => p.id === (status.permissionMode ?? harness.permissionMode),
   );
   const rows: [string, string][] = [
+    ["Name", status.name],
     ["Harness", harnessLabel],
     ["Model", status.model ?? `${harnessLabel}'s default`],
     ["Permissions", mode?.label ?? "The harness's default"],

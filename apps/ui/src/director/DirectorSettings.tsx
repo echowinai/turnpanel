@@ -22,6 +22,7 @@ import {
   Budget,
   DirectorHarnessSelect,
   DirectorModelPicker,
+  DirectorNameField,
   HeartbeatSelect,
   useDirectorHarnesses,
 } from "./DirectorControls";
@@ -128,6 +129,13 @@ function Body({ status }: { status: DirectorStatus }) {
           </SettingRow>
         ) : null}
       </SettingsList>
+      <Group title="Name" note="Shown on its replies and what it calls itself.">
+        <SettingsList label="Name">
+          <SettingRow label="Name">
+            <DirectorNameField status={status} save={save} />
+          </SettingRow>
+        </SettingsList>
+      </Group>
       <Group title="Agent" note="What Director runs on. A change applies between turns.">
         {status.spaceId ? (
           <SettingsList label="Agent">

@@ -15,6 +15,7 @@ const status = (over: Partial<DirectorStatus> = {}): DirectorStatus => ({
   available: true,
   enabled: true,
   setUp: true,
+  name: "Director",
   state: "idle",
   spaceId: "spc_director",
   jobId: "job_director",
@@ -303,6 +304,13 @@ describe("Director's setup", () => {
     expect(await screen.findByRole("heading", { name: "Meet Director" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Set up Director" }));
 
+    expect(await screen.findByRole("heading", { name: "What should it be called?" })).toBeInTheDocument();
+    const name = screen.getByRole("textbox", { name: "Director's name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Atlas");
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(calls).toContainEqual(["director.settings.set", { name: "Atlas" }]));
+
     expect(await screen.findByRole("heading", { name: "Install harnesses" })).toBeInTheDocument();
     expect(screen.getByText("Claude Code")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -327,6 +335,7 @@ describe("Director's setup", () => {
 
     expect(await screen.findByRole("heading", { name: "Turn on Director" })).toBeInTheDocument();
     expect(screen.getByText("Always allow")).toBeInTheDocument();
+    expect(screen.getByText("Atlas")).toBeInTheDocument();
     expect(screen.getByText("$50")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Turn on Director" }));
     expect(await screen.findByText("Director chat job_director")).toBeInTheDocument();

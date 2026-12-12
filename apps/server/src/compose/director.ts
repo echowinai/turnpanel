@@ -270,7 +270,7 @@ export function composeDirector(o: {
     credentials: { current: (personId, jobId) => service.current(personId, jobId) },
     launch: {
       isDirectorJob: (spaceId, jobId) => service.isDirectorJob(spaceId, jobId),
-      guidance: (personId) => directorGuidance(o.personName(personId)),
+      guidance: (personId) => directorGuidance(o.personName(personId), service.status(personId).name),
     },
   };
 }

@@ -119,6 +119,11 @@ export interface JobEmbed {
   readOnly: boolean;
   compact: boolean;
   page?: boolean;
+  /**
+   * The agent's own name in place of its harness's on each reply (Director's, director.md section 11). Its replies
+   * with nothing from a person between them also show as one, with a time where each later part began.
+   */
+  agentName?: string;
 }
 export function JobView({
   jobId,
@@ -800,8 +805,10 @@ export function JobView({
   const ctx: TranscriptContext = useMemo(
     () => ({
       store,
-      harnessLabel,
-      labelOf: (id: string) => harnesses.data?.items.find((h) => h.id === id)?.label ?? id,
+      harnessLabel: embed?.agentName ?? harnessLabel,
+      labelOf: (id: string) =>
+        embed?.agentName ?? harnesses.data?.items.find((h) => h.id === id)?.label ?? id,
+      mergeRuns: embed?.agentName !== undefined,
       turnActive,
       archived,
       actions,
@@ -945,6 +952,7 @@ export function JobView({
       retryAsync,
       preferences.expandEdits,
       harnessLabel,
+      embed?.agentName,
       harnesses.data,
       turnActive,
       actions,

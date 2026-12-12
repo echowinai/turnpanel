@@ -111,7 +111,7 @@ function DirectorOn({ status }: { status: Located }) {
     <Sheet label="Director">
       <div className="flex h-full min-h-0 flex-col">
         <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2 sm:px-6">
-          <h1 className="font-display text-body font-semibold">Director</h1>
+          <h1 className="font-display text-body font-semibold">{status.name}</h1>
           <Chip tone={STATE_TONE(status)}>{directorStateWords(status)}</Chip>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <DirectorHarnessSelect status={status} save={save} size="sm" className="!bg-well sm:!w-40" />
@@ -183,7 +183,7 @@ function DirectorOn({ status }: { status: Located }) {
                   key={status.jobId}
                   jobId={status.jobId}
                   space={space}
-                  embed={{ readOnly: false, compact: false, page: true }}
+                  embed={{ readOnly: false, compact: false, page: true, agentName: status.name }}
                 />
               </Suspense>
             ) : spaceQuery.error ? (

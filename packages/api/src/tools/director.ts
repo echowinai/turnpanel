@@ -42,7 +42,11 @@ export const DIRECTOR_DEFAULTS = {
   heartbeatMinutes: 60,
   answerAfterMinutes: 10,
 } as const;
+/** What a Director is called until its person names it. */
+export const DIRECTOR_DEFAULT_NAME = "Director";
+
 export const DIRECTOR_LIMITS = {
+  name: { max: 40 },
   heartbeatMinutes: { min: 15, max: 1440 },
   answerAfterMinutes: { min: 0, max: 1440 },
   budgetUsdMonth: { min: 1, max: 100_000 },
@@ -55,6 +59,8 @@ export const directorStatus = z.object({
   enabled: z.boolean(),
   /** Whether the person has been through Director's setup (director.md section 11); the page shows it until then. */
   setUp: z.boolean(),
+  /** What its person calls it: shown in its chat and told to it. "Director" until named. */
+  name: z.string(),
   state: directorState,
   pausedReason: directorPauseReason.optional(),
   spaceId: z.string().optional(),
@@ -165,8 +171,10 @@ export const directorSettingsSet = defineTool({
   name: "director.settings.set",
   annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
   description:
-    "Change your Director's harness, model, permission mode, monthly budget, heartbeat or how long it waits before answering your own jobs. A harness or model change applies between turns.",
+    "Change your Director's name, harness, model, permission mode, monthly budget, heartbeat or how long it waits before answering your own jobs. A harness or model change applies between turns.",
   input: z.object({
+    /** A new name; empty or null goes back to "Director". */
+    name: z.string().trim().max(DIRECTOR_LIMITS.name.max).nullable().optional(),
     harness: z.string().min(1).optional(),
     model: z.string().min(1).nullable().optional(),
     modelOptions: z.record(z.string(), z.string()).optional(),
@@ -195,6 +203,7 @@ export const directorSettingsSet = defineTool({
   output: directorStatus,
   ...own,
   auditInput: [
+    "name",
     "harness",
     "model",
     "permissionMode",

@@ -1,6 +1,8 @@
 import {
   ApiError,
   type AuditAction,
+  DIRECTOR_DEFAULT_NAME,
+  DIRECTOR_QUIET_MARKER,
   type DirectorStatus,
   injectSystemNote,
   type Job,
@@ -185,6 +187,7 @@ export class DirectorService {
       ...(reason ? { unavailableReason: reason } : {}),
       enabled: s?.enabled ?? false,
       setUp: Boolean(s?.setUpAt),
+      name: s?.name || DIRECTOR_DEFAULT_NAME,
       harness: s?.harness ?? "pi",
       model: s?.model ?? null,
       modelOptions: s?.modelOptions ?? {},
@@ -320,6 +323,7 @@ export class DirectorService {
   async setSettings(
     personId: string,
     input: {
+      name?: string | null | undefined;
       harness?: string | undefined;
       model?: string | null | undefined;
       modelOptions?: Record<string, string> | undefined;
@@ -337,6 +341,15 @@ export class DirectorService {
     const live = job && !job.archivedAt ? job : undefined;
     const jobs = s.spaceId ? this.d.jobs(s.spaceId) : undefined;
     const harnessChanged = input.harness !== undefined && input.harness !== s.harness;
+    const name = input.name !== undefined ? input.name?.trim() || null : s.name;
+    // A running conversation hears its new name; nothing needs saying back.
+    if (name !== s.name && live && jobs)
+      jobs.deliverNote(live.id, {
+        noteId: newId("message"),
+        kind: "director.renamed",
+        summary: `Renamed to ${name ?? DIRECTOR_DEFAULT_NAME}`,
+        agentText: `Your person now calls you ${name ?? DIRECTOR_DEFAULT_NAME}. Use that name for yourself from now on. No reply is needed: end with only ${DIRECTOR_QUIET_MARKER}.`,
+      });
     if (harnessChanged && s.spaceId && !this.d.installed(s.spaceId, input.harness as string))
       throw new ApiError(
         "invalid_input",
@@ -352,6 +365,7 @@ export class DirectorService {
     if (input.permissionMode !== undefined && input.permissionMode !== null && live && jobs)
       await jobs.setPermissionMode(live.id, input.permissionMode, by, { label: input.permissionMode });
     this.d.store.update(personId, {
+      ...(input.name !== undefined ? { name: input.name?.trim() || null } : {}),
       harness,
       model,
       modelOptions,

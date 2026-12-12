@@ -25,6 +25,7 @@ function settings(over: Partial<DirectorSettings> = {}): DirectorSettings {
     answerAfterMinutes: 10,
     budgetWarnedPeriod: null,
     setUpAt: "2026-12-01T00:00:00.000Z",
+    name: null,
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
     ...over,

@@ -57,6 +57,7 @@ function setup(
     /** The job runs as the page reads it (its status), whatever its turn events say. */
     jobActive?: boolean;
     sender?: TranscriptContext["sender"];
+    mergeRuns?: boolean;
   } = {},
 ) {
   n = 0;
@@ -110,6 +111,7 @@ function setup(
     background: options.background,
     turnActive: options.jobActive,
     sender: options.sender,
+    mergeRuns: options.mergeRuns,
   };
   const client = { callTool: vi.fn(), getJson: vi.fn(), postJson: vi.fn() } as unknown as ApiClient;
   const queries = createQueryClient(() => {});
@@ -1287,6 +1289,29 @@ describe("quiet turns (director.md section 6)", () => {
     const replying = screen.getAllByRole("article", { name: "pi says" })[1];
     expect(replying).toHaveTextContent("1 update for Director");
     expect(replying).toHaveTextContent("Your README job finished.");
+  });
+
+  it("merges replies with nothing from the person between them into one, with the time each part began", () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        mergeRuns: true,
+        events: () => [
+          ev("message.assistant", { messageId: "a1", text: "Started the README job." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+          ...woken("t2", "n2", "[quiet]"),
+          ...woken("t3", "n3", "The README job is done."),
+        ],
+      },
+    );
+    const parts = screen.getAllByRole("article", { name: "pi says" });
+    expect(parts).toHaveLength(2);
+    // One header (the name), the later part marked with its time instead, and one footer at the end.
+    expect(screen.getAllByText("pi")).toHaveLength(1);
+    expect(parts[1]?.querySelector("[data-continued-at] time")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Good response" })).toHaveLength(1);
+    expect(parts[1]).toHaveTextContent("The README job is done.");
   });
 
   it("keeps what a quiet turn did under its line", () => {

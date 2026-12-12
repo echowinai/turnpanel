@@ -88,6 +88,11 @@ export interface TranscriptContext {
   /** Any harness's name by id, for replies written before the job switched harness. */
   labelOf?: ((harnessId: string) => string) | undefined;
   /**
+   * Runs with no message from a person between them read as one reply: one header, a time where each later run
+   * began, and one footer at the end (Director's chat, director.md section 11).
+   */
+  mergeRuns?: boolean | undefined;
+  /**
    * The job's turn runs, as the page and the sidebar read it: its turn events, or a status the job only has while a
    * turn runs (ticket #61). Without it, the turn events alone.
    */
@@ -700,6 +705,10 @@ interface Run {
    * shows as a line for its notes and what it did, without the agent's header and footer.
    */
   quiet?: boolean;
+  /** Merged into the reply before it (`mergeRuns`): no header of its own, the time it began instead. */
+  continued?: boolean;
+  /** Another run merges after it: its footer waits for the last one. */
+  followed?: boolean;
 }
 
 type Row =
@@ -758,6 +767,16 @@ function toRows(blocks: Block[]): Row[] {
     run.parts.push(block);
   });
   return rows;
+}
+
+/** Marks the runs that read as one reply with the run before or after them (`mergeRuns`). */
+function mergeRuns(rows: Row[]): Row[] {
+  return rows.map((row, i) => {
+    if (row.kind !== "run") return row;
+    const continued = rows[i - 1]?.kind === "run";
+    const followed = rows[i + 1]?.kind === "run";
+    return continued || followed ? { kind: "run", run: { ...row.run, continued, followed } } : row;
+  });
 }
 
 /** Parts a quiet run leaves out: its empty replies and events the harness sent that TurnPanel doesn't show. */
@@ -1123,7 +1142,7 @@ function AgentRun({
   const writer = assistants[0]?.harness;
   const name = writer && ctx.labelOf ? ctx.labelOf(writer) : ctx.harnessLabel;
   const live = last && (ctx.turnActive ?? turnActive);
-  const showFooter = assistants.length > 0 && !live;
+  const showFooter = assistants.length > 0 && !live && !run.followed;
   // A run whose job waits in the background isn't finished: it stays open like a working one (ticket #12's fold).
   const open = live || (last && (ctx.background?.items.length ?? 0) > 0);
   const copyText = () => assistants.map((p) => ctx.store.getText(`a:${p.messageId}`)).join("\n\n");
@@ -1146,31 +1165,37 @@ function AgentRun({
   );
   return (
     <article aria-label={`${name} says`} className="group flex min-w-0 flex-col gap-2 break-words">
-      <div className="flex h-6 w-full min-w-0 items-center gap-2">
-        <span
-          aria-hidden="true"
-          className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-sm border border-[color-mix(in_oklab,var(--color-accent)_32%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_14%,var(--color-sheet))] text-micro leading-none text-accent-deep"
-        >
-          {"✦"}
-        </span>
-        <div className="shrink-0 font-display text-ui font-semibold text-ink">{name}</div>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Timestamp value={startedAt} />
-          {lastAssistant && a.canAct ? (
-            <span className={`flex ${REVEAL}`}>
-              {a.rewindBlocked ? null : (
-                <HistoryButton
-                  label="Fork a new job through this message"
-                  reason={reason}
-                  onClick={() => void a.fork(lastAssistant.messageId).catch(() => {})}
-                >
-                  <ShareIcon aria-hidden="true" className="size-4" />
-                </HistoryButton>
-              )}
-            </span>
-          ) : null}
+      {run.continued ? (
+        <ContinuedAt
+          at={startedAt ?? (run.parts.find((p) => "at" in p) as { at?: string } | undefined)?.at}
+        />
+      ) : (
+        <div className="flex h-6 w-full min-w-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-sm border border-[color-mix(in_oklab,var(--color-accent)_32%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_14%,var(--color-sheet))] text-micro leading-none text-accent-deep"
+          >
+            {"✦"}
+          </span>
+          <div className="shrink-0 font-display text-ui font-semibold text-ink">{name}</div>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Timestamp value={startedAt} />
+            {lastAssistant && a.canAct ? (
+              <span className={`flex ${REVEAL}`}>
+                {a.rewindBlocked ? null : (
+                  <HistoryButton
+                    label="Fork a new job through this message"
+                    reason={reason}
+                    onClick={() => void a.fork(lastAssistant.messageId).catch(() => {})}
+                  >
+                    <ShareIcon aria-hidden="true" className="size-4" />
+                  </HistoryButton>
+                )}
+              </span>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
       <div className="min-w-0 sm:pl-8">
         <div className={RUN_COLUMN}>
           {folded.map((part) =>
@@ -1220,6 +1245,17 @@ function AgentRun({
         ) : null}
       </div>
     </article>
+  );
+}
+
+/** Where a merged run began, between it and the reply before it: a short rule with the time. */
+function ContinuedAt({ at }: { at: string | undefined }) {
+  return (
+    <div className="flex items-center gap-2 sm:pl-8" data-continued-at>
+      <span aria-hidden="true" className="h-px w-4 bg-line" />
+      {at ? <Timestamp value={at} /> : null}
+      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+    </div>
   );
 }
 
@@ -1422,6 +1458,8 @@ function sameRow(a: Row, b: Row): boolean {
       a.run.key === b.run.key &&
       a.run.turnId === b.run.turnId &&
       a.run.quiet === b.run.quiet &&
+      a.run.continued === b.run.continued &&
+      a.run.followed === b.run.followed &&
       a.run.parts.length === b.run.parts.length &&
       a.run.parts.every((p, i) => samePart(p, b.run.parts[i] as RunPart))
     );
@@ -1545,10 +1583,10 @@ export function TranscriptView({
     [snapshot.items, answersPinned, responder, requestHost],
   );
   const turnLive = ctx.turnActive ?? snapshot.turnActive;
-  const rows = useMemo(
-    () => quietRuns(toRows(blocks), (id) => ctx.store.getText(`a:${id}`), turnLive),
-    [blocks, ctx.store, turnLive],
-  );
+  const rows = useMemo(() => {
+    const quiet = quietRuns(toRows(blocks), (id) => ctx.store.getText(`a:${id}`), turnLive);
+    return ctx.mergeRuns ? mergeRuns(quiet) : quiet;
+  }, [blocks, ctx.store, turnLive, ctx.mergeRuns]);
   const keys = useMemo(() => rows.map(rowKey), [rows]);
   const targets = useMemo(() => rows.map((r) => targetsOf(r).join(" ")), [rows]);
   const facts = useMemo(() => runFacts(rows, snapshot), [rows, snapshot]);
