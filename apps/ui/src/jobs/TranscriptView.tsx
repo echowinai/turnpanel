@@ -695,6 +695,11 @@ interface Run {
   key: string;
   parts: RunPart[];
   turnId?: string | undefined;
+  /**
+   * A finished turn a note woke that ended with nothing to read (Director's quiet turns, director.md section 6): it
+   * shows as a line for its notes and what it did, without the agent's header and footer.
+   */
+  quiet?: boolean;
 }
 
 type Row =
@@ -742,15 +747,65 @@ function toRows(blocks: Block[]): Row[] {
       rows.push({ kind: "jobEvent", block });
       return;
     }
-    if (block.type === "assistant" && run?.turnId && block.turnId && run.turnId !== block.turnId) close();
+    // A reply, or a note that started a turn, begins a new run when its turn isn't the run's.
+    const turn = block.type === "assistant" || block.type === "systemNote" ? block.turnId : undefined;
+    if (turn && run?.turnId && run.turnId !== turn) close();
     if (!run) {
-      run = { key: block.key, parts: [], turnId: block.type === "assistant" ? block.turnId : undefined };
+      run = { key: block.key, parts: [], turnId: turn };
       rows.push({ kind: "run", run });
     }
-    if (block.type === "assistant") run.turnId ??= block.turnId;
+    run.turnId ??= turn;
     run.parts.push(block);
   });
   return rows;
+}
+
+/** Parts a quiet run leaves out: its empty replies and events the harness sent that TurnPanel doesn't show. */
+const quietDrops = (p: RunPart) =>
+  p.type === "assistant" || (p.type === "notice" && p.code === "unmapped_event");
+
+/**
+ * Marks the quiet runs (director.md section 6): finished, started by a note, nothing to read in any reply, nothing
+ * waiting on a person and no failure. Quiet runs that only hold notes, one after another, become one line.
+ */
+function quietRuns(rows: Row[], textOf: (messageId: string) => string, active: boolean): Row[] {
+  const lastRun = rows.reduce((at, r, i) => (r.kind === "run" ? i : at), -1);
+  const out: Row[] = [];
+  const notesOnly = (parts: readonly RunPart[]) => parts.every((p) => p.type === "systemNote");
+  rows.forEach((row, i) => {
+    if (row.kind !== "run" || (active && i === lastRun)) {
+      out.push(row);
+      return;
+    }
+    const parts = row.run.parts;
+    // Started by its note: the note opens the run and carries the run's turn.
+    const opener = parts[0];
+    const quiet =
+      opener?.type === "systemNote" &&
+      opener.turnId !== undefined &&
+      opener.turnId === row.run.turnId &&
+      parts.every((p) => p.type !== "assistant" || !textOf(p.messageId).trim()) &&
+      !parts.some(
+        (p) =>
+          p.type === "approval" ||
+          p.type === "question" ||
+          p.type === "elicitation" ||
+          p.type === "request" ||
+          (p.type === "turnEnd" && p.error !== undefined),
+      );
+    if (!quiet) {
+      out.push(row);
+      return;
+    }
+    const kept = parts.filter((p) => !quietDrops(p));
+    const prev = out.at(-1);
+    if (prev?.kind === "run" && prev.run.quiet && notesOnly(prev.run.parts) && notesOnly(kept)) {
+      out[out.length - 1] = { kind: "run", run: { ...prev.run, parts: [...prev.run.parts, ...kept] } };
+      return;
+    }
+    out.push({ kind: "run", run: { ...row.run, parts: kept, quiet: true } });
+  });
+  return out;
 }
 
 /**
@@ -1168,6 +1223,62 @@ function AgentRun({
   );
 }
 
+/**
+ * A quiet run (director.md section 6): its notes as one line that says nothing needed a reply, and what the agent did
+ * under it, folded like any finished run. Several notes open to each one.
+ */
+function QuietRun({ run, ctx }: { run: Run; ctx: TranscriptContext }) {
+  const notes = run.parts.filter(
+    (p): p is Extract<RunPart, { type: "systemNote" }> => p.type === "systemNote",
+  );
+  const folded = useMemo(
+    () =>
+      foldSteps(
+        run.parts.filter((p) => p.type !== "systemNote"),
+        { ended: true, textOf: (messageId) => ctx.store.getText(`a:${messageId}`) },
+      ),
+    [run.parts, ctx.store],
+  );
+  const total = notes.reduce((n, p) => n + p.count, 0);
+  const first = notes[0];
+  const latest = notes.at(-1);
+  if (!first || !latest) return null;
+  const single = notes.length === 1 && total === 1;
+  const summary = `${single ? first.note.summary : `${total} updates`}, handled without a reply`;
+  return (
+    <div className="min-w-0 sm:pl-8" data-quiet-run>
+      <div className={RUN_COLUMN}>
+        {single ? (
+          <SystemNoteRow
+            part={{ ...first, note: { ...first.note, summary } }}
+            helperLink={first.note.helper ? jobLink(first.note.helper.jobId, ctx) : undefined}
+          />
+        ) : (
+          <details className="group/quiet py-1 text-ui text-ink-muted">
+            <summary className="flex cursor-pointer list-none items-center gap-2">
+              <span aria-hidden="true" className={`${STEP_GLYPH} ${STEP_TONE.neutral}`}>
+                <InformationCircleIcon className="size-3.5" />
+              </span>
+              <span className="min-w-0 truncate">{summary}</span>
+              <Time iso={latest.at} className="shrink-0" />
+            </summary>
+            <div className="mt-1 flex flex-col pl-7">
+              {notes.map((p) => (
+                <SystemNoteRow
+                  key={p.key}
+                  part={p}
+                  helperLink={p.note.helper ? jobLink(p.note.helper.jobId, ctx) : undefined}
+                />
+              ))}
+            </div>
+          </details>
+        )}
+        {folded.map((part) => renderPart(part, ctx, false))}
+      </div>
+    </div>
+  );
+}
+
 /** Copies the response markdown (reasoning is internal and left out), with a check mark for a moment. */
 function CopyResponse({ text }: { text: () => string }) {
   const [copied, setCopied] = useState(false);
@@ -1310,6 +1421,7 @@ function sameRow(a: Row, b: Row): boolean {
     return (
       a.run.key === b.run.key &&
       a.run.turnId === b.run.turnId &&
+      a.run.quiet === b.run.quiet &&
       a.run.parts.length === b.run.parts.length &&
       a.run.parts.every((p, i) => samePart(p, b.run.parts[i] as RunPart))
     );
@@ -1374,6 +1486,8 @@ const TranscriptRow = memo(
               </>
             ) : null}
           </p>
+        ) : row.run.quiet ? (
+          <QuietRun run={row.run} ctx={ctx} />
         ) : (
           <AgentRun
             run={row.run}
@@ -1430,7 +1544,11 @@ export function TranscriptView({
       groupItems(snapshot.items, (i) => answersPinned === true && isPendingForYou(i, responder, requestHost)),
     [snapshot.items, answersPinned, responder, requestHost],
   );
-  const rows = useMemo(() => toRows(blocks), [blocks]);
+  const turnLive = ctx.turnActive ?? snapshot.turnActive;
+  const rows = useMemo(
+    () => quietRuns(toRows(blocks), (id) => ctx.store.getText(`a:${id}`), turnLive),
+    [blocks, ctx.store, turnLive],
+  );
   const keys = useMemo(() => rows.map(rowKey), [rows]);
   const targets = useMemo(() => rows.map((r) => targetsOf(r).join(" ")), [rows]);
   const facts = useMemo(() => runFacts(rows, snapshot), [rows, snapshot]);

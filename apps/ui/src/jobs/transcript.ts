@@ -243,7 +243,16 @@ export type Item =
       surface: Surface;
       result?: { outcome: Record<string, unknown>; by: PersonRef } | undefined;
     }
-  | { type: "systemNote"; key: string; note: SystemNote; at: string; count: number; noteIds: string[] }
+  | {
+      type: "systemNote";
+      key: string;
+      note: SystemNote;
+      at: string;
+      count: number;
+      noteIds: string[];
+      /** The turn the note started or joined, so it shows with that turn (director.md section 11). */
+      turnId?: string | undefined;
+    }
   | {
       type: "notice";
       key: string;
@@ -480,7 +489,7 @@ export class TranscriptStore {
       structural = true;
       return true;
     };
-    const addNote = (note: SystemNote, at: string) => {
+    const addNote = (note: SystemNote, at: string, turnId?: string) => {
       if (
         note.kind === "github.changed" &&
         note.noteId !== "legacy" &&
@@ -497,7 +506,7 @@ export class TranscriptStore {
       }
       if (items.some((item) => item.type === "systemNote" && item.noteIds.includes(note.noteId))) return;
       const last = items.at(-1);
-      if (last?.type === "systemNote" && last.note.kind === note.kind) {
+      if (last?.type === "systemNote" && last.note.kind === note.kind && last.turnId === turnId) {
         replace(last.key, () => ({
           ...last,
           note,
@@ -513,6 +522,7 @@ export class TranscriptStore {
           at,
           count: 1,
           noteIds: [note.noteId],
+          turnId,
         });
     };
     const set = (patch: Partial<Snapshot>) => {
@@ -692,7 +702,7 @@ export class TranscriptStore {
         case "system.note":
           if (event.data.kind === "helper.delivered") break;
           if (event.data.kind === "helper.reported" && items.at(-1)?.type === "helper") break;
-          addNote(event.data, event.at);
+          addNote(event.data, event.at, event.turnId);
           break;
         case "message.user":
           // The message that wakes a job for its helpers' reports is TurnPanel's, not a person's: each report shows
@@ -705,7 +715,7 @@ export class TranscriptStore {
                 (note.kind === "helper.reported" && items.at(-1)?.type === "helper")
               )
                 break;
-              addNote(note, event.at);
+              addNote(note, event.at, event.turnId);
               break;
             }
           }
@@ -732,7 +742,7 @@ export class TranscriptStore {
                 (note.kind === "helper.reported" && items.at(-1)?.type === "helper")
               )
                 break;
-              addNote(note, event.at);
+              addNote(note, event.at, event.turnId);
               break;
             }
           }

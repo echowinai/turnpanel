@@ -1241,6 +1241,85 @@ it("renders an accessible system status with time, built-in icon and folded agen
   expect(screen.getByText("Check github_status; continue pending work.")).toBeVisible();
 });
 
+describe("quiet turns (director.md section 6)", () => {
+  const system = { type: "system" } as const;
+  // `extra` is made after the note, so its events come after it in the job.
+  const woken = (t: string, note: string, reply: string, extra: () => JobEvent[] = () => []) => [
+    ev("turn.started", { by: system as never, messageId: `m_${t}` }, t),
+    ev(
+      "system.note",
+      {
+        noteId: note,
+        kind: "director.events",
+        summary: "1 update for Director",
+        agentText: `Events ${note}`,
+      },
+      t,
+    ),
+    ...extra(),
+    ev("message.assistant", { messageId: `a_${t}`, text: reply }, t),
+    ev("turn.ended", { outcome: "done" }, t),
+  ];
+
+  it("shows each note with its own turn, and quiet turns as one line without a header", async () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        events: () => [
+          ev("message.assistant", { messageId: "a1", text: "On it." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+          ...woken("t2", "n2", "[quiet]"),
+          ...woken("t3", "n3", "[quiet]"),
+          ...woken("t4", "n4", "Your README job finished."),
+        ],
+      },
+    );
+    // The person's turn and the turn that replied have the agent's header; the two quiet turns don't.
+    expect(screen.getAllByRole("article", { name: "pi says" })).toHaveLength(2);
+    const line = screen.getByText("2 updates, handled without a reply");
+    expect(line).toBeVisible();
+    // The quiet notes open to each one.
+    expect(screen.queryByText("Events n2")).not.toBeVisible();
+    await userEvent.click(line);
+    expect(screen.getAllByText("1 update for Director").length).toBeGreaterThanOrEqual(2);
+    // The note that woke the replying turn sits in that turn, above its reply.
+    const replying = screen.getAllByRole("article", { name: "pi says" })[1];
+    expect(replying).toHaveTextContent("1 update for Director");
+    expect(replying).toHaveTextContent("Your README job finished.");
+  });
+
+  it("keeps what a quiet turn did under its line", () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        events: () => [
+          ev("turn.ended", { outcome: "done" }, "t1"),
+          ...woken("t2", "n2", "[quiet]", () => [
+            ev(
+              "tool.started",
+              {
+                callId: "c1",
+                name: "jobs_archive",
+                title: "Archive the README job",
+                category: "turnpanel",
+                input: {},
+              },
+              "t2",
+            ),
+            ev("tool.ended", { callId: "c1", status: "ok" }, "t2"),
+          ]),
+        ],
+      },
+    );
+    expect(screen.getByText("1 update for Director, handled without a reply")).toBeVisible();
+    expect(document.querySelector("[data-quiet-run]")?.textContent).toContain("Archived the job");
+    // The quiet turn has no agent header of its own.
+    expect(screen.queryAllByRole("article", { name: "pi says" })).toHaveLength(0);
+  });
+});
+
 it.each([
   ["account.switched", "Switched to account B after a usage limit"],
   ["usage.resumed", "Resumed after a usage limit"],
