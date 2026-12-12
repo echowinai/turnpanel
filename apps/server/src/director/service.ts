@@ -184,6 +184,7 @@ export class DirectorService {
       available: !reason,
       ...(reason ? { unavailableReason: reason } : {}),
       enabled: s?.enabled ?? false,
+      setUp: Boolean(s?.setUpAt),
       harness: s?.harness ?? "pi",
       model: s?.model ?? null,
       modelOptions: s?.modelOptions ?? {},
@@ -208,22 +209,32 @@ export class DirectorService {
     return { ...base, ...ids, state: stateOf(job), attention };
   }
 
+  /**
+   * Makes the Director space the first time and brings it up, without turning Director on (director.md §10), so
+   * setup can install harnesses into it and list their models before Director's first turn.
+   */
+  async prepare(personId: string): Promise<DirectorStatus> {
+    const reason = this.unavailable(personId);
+    if (reason) throw new ApiError("unavailable", unavailableWords(reason));
+    const had = this.d.store.get(personId)?.spaceId;
+    await this.ensureSpace(personId);
+    if (!had) this.d.changed?.(personId);
+    return this.status(personId);
+  }
+
   /** Turns Director on: makes its space the first time and a Director job when there is none (director.md §10). */
   async enable(personId: string): Promise<DirectorStatus> {
     const reason = this.unavailable(personId);
     if (reason) throw new ApiError("unavailable", unavailableWords(reason));
-    let s = this.d.store.ensure(personId);
-    let space = s.spaceId ? this.d.space(s.spaceId) : undefined;
-    if (!space) {
-      space = this.d.createSpace(personId);
-      s = this.d.store.update(personId, { spaceId: space.id, jobId: null });
-    }
-    if (space.homeNodeId !== this.d.nodeId)
-      throw new ApiError("conflict", "Your Director lives on another node. Turn it on from that node.");
-    await this.d.bringUp(space);
+    const ensured = await this.ensureSpace(personId);
+    const space = ensured.space;
+    let s = ensured.s;
     const job = s.jobId ? this.tryJob(space.id, s.jobId) : undefined;
     const wasOff = !s.enabled;
-    s = this.d.store.update(personId, { enabled: true });
+    s = this.d.store.update(personId, {
+      enabled: true,
+      ...(s.setUpAt ? {} : { setUpAt: this.clock().toISOString() }),
+    });
     if (!job || job.archivedAt) await this.startJob(s, space.id);
     if (wasOff) this.d.audit?.(personId, "director.enabled");
     this.d.changed?.(personId);
@@ -555,6 +566,20 @@ export class DirectorService {
   periodStart(): Date {
     const now = this.clock();
     return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  }
+
+  /** The person's settings and their Director space, made the first time, on this node and brought up. */
+  private async ensureSpace(personId: string): Promise<{ s: DirectorSettings; space: SpaceRecord }> {
+    let s = this.d.store.ensure(personId);
+    let space = s.spaceId ? this.d.space(s.spaceId) : undefined;
+    if (!space) {
+      space = this.d.createSpace(personId);
+      s = this.d.store.update(personId, { spaceId: space.id, jobId: null });
+    }
+    if (space.homeNodeId !== this.d.nodeId)
+      throw new ApiError("conflict", "Your Director lives on another node. Turn it on from that node.");
+    await this.d.bringUp(space);
+    return { s, space };
   }
 
   private requireOn(personId: string): DirectorSettings {

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { DirectorStatus } from "@turnpanel/api";
 import { Outlet } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import { renderPage } from "../testing/harness";
+import { renderPage, type ToolHandler } from "../testing/harness";
 import { SettingsHub } from "../workspace/SettingsHub";
 import { DirectorPage } from "./DirectorPage";
 
@@ -14,6 +14,7 @@ vi.mock("./lazy-job-view", () => ({
 const status = (over: Partial<DirectorStatus> = {}): DirectorStatus => ({
   available: true,
   enabled: true,
+  setUp: true,
   state: "idle",
   spaceId: "spc_director",
   jobId: "job_director",
@@ -47,6 +48,13 @@ const harness = {
   ],
   permissionMode: "ask",
   logins: [],
+  builtIn: false,
+  health: { state: "ok" },
+  loginFlow: "none",
+  channel: "pinned",
+  offersLatest: false,
+  updateAvailable: false,
+  version: "1.0.0",
 };
 const pi = { ...harness, id: "pi", label: "Pi", capabilities: { anyModel: true } };
 
@@ -200,6 +208,109 @@ describe("the Director page", () => {
     });
     expect(await screen.findByText(/no longer have access/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  });
+});
+
+describe("Director's setup", () => {
+  /** A server that keeps what setup saves, as the real one does. */
+  function server() {
+    const calls: [string, unknown][] = [];
+    const current = {
+      value: status({ enabled: false, setUp: false, state: "off", spaceId: undefined, jobId: undefined }),
+    };
+    const t: Record<string, ToolHandler> = { ...tools(current, calls) };
+    t["director.prepare"] = () => {
+      calls.push(["director.prepare", {}]);
+      current.value = { ...current.value, spaceId: "spc_director" };
+      return current.value;
+    };
+    t["director.settings.set"] = (raw) => {
+      const input = raw as Partial<DirectorStatus> & { budgetUsdMonth?: number | null };
+      calls.push(["director.settings.set", input]);
+      const { budgetUsdMonth, ...rest } = input;
+      current.value = {
+        ...current.value,
+        ...rest,
+        ...(budgetUsdMonth !== undefined
+          ? { budget: { ...current.value.budget, capUsd: budgetUsdMonth } }
+          : {}),
+      };
+      return current.value;
+    };
+    t["director.enable"] = () => {
+      calls.push(["director.enable", {}]);
+      current.value = {
+        ...current.value,
+        enabled: true,
+        setUp: true,
+        spaceId: "spc_director",
+        jobId: "job_director",
+      };
+      return current.value;
+    };
+    return { calls, current, t };
+  }
+
+  it("walks through harnesses, permissions and waking, then turns Director on", async () => {
+    const { calls, t } = server();
+    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
+    expect(await screen.findByRole("heading", { name: "Meet Director" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Set up Director" }));
+
+    expect(await screen.findByRole("heading", { name: "Install harnesses" })).toBeInTheDocument();
+    expect(screen.getByText("Claude Code")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("heading", { name: "Choose its harness and model" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("heading", { name: "How much should Director ask?" })).toBeInTheDocument();
+    // Always allow asks first, as everywhere else.
+    await userEvent.click(screen.getByRole("option", { name: /Always allow/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Use this mode" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual(["director.settings.set", { permissionMode: "always" }]),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("heading", { name: "How often should it check in?" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("spinbutton", { name: "Monthly budget in dollars" }), "50");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls).toContainEqual(["director.settings.set", { budgetUsdMonth: 50 }]));
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("heading", { name: "Turn on Director" })).toBeInTheDocument();
+    expect(screen.getByText("Always allow")).toBeInTheDocument();
+    expect(screen.getByText("$50")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Turn on Director" }));
+    expect(await screen.findByText("Director chat job_director")).toBeInTheDocument();
+    expect(
+      calls.filter(([n]) => n === "director.prepare" || n === "director.enable").map(([n]) => n),
+    ).toEqual(["director.prepare", "director.enable"]);
+  });
+
+  it("can skip setup and turn on with the defaults", async () => {
+    const { calls, t } = server();
+    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
+    await userEvent.click(await screen.findByRole("button", { name: "Use the defaults" }));
+    expect(await screen.findByText("Director chat job_director")).toBeInTheDocument();
+    expect(calls.map(([n]) => n)).toEqual(["director.enable"]);
+  });
+
+  it("is offered from Settings until Director has been set up", async () => {
+    renderPage(<div />, {
+      routes: [
+        {
+          element: <Outlet context={{ spaces: [] }} />,
+          children: [{ path: "/settings/:section", element: <SettingsHub /> }],
+        },
+      ],
+      path: "/settings/director",
+      me: { id: "usr_o", role: "owner" },
+      tools: server().t,
+    });
+    expect(await screen.findByRole("link", { name: "Set up Director" })).toHaveAttribute("href", "/director");
+    expect(screen.queryByRole("switch", { name: "Director" })).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, HARNESS_CATALOGUE, installsPinnedVersion } from "@turnpanel/api";
+import { ApiError, HARNESS_CATALOGUE, installsPinnedVersion, type Space } from "@turnpanel/api";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useCan } from "../api/capabilities";
@@ -83,13 +83,17 @@ export function ToolCard({
   h,
   spaceId,
   onSignedIn,
+  space: given,
 }: {
   h: HarnessInfo;
   spaceId: string;
   onSignedIn?: () => void;
+  /** The space, where the card is shown outside a space's pages (Director's setup); else the route's space. */
+  space?: Space;
 }) {
   const client = useQueryClient();
-  const space = useSpace();
+  const routed = useSpace() as Space | undefined;
+  const space = (given ?? routed) as Space;
   const can = useCan(space);
   const me = useSession().data;
   const navigate = useNavigate();

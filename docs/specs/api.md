@@ -311,7 +311,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `health.checks`, `health.logs`, `health.report` | space_admin (own spaces) / workspace_admin | ✔ | | | | |
 | `import.detect`, `import.start`, `import.status`, `import.report` | workspace_admin | ✔ | | | | |
 | `reaching.setAddress` (choose a primary URL from `reaching.address`), `settings.get`, `settings.set`, `settings.airGap`, `settings.setLogo` (the organization's logo as a data URL, or null to remove it; audited as `workspace.setting_changed` with key `logo`, never carrying the picture), `settings.testEmail`, `settings.telemetryPreview`, `tunnel.status`, `tunnel.enable`, `tunnel.disable`, `machine.get`, `baseImage.download`, `models.hostedAccessGet`, `models.hostedAccessSet` | workspace_admin | ✔ | | | | |
-| `director.get`, `director.enable`, `director.disable`, `director.pause`, `director.resume`, `director.reset`, `director.settings.set`, `director.confirm` (the caller's own Director, organization admins only, director.md §10) | self | ✔ | | | | |
+| `director.get`, `director.prepare`, `director.enable`, `director.disable`, `director.pause`, `director.resume`, `director.reset`, `director.settings.set`, `director.confirm` (the caller's own Director, organization admins only, director.md §10) | self | ✔ | | | | |
 | `context.get` (orientation for a harness) | read | | ✔ | ✔ | | |
 | `tools.search`, `tools.describe`, `tools.call` | read for the proxies, plus the target tool’s checks on dispatch | | ✔ | ✔ | | |
 | `resources.get` (host and space usage) | read | ✔ | ✔ | | | |

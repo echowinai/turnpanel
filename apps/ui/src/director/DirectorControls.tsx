@@ -1,11 +1,38 @@
-import type { DirectorStatus } from "@turnpanel/api";
+import { DIRECTOR_DEFAULTS, DIRECTOR_LIMITS, type DirectorStatus } from "@turnpanel/api";
+import { useState } from "react";
 import { useTool } from "../api/hooks";
-import { Select } from "../design/kit";
+import { Button, field } from "../design/button";
+import { Outcome, Select, SettingRow, SettingsList } from "../design/kit";
 import { HarnessModelPicker } from "../models/HarnessModelPicker";
 import { ModelPicker } from "../models/ModelPicker";
 import type { useDirectorAction } from "./useDirector";
 
 type Settings = ReturnType<typeof useDirectorAction<"director.settings.set">>;
+
+const money = (usd: number) => `$${usd.toFixed(2)}`;
+
+/** Heartbeat choices in minutes (director.md section 6): off, then 15 minutes up to a day. */
+export const HEARTBEATS = [15, 30, 60, 120, 240, 480, 720, 1440];
+/** How long Director waits before answering the person's own jobs (director.md section 5). */
+export const ANSWER_AFTER = [0, 5, 10, 15, 30, 60, 120, 240];
+
+export const minutesWords = (m: number) =>
+  m === 0
+    ? "Right away"
+    : m < 60
+      ? `${m} minutes`
+      : m % 60 === 0
+        ? `${m / 60} ${m === 60 ? "hour" : "hours"}`
+        : `${m} minutes`;
+
+const NONE = "none";
+
+/** Choices plus the current value when it isn't one of them (set from elsewhere), so the select never lies. */
+function choices(values: readonly number[], current: number | null, off: string) {
+  const all =
+    current !== null && !values.includes(current) ? [...values, current].sort((a, b) => a - b) : values;
+  return [{ value: NONE, label: off }, ...all.map((m) => ({ value: String(m), label: minutesWords(m) }))];
+}
 
 /** Director keeps model options as words; a switch is "true" or "false". */
 const fromStored = (o: Record<string, string>): Record<string, string | boolean> =>
@@ -91,5 +118,108 @@ export function DirectorModelPicker({
         save.mutate({ model: model === "default" ? null : model, modelOptions: toStored(modelOptions) })
       }
     />
+  );
+}
+
+/** How often Director wakes by itself (director.md section 6), saved when chosen. */
+export function HeartbeatSelect({
+  status,
+  save,
+  className = "",
+}: {
+  status: DirectorStatus;
+  save: Settings;
+  className?: string;
+}) {
+  const { min, max } = DIRECTOR_LIMITS.heartbeatMinutes;
+  return (
+    <Select
+      className={className}
+      label="Heartbeat"
+      value={status.heartbeatMinutes === null ? NONE : String(status.heartbeatMinutes)}
+      options={choices(
+        HEARTBEATS.filter((m) => m >= min && m <= max),
+        status.heartbeatMinutes,
+        "Off",
+      ).map((o) => (o.value === String(DIRECTOR_DEFAULTS.heartbeatMinutes) ? { ...o, hint: "Default" } : o))}
+      disabled={save.isPending}
+      onValueChange={(v) => save.mutate({ heartbeatMinutes: v === NONE ? null : Number(v) })}
+    />
+  );
+}
+
+/** How long Director waits before answering the person's own jobs (director.md section 5), saved when chosen. */
+export function AnswerAfterSelect({
+  status,
+  save,
+  className = "",
+}: {
+  status: DirectorStatus;
+  save: Settings;
+  className?: string;
+}) {
+  return (
+    <Select
+      className={className}
+      label="Answer my own jobs' requests after"
+      value={status.answerAfterMinutes === null ? NONE : String(status.answerAfterMinutes)}
+      options={choices(ANSWER_AFTER, status.answerAfterMinutes, "Never")}
+      disabled={save.isPending}
+      onValueChange={(v) => save.mutate({ answerAfterMinutes: v === NONE ? null : Number(v) })}
+    />
+  );
+}
+
+/** The monthly cap: a number of dollars or none, with this month's spend beside it. */
+export function Budget({
+  status,
+  save,
+}: {
+  status: DirectorStatus;
+  save: ReturnType<typeof useDirectorAction<"director.settings.set">>;
+}) {
+  const saved = status.budget.capUsd === null ? "" : String(status.budget.capUsd);
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? saved;
+  const value = shown.trim() === "" ? null : Number(shown);
+  const { min, max } = DIRECTOR_LIMITS.budgetUsdMonth;
+  const invalid = value !== null && (!Number.isFinite(value) || value < min || value > max);
+  const dirty = shown.trim() !== saved;
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (invalid || !dirty) return;
+        save.mutate({ budgetUsdMonth: value }, { onSuccess: () => setText(null) });
+      }}
+    >
+      <SettingsList label="Budget">
+        <SettingRow
+          label="Monthly budget"
+          hint={`Spent this month: ${money(status.budget.spentUsd)}. Leave empty for no limit.`}
+        >
+          <span className="text-ui text-ink-muted">$</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            aria-label="Monthly budget in dollars"
+            placeholder="No limit"
+            min={min}
+            max={max}
+            step="any"
+            className={`${field} !w-32`}
+            value={shown}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <Button type="submit" size="sm" variant="primary" disabled={!dirty || invalid || save.isPending}>
+            Save
+          </Button>
+        </SettingRow>
+      </SettingsList>
+      {invalid ? (
+        <Outcome error={new Error(`Enter a budget from $${min} to $${max}, or leave it empty.`)} />
+      ) : null}
+    </form>
   );
 }

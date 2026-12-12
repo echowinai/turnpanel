@@ -316,3 +316,33 @@ describe("DirectorService", () => {
     });
   });
 });
+
+describe("DirectorService setup", () => {
+  it("prepares the space for setup without turning Director on, and is set up once turned on", async () => {
+    const t = setup();
+    expect(t.service.status(PERSON)).toMatchObject({ setUp: false, enabled: false, state: "off" });
+
+    const prepared = await t.service.prepare(PERSON);
+    expect(prepared).toMatchObject({ setUp: false, enabled: false, state: "off", spaceId: "spc_1" });
+    expect(prepared.jobId).toBeUndefined();
+    expect(t.jobs.started).toEqual([]);
+
+    // Choices made during setup are kept, and preparing again makes no second space.
+    await t.service.setSettings(PERSON, { harness: "claude-code", heartbeatMinutes: 30 });
+    await t.service.prepare(PERSON);
+    expect(t.made()).toBe(1);
+
+    const on = await t.service.enable(PERSON);
+    expect(on).toMatchObject({ setUp: true, enabled: true, spaceId: "spc_1", harness: "claude-code" });
+    expect(t.jobs.started).toEqual([{ harness: "claude-code", model: undefined, title: "Director" }]);
+
+    // Turned off later, it stays set up: the page offers Turn on, not setup again.
+    expect((await t.service.disable(PERSON)).setUp).toBe(true);
+  });
+
+  it("refuses to prepare for someone who can't have a Director", async () => {
+    const t = setup({ role: "member" });
+    await expect(t.service.prepare(PERSON)).rejects.toMatchObject({ code: "unavailable" });
+    expect(t.made()).toBe(0);
+  });
+});

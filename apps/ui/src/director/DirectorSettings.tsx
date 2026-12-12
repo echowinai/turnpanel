@@ -1,8 +1,8 @@
-import { DIRECTOR_DEFAULTS, DIRECTOR_LIMITS, type DirectorStatus } from "@turnpanel/api";
+import type { DirectorStatus } from "@turnpanel/api";
 import { useState } from "react";
 import { Link } from "react-router";
 import { DirectorActivity } from "../activity/ActivityList";
-import { Button, field } from "../design/button";
+import { Button } from "../design/button";
 import {
   Callout,
   Chip,
@@ -17,7 +17,14 @@ import {
   Switch,
 } from "../design/kit";
 import { buttonLinkClass } from "../design/link-button";
-import { DirectorHarnessSelect, DirectorModelPicker, useDirectorHarnesses } from "./DirectorControls";
+import {
+  AnswerAfterSelect,
+  Budget,
+  DirectorHarnessSelect,
+  DirectorModelPicker,
+  HeartbeatSelect,
+  useDirectorHarnesses,
+} from "./DirectorControls";
 import {
   directorStateWords,
   pausedWords,
@@ -27,31 +34,6 @@ import {
 } from "./useDirector";
 
 const rowSelect = "!bg-sheet sm:!w-56";
-
-const money = (usd: number) => `$${usd.toFixed(2)}`;
-
-/** Heartbeat choices in minutes (director.md section 6): off, then 15 minutes up to a day. */
-const HEARTBEATS = [15, 30, 60, 120, 240, 480, 720, 1440];
-/** How long Director waits before answering the person's own jobs (director.md section 5). */
-const ANSWER_AFTER = [0, 5, 10, 15, 30, 60, 120, 240];
-
-const minutesWords = (m: number) =>
-  m === 0
-    ? "Right away"
-    : m < 60
-      ? `${m} minutes`
-      : m % 60 === 0
-        ? `${m / 60} ${m === 60 ? "hour" : "hours"}`
-        : `${m} minutes`;
-
-const NONE = "none";
-
-/** Choices plus the current value when it isn't one of them (set from elsewhere), so the select never lies. */
-function choices(values: readonly number[], current: number | null, off: string) {
-  const all =
-    current !== null && !values.includes(current) ? [...values, current].sort((a, b) => a - b) : values;
-  return [{ value: NONE, label: off }, ...all.map((m) => ({ value: String(m), label: minutesWords(m) }))];
-}
 
 /** Settings > Director (screens.md section 7, director.md section 10): one person's own agent. */
 export function DirectorSettings() {
@@ -109,12 +91,19 @@ function Body({ status }: { status: DirectorStatus }) {
           {status.enabled ? (
             <Chip tone={paused ? "warning" : "splash"}>{directorStateWords(status)}</Chip>
           ) : null}
-          <Switch
-            label="Director"
-            checked={status.enabled}
-            disabled={switching}
-            onCheckedChange={(on) => (on ? enable.mutate({}) : disable.mutate({}))}
-          />
+          {status.enabled || status.setUp ? (
+            <Switch
+              label="Director"
+              checked={status.enabled}
+              disabled={switching}
+              onCheckedChange={(on) => (on ? enable.mutate({}) : disable.mutate({}))}
+            />
+          ) : (
+            // The first time, Director is turned on through its setup (director.md section 11).
+            <Link to="/director" className={buttonLinkClass("primary")}>
+              Set up Director
+            </Link>
+          )}
         </SettingRow>
         {status.enabled ? (
           <SettingRow
@@ -190,36 +179,13 @@ function Body({ status }: { status: DirectorStatus }) {
       <Group title="Waking and answering">
         <SettingsList label="Waking and answering">
           <SettingRow label="Heartbeat" hint="How often Director wakes by itself to look around.">
-            <Select
-              className={rowSelect}
-              label="Heartbeat"
-              value={status.heartbeatMinutes === null ? NONE : String(status.heartbeatMinutes)}
-              options={choices(
-                HEARTBEATS.filter(
-                  (m) =>
-                    m >= DIRECTOR_LIMITS.heartbeatMinutes.min && m <= DIRECTOR_LIMITS.heartbeatMinutes.max,
-                ),
-                status.heartbeatMinutes,
-                "Off",
-              ).map((o) =>
-                o.value === String(DIRECTOR_DEFAULTS.heartbeatMinutes) ? { ...o, hint: "Default" } : o,
-              )}
-              disabled={save.isPending}
-              onValueChange={(v) => save.mutate({ heartbeatMinutes: v === NONE ? null : Number(v) })}
-            />
+            <HeartbeatSelect status={status} save={save} className={rowSelect} />
           </SettingRow>
           <SettingRow
             label="Answer my own jobs' requests after"
             hint="When a job of yours waits on you this long, Director may answer it."
           >
-            <Select
-              className={rowSelect}
-              label="Answer my own jobs' requests after"
-              value={status.answerAfterMinutes === null ? NONE : String(status.answerAfterMinutes)}
-              options={choices(ANSWER_AFTER, status.answerAfterMinutes, "Never")}
-              disabled={save.isPending}
-              onValueChange={(v) => save.mutate({ answerAfterMinutes: v === NONE ? null : Number(v) })}
-            />
+            <AnswerAfterSelect status={status} save={save} className={rowSelect} />
           </SettingRow>
         </SettingsList>
       </Group>
@@ -259,59 +225,5 @@ function Body({ status }: { status: DirectorStatus }) {
         </p>
       </ConfirmDialog>
     </div>
-  );
-}
-
-/** The monthly cap: a number of dollars or none, with this month's spend beside it. */
-function Budget({
-  status,
-  save,
-}: {
-  status: DirectorStatus;
-  save: ReturnType<typeof useDirectorAction<"director.settings.set">>;
-}) {
-  const saved = status.budget.capUsd === null ? "" : String(status.budget.capUsd);
-  const [text, setText] = useState<string | null>(null);
-  const shown = text ?? saved;
-  const value = shown.trim() === "" ? null : Number(shown);
-  const { min, max } = DIRECTOR_LIMITS.budgetUsdMonth;
-  const invalid = value !== null && (!Number.isFinite(value) || value < min || value > max);
-  const dirty = shown.trim() !== saved;
-  return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (invalid || !dirty) return;
-        save.mutate({ budgetUsdMonth: value }, { onSuccess: () => setText(null) });
-      }}
-    >
-      <SettingsList label="Budget">
-        <SettingRow
-          label="Monthly budget"
-          hint={`Spent this month: ${money(status.budget.spentUsd)}. Leave empty for no limit.`}
-        >
-          <span className="text-ui text-ink-muted">$</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            aria-label="Monthly budget in dollars"
-            placeholder="No limit"
-            min={min}
-            max={max}
-            step="any"
-            className={`${field} !w-32`}
-            value={shown}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <Button type="submit" size="sm" variant="primary" disabled={!dirty || invalid || save.isPending}>
-            Save
-          </Button>
-        </SettingRow>
-      </SettingsList>
-      {invalid ? (
-        <Outcome error={new Error(`Enter a budget from $${min} to $${max}, or leave it empty.`)} />
-      ) : null}
-    </form>
   );
 }

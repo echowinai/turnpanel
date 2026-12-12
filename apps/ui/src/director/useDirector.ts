@@ -18,6 +18,7 @@ export function useDirector(enabled = true) {
 }
 
 type DirectorTool =
+  | "director.prepare"
   | "director.enable"
   | "director.disable"
   | "director.pause"

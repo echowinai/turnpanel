@@ -17,6 +17,8 @@ export interface DirectorSettings {
   answerAfterMinutes: number | null;
   /** The month (`YYYY-MM`) the 80% budget warning was last sent for. */
   budgetWarnedPeriod: string | null;
+  /** When the person finished setup (director.md section 11): set by the first `director.enable`. */
+  setUpAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -35,6 +37,7 @@ interface Row {
   heartbeat_minutes: number | null;
   answer_after_minutes: number | null;
   budget_warned_period: string | null;
+  set_up_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -52,6 +55,7 @@ const COLUMNS: Record<keyof Omit<DirectorSettings, "personId" | "createdAt" | "u
   heartbeatMinutes: "heartbeat_minutes",
   answerAfterMinutes: "answer_after_minutes",
   budgetWarnedPeriod: "budget_warned_period",
+  setUpAt: "set_up_at",
 };
 
 /** The `director_settings` table of the cluster directory. */
@@ -137,6 +141,7 @@ function toSettings(r: Row): DirectorSettings {
     heartbeatMinutes: r.heartbeat_minutes,
     answerAfterMinutes: r.answer_after_minutes,
     budgetWarnedPeriod: r.budget_warned_period,
+    setUpAt: r.set_up_at ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };

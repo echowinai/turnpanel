@@ -30,6 +30,8 @@ export const directorStatus = z.object({
   available: z.boolean(),
   unavailableReason: directorUnavailableReason.optional(),
   enabled: z.boolean(),
+  /** Whether the person has been through Director's setup (director.md section 11); the page shows it until then. */
+  setUp: z.boolean(),
   state: directorState,
   pausedReason: directorPauseReason.optional(),
   spaceId: z.string().optional(),
@@ -74,6 +76,16 @@ export const directorEnable = defineTool({
   annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
   description:
     "Turn your Director on: makes your Director space the first time, and a Director job. Organization admins only.",
+  input: z.object({}),
+  output: directorStatus,
+  ...own,
+});
+
+export const directorPrepare = defineTool({
+  name: "director.prepare",
+  annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  description:
+    "Make your Director space without turning Director on, so its harnesses and model can be chosen during setup. Organization admins only.",
   input: z.object({}),
   output: directorStatus,
   ...own,

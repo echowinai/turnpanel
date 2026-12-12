@@ -8,6 +8,7 @@ import { Callout, Chip, ConfirmDialog, Outcome, Page, PageSkeleton, type Tone } 
 import { buttonLinkClass } from "../design/link-button";
 import { Sheet } from "../shell/Sheet";
 import { DirectorHarnessSelect, DirectorModelPicker } from "./DirectorControls";
+import { DirectorSetup } from "./DirectorSetup";
 import { lazyJobView as JobView } from "./lazy-job-view";
 import {
   directorStateWords,
@@ -40,6 +41,8 @@ export function DirectorPage() {
       </Sheet>
     );
   }
+  // Until it is first turned on, the page is Director's setup (director.md section 11).
+  if (!status.enabled && !status.setUp) return <DirectorSetup status={status} />;
   if (!status.enabled || !status.spaceId || !status.jobId) return <DirectorOff />;
   return <DirectorOn status={{ ...status, spaceId: status.spaceId, jobId: status.jobId }} />;
 }

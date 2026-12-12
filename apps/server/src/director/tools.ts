@@ -16,6 +16,9 @@ export function registerDirectorTools(registry: ToolRegistry, director: Director
     return director.status(person);
   });
   registry.implement(directorTools.directorEnable, (_input, ctx) => director.enable(personOf(ctx.principal)));
+  registry.implement(directorTools.directorPrepare, (_input, ctx) =>
+    director.prepare(personOf(ctx.principal)),
+  );
   registry.implement(directorTools.directorDisable, (_input, ctx) =>
     director.disable(personOf(ctx.principal)),
   );
