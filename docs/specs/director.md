@@ -62,8 +62,8 @@ A test lists every tool's effective `director` rule and fails when a tool that i
 ### 4.1 Confirming a call
 
 1. Director calls a `confirm` tool. The registry checks the broker first; a call the person couldn't make is refused at once, as always.
-2. The call doesn't run. The registry records a `request.pending` of kind `director.confirm` on the Director job (job-events.md §2) with the tool, the space, a plain summary written by the tool's presentation (`tool-presentation.ts`), and a hash of the exact input. It answers Director with the error `confirmation_pending` (api.md §8) and `details: { requestId }`, and Director says what it asked for in its reply.
-3. The person sees the request as a card in the Director chat, on the Director rail tile's marker, and as a `director.needs_you` notification (§9). They answer **Allow** or **Deny** (with an optional note), through `jobs.respond` on the Director job. Director itself can never answer a `director.confirm` request.
+2. The call doesn't run. The registry records a `request.pending` of kind `director_confirm` on the Director job (job-events.md §2, through the request service that app installs and consents already use) with the tool, the space, a plain summary written by the tool's presentation (`tool-presentation.ts`), and a hash of the exact input. It answers Director with the error `confirmation_pending` (api.md §8) and `details: { requestId }`, and Director says what it asked for in its reply.
+3. The person sees the request as a card in the Director chat, on the Director rail tile's marker, and as a `director.needs_you` notification (§9). They answer **Allow** or **Deny** (with an optional note) with `director.confirm` (§10), which closes the request (`request.resolved`). Director itself can never answer one.
 4. On Allow, the server runs the exact recorded input as the Director principal, with the request id in the audit record, and sends the result to Director as a system note (`director.confirmed`, job-events.md "Agent system notes"). On Deny, the note says so, with the person's note.
 5. A request stays open until the person answers it, Director withdraws it, or the Director job is reset. The broker decides again when the call runs, so a right lost in between still refuses it.
 
@@ -114,10 +114,10 @@ Director answers approvals, questions and elicitations on its person's jobs with
 
 Harnesses don't listen for events (api.md §6), so the server wakes Director by sending system notes to the Director job (job-events.md, "Agent system notes", kind `director.events`).
 
-- **What wakes it:**
+- **What wakes it** (the hub and the notification service feed one `DirectorWaker` on the Director's node):
   - Every notification created for its person (notifications.md), taken before the person's own rules decide delivery, so muting a kind on a phone doesn't blind Director. This is exactly "what concerns this person": their jobs needing them or failing, automations and services that run as them or that they administer failing, integrations, health and system notices. It leaves out notifications caused by Director's own calls.
   - A Director-started job or sub-job that finishes, fails, stops or waits (as `helper.reported` does for a parent, jobs.md "Helpers report back").
-  - Answers to its `director.confirm` requests (§4.1).
+  - Answers to its `director_confirm` requests (§4.1).
 - **Batching:** events gather for 30 seconds after the first, then go as one note listing them, at most one note a minute. While a Director turn runs, a note is steered into it where the harness can steer (jobs.md §3), otherwise it waits for the next turn. Notes never queue behind each other: a waiting note takes in later events.
 - **Heartbeat:** every `heartbeat_minutes` (default 60; 15 to 1440, or off) the server sends a `director.heartbeat` note, but only while something Director started is running or waiting. An idle heartbeat costs nothing.
 - **Not woken** while Director is off, paused, over budget (§8) or has a person's message waiting.
@@ -144,7 +144,7 @@ Behaviour, stated in Director's instructions (§12) and checked in its evaluatio
 
   | Kind | Group | Priority | When |
   |---|---|---|---|
-  | `director.needs_you` | `needs_you` | urgent | A `director.confirm` request, or Director asking the person something in its chat |
+  | `director.needs_you` | `needs_you` | urgent | A `director_confirm` request, or Director asking the person something in its chat |
   | `director.answered` | `agent` | info | Director answered a request on a job it didn't start (§5) |
   | `director.budget` | `system` | important | 80% of the cap used, or paused at the cap |
   | `director.paused` | `system` | important | Paused because the person lost access or the organization turned Director off |
@@ -163,13 +163,14 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 | `director.disable` | Turns it off: stops its turn and harness, keeps the space and job |
 | `director.pause`, `director.resume` | Pause and resume by hand |
 | `director.reset` | Start over (§3) |
+| `director.confirm` | `{ requestId, allow, note? }`: answers a `director_confirm` request (§4.1). On allow it runs the recorded call and answers its result or error |
 | `director.settings.set` | `{ harness?, model?, modelOptions?, permissionMode?, budgetUsdMonth?: number \| null, heartbeatMinutes?: number \| null, answerAfterMinutes?: number \| null }`. A harness or model change applies between turns |
 
 **Director's own permission mode.** Director's harness starts with TurnPanel's tools allowed without asking (the broker and §4 are their checks; `allowedTools` for Claude Code, `default_tools_approval_mode = "approve"` for Codex, the pi extension's own rule), and the harness's Ask first mode for everything else: shell commands and file edits on the host. The person may choose any of the harness's modes, Always allow included, with the usual one-time warning (harnesses.md §7). Director's own approvals go to its person in the Director chat. Director can never answer them.
 
 ## 11. Screens
 
-- **The rail:** a **Director** tile under Inbox and above Computer, for organization admins where Director is available, pinned like Inbox. It carries the rail's markers (screens.md §1): a solid dot for an open `director.confirm` request or a question to the person, the breathing glow while Director's turn runs. With Director off it opens the page's off state.
+- **The rail:** a **Director** tile under Inbox and above Computer, for organization admins where Director is available, pinned like Inbox. It carries the rail's markers (screens.md §1): a solid dot for an open `director_confirm` request or a question to the person, the breathing glow while Director's turn runs. With Director off it opens the page's off state.
 - **The Director page** (`/director`) is a job view of the current Director job, with its own header in place of a job's: "Director", its state, the harness and model picker, **Start over**, and a settings button for Settings, Director. Off, the page explains Director in two sentences with **Turn on Director**. Paused, a bar says why with **Resume** (or what to change).
 - **In other job views:** an answer from Director shows "Answered by Director" with its reason. A job Director started shows "Started by Director" in its header next to the owner.
 - **Activity** names Director's actions "Sam Rivera, via Director" (§12).
@@ -190,7 +191,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 
 ## 13. Audit
 
-- Every call is audited as the person, with the actor `{ type: "person", id: <usr>, via: "director", job: <Director job id>, harness }` (audit.md §2). Confirmed calls also carry the `director.confirm` request id.
+- Every call is audited as the person, with the actor `{ type: "person", id: <usr>, via: "director", job: <Director job id>, harness }` (audit.md §2). Confirmed calls also carry the `director_confirm` request id.
 - Activity says "<name>, via Director". `activity.list` takes `via: "director"`, which the Director page uses for a "What Director did" list.
 - New audit actions: `director.enabled`, `director.disabled`, `director.paused`, `director.resumed`, `director.reset`, `director.settings_changed`, `director.confirm_requested`, `director.confirm_resolved`.
 

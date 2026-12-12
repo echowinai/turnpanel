@@ -286,7 +286,9 @@ export const auditActor = z.object({
   type: z.enum(["person", "key", "job", "run", "app", "node", "system"]),
   id: z.string(),
   person: z.string().optional(),
-  via: z.enum(["session", "key", "job", "run", "app", "cli", "node_link"]).optional(),
+  via: z.enum(["session", "key", "job", "run", "app", "cli", "node_link", "director"]).optional(),
+  /** The Director job, when `via` is `director` (director.md §13). */
+  job: z.string().optional(),
   ip: z.string().optional(),
   userAgent: z.string().optional(),
   harness: z.string().optional(),

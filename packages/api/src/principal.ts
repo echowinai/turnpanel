@@ -8,7 +8,11 @@ export type CallerKind = (typeof CALLER_KINDS)[number];
  * from this and the tool's access class, never from the network address.
  */
 export interface Principal {
-  caller: CallerKind | "node" | "system";
+  /**
+   * `director` is an organization admin's Director (director.md): its person, with `spaces: "all"`. It has no
+   * exposure entry of its own; `reachableByDirector` and the tool's `director` rule decide what it may call.
+   */
+  caller: CallerKind | "director" | "node" | "system";
   /** The person behind the credential. Absent only for node and system callers. */
   personId?: string;
   workspaceRole?: WorkspaceRole;

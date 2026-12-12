@@ -29,6 +29,13 @@ export type ToolAnnotations = z.infer<typeof toolAnnotationsSchema>;
 
 export type Exposure = Record<CallerKind, boolean>;
 
+/**
+ * What a person's Director may do with a tool it can reach (director.md §4): call it (`allow`), ask its person to
+ * allow the exact call first (`confirm`), or hand it to the person (`never`).
+ */
+export const DIRECTOR_RULES = ["allow", "confirm", "never"] as const;
+export type DirectorRule = (typeof DIRECTOR_RULES)[number];
+
 export interface ToolDefinition<
   I extends z.ZodType = z.ZodType,
   O extends z.ZodType = z.ZodType,
@@ -66,6 +73,8 @@ export interface ToolDefinition<
   auditInput?: readonly (keyof z.infer<I> & string)[];
   /** Suppress successful calls for private personalization signals. Denials and errors are still audited. */
   auditSuccess?: false;
+  /** The Director rule (director.md §4): absent is `allow`. A function decides from the call's input. */
+  director?: DirectorRule | ((input: z.infer<I>) => DirectorRule);
   /** Hidden from listings to harnesses (still callable through tools.call where exposed). */
   internal?: boolean;
 }
@@ -87,6 +96,18 @@ export function defineTool<I extends z.ZodType, O extends z.ZodType, const N ext
 }
 
 /** Shorthand for exposure tables like the one in api.md §7: pass the caller kinds that are exposed. */
+/** Whether a Director can reach a tool at all: it is exposed to sessions or jobs (director.md §4). */
+export function reachableByDirector(tool: Pick<AnyTool, "exposure" | "internal">): boolean {
+  return !tool.internal && (tool.exposure.session || tool.exposure.job);
+}
+
+/** The Director rule for one call of a tool (director.md §4). */
+export function directorRuleFor(tool: Pick<AnyTool, "director">, input: unknown): DirectorRule {
+  const rule = tool.director;
+  if (rule === undefined) return "allow";
+  return typeof rule === "function" ? (rule as (i: unknown) => DirectorRule)(input) : rule;
+}
+
 export function exposedTo(...kinds: CallerKind[]): Exposure {
   return Object.fromEntries(CALLER_KINDS.map((k) => [k, kinds.includes(k)])) as Exposure;
 }

@@ -308,6 +308,8 @@ export const jobsRespond = defineTool({
     /** An elicitation's answer: accept (with `content` for a form), decline, or cancel. */
     action: elicitationAction.optional(),
     content: z.record(z.string(), z.unknown()).optional(),
+    /** Required from a Director: one sentence on why, shown with the answer (director.md §5). */
+    reason: z.string().min(1).max(500).optional(),
   }),
   output: z.object({ ok: z.literal(true) }),
   access: "act",

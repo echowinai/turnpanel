@@ -20,6 +20,8 @@ export * as accountTools from "./tools/account.js";
 export * as accountsTools from "./tools/accounts.js";
 export * as actionTools from "./tools/actions.js";
 export * as agentTools from "./tools/agent.js";
+export * as directorTools from "./tools/director.js";
+export * from "./tools/director.js";
 export type { AppOpen } from "./tools/apps.js";
 export * as appTools from "./tools/apps.js";
 export * as automationTools from "./tools/automations.js";
