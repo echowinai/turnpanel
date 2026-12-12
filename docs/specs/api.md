@@ -33,13 +33,14 @@ Tool JSON responses may be compressed for direct clients. On the proxy listener,
 | Run token (`tp_run_...`) | A `bin` program, an automation run, or an app's tool program (it also names the app and acts as it, apps.md §5) | The run | Internal listener, CLI inside the VM |
 | Service token (`tp_service_...`) | A service process acting as its space or authorizing member | Its supervised launch | Internal listener, CLI inside the space |
 | App session token | An open app (through the host bridge) | The app's open session | Through the UI only |
+| Director token (`tp_job_...` with `director: true`) | An organization admin's Director job (director.md §3) | While it is the person's current Director job and they are an organization admin | Internal listener (on the host), MCP |
 | Node certificate | Another node | Until removed | Node links only |
 
 A session cookie counts only for a request from one of the organization's own pages (identity.md §4): a browser request whose `Origin` is anything else is answered as signed out, on HTTPS and on the stream alike.
 
 Every call, allowed or denied, is recorded in the audit log by the broker (audit.md §4).
 
-Every credential resolves to a **principal**: `{ person, caller: "session" | "key" | "job" | "run" | "app" | "node", spaces, scope, jobId?, appId? }`. The broker decides every call from the principal and the tool's access class (§5), never from the network address.
+Every credential resolves to a **principal**: `{ person, caller: "session" | "key" | "job" | "run" | "app" | "director" | "node", spaces, scope, jobId?, appId? }`. A `director` principal is its person with `spaces: "all"`: the broker decides its calls as for that person's session, after the tool's `director` rule (director.md §4). The broker decides every call from the principal and the tool's access class (§5), never from the network address.
 
 **API key scopes**, each including the one before:
 
@@ -151,6 +152,7 @@ interface ToolDefinition<I, O> {
   spaceFrom?: (input: I) => string | undefined; // a workspace tool that may target one space (health.checks with `space`)
   needsOutside?: boolean;             // answers unavailable_in_air_gap in air-gapped mode
   auditInput?: (keyof I)[];           // input fields allowed into the audit log (audit.md §6)
+  director?: DirectorRule | ((input: I) => DirectorRule); // "allow" (default), "confirm" or "never" for the Director caller (director.md §4)
 }
 ```
 
@@ -159,7 +161,7 @@ interface ToolDefinition<I, O> {
 - An organization tool that fans out over spaces (`jobs.recent`, `jobs.search`) asks `spaces.list` which spaces the caller can read, then calls a hidden per-space tool (`jobs.activity`, `jobs.find`) in each through the same routing as any call, so the broker decides access to every space and a space homed on another node is reached there. A space that can't answer is left out of the result. Handlers never check roles.
 - The space a space tool acts on is not part of its input: it comes from the call (`POST /api/v1/spaces/<spaceId>/tools/<name>`, the `space` argument on `/mcp`) or is implied by the credential (`/mcp/spaces/<spaceId>`, a job or run token).
 
-- A test fails on any tool without an explicit `exposure` entry for every caller kind.
+- A test fails on any tool without an explicit `exposure` entry for every caller kind. The Director caller has no exposure entry of its own: it reaches a tool exposed to sessions or jobs, as the tool's `director` rule says, and a test fails on any `self`, `workspace_admin` or `space_admin` tool without an explicit rule (director.md §4).
 - A conformance suite runs the same scenarios through each surface (in-process, HTTP, MCP, CLI, app bridge) and requires identical results.
 
 ## 6. MCP
@@ -213,7 +215,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `jobs.switchHarness` (`{ jobId, harness }`; the owner moves the job to another installed harness between turns, keeping its conversation, jobs.md §5c) | act | ✔ | ✔ | | | |
 | `jobs.setPermissionMode` (`{ jobId, mode }`, one of the harness's own modes; refused unless the person may choose another mode, as for `jobs.start`, harnesses.md §7; answers `{ ok, permissionMode, applies: "now" \| "next_turn" }`) | act | ✔ | ✔ | | | |
 | `blobs.get` (a range of a job's stored tool output, by its `OutputRef`) | read | ✔ | ✔ | ✔ | ✔ | |
-| `jobs.respond` (approvals, questions, elicitations) | act | ✔ | ✔ | | | |
+| `jobs.respond` (approvals, questions, elicitations; from Director with a required `reason`, director.md §5) | act | ✔ | ✔ | | | |
 | `jobs.rename` | act | ✔ | ✔ | | | |
 | `jobs.setTitle` (a job names itself, jobs.md §3) | act | | | ✔ | | |
 | `jobs.edit`, `jobs.retry`, `jobs.deleteMessage`, `jobs.fork`, `jobs.feedback` (jobs.md §5b; all but `jobs.fork` are the job's owner's alone, jobs.md section 9) | act | ✔ | ✔ | | | |
@@ -307,6 +309,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `health.checks`, `health.logs`, `health.report` | space_admin (own spaces) / workspace_admin | ✔ | | | | |
 | `import.detect`, `import.start`, `import.status`, `import.report` | workspace_admin | ✔ | | | | |
 | `reaching.setAddress` (choose a primary URL from `reaching.address`), `settings.get`, `settings.set`, `settings.airGap`, `settings.setLogo` (the organization's logo as a data URL, or null to remove it; audited as `workspace.setting_changed` with key `logo`, never carrying the picture), `settings.testEmail`, `settings.telemetryPreview`, `tunnel.status`, `tunnel.enable`, `tunnel.disable`, `machine.get`, `baseImage.download`, `models.hostedAccessGet`, `models.hostedAccessSet` | workspace_admin | ✔ | | | | |
+| `director.get`, `director.enable`, `director.disable`, `director.pause`, `director.resume`, `director.reset`, `director.settings.set` (the caller's own Director, organization admins only, director.md §10) | self | ✔ | | | | |
 | `context.get` (orientation for a harness) | read | | ✔ | ✔ | | |
 | `tools.search`, `tools.describe`, `tools.call` | read for the proxies, plus the target tool’s checks on dispatch | | ✔ | ✔ | | |
 | `resources.get` (host and space usage) | read | ✔ | ✔ | | | |
@@ -320,7 +323,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 
 ## 8. Errors
 
-Every error is `{ code, message, details? }`: `code` is stable and machine-readable (`not_found`, `forbidden`, `invalid_input`, `conflict`, `rate_limited`, `space_offline`, `vm_restarting`, `quota_exceeded`, `unavailable_in_air_gap`), and `message` says what happened and what to do, in plain words. HTTP status codes follow the code. Harnesses get the same object as the tool result's error.
+Every error is `{ code, message, details? }`: `code` is stable and machine-readable (`not_found`, `forbidden`, `invalid_input`, `conflict`, `rate_limited`, `space_offline`, `vm_restarting`, `quota_exceeded`, `unavailable_in_air_gap`, `confirmation_pending` (a Director call waiting for its person to allow it, with `details.requestId`, director.md §4.1)), and `message` says what happened and what to do, in plain words. HTTP status codes follow the code. Harnesses get the same object as the tool result's error.
 
 ## 9. Rate limits
 

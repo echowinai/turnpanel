@@ -35,14 +35,14 @@ Kinds fall into these groups:
 
 | Group | Kinds |
 |---|---|
-| `needs_you` | `job.needs_approval`, `job.question`, `job.input`, `job.browser_handoff`, `automation.needs_approval` (all urgent) |
+| `needs_you` | `job.needs_approval`, `job.question`, `job.input`, `job.browser_handoff`, `automation.needs_approval`, `director.needs_you` (all urgent) |
 | `job_finished` | `job.failed`, `job.usage_paused` (important), `automation.finished` (info) |
 | `automation_failed` | `automation.failed` (important), `service.failed` (important: a service stopped restarting, services.md §7) |
 | `mention` | none yet |
-| `agent` | the custom kinds agents declare with `notify.send`, at the priority they give |
+| `agent` | the custom kinds agents declare with `notify.send`, at the priority they give, and `director.answered` (info, director.md §5) |
 | `access` | `job.taken_over`, `automation.consent`, `automation.blocked` (important) |
 | `integration` | `integration.needs_sign_in`, `integration.failing` (important) |
-| `system` | `job.account` (important), `system.health` (urgent), `system.backups` (important), `system.update` (info); admins only, except `job.account` |
+| `system` | `job.account` (important), `system.health` (urgent), `system.backups` (important), `system.update` (info), `director.budget` and `director.paused` (important); admins only, except `job.account` |
 | `security` | `security.account` (urgent): email can't be turned off |
 
 A sender may raise or lower one notification's priority from its kind's default (an automation could send `automation.failed` at urgent). Space admins can mute a group for a whole space (for example a noisy automation's `agent` notifications).

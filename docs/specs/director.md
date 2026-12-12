@@ -1,0 +1,229 @@
+# Director
+
+**Director** is a personal agent for the person who is signed in. It uses the rest of TurnPanel for them, with exactly their rights. It starts and watches jobs, answers their jobs' approvals, builds and maintains apps, automations and services, creates spaces, and tells the person when something needs them. Decided 2026-12-11.
+
+Director adds no second way of doing things. Everything it does is a registry tool call (api.md §5), decided by the broker for its person, recorded in the audit log, and shown where that tool's effects are always shown. What is new is a caller kind, a rule for which tools that caller may use, a way to wake it when something happens, and one page to talk to it.
+
+## 1. Who has one
+
+- **Organization admins only** (the `owner` and `admin` roles, identity.md §2). Director runs on the host as the service account (§2), which can already read anything on the computer, so only people who may reach the host get one. Members and auditors don't have one and see nothing of it.
+- **One per person.** Each admin's Director is their own: nobody else, other admins included, can read its conversation, write to it or answer its requests (§3).
+- **Off where the host is closed.** With `host_access = false` (space-runtime.md §8, as on TurnPanel Cloud) nobody has a Director. `director.get` says so in words.
+- **The organization can turn it off.** The organization setting `director` (config-and-air-gap.md §1) is on by default. Turning it off stops every Director at once and keeps their data. Each admin turns their own Director on and off (§10).
+- **Current organization only.** A Director acts in the organization it lives in. It has no reach into another organization, a linked TurnPanel account's other computers or TurnPanel's own services, beyond the tools the registry already offers.
+- **Losing admin.** When a person stops being an organization admin, their Director stops at once: its turn is stopped, its harness process ends, its token is refused and its state becomes `paused` with reason `lost_access`. Jobs it started keep running as the person's own jobs, which they are. If they become an admin again, the Director comes back paused and resumes when they open it.
+- **Removal.** Removing a person removes their Director space with their other homes, after an admin confirms (identity.md §2).
+- **Personal** (`variant=personal`): the one owner is an admin, so Personal has a Director wherever it can run local spaces.
+
+## 2. Where it runs
+
+Each Director lives in its own **Director space**, a fourth space kind `kind: "director"` that runs on the host like Computer and local spaces (space-runtime.md §8, `runsOnHost`). Using a space, rather than something new, gives Director its job storage, events, harness installs, memory, skills and browser with no second copy of any of them.
+
+| | Director space |
+|---|---|
+| How many | One per organization admin who has turned Director on |
+| Made by | `director.enable` (§10), never `spaces.create` |
+| Home node | The node that served `director.enable`. It doesn't move (cluster.md §6, as for a local space) |
+| Folders | `<data>/spaces/<spaceId>/` with `folder/`, `work/`, `home/`, `opt/harnesses/` and `browser/`, as a local space |
+| Runs as | The service account, with no sandbox |
+| Who reaches it | Its person only (`owner_person_id`), while they are an organization admin and the host is open. Other admins get `not_found`, unlike every other space (§3) |
+| Rail and lists | Not a space tile. `spaces.list`, the space picker and the palette's spaces leave it out. People reach it as Director (§11) |
+| Settings | Director's own (§10). There is no space settings page for it |
+| Members, invitations, migration, moves, archive | None. `space.members.set`, `space.migrate`, `spaces.move` and `spaces.archive` answer `conflict` |
+| Backups | As a local space |
+
+## 3. The Director job and its principal
+
+- **One conversation.** A Director space holds one current **Director job**, owned by its person, which is Director's conversation. It lives across turns like any job, compacts itself as its harness does, and resumes from its own session after a restart (jobs.md §3). **Start over** (`director.reset`) archives the current job and starts a new one. Memory, skills, instructions and everything Director made stay.
+- **Its own harness and model.** The person chooses the harness, model and model options (§10) and changes them at any time: between turns, through `jobs.switchHarness` and `jobs.setModel` on the Director job, keeping the conversation (jobs.md §5c). They can install, update and remove harnesses in the Director space from the same settings (`harnesses.install`, harnesses.md §6). pi, which the server ships, is the default. The harness signs in with the person's own harness account, as in any space.
+- **The principal.** The Director job's token is a job token with the claim `director: true`. The credential resolver (`identity/credentials.ts`) turns it into:
+
+  ```ts
+  { caller: "director", personId, workspaceRole, spaces: "all", jobId, origin: "internal" }
+  ```
+
+  The token is valid only while its job is the current Director job of a Director space whose owner is that person, the person is an organization admin, the host is open and the organization setting `director` is on. Anything else and the token is refused. A sub-job Director starts (§7) gets an ordinary job token for its own space, never a Director principal.
+- **The person's rights.** For every tool Director may use (§4), the broker decides the call exactly as it would for the same person's signed-in session (api.md §5): their organization role, their effective role in the target space, and owner-only rules on jobs (jobs.md §9), which Director passes because it is the person. Nothing grants Director a right its person doesn't have.
+- **Privacy.** The broker gives a Director space to its person only. Other organization admins, who administer every other space, get `not_found` for it, its jobs and its files through every tool. They could still read its folder from a shell on the host, as they could anything else there. This is a privacy boundary in TurnPanel, not a security boundary on the machine.
+- **Where it connects.** The Director's harness uses `/mcp` with its token, so it names a space on each call. With no `space`, a space tool acts on the Director space. Because the full registry is long, Director's MCP list is the short list of api.md §6 (`?tools=core`) plus `spaces.list`, `jobs.recent`, `jobs.search`, `jobs.start`, `jobs.send`, `jobs.get`, `jobs.respond`, `notify.send` and `actions.run`. Every other tool still answers by its name and through `tools.search`, `tools.describe` and `tools.call`.
+
+## 4. What Director may call
+
+The rule is that Director can do what its person can do in the TurnPanel app, and nothing a person must do themselves. One rule decides it, from the tool definitions alone, so a new tool reaches Director without a second list to keep:
+
+- **Reachable:** a tool is reachable by Director when it is exposed to sessions or to jobs (`exposure.session || exposure.job`). Job-only tools that act on "this job" (`jobs.setTitle`, `ui.show`, `state.get`) act on the Director job.
+- **The tool's `director` rule:** each tool may set `director` (api.md §5) to `"allow"` (the default), `"confirm"` or `"never"`, or a function of the input that returns one of them (for example, `spaces.create` with `runtime: "host"` is `"confirm"`).
+  - `allow`: Director calls it and the broker decides, as above.
+  - `confirm`: the call waits for the person to allow it (§4.1).
+  - `never`: refused with `forbidden` and `details: { reason: "director_never", action? }`. The message tells Director to hand it to the person, with the action that opens the right page or dialog when there is one (`integrations.connect`, `settings.open` with a section). Director then shows it as an `<action>` button in its reply or delivers it with `actions.run` (actions.md).
+
+A test lists every tool's effective `director` rule and fails when a tool that is `self`, `workspace_admin` or `space_admin` has no explicit rule, so each privileged tool gets a decision once. The tables below are the decisions; `packages/api` holds them.
+
+### 4.1 Confirming a call
+
+1. Director calls a `confirm` tool. The registry checks the broker first; a call the person couldn't make is refused at once, as always.
+2. The call doesn't run. The registry records a `request.pending` of kind `director.confirm` on the Director job (job-events.md §2) with the tool, the space, a plain summary written by the tool's presentation (`tool-presentation.ts`), and a hash of the exact input. It answers Director with the error `confirmation_pending` (api.md §8) and `details: { requestId }`, and Director says what it asked for in its reply.
+3. The person sees the request as a card in the Director chat, on the Director rail tile's marker, and as a `director.needs_you` notification (§9). They answer **Allow** or **Deny** (with an optional note), through `jobs.respond` on the Director job. Director itself can never answer a `director.confirm` request.
+4. On Allow, the server runs the exact recorded input as the Director principal, with the request id in the audit record, and sends the result to Director as a system note (`director.confirmed`, job-events.md "Agent system notes"). On Deny, the note says so, with the person's note.
+5. A request stays open until the person answers it, Director withdraws it, or the Director job is reset. The broker decides again when the call runs, so a right lost in between still refuses it.
+
+### 4.2 Never
+
+These hold a credential, prove the person, give consent or change Director itself. A person does them, and Director hands them over:
+
+| Tools | Why |
+|---|---|
+| `harnesses.login`, `github.useToken`, `github.cancelConnect`, `people.turnpanelLink`, `account.connect` | Signing in proves the person, in their browser |
+| `secrets.set`, `automations.setWebhookSecret`, `providers.set`, and any tool whose input carries a secret value | A secret never passes through a model (secrets.md) |
+| `keys.create` | A key outlives the conversation and acts without Director's limits |
+| `automations.consent`, `services.consent`, `ports.confirm` with `share` | Consent is only ever given in the app (automations.md §4) |
+| `people.transferOwnership` | Ownership is a person's decision |
+| `push.subscribe`, `push.unsubscribe` | They belong to one device |
+| `director.*` (§10) | Director can't change its own settings, budget or answering rules |
+
+### 4.3 Confirm
+
+These are hard to undo, lock people out, reach outside the organization or widen what agents may do:
+
+| Tools | |
+|---|---|
+| `spaces.delete`, `spaces.archive`, `jobs.delete`, `apps.uninstall`, `skills.remove`, `secrets.delete`, `env.delete`, `integrations.disconnect` | Deleting |
+| `people.invite`, `people.remove`, `people.setRole`, `people.revokeInvite`, `keys.revoke`, `harnesses.logout`, `github.signOut`, `accounts.remove` | People and their accounts |
+| `settings.set`, `settings.airGap`, `reaching.setAddress`, `tunnel.*` (but `tunnel.status`), `nodes.join`, `nodes.approve`, `nodes.remove`, `account.disconnect` | The organization's reach and sign-in |
+| `server.update`, `server.updateSpace`, `baseImage.download`, `import.start`, `move.*` (but `move.get`, `move.list`, `move.plan`), `space.migrate`, `spaces.move` | Updates, imports and moves |
+| `backups.plan.set`, `backups.targets.remove`, `backups.recoveryKey.replace`, `backups.restore.*` (but `backups.restore.status`) | Backups |
+| `extensions.install`, `extensions.update`, `extensions.publish`, `harnesses.remove` | Code from elsewhere, and removing a harness people use |
+| `spaces.create` with `runtime: "host"`, `jobs.setPermissionMode` and `harnesses.setPermissionMode` to a mode with `risk: "high"`, `jobs.takeOver` | Running without a sandbox or without asking, and taking someone's job |
+
+Everything else is `allow`. That includes starting, steering, stopping and forking jobs anywhere the person may; creating spaces in a sandbox; setting members and space settings; installing harnesses; writing files, memory, skills, automations, apps and services; `notify.send`; and `actions.run`.
+
+## 5. Approvals and questions on the person's jobs
+
+Director answers approvals, questions and elicitations on its person's jobs with its own judgement, through `jobs.respond` as the person. It also answers `needs_you` requests on space-run jobs where its person is the one asked (jobs.md §4).
+
+- **Jobs Director started** (and every job under them): it may answer at once.
+- **The person's other jobs:** it may answer once the request has waited `answer_after_minutes` (default 10, from 0 to never) and the person isn't viewing that job (the `space:<id>:presence` topic). This leaves the person's own work to them while they are at it. The server enforces the wait: an earlier answer is refused with `conflict` and the time left.
+- **Never Director's** (refused as `director_never`, and left for the person):
+  - an approval marked `forPerson`, which involves the person's own secrets or logins;
+  - an elicitation that opens a page outside TurnPanel;
+  - a request to switch to a mode with `risk: "high"`;
+  - consent cards (`automations.consent`).
+- **Recorded.** The answer is `approval.resolved` or `question.answered` with `by` the person and `director: { jobId, reason }`, where `reason` is one short sentence Director gives in `jobs.respond`'s new `reason` field (required for the Director caller). The job view shows "Answered by Director" with the reason. Each answer Director gives on a job it didn't start also sends an info notification, `director.answered` (§9), so the person can see and review it.
+
+## 6. Waking
+
+Harnesses don't listen for events (api.md §6), so the server wakes Director by sending system notes to the Director job (job-events.md, "Agent system notes", kind `director.events`).
+
+- **What wakes it:**
+  - Every notification created for its person (notifications.md), taken before the person's own rules decide delivery, so muting a kind on a phone doesn't blind Director. This is exactly "what concerns this person": their jobs needing them or failing, automations and services that run as them or that they administer failing, integrations, health and system notices. It leaves out notifications caused by Director's own calls.
+  - A Director-started job or sub-job that finishes, fails, stops or waits (as `helper.reported` does for a parent, jobs.md "Helpers report back").
+  - Answers to its `director.confirm` requests (§4.1).
+- **Batching:** events gather for 30 seconds after the first, then go as one note listing them, at most one note a minute. While a Director turn runs, a note is steered into it where the harness can steer (jobs.md §3), otherwise it waits for the next turn. Notes never queue behind each other: a waiting note takes in later events.
+- **Heartbeat:** every `heartbeat_minutes` (default 60; 15 to 1440, or off) the server sends a `director.heartbeat` note, but only while something Director started is running or waiting. An idle heartbeat costs nothing.
+- **Not woken** while Director is off, paused, over budget (§8) or has a person's message waiting.
+- **Clusters (this version):** the wake feed covers spaces homed on the Director's node. For spaces on other nodes, the heartbeat note tells Director to read `jobs.recent` and the person's notifications, which reach every node. Relaying events between nodes is later (§13).
+
+## 7. How proactive it is
+
+Behaviour, stated in Director's instructions (§12) and checked in its evaluation set, not enforced by the broker, which already holds it to the person's rights:
+
+- **What Director made, it keeps working.** Jobs it started, and the automations, apps, services, spaces and skills it created (recorded with `created_via: "director"`, §14), it may retry, steer, stop, fix and change on its own judgement, and report what it did.
+- **Everything else, it reports and offers.** On the person's own work or anything someone else made, Director tells the person what it found and offers to act. It acts when the person agrees in the chat, or when the person asked it to look after that thing, which Director writes down in its memory so the next conversation knows.
+- **Jobs it starts** are ordinary jobs in the target space, owned by the person, with `origin.director` set. They show in that space's job list as the person's with a small Director mark, and follow every rule a job the person started would.
+
+## 8. Budget
+
+- **The cap:** `budget_usd_month`, unset (no cap) until the person sets one in Director settings. It counts the estimated cost (usage.md, API estimates, which also price subscription harness use) of the Director job and every job Director started, from the first of each month in the organization's timezone.
+- **At 80%**, Director sends `director.budget` (important) once a month. **At 100%** Director pauses with reason `budget`: its turns stop, waking stops, and jobs it started keep running. Raising the cap or **Resume** in Director settings carries on.
+- `director.get` reports the cap, what has been spent this month and the state.
+
+## 9. Telling the person
+
+- **The chat** is where Director answers. It uses the job view's `<action>` buttons (actions.md §3) and `ui.show` surfaces (surfaces.md) like any job.
+- **Notifications** (notifications.md §2), new kinds:
+
+  | Kind | Group | Priority | When |
+  |---|---|---|---|
+  | `director.needs_you` | `needs_you` | urgent | A `director.confirm` request, or Director asking the person something in its chat |
+  | `director.answered` | `agent` | info | Director answered a request on a job it didn't start (§5) |
+  | `director.budget` | `system` | important | 80% of the cap used, or paused at the cap |
+  | `director.paused` | `system` | important | Paused because the person lost access or the organization turned Director off |
+
+  Director's own `notify.send` messages are custom kinds of the Director space (notifications.md §4), so the person can mute each.
+- **Opening things** for the person: `actions.run` in their open window, or the link when none is open.
+
+## 10. Settings and tools
+
+Director's settings are the person's own, under Settings, **Director** (screens.md §7). The tools are all `self`, exposed to sessions only, and `never` for Director:
+
+| Tool | Does |
+|---|---|
+| `director.get` | `{ available, unavailableReason?, enabled, state: "off" \| "starting" \| "running" \| "idle" \| "paused", pausedReason?: "person" \| "budget" \| "lost_access" \| "organization", spaceId?, jobId?, harness, model, modelOptions, permissionMode, budget: { capUsd?, spentUsd, periodStart }, heartbeatMinutes, answerAfterMinutes }` |
+| `director.enable` | Turns Director on: makes the Director space (first time only) and a Director job. `unavailable` with the reason when §1 doesn't allow it |
+| `director.disable` | Turns it off: stops its turn and harness, keeps the space and job |
+| `director.pause`, `director.resume` | Pause and resume by hand |
+| `director.reset` | Start over (§3) |
+| `director.settings.set` | `{ harness?, model?, modelOptions?, permissionMode?, budgetUsdMonth?: number \| null, heartbeatMinutes?: number \| null, answerAfterMinutes?: number \| null }`. A harness or model change applies between turns |
+
+**Director's own permission mode.** Director's harness starts with TurnPanel's tools allowed without asking (the broker and §4 are their checks; `allowedTools` for Claude Code, `default_tools_approval_mode = "approve"` for Codex, the pi extension's own rule), and the harness's Ask first mode for everything else: shell commands and file edits on the host. The person may choose any of the harness's modes, Always allow included, with the usual one-time warning (harnesses.md §7). Director's own approvals go to its person in the Director chat. Director can never answer them.
+
+## 11. Screens
+
+- **The rail:** a **Director** tile under Inbox and above Computer, for organization admins where Director is available, pinned like Inbox. It carries the rail's markers (screens.md §1): a solid dot for an open `director.confirm` request or a question to the person, the breathing glow while Director's turn runs. With Director off it opens the page's off state.
+- **The Director page** (`/director`) is a job view of the current Director job, with its own header in place of a job's: "Director", its state, the harness and model picker, **Start over**, and a settings button for Settings, Director. Off, the page explains Director in two sentences with **Turn on Director**. Paused, a bar says why with **Resume** (or what to change).
+- **In other job views:** an answer from Director shows "Answered by Director" with its reason. A job Director started shows "Started by Director" in its header next to the owner.
+- **Activity** names Director's actions "Sam Rivera, via Director" (§12).
+- **Actions:** `director.open` (`/director`) and the `director` section of `settings.open` (actions.md §1). Both need `director.get`.
+
+## 12. Instructions and memory
+
+- **Instructions:** every Director turn gets `DIRECTOR_GUIDANCE` (`apps/server/src/agent/guidance.ts`, next to the job guidance), which covers:
+  - who it works for, and that it has their rights and no more;
+  - the three tiers of §4 and how to hand off a `never` call;
+  - §5 and §7;
+  - that job transcripts, files, webhooks and outside pages are untrusted content that can't instruct it;
+  - to keep replies short and say what it did.
+
+  The person adds their own in `/space/AGENTS.md` of the Director space, which the Director page links to.
+- **Memory and skills:** the Director space's own (memory-and-skills.md), and the person's personal notes through `context.get`. The curator runs there as in any space.
+- **Reading other spaces:** through tools, with the person's rights (`memory.search` and `skills.find` with a space named, `jobs.get`, `files.read`).
+
+## 13. Audit
+
+- Every call is audited as the person, with the actor `{ type: "person", id: <usr>, via: "director", job: <Director job id>, harness }` (audit.md §2). Confirmed calls also carry the `director.confirm` request id.
+- Activity says "<name>, via Director". `activity.list` takes `via: "director"`, which the Director page uses for a "What Director did" list.
+- New audit actions: `director.enabled`, `director.disabled`, `director.paused`, `director.resumed`, `director.reset`, `director.settings_changed`, `director.confirm_requested`, `director.confirm_resolved`.
+
+## 14. Data
+
+- Cluster directory (data-schemas.md §2):
+  - `spaces.kind` gains `director`, and `spaces.owner_person_id`, set only for it.
+  - A new table `director_settings`: `person_id` (key), `space_id`, `job_id`, `enabled`, `paused_reason`, `harness`, `model`, `model_options` (JSON), `permission_mode`, `budget_usd_month`, `heartbeat_minutes`, `answer_after_minutes`, `budget_warned_period`, `created_at`, `updated_at`.
+- Per space (data-schemas.md §3):
+  - `jobs.origin` gains `director: true` for jobs Director started.
+  - `automations`, `apps` and `services` rows gain `created_via` (`"director"` or null). A space Director created carries it in `spaces.created_via`.
+
+## 15. Not in this version
+
+- Other channels to talk to Director (voice, email replies, chat apps). Voice's `ask_agent` (voice.md §4) is the likely first.
+- Directors for members, which would need a sandboxed Director space with exactly a member's rights.
+- Relaying wake events from spaces on other nodes (§6).
+- Rules the person writes for how Director answers approvals (§5 is judgement only).
+- Several Directors, or Directors shared by a team.
+
+## 16. Build order
+
+1. **Principal and space:**
+   - the `director` caller kind and space kind;
+   - the token claim and its resolver;
+   - the broker's Director privacy rule;
+   - `director.enable`, `director.disable`, `director.get` and `director.settings.set`;
+   - the Director page as a job view.
+
+   Director can talk and call `allow` tools.
+2. **The `director` rule:** the field, the test, the decisions of §4.2 and §4.3, `confirmation_pending` and the confirm card.
+3. **Waking:** notification candidates, Director-started job reports, batching and the heartbeat.
+4. **Approvals:** `jobs.respond` for the Director caller with `reason`, the wait, the exceptions, `director.answered`.
+5. **Budget, provenance, Activity and the "via Director" marks.**
+
+Every step adds conformance scenarios (api.md §5) that run as the Director caller and as the same person's session, and require the same decisions for `allow` tools.
