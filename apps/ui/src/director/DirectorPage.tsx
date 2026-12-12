@@ -81,8 +81,9 @@ const STATE_TONE = (s: DirectorStatus): Tone =>
 type Located = DirectorStatus & { spaceId: string; jobId: string };
 
 function DirectorOn({ status }: { status: Located }) {
-  const spaces = useTool("spaces.list", {});
-  const space = spaces.data?.items.find((s) => s.id === status.spaceId);
+  // `spaces.list` leaves Director spaces out (director.md section 2), so fetch this one by id.
+  const spaceQuery = useTool("spaces.get", {}, { space: status.spaceId, retry: 1 });
+  const space = spaceQuery.data;
   const save = useDirectorAction("director.settings.set");
   const resume = useDirectorAction("director.resume");
   const reset = useDirectorAction("director.reset");
@@ -150,6 +151,10 @@ function DirectorOn({ status }: { status: Located }) {
                 embed={{ readOnly: false, compact: true }}
               />
             </Suspense>
+          ) : spaceQuery.error ? (
+            <div className="px-4 py-3 sm:px-6">
+              <Outcome error={spaceQuery.error} />
+            </div>
           ) : (
             <PageSkeleton label="Loading Director's chat" />
           )}

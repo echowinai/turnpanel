@@ -63,7 +63,12 @@ function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = 
     "director.resume": answer("director.resume"),
     "director.reset": answer("director.reset"),
     "director.settings.set": answer("director.settings.set"),
-    "spaces.list": () => ({ items: [directorSpace] }),
+    // As the server does: lists leave Director spaces out, and only `spaces.get` in that space answers it.
+    "spaces.list": () => ({ items: [] }),
+    "spaces.get": (_input: unknown, ctx: { space?: string }) => {
+      if (ctx.space !== directorSpace.id) throw new Error("not_found");
+      return directorSpace;
+    },
     "harnesses.list": () => ({ items: [harness, pi] }),
     "harnesses.models": () => ({ items: [], defaultModel: null }),
     "models.list": () => ({ items: [] }),
@@ -214,7 +219,7 @@ describe("Settings, Director", () => {
       routes,
       path: "/settings/director",
       me: { id: "usr_o", role },
-      tools: { ...tools(current, calls), "spaces.list": () => ({ items: [directorSpace] }) },
+      tools: tools(current, calls),
     });
 
   it("is in the You group for someone with a Director, and absent otherwise", async () => {
