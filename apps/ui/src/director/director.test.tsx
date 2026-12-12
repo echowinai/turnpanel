@@ -67,6 +67,27 @@ function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = 
     "harnesses.list": () => ({ items: [harness, pi] }),
     "harnesses.models": () => ({ items: [], defaultModel: null }),
     "models.list": () => ({ items: [] }),
+    "activity.list": (input: unknown, ctx: { space?: string }) => {
+      calls.push(["activity.list", { input, space: ctx.space }]);
+      return {
+        items: [
+          {
+            id: "aud_1",
+            time: new Date().toISOString(),
+            node: "nod_a",
+            seq: 1,
+            workspace: "wsp_a",
+            actor: { type: "person", id: "usr_o", person: "usr_o", via: "director", job: "job_director" },
+            action: "automation.created",
+            category: "automation",
+            outcome: "success",
+            target: { type: "automation", id: "aut_1", name: "Nightly report" },
+            summary: "Created the automation Nightly report",
+          },
+        ],
+        next: null,
+      };
+    },
   };
 }
 
@@ -239,6 +260,16 @@ describe("Settings, Director", () => {
       "href",
       "/spaces/spc_director/settings/tools",
     );
+  });
+
+  it("lists what Director did, through its own space", async () => {
+    const calls: [string, unknown][] = [];
+    open({ value: status() }, calls);
+    expect(await screen.findByText("Created the automation Nightly report")).toBeInTheDocument();
+    expect(calls).toContainEqual([
+      "activity.list",
+      { input: { personal: true, via: "director", limit: 20 }, space: "spc_director" },
+    ]);
   });
 
   it("turns Director off and pauses it", async () => {

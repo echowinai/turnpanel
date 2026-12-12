@@ -4784,6 +4784,50 @@ export class JobService {
   }
 
   /**
+   * An open approval, question or elicitation, with when it was asked and what the harness asked, for the Director's
+   * answering rules (director.md section 5). Undefined once it is answered or if it never existed.
+   */
+  pendingRequest(
+    jobId: string,
+    requestId: string,
+  ):
+    | {
+        kind: "approval" | "question" | "elicitation";
+        forPerson: string | null;
+        createdAt: string;
+        data: Record<string, unknown> | undefined;
+      }
+    | undefined {
+    const row = this.deps.db.get<{
+      kind: "approval" | "question" | "elicitation";
+      for_person: string | null;
+      created_at: string;
+    }>(
+      "select kind, for_person, created_at from pending_requests where id = ? and job_id = ? and resolved_at is null",
+      [requestId, jobId],
+    );
+    if (!row) return undefined;
+    const field =
+      row.kind === "approval" ? "approvalId" : row.kind === "question" ? "questionId" : "elicitationId";
+    const kind =
+      row.kind === "approval"
+        ? "approval.requested"
+        : row.kind === "question"
+          ? "question.asked"
+          : "elicitation.requested";
+    const event = this.deps.db.get<{ data: string }>(
+      `select data from job_events where job_id = ? and kind = ? and json_extract(data, '$.${field}') = ? order by seq desc limit 1`,
+      [jobId, kind, requestId],
+    );
+    return {
+      kind: row.kind,
+      forPerson: row.for_person,
+      createdAt: row.created_at,
+      data: event ? (JSON.parse(event.data) as Record<string, unknown>) : undefined,
+    };
+  }
+
+  /**
    * Hands a job a system note (job-events.md, "Agent system notes"): steered into a running turn where the harness
    * can steer, otherwise sent as its own turn, which wakes an idle job. Used by the Director (director.md section 6).
    */
@@ -4810,6 +4854,11 @@ export class JobService {
       return;
     }
     void this.send(jobId, message, job.createdBy, { background: true }).catch(() => {});
+  }
+
+  /** Whether a person's message waits for the job's turn to end (a system note doesn't count), director.md section 6. */
+  hasPersonMessageWaiting(jobId: string): boolean {
+    return this.live.get(jobId)?.queue.some((q) => !readSystemNote(q.message.text)) ?? false;
   }
 
   /** Stops the job's turn and ends its harness process (a Director paused or turned off, director.md section 1). */

@@ -62,7 +62,10 @@ class FakeJobs implements DirectorJobs {
   }
 }
 
-function setup(opts: { role?: WorkspaceRole | undefined; host?: boolean; org?: boolean } = {}) {
+function setup(
+  opts: { role?: WorkspaceRole | undefined; host?: boolean; org?: boolean; spent?: { usd: number } } = {},
+) {
+  const told: { kind: string; title: string }[] = [];
   const db = Database.openMemory("cluster");
   const store = new DirectorStore(db, () => new Date("2026-12-11T10:00:00Z"));
   const jobs = new FakeJobs();
@@ -111,9 +114,47 @@ function setup(opts: { role?: WorkspaceRole | undefined; host?: boolean; org?: b
       return { ok: true };
     },
     clock: () => new Date("2026-12-11T10:00:00Z"),
+    spentUsd: () => opts.spent?.usd ?? 0,
+    notify: (_person, kind, title) => {
+      told.push({ kind, title });
+    },
   });
-  return { service, store, jobs, spaces, state, confirms, closed, ran, destroyed, made: () => made };
+  return { service, store, jobs, spaces, state, confirms, closed, ran, destroyed, made: () => made, told };
 }
+
+describe("DirectorService budget", () => {
+  it("warns once a month at 80% and pauses at the cap, ending only its own turn", async () => {
+    const spent = { usd: 70 };
+    const t = setup({ spent });
+    await t.service.enable(PERSON);
+    await t.service.setSettings(PERSON, { budgetUsdMonth: 100 });
+    await t.service.checkBudget(PERSON);
+    expect(t.told).toEqual([]);
+
+    spent.usd = 81;
+    await t.service.checkBudget(PERSON);
+    await t.service.checkBudget(PERSON);
+    expect(t.told.map((n) => n.title)).toEqual(["Your Director has used 80% of its budget"]);
+    expect(t.store.get(PERSON)?.budgetWarnedPeriod).toBe("2026-12");
+
+    spent.usd = 100;
+    await t.service.checkBudget(PERSON);
+    expect(t.service.status(PERSON)).toMatchObject({ state: "paused", pausedReason: "budget" });
+    expect(t.jobs.ended).toEqual(["job_1"]);
+    expect(t.told.map((n) => n.kind)).toEqual(["director.budget", "director.budget"]);
+    await t.service.checkBudget(PERSON);
+    expect(t.told).toHaveLength(2);
+    await expect(t.service.resume(PERSON)).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("does nothing without a cap", async () => {
+    const t = setup({ spent: { usd: 1_000 } });
+    await t.service.enable(PERSON);
+    await t.service.checkBudget(PERSON);
+    expect(t.told).toEqual([]);
+    expect(t.service.status(PERSON).state).not.toBe("paused");
+  });
+});
 
 describe("DirectorService", () => {
   it("says why someone can't have a Director", () => {

@@ -1,7 +1,7 @@
 import type { SpaceRole } from "@turnpanel/api";
 import type { ServerConfig } from "@turnpanel/config";
 import type { Broker } from "../broker/broker.js";
-import { attachNotificationHooks } from "../notifications/hooks.js";
+import { attachNotificationHooks, type JobFacts } from "../notifications/hooks.js";
 import { createWebPushSender, loadOrCreateVapid, type PushSender } from "../notifications/push.js";
 import { NotificationService } from "../notifications/service.js";
 import { createSmtp, type Smtp } from "../notifications/smtp.js";
@@ -31,7 +31,7 @@ export function composeNotifications(o: {
   config: ServerConfig;
   workspaceSecrets: WorkspaceSecrets;
   publicUrl(): string;
-  job(spaceId: string, jobId: string): { ownerId: string; title: string | null } | undefined;
+  job(spaceId: string, jobId: string): JobFacts | undefined;
   /** The sender the mail transport has in force (notifications/mail.ts), or undefined while email is off. */
   mail?: () => Smtp | undefined;
 }): NotificationParts {

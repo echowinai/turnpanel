@@ -106,8 +106,10 @@ Director answers approvals, questions and elicitations on its person's jobs with
 - **Never Director's** (refused as `director_never`, and left for the person):
   - an approval marked `forPerson`, which involves the person's own secrets or logins;
   - an elicitation that opens a page outside TurnPanel;
-  - a request to switch to a mode with `risk: "high"`;
-  - consent cards (`automations.consent`).
+  - a request to switch to a mode with `risk: "high"`: a plan approval answered with an option that carries on in such a mode;
+  - consent cards (`automations.consent`), which never come through `jobs.respond` at all.
+
+  `jobs.respond` refuses these with `forbidden` and `details.reason: "director_never"`, so Director tells the person instead.
 - **Recorded.** The answer is `approval.resolved` or `question.answered` with `by` the person and `director: { jobId, reason }`, where `reason` is one short sentence Director gives in `jobs.respond`'s new `reason` field (required for the Director caller). The job view shows "Answered by Director" with the reason. Each answer Director gives on a job it didn't start also sends an info notification, `director.answered` (§9), so the person can see and review it.
 
 ## 6. Waking
@@ -115,12 +117,15 @@ Director answers approvals, questions and elicitations on its person's jobs with
 Harnesses don't listen for events (api.md §6), so the server wakes Director by sending system notes to the Director job (job-events.md, "Agent system notes", kind `director.events`).
 
 - **What wakes it** (the hub and the notification service feed one `DirectorWaker` on the Director's node):
-  - Every notification created for its person (notifications.md), taken before the person's own rules decide delivery, so muting a kind on a phone doesn't blind Director. This is exactly "what concerns this person": their jobs needing them or failing, automations and services that run as them or that they administer failing, integrations, health and system notices. It leaves out notifications caused by Director's own calls.
+  - Every notification created for its person (notifications.md), taken before the person's own rules decide delivery, so muting a kind on a phone doesn't blind Director. This is exactly "what concerns this person": their jobs needing them or failing, automations and services that run as them or that they administer failing, integrations, health and system notices. It leaves out:
+    - `director.*` kinds, which are about Director itself;
+    - anything in the Director space, its own job included: its requests are for the person, and its own `notify.send` messages are what it said;
+    - anything about a job Director started or one under it, which the next feed reports, so nothing arrives twice.
   - A Director-started job or sub-job that finishes, fails, stops or waits (as `helper.reported` does for a parent, jobs.md "Helpers report back").
   - Answers to its `director_confirm` requests (§4.1).
 - **Batching:** events gather for 30 seconds after the first, then go as one note listing them, at most one note a minute. While a Director turn runs, a note is steered into it where the harness can steer (jobs.md §3), otherwise it waits for the next turn. Notes never queue behind each other: a waiting note takes in later events.
 - **Heartbeat:** every `heartbeat_minutes` (default 60; 15 to 1440, or off) the server sends a `director.heartbeat` note, but only while something Director started is running or waiting. An idle heartbeat costs nothing.
-- **Not woken** while Director is off, paused, over budget (§8) or has a person's message waiting.
+- **Not woken** while Director is off, paused or over budget (§8): what happens meanwhile isn't kept for later, since `jobs.recent` and the notifications hold it. While a person's message waits for Director's turn, a note holds, gathers what arrives, and goes after it.
 - **Clusters (this version):** the wake feed covers spaces homed on the Director's node. For spaces on other nodes, the heartbeat note tells Director to read `jobs.recent` and the person's notifications, which reach every node. Relaying events between nodes is later (§13).
 
 ## 7. How proactive it is
@@ -133,9 +138,9 @@ Behaviour, stated in Director's instructions (§12) and checked in its evaluatio
 
 ## 8. Budget
 
-- **The cap:** `budget_usd_month`, unset (no cap) until the person sets one in Director settings. It counts the estimated cost (usage.md, API estimates, which also price subscription harness use) of the Director job and every job Director started, from the first of each month in the organization's timezone.
+- **The cap:** `budget_usd_month`, unset (no cap) until the person sets one in Director settings. It counts the estimated cost (usage.md, API estimates, which also price subscription harness use) of the Director job and every job Director started, from the first of each month, UTC (the organization has no time zone of its own). This version counts spaces homed on the Director's node, like the wake feed (§6).
 - **At 80%**, Director sends `director.budget` (important) once a month. **At 100%** Director pauses with reason `budget`: its turns stop, waking stops, and jobs it started keep running. Raising the cap or **Resume** in Director settings carries on.
-- `director.get` reports the cap, what has been spent this month and the state.
+- `director.get` reports the cap, what has been spent this month and the state. The spend is checked when a turn of the Director job, or of a job it started, ends, and on each `director.get`. `budget_warned_period` holds the month the 80% warning went out.
 
 ## 9. Telling the person
 
@@ -166,6 +171,8 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 | `director.confirm` | `{ requestId, allow, note? }`: answers a `director_confirm` request (§4.1). On allow it runs the recorded call and answers its result or error |
 | `director.settings.set` | `{ harness?, model?, modelOptions?, permissionMode?, budgetUsdMonth?: number \| null, heartbeatMinutes?: number \| null, answerAfterMinutes?: number \| null }`. A harness or model change applies between turns |
 
+**Live updates.** The stream topic `director:<personId>` (api.md §4), which only that person may subscribe to, carries `{ type: "director.changed" }` whenever the Director's state, settings, budget or open requests change. The page, the tile and settings read `director.get` again; the poll is the fallback.
+
 **Director's own permission mode.** Director's harness starts with TurnPanel's tools allowed without asking (the broker and §4 are their checks; `allowedTools` for Claude Code, `default_tools_approval_mode = "approve"` for Codex, the pi extension's own rule), and the harness's Ask first mode for everything else: shell commands and file edits on the host. The person may choose any of the harness's modes, Always allow included, with the usual one-time warning (harnesses.md §7). Director's own approvals go to its person in the Director chat. Director can never answer them.
 
 ## 11. Screens
@@ -192,7 +199,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 ## 13. Audit
 
 - Every call is audited as the person, with the actor `{ type: "person", id: <usr>, via: "director", job: <Director job id>, harness }` (audit.md §2). Confirmed calls also carry the `director_confirm` request id.
-- Activity says "<name>, via Director". `activity.list` takes `via: "director"`, which the Director page uses for a "What Director did" list.
+- Activity says "<name>, via Director". `activity.list` takes `via: "director"`: only what the caller's own Director did, in every space, newest first. Unlike other activity its tool calls are listed, since they are the record, except reads, refusals and `director.*`. Settings, Director shows it as "What Director did", asked through the Director space.
 - New audit actions: `director.enabled`, `director.disabled`, `director.paused`, `director.resumed`, `director.reset`, `director.settings_changed`, `director.confirm_requested`, `director.confirm_resolved`.
 
 ## 14. Data
@@ -202,13 +209,14 @@ Director's settings are the person's own, under Settings, **Director** (screens.
   - A new table `director_settings`: `person_id` (key), `space_id`, `job_id`, `enabled`, `paused_reason`, `harness`, `model`, `model_options` (JSON), `permission_mode`, `budget_usd_month`, `heartbeat_minutes`, `answer_after_minutes`, `budget_warned_period`, `created_at`, `updated_at`.
 - Per space (data-schemas.md §3):
   - `jobs.origin` gains `director: true` for jobs Director started.
-  - `automations`, `apps` and `services` rows gain `created_via` (`"director"` or null). A space Director created carries it in `spaces.created_via`.
+  - `automations`, `apps` and `services` rows gain `created_via` (`"director"` or null). A space Director created carries it in `spaces.created_via`. The server sets it after a Director's `automations.create`, `apps.create`, `apps.install`, `services.create` or `spaces.create` succeeds. `automations.list` shows it as `createdVia`.
 
 ## 15. Not in this version
 
 - Other channels to talk to Director (voice, email replies, chat apps). Voice's `ask_agent` (voice.md §4) is the likely first.
 - Directors for members, which would need a sandboxed Director space with exactly a member's rights.
-- Relaying wake events from spaces on other nodes (§6).
+- Relaying wake events from spaces on other nodes (§6), and counting their spend towards the budget (§8).
+- **Request cards in other spaces.** Some requests a Director's call opens wait in the target space, not in the Director chat: an app install's approval (apps.md) and an automation's or service's consent (automations.md §4). Those spaces have no card for a Director's request, so Director hands them over: it offers the action that opens the page (`actions.run`, or an `<action>` button in its reply) and tells the person what is waiting.
 - Rules the person writes for how Director answers approvals (§5 is judgement only).
 - Several Directors, or Directors shared by a team.
 

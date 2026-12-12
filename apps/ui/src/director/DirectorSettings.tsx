@@ -1,6 +1,7 @@
 import { DIRECTOR_DEFAULTS, DIRECTOR_LIMITS, type DirectorStatus } from "@turnpanel/api";
 import { useState } from "react";
 import { Link } from "react-router";
+import { DirectorActivity } from "../activity/ActivityList";
 import { Button, field } from "../design/button";
 import {
   Callout,
@@ -222,6 +223,14 @@ function Body({ status }: { status: DirectorStatus }) {
           </SettingRow>
         </SettingsList>
       </Group>
+      {status.spaceId ? (
+        <Group
+          title="What Director did"
+          note="Its changes in every space, newest first. Reading isn't listed."
+        >
+          <DirectorActivity spaceId={status.spaceId} />
+        </Group>
+      ) : null}
       {status.enabled ? (
         <Group
           title="Start over"

@@ -38,7 +38,18 @@ export interface JobsToolsDeps {
     spaceId: string;
     job: Job;
     requestId: string;
-  }): { allowed: true } | { allowed: false; code: "forbidden" | "conflict"; message: string };
+    optionId?: string;
+  }):
+    | { allowed: true; startedByDirector?: boolean }
+    | { allowed: false; code: "forbidden" | "conflict"; message: string };
+  /** A Director answered a request on a job it didn't start: its person is told (director.md section 5). */
+  directorAnswered?(call: {
+    personId: string;
+    spaceId: string;
+    job: Job;
+    requestId: string;
+    reason: string;
+  }): void;
   /** A person's display name, for the transcript line a permission mode change leaves. */
   personName?(personId: string): string;
   /** Large tool outputs (blobs.get). */
@@ -572,6 +583,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         : { kind: "question", answer: input.answer as string };
     const job = requireOwner(ctx.principal, ctx.spaceId, input.jobId, "answer its approvals and questions");
     let director: { jobId: string; reason: string } | undefined;
+    let directorStarted = false;
     if (ctx.principal.caller === "director") {
       const reason = input.reason?.trim();
       if (!reason)
@@ -584,9 +596,16 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         spaceId: ctx.spaceId as string,
         job,
         requestId: input.requestId,
+        ...(input.optionId ? { optionId: input.optionId } : {}),
       }) ?? { allowed: true as const };
-      if (!may.allowed) throw new ApiError(may.code, may.message);
+      if (!may.allowed)
+        throw new ApiError(
+          may.code,
+          may.message,
+          may.code === "forbidden" ? { reason: "director_never" } : undefined,
+        );
       director = { jobId: ctx.principal.jobId ?? "", reason };
+      directorStarted = may.startedByDirector === true;
     }
     await space(ctx.spaceId).jobs.respond(
       input.jobId,
@@ -595,6 +614,14 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
       personRefOf(ctx.principal),
       director ? { director } : undefined,
     );
+    if (director && !directorStarted && ctx.principal.personId)
+      deps.directorAnswered?.({
+        personId: ctx.principal.personId,
+        spaceId: ctx.spaceId as string,
+        job,
+        requestId: input.requestId,
+        reason: director.reason,
+      });
     ctx.audit({
       action: "approval.resolved",
       outcome: "success",

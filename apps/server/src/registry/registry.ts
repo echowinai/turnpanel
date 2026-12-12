@@ -100,6 +100,15 @@ export type ListedWhen = (principal: Principal, spaceId: string | undefined) => 
  * the same way, whichever surface it came from: validate, ask the broker,
  * record, run. A tool without a handler answers `unavailable`.
  */
+/** A Director's successful call (director.md section 7). */
+export type DirectorCallObserver = (call: {
+  principal: Principal;
+  tool: string;
+  spaceId: string | undefined;
+  input: unknown;
+  result: unknown;
+}) => void;
+
 export class ToolRegistry {
   private readonly handlers = new Map<string, Handler>();
   private readonly listedWhen = new Map<string, ListedWhen>();
@@ -107,6 +116,7 @@ export class ToolRegistry {
   /** Where a handler's unexpected error goes (the node log), whichever surface called the tool. */
   logUnexpected: ((where: string, error: unknown) => void) | undefined;
   private directorConfirm: DirectorConfirmHook | undefined;
+  private readonly directorCalls = new Set<DirectorCallObserver>();
 
   constructor(
     private readonly broker: Broker,
@@ -122,6 +132,15 @@ export class ToolRegistry {
     if (this.handlers.has(tool.name)) throw new Error(`${tool.name} already has a handler`);
     this.handlers.set(tool.name, handler as Handler);
     if (options.listedWhen) this.listedWhen.set(tool.name, options.listedWhen);
+  }
+
+  /**
+   * Sees each call a Director made that succeeded, so what it created can be marked as its own (director.md
+   * section 7). An observer's failure never fails the call.
+   */
+  observeDirectorCalls(fn: DirectorCallObserver): () => void {
+    this.directorCalls.add(fn);
+    return () => this.directorCalls.delete(fn);
   }
 
   /** Lets the Director module record confirmations for `confirm` tools (director.md §4.1). */
@@ -315,6 +334,15 @@ export class ToolRegistry {
 
     try {
       const result = await handler(parsed.data, ctx);
+      if (req.principal.caller === "director") {
+        for (const observe of this.directorCalls) {
+          try {
+            observe({ principal: req.principal, tool: tool.name, spaceId, input: parsed.data, result });
+          } catch {
+            // Marking what Director made never undoes the call.
+          }
+        }
+      }
       if (tool.auditSuccess !== false) {
         this.audit.record({
           actor,

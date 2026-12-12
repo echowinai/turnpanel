@@ -185,6 +185,8 @@ export const runTrigger = z.enum(RUN_TRIGGERS);
 
 export const automationView = z.object({
   id: z.string(),
+  /** `director` when the person's Director made it: it may keep working on it on its own (director.md section 7). */
+  createdVia: z.enum(["director"]).nullable().optional(),
   /** The file's name under `/space/automations/`. */
   file: z.string(),
   name: z.string(),

@@ -1,14 +1,28 @@
-import type { AuditRecordInput, Principal, WorkspaceRole } from "@turnpanel/api";
+import type { AuditRecordInput, Job, Principal, WorkspaceRole } from "@turnpanel/api";
 import { directorGuidance } from "../agent/guidance.js";
+import { type AnswerDecision, directorMayAnswer, startedByDirector } from "../director/answers.js";
+import { type BudgetSpace, directorSpentUsd } from "../director/budget.js";
 import { DirectorService, type OpenConfirm } from "../director/service.js";
 import { DirectorStore } from "../director/store.js";
 import { registerDirectorTools } from "../director/tools.js";
+import { DirectorWaker } from "../director/waker.js";
 import type { JobService } from "../jobs/job-service.js";
 import type { NotificationService } from "../notifications/service.js";
 import type { ToolRegistry } from "../registry/registry.js";
 import type { RequestService } from "../requests/request-service.js";
 import { defaultResources, type SpaceRecord, type SpaceStore } from "../spaces/space-store.js";
 import type { Database } from "../storage/database.js";
+import type { Hub } from "../stream/hub.js";
+
+/** Events that open or close a request in the Director's own job, which change its attention count. */
+const REQUEST_KINDS = new Set([
+  "approval.requested",
+  "approval.resolved",
+  "question.asked",
+  "question.answered",
+  "elicitation.requested",
+  "elicitation.resolved",
+]);
 
 export interface DirectorParts {
   service: DirectorService;
@@ -16,6 +30,21 @@ export interface DirectorParts {
   credentials: { current(personId: string, jobId: string): { spaceId: string } | null };
   /** For the space contexts: which job is a Director job, and what it is told. */
   launch: { isDirectorJob(spaceId: string, jobId: string): boolean; guidance(personId: string): string[] };
+  /** Wakes each Director (director.md section 6); started by the server, stopped at shutdown. */
+  waker: DirectorWaker;
+  /** For the job tools (director.md section 5). */
+  answers: {
+    mayAnswer(call: {
+      principal: Principal;
+      spaceId: string;
+      job: Job;
+      requestId: string;
+      optionId?: string;
+    }): AnswerDecision;
+    answered(call: { personId: string; spaceId: string; job: Job; requestId: string; reason: string }): void;
+  };
+  /** A Director call opened a `director_confirm` request: its person is told (director.md section 4.1). */
+  confirmOpened(personId: string, summary: string): void;
 }
 
 /** Each organization admin's Director (director.md): its store, service, tools and the hooks others need. */
@@ -33,8 +62,14 @@ export function composeDirector(o: {
   organizationOn(): boolean;
   personName(personId: string): string;
   installed(spaceId: string, harness: string): boolean;
-  notifications?: Pick<NotificationService, "send">;
+  notifications?: Pick<NotificationService, "send" | "observe">;
   audit: { record(input: AuditRecordInput): unknown };
+  hub?: Hub;
+  /** The spaces homed on this node, for the budget and the waker. */
+  localSpaces?(): BudgetSpace[];
+  /** Whether the person has the job open now (the space's presence). */
+  viewing?(personId: string, spaceId: string, jobId: string): boolean;
+  spaceName?(spaceId: string): string | undefined;
 }): DirectorParts {
   const store = new DirectorStore(o.cluster);
   const service = new DirectorService({
@@ -78,16 +113,18 @@ export function composeDirector(o: {
         ...(space ? { space } : {}),
         confirmRequestId: requestId,
       }),
-    notify: (personId, kind, title, body) => {
+    notify: (personId, kind, title, body, route) => {
       o.notifications?.send({
         to: [personId],
         kind,
         title,
         ...(body ? { body } : {}),
-        link: { route: "/director" },
+        link: { route: route ?? "/director" },
         source: { kind: "system" },
       });
     },
+    spentUsd: (s, period) => directorSpentUsd(o.localSpaces?.() ?? [], s.personId, period),
+    changed: (personId) => o.hub?.publish(`director:${personId}`, { type: "director.changed" }),
     audit: (personId, action, details) => {
       o.audit.record({
         actor: { type: "person", id: personId, via: "session" },
@@ -99,8 +136,114 @@ export function composeDirector(o: {
     },
   });
   registerDirectorTools(o.registry, service);
+  const findJob = (spaceId: string, jobId: string): Job | undefined => {
+    try {
+      return o.space(spaceId).jobs.get(jobId);
+    } catch {
+      return undefined;
+    }
+  };
+  const waker = new DirectorWaker({
+    hub: o.hub ?? { tap: () => () => {} },
+    notifications: o.notifications ?? { observe: () => () => {} },
+    director: service,
+    job: findJob,
+    deliver: (spaceId, jobId, note) => o.space(spaceId).jobs.deliverNote(jobId, note),
+    personMessageWaiting: (spaceId, jobId) => o.space(spaceId).jobs.hasPersonMessageWaiting(jobId),
+    liveWork: (personId) =>
+      (o.localSpaces?.() ?? []).some((space) => {
+        if (space.kind === "director") return false;
+        try {
+          return !!space.db.get(
+            `select 1 from jobs where owner_id = ? and json_extract(origin, '$.kind') = 'director'
+               and archived_at is null and status in ('queued', 'starting', 'running', 'waiting', 'paused_usage_limit')
+             limit 1`,
+            [personId],
+          );
+        } catch {
+          return false;
+        }
+      }),
+    ...(o.spaceName ? { spaceName: o.spaceName } : {}),
+  });
+  // What a Director creates is marked as its own (director.md sections 7 and 14).
+  o.registry.observeDirectorCalls(({ tool, spaceId, input, result }) => {
+    const r = result as { id?: unknown; service?: { id?: unknown } } | undefined;
+    const i = input as { appId?: unknown } | undefined;
+    if (tool === "spaces.create" && typeof r?.id === "string")
+      o.cluster.run("update spaces set created_via = 'director' where id = ?", [r.id]);
+    if (!spaceId) return;
+    const db = o.space(spaceId).db;
+    if (tool === "automations.create" && typeof r?.id === "string")
+      db.run("update automations set created_via = 'director' where id = ?", [r.id]);
+    if (tool === "services.create" && typeof r?.service?.id === "string")
+      db.run("update services set created_via = 'director' where id = ?", [r.service.id]);
+    if ((tool === "apps.install" || tool === "apps.create") && typeof (i?.appId ?? r?.id) === "string")
+      db.run("update apps set created_via = 'director' where id = ? and created_via is null", [
+        (i?.appId ?? r?.id) as string,
+      ]);
+  });
+  o.hub?.tap((topic, raw) => {
+    // The Director job's state and open requests are on the person's `director:<personId>` topic (director.md
+    // section 10), so its page and tile follow without polling.
+    const summary = /^space:([^:]+):jobs$/.exec(topic);
+    if (summary?.[1]) {
+      const owner = service.ownerOf(summary[1]);
+      const update = raw as { type?: string; job?: { id?: string } };
+      if (owner && update?.type === "job.updated" && update.job?.id === service.settings(owner)?.jobId)
+        o.hub?.publish(`director:${owner}`, { type: "director.changed" });
+      return;
+    }
+    if (!topic.startsWith("job:")) return;
+    const event = raw as { kind?: string; spaceId?: string; jobId?: string };
+    if (!event?.kind || !event.spaceId || !event.jobId) return;
+    const directorOwner = service.ownerOf(event.spaceId);
+    if (directorOwner && REQUEST_KINDS.has(event.kind))
+      o.hub?.publish(`director:${directorOwner}`, { type: "director.changed" });
+    // The month's spend is checked when a Director's or a Director-started job's turn ends (director.md section 8).
+    if (event.kind !== "turn.ended") return;
+    let owner = directorOwner;
+    if (!owner) {
+      const job = findJob(event.spaceId, event.jobId);
+      if (!job || !startedByDirector(job, (id) => findJob(event.spaceId as string, id))) return;
+      owner = job.ownerId;
+    }
+    if (!service.settings(owner)?.budgetUsdMonth) return;
+    void service.checkBudget(owner).catch(() => {});
+  });
   return {
     service,
+    waker,
+    answers: {
+      mayAnswer: (call) =>
+        directorMayAnswer(
+          {
+            pending: (spaceId, jobId, requestId) => o.space(spaceId).jobs.pendingRequest(jobId, requestId),
+            job: findJob,
+            answerAfterMinutes: (personId) => {
+              const s = service.settings(personId);
+              return s ? s.answerAfterMinutes : 10;
+            },
+            viewing: (personId, spaceId, jobId) => o.viewing?.(personId, spaceId, jobId) ?? false,
+          },
+          call,
+        ),
+      answered: ({ personId, spaceId, job, reason }) =>
+        service.tellPerson(
+          personId,
+          "director.answered",
+          `Director answered for you in "${job.title ?? "a job"}"`,
+          reason,
+          `/spaces/${spaceId}/jobs/${job.id}`,
+        ),
+    },
+    confirmOpened: (personId, summary) =>
+      service.tellPerson(
+        personId,
+        "director.needs_you",
+        "Your Director needs you to allow something",
+        summary,
+      ),
     credentials: { current: (personId, jobId) => service.current(personId, jobId) },
     launch: {
       isDirectorJob: (spaceId, jobId) => service.isDirectorJob(spaceId, jobId),

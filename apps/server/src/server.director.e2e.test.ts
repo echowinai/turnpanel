@@ -145,6 +145,144 @@ describe("Director", () => {
     expect((set.body.budget as { capUsd: number }).capUsd).toBe(25);
   });
 
+  /** Calls a tool as the current Director job's harness would, with its own token. */
+  const asDirector = async () => {
+    const got = await owner.tool<ToolBody>("director.get", {});
+    const current = got.body.jobId as string;
+    await waitFor(() => harness.sessions.some((s) => s.launch.jobId === current));
+    const launch = harness.sessions.find((s) => s.launch.jobId === current)?.launch;
+    const base = launch?.mcp.url.replace(/\/mcp\?tools=core$/, "") ?? "";
+    return async (name: string, input: unknown = {}, space?: string) => {
+      const res = await fetch(
+        `${base}${space ? `/api/v1/spaces/${space}/tools/${name}` : `/api/v1/tools/${name}`}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${launch?.mcp.token}` },
+          body: JSON.stringify(input),
+        },
+      );
+      return { status: res.status, body: (await res.json()) as ToolBody };
+    };
+  };
+
+  it("waits for its person on a confirm-tier call, then runs it when they allow", async () => {
+    const director = await asDirector();
+    const work = owner.server.superSpaceId;
+    const started = await director("jobs.start", { message: { text: "draft the notes" } }, work);
+    expect(started.status).toBe(200);
+    const draft = started.body.id as string;
+
+    const asked = await director("jobs.delete", { jobId: draft }, work);
+    expect(asked.status).toBe(409);
+    expect(asked.body.code).toBe("confirmation_pending");
+    const requestId = (asked.body.details as { requestId: string }).requestId;
+    expect(requestId).toBeTruthy();
+    // Nothing ran yet.
+    expect((await owner.tool("jobs.get", { jobId: draft }, work)).status).toBe(200);
+
+    const allowed = await owner.tool<ToolBody>("director.confirm", { requestId, allow: true });
+    expect(allowed.status).toBe(200);
+    await waitFor(async () => (await owner.tool("jobs.get", { jobId: draft }, work)).status === 404);
+    // Its person was told it needed them.
+    const inbox = await owner.tool<{ items: { kind: string }[] }>("notifications.list", {});
+    expect(inbox.body.items.some((n) => n.kind === "director.needs_you")).toBe(true);
+  });
+
+  it("answers an approval in a job it started, with its reason on the record", async () => {
+    const director = await asDirector();
+    const work = owner.server.superSpaceId;
+    const started = await director("jobs.start", { message: { text: "tidy the build folder" } }, work);
+    const child = started.body.id as string;
+    await waitFor(() => harness.sessions.some((s) => s.launch.jobId === child));
+    const session = harness.sessions.find((s) => s.launch.jobId === child);
+    session?.emit({
+      kind: "approval.requested",
+      data: {
+        approvalId: "apr_director",
+        title: "Run rm -rf build",
+        detail: "in /work",
+        options: [{ id: "allow", label: "Allow once", kind: "allow_once" }],
+      },
+    });
+    await waitFor(async () => {
+      const job = await owner.tool<{ job: { status: string } }>("jobs.get", { jobId: child }, work);
+      return job.body.job?.status === "waiting";
+    });
+
+    const noReason = await director(
+      "jobs.respond",
+      { jobId: child, requestId: "apr_director", optionId: "allow" },
+      work,
+    );
+    expect(noReason.status).toBe(400);
+
+    const answered = await director(
+      "jobs.respond",
+      { jobId: child, requestId: "apr_director", optionId: "allow", reason: "It only removes build output." },
+      work,
+    );
+    expect(answered.status).toBe(200);
+    await waitFor(() => session?.answers.some((a) => a.requestId === "apr_director") ?? false);
+    const read = await owner.tool<{ events: { kind: string; data: Record<string, unknown> }[] }>(
+      "jobs.get",
+      { jobId: child },
+      work,
+    );
+    const resolved = read.body.events.find((e) => e.kind === "approval.resolved");
+    expect(resolved?.data.director).toMatchObject({ reason: "It only removes build output." });
+  });
+
+  it("marks what it makes as its own, and lists it under what Director did", async () => {
+    const director = await asDirector();
+    const work = owner.server.superSpaceId;
+    const made = await director(
+      "automations.create",
+      {
+        file: "nightly-notes",
+        definition: {
+          name: "Nightly notes",
+          trigger: { schedule: "0 2 * * *", timezone: "UTC" },
+          action: { type: "job", instruction: "Summarise the day" },
+          run: { as: "space" },
+        },
+      },
+      work,
+    );
+    expect(made.status).toBe(200);
+    const mine = await owner.tool<{ id: string }>(
+      "automations.create",
+      {
+        file: "my-notes",
+        definition: {
+          name: "My notes",
+          trigger: { schedule: "0 3 * * *", timezone: "UTC" },
+          action: { type: "job", instruction: "Summarise the day" },
+          run: { as: "space" },
+        },
+      },
+      work,
+    );
+    expect(mine.status).toBe(200);
+    const list = await owner.tool<{ items: { id: string; createdVia?: string | null }[] }>(
+      "automations.list",
+      {},
+      work,
+    );
+    expect(list.body.items.find((a) => a.id === made.body.id)?.createdVia).toBe("director");
+    expect(list.body.items.find((a) => a.id === mine.body.id)?.createdVia).toBeNull();
+
+    const got = await owner.tool<ToolBody>("director.get", {});
+    const did = await owner.tool<{ items: { action: string; actor: { via?: string } }[] }>(
+      "activity.list",
+      { personal: true, via: "director" },
+      got.body.spaceId as string,
+    );
+    expect(did.status).toBe(200);
+    expect(did.body.items.length).toBeGreaterThan(0);
+    expect(did.body.items.every((e) => e.actor.via === "director")).toBe(true);
+    expect(did.body.items.some((e) => e.action === "automation.created")).toBe(true);
+  });
+
   it("turns off and keeps its space", async () => {
     const res = await owner.tool<ToolBody>("director.disable", {});
     expect(res.body).toMatchObject({ enabled: false, state: "off", spaceId });

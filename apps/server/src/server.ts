@@ -476,6 +476,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // before anything reads them. Its hooks that need parts built later are filled in by composeSettings.
   // Each organization admin's Director (director.md), made once the spaces and notifications exist.
   let directorParts: DirectorParts | undefined;
+  // The stream server is made later; the Director reads presence from it once it exists.
+  let streamRef: StreamServer | undefined;
   const settingsHooks = {
     airGapChanged: (_enabled: boolean): void | Promise<void> => undefined,
     directorChanged: (enabled: boolean): void | Promise<void> =>
@@ -741,7 +743,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     confirm: ({ principal, tool, spaceId, input, inputHash, summary }) => {
       if (!principal.directorSpaceId || !principal.jobId)
         throw new ApiError("unavailable", "This Director has no conversation to ask its person in.");
-      return requests.open(principal.directorSpaceId, principal.jobId, {
+      const requestId = requests.open(principal.directorSpaceId, principal.jobId, {
         kind: "director_confirm",
         tool: tool.name,
         ...(spaceId ? { spaceId } : {}),
@@ -749,6 +751,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         input,
         inputHash,
       });
+      if (principal.personId) directorParts?.confirmOpened(principal.personId, summary);
+      return requestId;
     },
   });
   // Computer's and local spaces' Chromium (browser.md section 1): their browsers and app tests share it.
@@ -828,6 +832,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           title: job.title,
           subagent: job.origin?.kind === "harness_subagent",
           autoAllowing: (approvalId: string) => spaceCtx(spaceId).jobs.autoAllowing(jobId, approvalId),
+          director: directorParts?.service.isDirectorJob(spaceId, jobId) ?? false,
         };
       } catch {
         return undefined;
@@ -850,6 +855,20 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     installed: (id, harness) => harness === "pi" || installedHarnesses(spaceCtx(id).db).has(harness),
     notifications: notifications.service,
     audit,
+    hub,
+    localSpaces: () =>
+      store
+        .all({ includeArchived: false })
+        .filter((s) => s.homeNodeId === node.id)
+        .map((s) => ({
+          id: s.id,
+          kind: s.kind,
+          ownerPersonId: s.ownerPersonId ?? null,
+          db: spaceCtx(s.id).db,
+        })),
+    viewing: (personId, spaceId, jobId) =>
+      streamRef?.presence.people(spaceId).some((p) => p.personId === personId && p.jobId === jobId) ?? false,
+    spaceName: (id) => store.get(id)?.name,
   });
   const director = directorParts;
   const { models } = composeModels({
@@ -2104,7 +2123,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         }
       : {}),
   });
-  const stream = new StreamServer({
+  const stream: StreamServer = new StreamServer({
     hub,
     broker,
     locateJob: (jobId) => contexts().locateJob(jobId, reachable()),
@@ -2130,6 +2149,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     terminal: terminals,
     browser,
   });
+  streamRef = stream;
   clusterParts = composeCluster({
     config: opts.config,
     dataDir,
@@ -2513,6 +2533,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       mayChangePermissionMode: (personId, spaceId) =>
         broker.effectiveSpaceRole(personId, spaceId) !== "viewer",
       isSpaceAdmin: (personId, spaceId) => broker.effectiveSpaceRole(personId, spaceId) === "admin",
+      // A Director answers its person's jobs' requests by the rules of director.md section 5.
+      directorMayAnswer: (call) => director.answers.mayAnswer(call),
+      directorAnswered: (call) => director.answers.answered(call),
       personName,
       // Only the taker's own accounts are looked at (jobs.md section 9, "Taking over a job").
       takeOverAccounts: (personId, _spaceId, job) => {
@@ -3320,6 +3343,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const detachHarnessSync = knowledge.attachHarnessSync();
   rail.start();
   notifications.start();
+  director.waker.start();
   account.start();
   health.start();
   serverUpdates.start();
@@ -3504,6 +3528,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           ["curator", () => detachCurator()],
           ["harness sync", () => detachHarnessSync()],
           ["notifications", () => notifications.stop()],
+          ["director", () => director.waker.stop()],
           ["TLS", () => tlsController.stop()],
           ["event streams", () => stream.closeAll()],
           [

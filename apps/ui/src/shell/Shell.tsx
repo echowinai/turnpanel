@@ -528,6 +528,7 @@ const ASKER: Record<ActionRunEvent["from"]["caller"], string> = {
   app: "an app",
   key: "a program",
   session: "another window",
+  director: "your Director",
 };
 
 /**

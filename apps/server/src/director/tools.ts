@@ -9,7 +9,12 @@ function personOf(p: Principal): string {
 
 /** The person's own Director tools (director.md section 10). The broker has already allowed the person. */
 export function registerDirectorTools(registry: ToolRegistry, director: DirectorService): void {
-  registry.implement(directorTools.directorGet, (_input, ctx) => director.status(personOf(ctx.principal)));
+  registry.implement(directorTools.directorGet, async (_input, ctx) => {
+    const person = personOf(ctx.principal);
+    // The month's spend is checked whenever it is shown too (director.md section 8).
+    await director.checkBudget(person).catch(() => {});
+    return director.status(person);
+  });
   registry.implement(directorTools.directorEnable, (_input, ctx) => director.enable(personOf(ctx.principal)));
   registry.implement(directorTools.directorDisable, (_input, ctx) =>
     director.disable(personOf(ctx.principal)),

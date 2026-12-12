@@ -1,11 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { DirectorStatus } from "@turnpanel/api";
-import { toolKey, useTool, useToolMutation } from "../api/hooks";
+import { toolKey, useStreamTopic, useTool, useToolMutation } from "../api/hooks";
 import type { ToolName } from "../api/tools";
+import { useSession } from "../auth/session";
 
-/** `director.get` (director.md section 10): whether this person has a Director here, and its state. */
-export const useDirector = (enabled = true) =>
-  useTool("director.get", {}, { staleTime: 15_000, refetchInterval: 30_000, retry: false, enabled });
+/**
+ * `director.get` (director.md section 10): whether this person has a Director here, and its state. The person's
+ * `director:<personId>` topic says when it changed, so every view follows at once; the poll is the fallback.
+ */
+export function useDirector(enabled = true) {
+  const client = useQueryClient();
+  const me = useSession().data?.id;
+  useStreamTopic(enabled && me ? `director:${me}` : null, undefined, () => {
+    void client.invalidateQueries({ queryKey: toolKey("director.get", null, {}) });
+  });
+  return useTool("director.get", {}, { staleTime: 15_000, refetchInterval: 30_000, retry: false, enabled });
+}
 
 type DirectorTool =
   | "director.enable"

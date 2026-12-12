@@ -420,7 +420,7 @@ export const jobsSwitchHarness = defineTool({
 });
 
 /** The job's input names no harness, so a mode counts as risky when any harness marks its mode of that id `high`. */
-function isHighRiskModeAnywhere(mode: string): boolean {
+export function isHighRiskModeAnywhere(mode: string): boolean {
   return HARNESS_CATALOGUE.some((h) => h.permissionModes.some((m) => m.id === mode && m.risk === "high"));
 }
 

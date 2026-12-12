@@ -405,7 +405,15 @@ export const activityList = defineTool({
   name: "activity.list",
   description:
     "Read the space's Activity: what people, jobs and automations did in it, newest first. Members don't see network or authorization detail.",
-  input: z.object({ personal: z.boolean().default(false), ...pageInput }),
+  input: z.object({
+    personal: z.boolean().default(false),
+    /**
+     * Only what the caller's Director did for them, in every space (director.md section 13), its tool calls included.
+     * Implies `personal`.
+     */
+    via: z.literal("director").optional(),
+    ...pageInput,
+  }),
   // `summary` is the plain-words sentence the Activity view shows (audit.md §9).
   output: page(auditEvent.extend({ summary: z.string() })),
   access: "read",

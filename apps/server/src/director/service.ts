@@ -92,7 +92,13 @@ export interface DirectorDeps {
   }): Promise<unknown>;
   /** What the Director's work cost this month (director.md section 8); the budget workstream fills it. */
   spentUsd?(settings: DirectorSettings, periodStart: Date): number;
-  notify?(personId: string, kind: "director.paused" | "director.budget", title: string, body?: string): void;
+  notify?(
+    personId: string,
+    kind: "director.paused" | "director.budget" | "director.needs_you" | "director.answered",
+    title: string,
+    body?: string,
+    route?: string,
+  ): void;
   audit?(personId: string, action: DirectorAuditAction, details?: Record<string, unknown>): void;
   /** Director's state changed (the rail tile and the Director page read it again). */
   changed?(personId: string): void;
@@ -463,6 +469,86 @@ export class DirectorService {
         this.d.changed?.(s.personId);
       }
     }
+  }
+
+  /**
+   * Whether the Director may be woken now (director.md section 6): on, not paused, its person still able to have one.
+   */
+  active(personId: string): DirectorSettings | undefined {
+    const s = this.d.store.get(personId);
+    if (!s?.enabled || s.pausedReason || !s.spaceId || !s.jobId) return undefined;
+    if (this.unavailable(personId)) return undefined;
+    return s;
+  }
+
+  /** The person whose Director job this is, if it is someone's current one. */
+  personOfJob(jobId: string): string | undefined {
+    return this.d.store.all().find((s) => s.jobId === jobId)?.personId;
+  }
+
+  /** Every person with a Director turned on. */
+  enabledPeople(): string[] {
+    return this.d.store
+      .all()
+      .filter((s) => s.enabled)
+      .map((s) => s.personId);
+  }
+
+  /** The person's settings, if they have ever turned Director on. */
+  settings(personId: string): DirectorSettings | undefined {
+    return this.d.store.get(personId);
+  }
+
+  /**
+   * Checks the month's spend against the cap (director.md section 8): one warning at 80% each month, and a pause at
+   * 100% that stops the Director's turn. Jobs it started keep running.
+   */
+  async checkBudget(personId: string): Promise<void> {
+    const s = this.d.store.get(personId);
+    if (!s?.enabled || s.budgetUsdMonth === null) return;
+    const period = this.periodStart();
+    const spent = this.d.spentUsd?.(s, period) ?? 0;
+    const cap = s.budgetUsdMonth;
+    const month = period.toISOString().slice(0, 7);
+    const money = (n: number) => `$${n.toFixed(2)}`;
+    if (spent >= cap) {
+      if (s.pausedReason) return;
+      this.d.store.update(personId, { pausedReason: "budget", budgetWarnedPeriod: month });
+      await this.endProcess(s);
+      this.d.audit?.(personId, "director.paused", { reason: "budget" });
+      this.d.notify?.(
+        personId,
+        "director.budget",
+        "Your Director reached its budget",
+        `It has used ${money(spent)} of ${money(cap)} this month and is paused. Jobs it started keep running. Raise the budget in Director settings to carry on.`,
+        "/settings/director",
+      );
+      this.d.changed?.(personId);
+      return;
+    }
+    if (spent >= cap * 0.8 && s.budgetWarnedPeriod !== month) {
+      this.d.store.update(personId, { budgetWarnedPeriod: month });
+      this.d.notify?.(
+        personId,
+        "director.budget",
+        "Your Director has used 80% of its budget",
+        `It has used ${money(spent)} of ${money(cap)} this month. It pauses when it reaches ${money(cap)}.`,
+        "/settings/director",
+      );
+      this.d.changed?.(personId);
+    }
+  }
+
+  /** Tells the person something about their Director (director.md section 9). */
+  tellPerson(
+    personId: string,
+    kind: "director.needs_you" | "director.answered",
+    title: string,
+    body?: string,
+    route?: string,
+  ): void {
+    this.d.notify?.(personId, kind, title, body, route);
+    this.d.changed?.(personId);
   }
 
   /** The first day of this month, UTC, from which the budget counts (director.md section 8). */
