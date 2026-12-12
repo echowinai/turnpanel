@@ -47,6 +47,7 @@ import { composeAutomations } from "./compose/automations.js";
 import { composeBackupRestore, composeBackups, resticSpawner } from "./compose/backups.js";
 import { composeBrowser, createHostChromium } from "./compose/browser.js";
 import { type ClusterParts, composeCluster, createReplication, routedRegistry } from "./compose/cluster.js";
+import { composeDirector, type DirectorParts } from "./compose/director.js";
 import { composeEgress, type EgressParts } from "./compose/egress.js";
 import { composeEnterprise } from "./compose/enterprise.js";
 import { composeExtensions } from "./compose/extensions.js";
@@ -473,8 +474,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   // Workspace settings the server's configuration doesn't manage come from the directory, so they are applied
   // before anything reads them. Its hooks that need parts built later are filled in by composeSettings.
+  // Each organization admin's Director (director.md), made once the spaces and notifications exist.
+  let directorParts: DirectorParts | undefined;
   const settingsHooks = {
     airGapChanged: (_enabled: boolean): void | Promise<void> => undefined,
+    directorChanged: (enabled: boolean): void | Promise<void> =>
+      directorParts?.service.organizationChanged(enabled),
   };
   const settingsService = new WorkspaceSettingsService({
     config: opts.config,
@@ -731,6 +736,21 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   registerRequestTools(registry, {
     requests,
   });
+  // A Director's call to a `confirm` tool waits as a card on its Director job (director.md §4.1).
+  registry.onDirectorConfirm({
+    confirm: ({ principal, tool, spaceId, input, inputHash, summary }) => {
+      if (!principal.directorSpaceId || !principal.jobId)
+        throw new ApiError("unavailable", "This Director has no conversation to ask its person in.");
+      return requests.open(principal.directorSpaceId, principal.jobId, {
+        kind: "director_confirm",
+        tool: tool.name,
+        ...(spaceId ? { spaceId } : {}),
+        summary,
+        input,
+        inputHash,
+      });
+    },
+  });
   // Computer's and local spaces' Chromium (browser.md section 1): their browsers and app tests share it.
   const hostChromium = createHostChromium({ config: opts.config, dataDir, log });
   const apps = composeApps({
@@ -814,6 +834,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
     },
   });
+  directorParts = composeDirector({
+    cluster,
+    registry,
+    store,
+    nodeId: node.id,
+    bringUp: (space) => manager.bringUp(space),
+    destroySpace: (space) => manager.destroy(space),
+    space: (id) => spaceCtx(id),
+    requests,
+    workspaceRole: (id) => facts.workspaceRole(id),
+    hostAccess: () => cfg.hostAccess !== false,
+    organizationOn: () => opts.config.values.director !== false,
+    personName,
+    installed: (id, harness) => harness === "pi" || installedHarnesses(spaceCtx(id).db).has(harness),
+    notifications: notifications.service,
+    audit,
+  });
+  const director = directorParts;
   const { models } = composeModels({
     registry,
     broker,
@@ -1508,6 +1546,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     call: (request) => routed.call(request),
   });
   spaces = new SpaceContexts({
+    director: director.launch,
     usageEnvironment: {
       org: boot.workspaceId,
       account: (user, harness) =>
@@ -2130,6 +2169,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     );
   const accessChanged = (personId: string, spaceId?: string) => {
     stream.accessChanged(personId);
+    // A person who stops being an organization admin loses their Director at once (director.md section 1).
+    if (!spaceId) void director.service.accessChanged(personId).catch((e) => unexpected("the Director", e));
     notifications.removeForLostSpaces(
       personId,
       spaceId
@@ -2147,6 +2188,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     tokens,
     ownOrigins: () => [...directOrigins(), ...signInOrigins()],
     serviceIdentity: services.apiLaunchIdentity,
+    director: director.credentials,
     // A job token is the job's owner's: one made for whoever owned it before a takeover is refused (jobs.md section 9).
     isLive: (jobId, personId) => {
       const spaceId = contexts().locateJob(jobId, reachable());
@@ -2562,8 +2604,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           }));
         },
       },
+      // A person, or their Director acting as them (director.md §3), always searches what they can read.
       mayBeSearchedBy: (spaceId, principal) =>
-        principal.caller === "session" || readMemorySettings(spaceCtx(spaceId).db).pastJobSearch,
+        principal.caller === "session" ||
+        principal.caller === "director" ||
+        readMemorySettings(spaceCtx(spaceId).db).pastJobSearch,
     });
     registerAgentTools(registry, {
       machine: async (spaceId) => {

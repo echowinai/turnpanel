@@ -29,6 +29,16 @@ export interface JobsToolsDeps {
   mayChangePermissionMode(personId: string, spaceId: string): boolean;
   /** Space admins may change any job's permission mode, not only their own. */
   isSpaceAdmin?(personId: string, spaceId: string): boolean;
+  /**
+   * Whether a person's Director may answer this request now (director.md §5): on jobs it started at once, on the
+   * person's other jobs after a wait, never `forPerson` ones. Absent: Director may answer as its person may.
+   */
+  directorMayAnswer?(call: {
+    principal: Principal;
+    spaceId: string;
+    job: Job;
+    requestId: string;
+  }): { allowed: true } | { allowed: false; code: "forbidden" | "conflict"; message: string };
   /** A person's display name, for the transcript line a permission mode change leaves. */
   personName?(personId: string): string;
   /** Large tool outputs (blobs.get). */
@@ -390,7 +400,11 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     // Answered once the message is recorded: the job shows its harness starting, and a failure to start there.
     // The origin is the caller's, never the request's: an app's page or program is an app principal.
     const origin: JobOrigin | undefined =
-      p.caller === "app" && p.appId ? { kind: "app", appId: p.appId } : undefined;
+      p.caller === "app" && p.appId
+        ? { kind: "app", appId: p.appId }
+        : p.caller === "director" && p.jobId
+          ? { kind: "director", directorJobId: p.jobId }
+          : undefined;
     const job = await space(ctx.spaceId).jobs.start(
       {
         ...input,
@@ -556,8 +570,31 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
       : input.optionId
         ? { kind: "approval", optionId: input.optionId, ...(feedback ? { feedback } : {}) }
         : { kind: "question", answer: input.answer as string };
-    requireOwner(ctx.principal, ctx.spaceId, input.jobId, "answer its approvals and questions");
-    await space(ctx.spaceId).jobs.respond(input.jobId, input.requestId, answer, personRefOf(ctx.principal));
+    const job = requireOwner(ctx.principal, ctx.spaceId, input.jobId, "answer its approvals and questions");
+    let director: { jobId: string; reason: string } | undefined;
+    if (ctx.principal.caller === "director") {
+      const reason = input.reason?.trim();
+      if (!reason)
+        throw new ApiError(
+          "invalid_input",
+          "Say why in one sentence (reason): your person sees it with your answer.",
+        );
+      const may = deps.directorMayAnswer?.({
+        principal: ctx.principal,
+        spaceId: ctx.spaceId as string,
+        job,
+        requestId: input.requestId,
+      }) ?? { allowed: true as const };
+      if (!may.allowed) throw new ApiError(may.code, may.message);
+      director = { jobId: ctx.principal.jobId ?? "", reason };
+    }
+    await space(ctx.spaceId).jobs.respond(
+      input.jobId,
+      input.requestId,
+      answer,
+      personRefOf(ctx.principal),
+      director ? { director } : undefined,
+    );
     ctx.audit({
       action: "approval.resolved",
       outcome: "success",
@@ -750,7 +787,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
 
   /** Why the caller can't take this job over, or null. */
   const takeOverBlock = (p: Principal, job: Job): string | null => {
-    if (!p.personId || (p.caller !== "session" && p.caller !== "key"))
+    if (!p.personId || (p.caller !== "session" && p.caller !== "key" && p.caller !== "director"))
       return "Only a person can take over a job.";
     if (isSubagent(job)) return "This sub-agent belongs to its parent job. Take over the parent job instead.";
     if (job.ownerId === p.personId) return "This job is already yours.";

@@ -121,6 +121,8 @@ export const workspaceSettings = z.object({
   emailSecondFactorUnavailable: z.string().nullable(),
   /** Whether jobs may use a permission mode that acts without asking (Always allow, harnesses.md section 7). */
   alwaysAllow: z.boolean(),
+  /** Whether organization admins may have a Director (`director`, director.md section 1). */
+  director: z.boolean(),
   /** Whether people may share a port forward on their local network (vm-networking.md section 5a). */
   lanSharing: z.boolean(),
   internalAllow: z.array(z.string()),
@@ -185,6 +187,7 @@ export const settingsSet = defineTool({
     signInWithTurnpanel: z.boolean().optional(),
     emailSecondFactor: z.boolean().optional(),
     alwaysAllow: z.boolean().optional(),
+    director: z.boolean().optional(),
     lanSharing: z.boolean().optional(),
     variant: z.enum(["personal", "server"]).optional(),
     /** Developer mode only: a variant over the configuration's, or null to go back to it. Only while it is managed. */

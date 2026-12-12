@@ -34,6 +34,7 @@ interface ForwardedCall {
 }
 
 function impliedSpace(p: Principal): string | undefined {
+  if (p.caller === "director") return p.directorSpaceId;
   return Array.isArray(p.spaces) &&
     p.spaces.length === 1 &&
     (p.caller === "job" || p.caller === "run" || p.caller === "app")
@@ -59,7 +60,8 @@ export class ToolRouter {
   /** Where a call would run: this node's id, or the home node's. */
   target(req: Pick<CallRequest, "principal" | "tool" | "space" | "input">): string {
     const tool = findTool(req.tool);
-    if (tool?.name === spaceTools.spacesRetryCleanup.name && req.principal.caller === "session") {
+    const person = req.principal.caller === "session" || req.principal.caller === "director";
+    if (tool?.name === spaceTools.spacesRetryCleanup.name && person) {
       const input = spaceTools.spacesRetryCleanup.input.safeParse(req.input);
       return input.success ? input.data.nodeId : this.opts.selfId;
     }
@@ -70,7 +72,7 @@ export class ToolRouter {
     if (!space) return this.opts.selfId;
     const home = this.opts.home(space);
     if (home) return home.nodeId;
-    if (tool?.name === spaceTools.spacesDelete.name && req.principal.caller === "session") {
+    if (tool?.name === spaceTools.spacesDelete.name && person) {
       const input = spaceTools.spacesDelete.input.safeParse(req.input);
       const nodeId = input.success ? input.data.confirmationToken?.split(".")[0] : undefined;
       if (nodeId && isId("node", nodeId)) return nodeId;

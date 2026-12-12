@@ -59,6 +59,12 @@ const CATALOGUE = {
     "turnpanel_account.linked",
     "turnpanel_account.link_skipped",
     "turnpanel_account.unlinked",
+    "director.enabled",
+    "director.disabled",
+    "director.paused",
+    "director.resumed",
+    "director.reset",
+    "director.settings_changed",
   ],
   authorization: [
     "access.denied",
@@ -66,6 +72,8 @@ const CATALOGUE = {
     "approval.resolved",
     "consent.granted",
     "consent.withdrawn",
+    "director.confirm_requested",
+    "director.confirm_resolved",
   ],
   space: [
     "space.created",

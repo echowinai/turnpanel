@@ -22,6 +22,8 @@ export interface Principal {
   scope?: KeyScope;
   keyId?: string;
   jobId?: string;
+  /** A Director principal's own Director space: the space its calls imply when they name none (director.md §3). */
+  directorSpaceId?: string;
   runId?: string;
   /** Internal space-to-space delegation, restricted to one approved tool. */
   spaceGrant?: { id: string; tool?: string };

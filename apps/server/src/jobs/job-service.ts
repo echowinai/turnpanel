@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type ActorRef,
   ApiError,
+  type DirectorAnswer,
   type ElicitationAction,
   elicitationFields,
   HARNESS_DEFAULT_MODEL,
@@ -219,6 +220,11 @@ export interface JobServiceDeps {
    * takeover: nothing of the previous owner's may go on running in the job (jobs.md section 9).
    */
   endProcesses?(job: Job): Promise<void>;
+  /**
+   * Whether TurnPanel answers this job's approvals of its own TurnPanel tool calls itself (a person's Director job,
+   * director.md section 10: the broker and the Director rules are those calls' checks). Absent: never.
+   */
+  allowsTurnpanelTools?(job: Job): boolean;
   /**
    * Whether a job's model is one this space has, for harnesses that take any model (pi), and what stands in
    * when it isn't (jobs.md section 3, "A job's model"). Without it the model goes to the harness as stored.
@@ -3522,7 +3528,13 @@ export class JobService {
 
   // People in the loop
 
-  async respond(jobId: string, requestId: string, given: RequestAnswer, by: PersonRef): Promise<void> {
+  async respond(
+    jobId: string,
+    requestId: string,
+    given: RequestAnswer,
+    by: PersonRef,
+    opts: { director?: DirectorAnswer } = {},
+  ): Promise<void> {
     const job = this.get(jobId);
     const pending = this.deps.db.get<{
       kind: "approval" | "question" | "elicitation";
@@ -3579,13 +3591,19 @@ export class JobService {
               optionId: answer.optionId,
               by,
               ...(answer.feedback ? { feedback: answer.feedback } : {}),
+              ...(opts.director ? { director: opts.director } : {}),
             },
           }
         : answer.kind === "question"
           ? {
               kind: "question.answered",
               turnId: live.turn?.turnId,
-              data: { questionId: requestId, answer: answer.answer, by },
+              data: {
+                questionId: requestId,
+                answer: answer.answer,
+                by,
+                ...(opts.director ? { director: opts.director } : {}),
+              },
             }
           : {
               kind: "elicitation.resolved",
@@ -4661,6 +4679,13 @@ export class JobService {
    * other than the owner always wait for a person, and nothing is allowed while an admin has turned Always allow off.
    */
   private autoAllowOption(job: Job, data: JobEventData<"approval.requested">): string | undefined {
+    if (
+      !data.plan &&
+      !data.forPerson &&
+      this.callsTurnpanelTool(job, data.callId) &&
+      this.deps.allowsTurnpanelTools?.(job)
+    )
+      return data.options.find((o) => o.kind === "allow_once")?.id;
     const mode = permissionModeOf(job.harness, job.permissionMode);
     if (!mode?.autoApprove || data.plan) return undefined;
     if (data.forPerson && data.forPerson.id !== job.ownerId) return undefined;
@@ -4746,6 +4771,51 @@ export class JobService {
       if (!allow) continue;
       await this.respond(jobId, r.id, { kind: "approval", optionId: allow.id }, by).catch(() => {});
     }
+  }
+
+  /** Whether a call in the job is one of TurnPanel's own tools, by the name its `tool.started` gave. */
+  private callsTurnpanelTool(job: Job, callId: string | undefined): boolean {
+    if (!callId) return false;
+    const row = this.deps.db.get<{ name: string | null }>(
+      "select json_extract(data, '$.name') as name from job_events where job_id = ? and kind = 'tool.started' and json_extract(data, '$.callId') = ? order by seq desc limit 1",
+      [job.id, callId],
+    );
+    return !!row?.name && normalizeToolName(row.name).source === "turnpanel";
+  }
+
+  /**
+   * Hands a job a system note (job-events.md, "Agent system notes"): steered into a running turn where the harness
+   * can steer, otherwise sent as its own turn, which wakes an idle job. Used by the Director (director.md section 6).
+   */
+  deliverNote(jobId: string, note: SystemNote): void {
+    const job = this.get(jobId);
+    if (job.archivedAt) return;
+    const live = this.live.get(jobId);
+    const message = { text: injectSystemNote(note), attachments: [] };
+    if (
+      live?.turn &&
+      !live.closing &&
+      live.session.steer &&
+      this.deps.adapter(job.harness)?.capabilities.steering
+    ) {
+      this.append(job, [{ kind: "system.note", data: note }]);
+      const messageId = newId("message");
+      const turnId = live.turn.turnId;
+      void live.session
+        .steer(message, { turnId, messageId })
+        .then(() => {
+          this.append(job, [{ kind: "system.note", turnId, data: { ...note, input: "steer", messageId } }]);
+        })
+        .catch(() => {});
+      return;
+    }
+    void this.send(jobId, message, job.createdBy, { background: true }).catch(() => {});
+  }
+
+  /** Stops the job's turn and ends its harness process (a Director paused or turned off, director.md section 1). */
+  async endProcess(jobId: string): Promise<void> {
+    await this.stop(jobId).catch(() => {});
+    await this.closeProcess(jobId);
   }
 
   /** Notify the owner’s live agents without changing processes or answering pending questions. */

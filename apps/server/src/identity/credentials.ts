@@ -22,6 +22,11 @@ export interface CredentialResolverOptions {
   isLive?: (jobId: string, personId: string | undefined) => boolean;
   serviceIdentity?: (spaceId: string, serviceId: string, launchId: string) => string | null | false;
   /**
+   * The Director module's answer to "is this job still this person's current Director job, and may they have one?"
+   * (director.md §3): the Director space when so, null when the token must be refused.
+   */
+  director?: { current(personId: string, jobId: string): { spaceId: string } | null };
+  /**
    * The organization's own origins (its addresses, domains and tunnel), besides the host a request is sent to: a
    * session is used only from a page on one of them (identity.md §4).
    */
@@ -86,6 +91,22 @@ export class CredentialResolver implements Authenticator {
     if (personId && !this.person(personId)) return null;
     if (verified.kind === "job") {
       if (this.o.isLive && !this.o.isLive(verified.claims.jobId, personId)) return null;
+      if (verified.claims.director) {
+        // A Director acts as its person in every space they reach (director.md §3), only while it is their current one.
+        const role = personId ? this.person(personId)?.role : undefined;
+        if (!personId || (role !== "owner" && role !== "admin")) return null;
+        const current = this.o.director?.current(personId, verified.claims.jobId);
+        if (!current || current.spaceId !== claims.spaceId) return null;
+        return {
+          ...common,
+          caller: "director",
+          personId,
+          workspaceRole: role,
+          spaces: "all",
+          jobId: verified.claims.jobId,
+          directorSpaceId: current.spaceId,
+        };
+      }
       return {
         ...common,
         caller: "job",

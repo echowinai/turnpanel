@@ -20,6 +20,7 @@ function build(
     isSpaceAdmin?: (personId: string, spaceId: string) => boolean;
     personName?: (id: string) => string;
     subAgents?: Parameters<typeof registerJobTools>[1]["subAgents"];
+    directorMayAnswer?: Parameters<typeof registerJobTools>[1]["directorMayAnswer"];
   } = {},
 ) {
   const db = Database.openMemory("space");
@@ -1338,4 +1339,72 @@ it("drops a native caller's pending tools on cutoff so a subsequent root jobs.st
     input: { message: { text: "Root helper" } },
   })) as { parentJobId: string };
   expect(child.parentJobId).toBe(root.id);
+});
+
+describe("a Director answering its person's job", () => {
+  const director: Principal = {
+    caller: "director",
+    personId: "usr_admin",
+    workspaceRole: "admin",
+    spaces: "all",
+    jobId: "job_director",
+    directorSpaceId: "spc_admin_director",
+    origin: "internal",
+  };
+
+  async function waiting(extra: Parameters<typeof build>[0] = {}) {
+    const built = build(extra);
+    const job = await built.jobs.start({
+      owner: "usr_admin",
+      createdBy: { type: "person", id: "usr_admin" },
+      message: { text: "Tidy the build folder", attachments: [] },
+    });
+    await settle();
+    built.harness.last.emit({
+      kind: "approval.requested",
+      data: {
+        approvalId: "apr_1",
+        title: "Run rm -rf build",
+        detail: "in /work",
+        options: [
+          { id: "allow", label: "Allow once", kind: "allow_once" },
+          { id: "deny", label: "Deny", kind: "reject_once" },
+        ],
+      },
+    });
+    await settle();
+    const respond = (input: Record<string, unknown>) =>
+      built.registry.call({
+        principal: director,
+        tool: "jobs.respond",
+        space: SPACE,
+        input: { jobId: job.id, requestId: "apr_1", optionId: "allow", ...input },
+      });
+    return { ...built, job, respond };
+  }
+
+  it("needs a reason, and records it with the answer as the person's", async () => {
+    const { respond, db, job } = await waiting();
+    await expect(respond({})).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(respond({ reason: "It only removes build output." })).resolves.toEqual({ ok: true });
+    const row = db.get<{ data: string }>(
+      "select data from job_events where job_id = ? and kind = 'approval.resolved'",
+      [job.id],
+    );
+    expect(JSON.parse(row?.data ?? "{}")).toMatchObject({
+      optionId: "allow",
+      by: { type: "person", id: "usr_admin" },
+      director: { jobId: "job_director", reason: "It only removes build output." },
+    });
+  });
+
+  it("is refused when the Director module says it may not answer yet", async () => {
+    const { respond } = await waiting({
+      directorMayAnswer: () => ({ allowed: false, code: "conflict", message: "Wait 9 more minutes." }),
+    });
+    await expect(respond({ reason: "Looks safe." })).rejects.toMatchObject({
+      code: "conflict",
+      message: "Wait 9 more minutes.",
+    });
+  });
 });

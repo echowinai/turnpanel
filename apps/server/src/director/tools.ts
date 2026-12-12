@@ -1,0 +1,29 @@
+import { ApiError, directorTools, type Principal } from "@turnpanel/api";
+import type { ToolRegistry } from "../registry/registry.js";
+import type { DirectorService } from "./service.js";
+
+function personOf(p: Principal): string {
+  if (!p.personId) throw new ApiError("unauthenticated", "Sign in first.");
+  return p.personId;
+}
+
+/** The person's own Director tools (director.md section 10). The broker has already allowed the person. */
+export function registerDirectorTools(registry: ToolRegistry, director: DirectorService): void {
+  registry.implement(directorTools.directorGet, (_input, ctx) => director.status(personOf(ctx.principal)));
+  registry.implement(directorTools.directorEnable, (_input, ctx) => director.enable(personOf(ctx.principal)));
+  registry.implement(directorTools.directorDisable, (_input, ctx) =>
+    director.disable(personOf(ctx.principal)),
+  );
+  registry.implement(directorTools.directorPause, (_input, ctx) => director.pause(personOf(ctx.principal)));
+  registry.implement(directorTools.directorResume, (_input, ctx) => director.resume(personOf(ctx.principal)));
+  registry.implement(directorTools.directorReset, (_input, ctx) => director.reset(personOf(ctx.principal)));
+  registry.implement(directorTools.directorSettingsSet, (input, ctx) =>
+    director.setSettings(personOf(ctx.principal), input),
+  );
+  registry.implement(directorTools.directorConfirm, (input, ctx) => {
+    // Only the person decides, never their Director (director.md section 4.1); the tool's rule says so too.
+    if (ctx.principal.caller !== "session")
+      throw new ApiError("forbidden", "Only you can allow or deny what your Director asks, in TurnPanel.");
+    return director.confirm(personOf(ctx.principal), input);
+  });
+}

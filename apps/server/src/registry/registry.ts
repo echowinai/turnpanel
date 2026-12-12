@@ -2,13 +2,16 @@ import {
   type AnyTool,
   ApiError,
   type AuditRecordInput,
+  directorRuleFor,
   findTool,
   newId,
   type Principal,
+  reachableByDirector,
   TOOLS,
 } from "@turnpanel/api";
 import type { z } from "zod";
 import type { Broker } from "../broker/broker.js";
+import { confirmSummary, type DirectorConfirmHook, directorHandoff, inputHash } from "./director-rule.js";
 
 /** The only writer of the audit log, as the broker sees it (audit.md §4). */
 export interface AuditRecorder {
@@ -37,6 +40,19 @@ export interface CallRequest {
   space?: string;
   input: unknown;
   requestId?: string;
+  /**
+   * Set only by `runConfirmed`: the person allowed this exact Director call (director.md §4.1), so the tool's
+   * `confirm` rule is met. Never taken from a request.
+   */
+  confirmedBy?: string;
+}
+
+/** Whether a caller kind's listing includes a tool: its exposure, or for a Director, the Director rule (director.md §4). */
+function listedFor(principal: Principal, tool: AnyTool): boolean {
+  const caller = principal.caller;
+  if (caller === "node" || caller === "system") return false;
+  if (caller === "director") return reachableByDirector(tool) && tool.director !== "never";
+  return tool.exposure[caller];
 }
 
 /** MCP metadata for the path through local space links, so a tool never returns to a space it came from. */
@@ -90,6 +106,7 @@ export class ToolRegistry {
   private readonly dynamic: DynamicToolProvider[] = [];
   /** Where a handler's unexpected error goes (the node log), whichever surface called the tool. */
   logUnexpected: ((where: string, error: unknown) => void) | undefined;
+  private directorConfirm: DirectorConfirmHook | undefined;
 
   constructor(
     private readonly broker: Broker,
@@ -107,6 +124,20 @@ export class ToolRegistry {
     if (options.listedWhen) this.listedWhen.set(tool.name, options.listedWhen);
   }
 
+  /** Lets the Director module record confirmations for `confirm` tools (director.md §4.1). */
+  onDirectorConfirm(hook: DirectorConfirmHook): void {
+    this.directorConfirm = hook;
+  }
+
+  /**
+   * Runs a Director call its person allowed (director.md §4.1): the broker decides again, the `confirm` rule is met,
+   * and the audit record carries the confirmation's request id.
+   */
+  runConfirmed(req: Omit<CallRequest, "confirmedBy"> & { confirmRequestId: string }): Promise<unknown> {
+    const { confirmRequestId, ...rest } = req;
+    return this.call({ ...rest, confirmedBy: confirmRequestId });
+  }
+
   /** Adds a source of tools that come and go (integrations.md §4). Their names must not collide with static tools. */
   implementDynamic(provider: DynamicToolProvider): void {
     this.dynamic.push(provider);
@@ -119,10 +150,9 @@ export class ToolRegistry {
    */
   visibleTo(principal: Principal, spaceId?: string): AnyTool[] {
     if (principal.caller === "node" || principal.caller === "system") return [];
-    const caller = principal.caller;
     const fixed = this.tools.filter(
       (t) =>
-        t.exposure[caller] &&
+        listedFor(principal, t) &&
         this.handlers.has(t.name) &&
         !t.internal &&
         (this.listedWhen.get(t.name)?.(principal, spaceId) ?? true),
@@ -148,7 +178,7 @@ export class ToolRegistry {
     return this.dynamic.flatMap((provider) =>
       provider
         .list(principal, spaceId)
-        .filter((t) => t.exposure[caller] && !t.internal)
+        .filter((t) => listedFor(principal, t) && !t.internal)
         .map((tool) => ({ tool, provider })),
     );
   }
@@ -162,7 +192,7 @@ export class ToolRegistry {
     if (caller === "node" || caller === "system") return undefined;
     for (const provider of this.dynamic) {
       const tool = await provider.resolve?.(principal, spaceId, name);
-      if (tool?.exposure[caller] && !tool.internal) return { tool, provider };
+      if (tool && listedFor(principal, tool) && !tool.internal) return { tool, provider };
     }
     return undefined;
   }
@@ -240,6 +270,10 @@ export class ToolRegistry {
       throw new ApiError(decision.code, decision.message);
     }
 
+    if (req.principal.caller === "director" && !req.confirmedBy) {
+      await this.applyDirectorRule(req.principal, tool, spaceId, parsed.data, actor, context);
+    }
+
     const called = tool;
     const handler: Handler | undefined = dynamicProvider
       ? (input, ctx) => (dynamicProvider as DynamicToolProvider).call(called as DynamicTool, input, ctx)
@@ -258,6 +292,7 @@ export class ToolRegistry {
 
     const merged = {
       ...auditDetails(tool, parsed.data),
+      ...(req.confirmedBy ? { confirmRequestId: req.confirmedBy } : {}),
       ...(dynamicProvider ? (tool as DynamicTool).auditContext : undefined),
     };
     const details = Object.keys(merged).length ? merged : undefined;
@@ -266,8 +301,16 @@ export class ToolRegistry {
       spaceId,
       requestId,
       audit: (e) => this.audit.record({ actor, ...e, context: { ...context, ...e.context } }),
+      // What a confirmed call does on its own is part of what the person allowed.
       call: (name, input, space) =>
-        this.call({ principal: req.principal, tool: name, input, space: space ?? spaceId, requestId }),
+        this.call({
+          principal: req.principal,
+          tool: name,
+          input,
+          space: space ?? spaceId,
+          requestId,
+          ...(req.confirmedBy ? { confirmedBy: req.confirmedBy } : {}),
+        }),
     };
 
     try {
@@ -302,9 +345,70 @@ export class ToolRegistry {
       throw apiErr;
     }
   }
+
+  /**
+   * A Director's call, once the broker allows it, meets its tool's Director rule (director.md §4): `never` is handed
+   * to the person, `confirm` waits for them.
+   */
+  private async applyDirectorRule(
+    principal: Principal,
+    tool: AnyTool,
+    spaceId: string | undefined,
+    input: unknown,
+    actor: AuditRecordInput["actor"],
+    context: AuditRecordInput["context"],
+  ): Promise<void> {
+    const rule = directorRuleFor(tool, input);
+    if (rule === "allow") return;
+    if (rule === "never") {
+      const action = directorHandoff(tool.name);
+      this.audit.record({
+        actor,
+        action: "access.denied",
+        outcome: "denied",
+        reason: "director_never",
+        target: { type: "tool", name: tool.name },
+        context,
+      });
+      throw new ApiError(
+        "forbidden",
+        `${tool.name} is for your person to do themselves, never for a Director. Hand it to them: ${action ? `offer the ${action.id} action as an <action> button or with actions.run` : "tell them what to do in your reply"}.`,
+        { reason: "director_never", ...(action ? { action } : {}) },
+      );
+    }
+    if (!this.directorConfirm) {
+      throw new ApiError(
+        "unavailable",
+        `${tool.name} needs your person to allow it, and that isn't possible here yet.`,
+      );
+    }
+    const hash = inputHash(tool.name, spaceId, input);
+    const requestId = await this.directorConfirm.confirm({
+      principal,
+      tool,
+      spaceId,
+      input,
+      inputHash: hash,
+      summary: confirmSummary(tool, input),
+    });
+    this.audit.record({
+      actor,
+      action: "director.confirm_requested",
+      outcome: "success",
+      target: { type: "tool", name: tool.name },
+      context,
+      details: { requestId },
+    });
+    throw new ApiError(
+      "confirmation_pending",
+      `${tool.name} waits for your person to allow it. They see a card in your chat; you hear the result when they answer.`,
+      { requestId },
+    );
+  }
 }
 
 function impliedSpace(p: Principal): string | undefined {
+  if (p.caller === "director") return p.directorSpaceId;
   return Array.isArray(p.spaces) &&
     p.spaces.length === 1 &&
     (p.caller === "job" || p.caller === "run" || p.caller === "app")
@@ -335,6 +439,14 @@ export function actorFor(p: Principal): AuditRecordInput["actor"] {
       return { type: "app", id: p.appId ?? "unknown", person: p.personId, via: "app", ...common };
     case "session":
       return { type: "person", id: p.personId ?? "unknown", via: "session", ...common };
+    case "director":
+      return {
+        type: "person",
+        id: p.personId ?? "unknown",
+        via: "director",
+        ...(p.jobId ? { job: p.jobId } : {}),
+        ...common,
+      };
     case "node":
       return { type: "node", id: "unknown", via: "node_link" };
     default:

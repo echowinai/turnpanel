@@ -144,6 +144,7 @@ export type JobCleanupItem = z.infer<typeof jobCleanupItem>;
 export const REQUEST_KINDS = ["app_install", "automation_consent", "job_cleanup"] as const;
 /** How a Director answer is marked on `approval.resolved` and `question.answered` (director.md §5). */
 export const directorAnswer = z.object({ jobId: z.string(), reason: z.string().max(500) });
+export type DirectorAnswer = z.infer<typeof directorAnswer>;
 
 export const requestSubject = z.discriminatedUnion("kind", [
   z.object({
