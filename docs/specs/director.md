@@ -45,7 +45,7 @@ Each Director lives in its own **Director space**, a fourth space kind `kind: "d
   The token is valid only while its job is the current Director job of a Director space whose owner is that person, the person is an organization admin, the host is open and the organization setting `director` is on. Anything else and the token is refused. A sub-job Director starts (§7) gets an ordinary job token for its own space, never a Director principal.
 - **The person's rights.** For every tool Director may use (§4), the broker decides the call exactly as it would for the same person's signed-in session (api.md §5): their organization role, their effective role in the target space, and owner-only rules on jobs (jobs.md §9), which Director passes because it is the person. Nothing grants Director a right its person doesn't have.
 - **Privacy.** The broker gives a Director space to its person only. Other organization admins, who administer every other space, get `not_found` for it, its jobs and its files through every tool. They could still read its folder from a shell on the host, as they could anything else there. This is a privacy boundary in TurnPanel, not a security boundary on the machine.
-- **Where it connects.** The Director's harness uses `/mcp` with its token, so it names a space on each call. With no `space`, a space tool acts on the Director space. Because the full registry is long, Director's MCP list is the short list of api.md §6 (`?tools=core`) plus `spaces.list`, `jobs.recent`, `jobs.search`, `jobs.start`, `jobs.send`, `jobs.get`, `jobs.respond`, `notify.send` and `actions.run`. Every other tool still answers by its name and through `tools.search`, `tools.describe` and `tools.call`.
+- **Where it connects.** The Director's harness uses `/mcp` with its token, so it names a space on each call. With no `space`, a space tool acts on the Director space. Because the full registry is long, Director's MCP list is the short list of api.md §6 (`?tools=core`) plus `spaces.list`, `jobs.recent`, `jobs.search`, `jobs.start`, `jobs.send`, `jobs.get`, `jobs.respond`, `director.work`, `notify.send` and `actions.run`. Every other tool still answers by its name and through `tools.search`, `tools.describe` and `tools.call`.
 
 ## 4. What Director may call
 
@@ -121,7 +121,12 @@ Harnesses don't listen for events (api.md §6), so the server wakes Director by 
     - `director.*` kinds, which are about Director itself;
     - anything in the Director space, its own job included: its requests are for the person, and its own `notify.send` messages are what it said;
     - anything about a job Director started or one under it, which the next feed reports, so nothing arrives twice.
-  - A Director-started job or sub-job that finishes, fails, stops or waits (as `helper.reported` does for a parent, jobs.md "Helpers report back").
+  - What happens to the work Director started, from the jobs' own events so the note carries what Director needs to act without reading the job first:
+    - a request opened in a Director-started job or any job under it (`approval.requested`, `question.asked`, `elicitation.requested`): what it asks, its options or choices, and the `jobs.respond` call that answers it (space, job, request). A request only the person can answer (§5) says so instead;
+    - the end of a turn of a Director-started job (`turn.ended`): its outcome, its error, and the start of its last assistant message (1200 characters). A sub-job's turns report to its parent, not to Director;
+    - a status the events don't cover (completed, paused at a usage limit) from the space's job summaries. A status that repeats a turn's end in the same note gives way to it.
+
+    Request text and messages are marked as job content, not instructions (§12).
   - Answers to its `director_confirm` requests (§4.1).
 - **Batching:** events gather for 30 seconds after the first, then go as one note listing them, at most one note a minute. While a Director turn runs, a note is steered into it where the harness can steer (jobs.md §3), otherwise it waits for the next turn. Notes never queue behind each other: a waiting note takes in later events.
 - **Heartbeat:** every `heartbeat_minutes` (default 60; 15 to 1440, or off) the server sends a `director.heartbeat` note, but only while something Director started is running or waiting. An idle heartbeat costs nothing.
@@ -135,6 +140,7 @@ Behaviour, stated in Director's instructions (§12) and checked in its evaluatio
 - **What Director made, it keeps working.** Jobs it started, and the automations, apps, services, spaces and skills it created (recorded with `created_via: "director"`, §14), it may retry, steer, stop, fix and change on its own judgement, and report what it did.
 - **Everything else, it reports and offers.** On the person's own work or anything someone else made, Director tells the person what it found and offers to act. It acts when the person agrees in the chat, or when the person asked it to look after that thing, which Director writes down in its memory so the next conversation knows.
 - **Jobs it starts** are ordinary jobs in the target space, owned by the person, with `origin.director` set. They show in that space's job list as the person's with a small Director mark, and follow every rule a job the person started would.
+- **Spaces are where the work happens.** Director's own job coordinates; anything more than a quick look runs as a job in the space that fits, or in a new space Director creates for a new kind of work, with a title and a brief that says what done looks like. Independent pieces run as separate jobs at once. Director doesn't poll them: it is woken when one asks or ends (§6), answers or follows up with `jobs.send`, and archives a job once its work is done and reported. **Work in flight** is every job Director started that isn't archived: `director.work` lists it for Director and for the Work panel (§11).
 
 ## 8. Budget
 
@@ -159,7 +165,7 @@ Behaviour, stated in Director's instructions (§12) and checked in its evaluatio
 
 ## 10. Settings and tools
 
-Director's settings are the person's own, under Settings, **Director** (screens.md §7). The tools are all `self`, exposed to sessions only, and `never` for Director:
+Director's settings are the person's own, under Settings, **Director** (screens.md §7). The tools are all `self`, exposed to sessions only, and `never` for Director except `director.work`:
 
 | Tool | Does |
 |---|---|
@@ -170,10 +176,11 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 | `director.disable` | Turns it off: stops its turn and harness, keeps the space and job |
 | `director.pause`, `director.resume` | Pause and resume by hand |
 | `director.reset` | Start over (§3) |
+| `director.work` | `{ limit? }` → `{ items }`: the jobs the person's Director started that aren't archived, in the spaces on this node, waiting first, then running, then by latest activity. Each has its space, title, status (waiting when a request is open under it), the requests open in it and its sub-jobs (`{ jobId, requestId, kind, text, options? }`) and the start of its last message. The one tool here that is `allow` for Director, which reads its own work with it |
 | `director.confirm` | `{ requestId, allow, note? }`: answers a `director_confirm` request (§4.1). On allow it runs the recorded call and answers its result or error |
 | `director.settings.set` | `{ harness?, model?, modelOptions?, permissionMode?, budgetUsdMonth?: number \| null, heartbeatMinutes?: number \| null, answerAfterMinutes?: number \| null }`. A harness or model change applies between turns |
 
-**Live updates.** The stream topic `director:<personId>` (api.md §4), which only that person may subscribe to, carries `{ type: "director.changed" }` whenever the Director's state, settings, budget or open requests change. The page, the tile and settings read `director.get` again; the poll is the fallback.
+**Live updates.** The stream topic `director:<personId>` (api.md §4), which only that person may subscribe to, carries `{ type: "director.changed" }` whenever the Director's state, settings, budget or open requests change, and when a job it started changes status or opens or closes a request. The page, the tile and settings read `director.get` and `director.work` again; the poll is the fallback.
 
 **Director's own permission mode.** Director's harness starts with TurnPanel's tools allowed without asking (the broker and §4 are their checks; `allowedTools` for Claude Code, `default_tools_approval_mode = "approve"` for Codex, the pi extension's own rule), and the harness's Ask first mode for everything else: shell commands and file edits on the host. The person may choose any of the harness's modes, Always allow included, with the usual one-time warning (harnesses.md §7). Director's own approvals go to its person in the Director chat. Director can never answer them.
 
@@ -189,6 +196,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
   6. **Turn on:** the choices in one list and **Turn on Director**.
 
   Run again while Director is on, the welcome says so, **Keep my settings** leaves setup unchanged, and the last step is **Finish setup**. Settings, Director offers **Set up Director** (a link to the page) in place of the switch until the first setup, and **Run setup again** (`director.setup.restart`, then the page) after it. Off after setup, the page explains Director in two sentences with **Turn on Director**. Paused, a bar says why with **Resume** (or what to change).
+- **Work panel:** a **Work** button in the Director page's header (with the number waiting on an answer, else the number open) shows `director.work` in a panel beside the chat, over it on a narrow screen; open or closed is remembered on the device, open at first where it fits. Each row is a job with its status, space, the first open request or the start of its last message, and opens the job. It follows the `director:<personId>` topic, which also carries changes to the jobs Director started and their requests.
 - **In other job views:** an answer from Director shows "Answered by Director" with its reason. A job Director started shows "Started by Director" in its header next to the owner.
 - **Activity** names Director's actions "Sam Rivera, via Director" (§12).
 - **Actions:** `director.open` (`/director`) and the `director` section of `settings.open` (actions.md §1). Both need `director.get`.

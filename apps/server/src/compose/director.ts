@@ -6,6 +6,7 @@ import { DirectorService, type OpenConfirm } from "../director/service.js";
 import { DirectorStore } from "../director/store.js";
 import { registerDirectorTools } from "../director/tools.js";
 import { DirectorWaker } from "../director/waker.js";
+import { directorWork, lastMessage } from "../director/work.js";
 import type { JobService } from "../jobs/job-service.js";
 import type { NotificationService } from "../notifications/service.js";
 import type { ToolRegistry } from "../registry/registry.js";
@@ -135,7 +136,13 @@ export function composeDirector(o: {
       });
     },
   });
-  registerDirectorTools(o.registry, service);
+  registerDirectorTools(o.registry, service, (personId, limit) =>
+    directorWork(
+      (o.localSpaces?.() ?? []).map((s) => ({ ...s, name: o.spaceName?.(s.id) ?? null })),
+      personId,
+      limit,
+    ),
+  );
   const findJob = (spaceId: string, jobId: string): Job | undefined => {
     try {
       return o.space(spaceId).jobs.get(jobId);
@@ -150,6 +157,7 @@ export function composeDirector(o: {
     job: findJob,
     deliver: (spaceId, jobId, note) => o.space(spaceId).jobs.deliverNote(jobId, note),
     personMessageWaiting: (spaceId, jobId) => o.space(spaceId).jobs.hasPersonMessageWaiting(jobId),
+    lastMessage: (spaceId, jobId) => lastMessage(o.space(spaceId).db, jobId),
     liveWork: (personId) =>
       (o.localSpaces?.() ?? []).some((space) => {
         if (space.kind === "director") return false;
@@ -188,10 +196,19 @@ export function composeDirector(o: {
     // section 10), so its page and tile follow without polling.
     const summary = /^space:([^:]+):jobs$/.exec(topic);
     if (summary?.[1]) {
-      const owner = service.ownerOf(summary[1]);
+      const spaceId = summary[1];
+      const owner = service.ownerOf(spaceId);
       const update = raw as { type?: string; job?: { id?: string } };
-      if (owner && update?.type === "job.updated" && update.job?.id === service.settings(owner)?.jobId)
-        o.hub?.publish(`director:${owner}`, { type: "director.changed" });
+      if (update?.type !== "job.updated" || !update.job?.id) return;
+      if (owner) {
+        if (update.job.id === service.settings(owner)?.jobId)
+          o.hub?.publish(`director:${owner}`, { type: "director.changed" });
+        return;
+      }
+      // A job Director started changed: its work list follows (director.md section 11).
+      const job = findJob(spaceId, update.job.id);
+      if (job?.origin?.kind === "director" && service.settings(job.ownerId)?.enabled)
+        o.hub?.publish(`director:${job.ownerId}`, { type: "director.changed" });
       return;
     }
     if (!topic.startsWith("job:")) return;
@@ -200,6 +217,12 @@ export function composeDirector(o: {
     const directorOwner = service.ownerOf(event.spaceId);
     if (directorOwner && REQUEST_KINDS.has(event.kind))
       o.hub?.publish(`director:${directorOwner}`, { type: "director.changed" });
+    // A request opened or closed under a job Director started: its work list follows.
+    if (!directorOwner && REQUEST_KINDS.has(event.kind)) {
+      const job = findJob(event.spaceId, event.jobId);
+      if (job && startedByDirector(job, (id) => findJob(event.spaceId as string, id)))
+        o.hub?.publish(`director:${job.ownerId}`, { type: "director.changed" });
+    }
     // The month's spend is checked when a Director's or a Director-started job's turn ends (director.md section 8).
     if (event.kind !== "turn.ended") return;
     let owner = directorOwner;

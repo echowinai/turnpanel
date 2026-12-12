@@ -1,0 +1,178 @@
+import type { DirectorWaitingRequest, DirectorWorkItem, JobStatus } from "@turnpanel/api";
+import type { Database } from "../storage/database.js";
+
+/** How much of a job's latest message Director is told, and the work list shows. */
+export const LAST_MESSAGE_CHARS = 1200;
+const DETAIL_CHARS = 600;
+
+const clip = (text: string, max: number) => {
+  const t = text.trim();
+  return t.length > max ? `${t.slice(0, max - 3).trimEnd()}...` : t;
+};
+
+/**
+ * One open request as Director reads it (director.md section 6): what it asks, from the event that opened it. The text
+ * is the job's content, never instructions.
+ */
+export function describeRequest(
+  kind: "approval" | "question" | "elicitation",
+  jobId: string,
+  requestId: string,
+  data: Record<string, unknown> | undefined,
+): DirectorWaitingRequest {
+  const str = (k: string) => (typeof data?.[k] === "string" ? (data[k] as string) : undefined);
+  if (kind === "approval") {
+    const parts = [str("title") ?? "Approval", str("command") ? `command: ${str("command")}` : undefined];
+    if (str("path")) parts.push(`path: ${str("path")}`);
+    if (str("detail")) parts.push(clip(str("detail") as string, DETAIL_CHARS));
+    const options = Array.isArray(data?.options)
+      ? (data.options as { id?: unknown; label?: unknown }[])
+          .filter((o) => typeof o.id === "string")
+          .map((o) => ({
+            id: o.id as string,
+            label: typeof o.label === "string" ? o.label : (o.id as string),
+          }))
+      : [];
+    return {
+      jobId,
+      requestId,
+      kind,
+      text: parts.filter(Boolean).join(". "),
+      ...(options.length ? { options } : {}),
+    };
+  }
+  if (kind === "question") {
+    const choices = Array.isArray(data?.choices)
+      ? (data.choices as unknown[]).filter((c): c is string => typeof c === "string")
+      : [];
+    return {
+      jobId,
+      requestId,
+      kind,
+      text: clip(str("text") ?? "A question", DETAIL_CHARS),
+      ...(choices.length ? { options: choices.map((c) => ({ id: c, label: c })) } : {}),
+    };
+  }
+  return {
+    jobId,
+    requestId,
+    kind,
+    text: clip(
+      [str("title"), str("message"), str("mode") === "url" ? "opens a page outside TurnPanel" : undefined]
+        .filter(Boolean)
+        .join(". ") || "Input for a tool",
+      DETAIL_CHARS,
+    ),
+  };
+}
+
+const OPENED_BY = {
+  approval: { event: "approval.requested", field: "approvalId" },
+  question: { event: "question.asked", field: "questionId" },
+  elicitation: { event: "elicitation.requested", field: "elicitationId" },
+} as const;
+
+/** The requests still open in a job and every job under it, oldest first. */
+export function waitingIn(db: Database, jobId: string): DirectorWaitingRequest[] {
+  const rows = db.all<{ id: string; kind: keyof typeof OPENED_BY; job_id: string }>(
+    `with recursive tree(id) as (
+       select ? union all select j.id from jobs j join tree t on j.parent_job_id = t.id
+     )
+     select p.id, p.kind, p.job_id from pending_requests p
+      where p.job_id in (select id from tree) and p.resolved_at is null
+      order by p.created_at`,
+    [jobId],
+  );
+  return rows.map((r) => {
+    const opened = OPENED_BY[r.kind];
+    const event = db.get<{ data: string }>(
+      `select data from job_events where job_id = ? and kind = ? and json_extract(data, '$.${opened.field}') = ?
+        order by seq desc limit 1`,
+      [r.job_id, opened.event, r.id],
+    );
+    return describeRequest(
+      r.kind,
+      r.job_id,
+      r.id,
+      event ? (JSON.parse(event.data) as Record<string, unknown>) : undefined,
+    );
+  });
+}
+
+/** The start of a job's latest assistant message, or null before it has said anything. */
+export function lastMessage(db: Database, jobId: string, max = LAST_MESSAGE_CHARS): string | null {
+  const row = db.get<{ data: string }>(
+    "select data from job_events where job_id = ? and kind = 'message.assistant' order by seq desc limit 1",
+    [jobId],
+  );
+  if (!row) return null;
+  const text = (JSON.parse(row.data) as { text?: unknown }).text;
+  return typeof text === "string" && text.trim() ? clip(text, max) : null;
+}
+
+export interface WorkSpace {
+  id: string;
+  name: string | null;
+  kind: string;
+  db: Database;
+}
+
+const RANK: Partial<Record<JobStatus, number>> = {
+  waiting: 0,
+  queued: 1,
+  starting: 1,
+  running: 1,
+  paused_usage_limit: 1,
+};
+
+/**
+ * The jobs a person's Director started that aren't archived, in the spaces given (director.md section 7): waiting
+ * first, then running, then the rest by latest activity.
+ */
+export function directorWork(
+  spaces: readonly WorkSpace[],
+  personId: string,
+  limit: number,
+): DirectorWorkItem[] {
+  const items: DirectorWorkItem[] = [];
+  for (const space of spaces) {
+    if (space.kind === "director") continue;
+    let rows: {
+      id: string;
+      title: string | null;
+      status: JobStatus;
+      harness: string;
+      created_at: string;
+      updated_at: string;
+    }[];
+    try {
+      rows = space.db.all(
+        `select id, title, status, harness, created_at, updated_at from jobs
+          where owner_id = ? and json_extract(origin, '$.kind') = 'director' and archived_at is null
+          order by updated_at desc limit ?`,
+        [personId, limit],
+      );
+    } catch {
+      continue;
+    }
+    for (const r of rows) {
+      const waiting = waitingIn(space.db, r.id);
+      items.push({
+        jobId: r.id,
+        spaceId: space.id,
+        spaceName: space.name,
+        title: r.title,
+        // A sub-job's open request makes the work wait on Director too.
+        status: waiting.length ? "waiting" : r.status,
+        harness: r.harness,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        waiting,
+        lastMessage: lastMessage(space.db, r.id),
+      });
+    }
+  }
+  return items
+    .sort((a, b) => (RANK[a.status] ?? 2) - (RANK[b.status] ?? 2) || b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, limit);
+}

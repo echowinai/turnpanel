@@ -77,6 +77,7 @@ function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = 
       if (ctx.space !== directorSpace.id) throw new Error("not_found");
       return directorSpace;
     },
+    "director.work": () => ({ items: [] }),
     "harnesses.list": () => ({ items: [harness, pi] }),
     "harnesses.models": () => ({ items: [], defaultModel: null }),
     "models.list": () => ({ items: [] }),
@@ -146,6 +147,51 @@ describe("the Director page", () => {
       "href",
       "/settings/director",
     );
+  });
+
+  it("lists the jobs Director is running, what they wait on, and opens them", async () => {
+    const t: Record<string, ToolHandler> = { ...tools({ value: status({ state: "running" }) }) };
+    t["director.work"] = () => ({
+      items: [
+        {
+          jobId: "job_release",
+          spaceId: "spc_web",
+          spaceName: "Website",
+          title: "Release prep",
+          status: "waiting",
+          harness: "claude-code",
+          createdAt: "2026-12-12T09:00:00.000Z",
+          updatedAt: "2026-12-12T09:05:00.000Z",
+          waiting: [{ jobId: "job_release", requestId: "q_1", kind: "question", text: "Which branch?" }],
+          lastMessage: null,
+        },
+        {
+          jobId: "job_notes",
+          spaceId: "spc_docs",
+          spaceName: "Docs",
+          title: "Draft the notes",
+          status: "idle",
+          harness: "pi",
+          createdAt: "2026-12-12T08:00:00.000Z",
+          updatedAt: "2026-12-12T08:30:00.000Z",
+          waiting: [],
+          lastMessage: "The notes are in /work/notes.md.",
+        },
+      ],
+    });
+    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
+    const button = await screen.findByRole("button", { name: "Work: 2 open, 1 waiting" });
+    // Closed at first on a narrow screen; opened from the header.
+    if (button.getAttribute("aria-pressed") !== "true") await userEvent.click(button);
+    const panel = await screen.findByRole("complementary", { name: "Director's work" });
+    expect(within(panel).getByRole("link", { name: /Release prep/ })).toHaveAttribute(
+      "href",
+      "/spaces/spc_web/jobs/job_release",
+    );
+    expect(within(panel).getByText("Which branch?")).toBeInTheDocument();
+    expect(within(panel).getByText("The notes are in /work/notes.md.")).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Close work" }));
+    expect(screen.queryByRole("complementary", { name: "Director's work" })).toBeNull();
   });
 
   it("starts over only after a confirmation", async () => {

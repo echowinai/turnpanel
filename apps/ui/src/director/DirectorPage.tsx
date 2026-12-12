@@ -1,14 +1,17 @@
-import { Cog6ToothIcon } from "@heroicons/react/24/outline";
+import { Cog6ToothIcon, QueueListIcon } from "@heroicons/react/24/outline";
 import type { DirectorStatus } from "@turnpanel/api";
 import { Suspense, useState } from "react";
 import { Link } from "react-router";
 import { useTool } from "../api/hooks";
+import { useSession } from "../auth/session";
 import { Button } from "../design/button";
 import { Callout, Chip, ConfirmDialog, Outcome, Page, PageSkeleton, type Tone } from "../design/kit";
 import { buttonLinkClass } from "../design/link-button";
+import { personKey, usePersisted } from "../shell/persist";
 import { Sheet } from "../shell/Sheet";
 import { DirectorHarnessSelect, DirectorModelPicker } from "./DirectorControls";
 import { DirectorSetup } from "./DirectorSetup";
+import { DirectorWorkPanel, useDirectorWork, waitingCount } from "./DirectorWork";
 import { lazyJobView as JobView } from "./lazy-job-view";
 import {
   directorStateWords,
@@ -91,6 +94,16 @@ function DirectorOn({ status }: { status: Located }) {
   const resume = useDirectorAction("director.resume");
   const reset = useDirectorAction("director.reset");
   const [confirming, setConfirming] = useState(false);
+  const me = useSession().data?.id ?? "";
+  // The Work panel stays open or closed as the person left it, on this device; at first, open where it fits beside
+  // the chat.
+  const [workOpen, setWorkOpen] = usePersisted(
+    personKey(me, "directorWorkOpen"),
+    globalThis.matchMedia?.("(min-width: 1280px)").matches ?? false,
+  );
+  const work = useDirectorWork();
+  const open = work.data?.items.length ?? 0;
+  const waiting = waitingCount(work.data?.items ?? []);
   const paused = status.state === "paused";
   // A pause by hand or at the budget can be lifted here; lost access and an organization's switch can't.
   const mayResume = paused && (status.pausedReason === "person" || status.pausedReason === "budget");
@@ -108,6 +121,24 @@ function DirectorOn({ status }: { status: Located }) {
             <Button size="sm" variant="ghost" disabled={reset.isPending} onClick={() => setConfirming(true)}>
               Start over
             </Button>
+            <button
+              type="button"
+              aria-pressed={workOpen}
+              aria-label={`Work: ${open} open${waiting ? `, ${waiting} waiting` : ""}`}
+              title="Jobs Director is running"
+              onClick={() => setWorkOpen(!workOpen)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-sm px-2 text-ui text-ink-muted hover:bg-wash hover:text-ink coarse:h-11 ${workOpen ? "bg-wash text-ink" : ""}`}
+            >
+              <QueueListIcon aria-hidden="true" className="size-5" />
+              <span>Work</span>
+              {open ? (
+                <span
+                  className={`rounded-full px-1.5 text-micro font-medium ${waiting ? "bg-warning/20 text-warning-ink" : "bg-well text-ink-muted"}`}
+                >
+                  {waiting || open}
+                </span>
+              ) : null}
+            </button>
             <Link
               to="/settings/director"
               aria-label="Director settings"
@@ -144,23 +175,31 @@ function DirectorOn({ status }: { status: Located }) {
             </Callout>
           </div>
         ) : null}
-        <div className="min-h-0 flex-1">
-          {space ? (
-            <Suspense fallback={<PageSkeleton label="Loading Director's chat" />}>
-              <JobView
-                key={status.jobId}
-                jobId={status.jobId}
-                space={space}
-                embed={{ readOnly: false, compact: false, page: true }}
-              />
-            </Suspense>
-          ) : spaceQuery.error ? (
-            <div className="px-4 py-3 sm:px-6">
-              <Outcome error={spaceQuery.error} />
+        <div className="relative flex min-h-0 flex-1">
+          <div className="min-h-0 min-w-0 flex-1">
+            {space ? (
+              <Suspense fallback={<PageSkeleton label="Loading Director's chat" />}>
+                <JobView
+                  key={status.jobId}
+                  jobId={status.jobId}
+                  space={space}
+                  embed={{ readOnly: false, compact: false, page: true }}
+                />
+              </Suspense>
+            ) : spaceQuery.error ? (
+              <div className="px-4 py-3 sm:px-6">
+                <Outcome error={spaceQuery.error} />
+              </div>
+            ) : (
+              <PageSkeleton label="Loading Director's chat" />
+            )}
+          </div>
+          {workOpen ? (
+            // Beside the chat on a wide screen; over it, from the right, on a narrow one.
+            <div className="absolute inset-y-0 right-0 z-20 w-80 max-w-full shadow-lg xl:static xl:shadow-none">
+              <DirectorWorkPanel onClose={() => setWorkOpen(false)} />
             </div>
-          ) : (
-            <PageSkeleton label="Loading Director's chat" />
-          )}
+          ) : null}
         </div>
         <ConfirmDialog
           open={confirming}

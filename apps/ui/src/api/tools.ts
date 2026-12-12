@@ -324,6 +324,7 @@ export const uiTools = {
   "health.report": healthTools.healthReport,
 
   "director.get": directorTools.directorGet,
+  "director.work": directorTools.directorWork,
   "director.prepare": directorTools.directorPrepare,
   "director.enable": directorTools.directorEnable,
   "director.setup.restart": directorTools.directorSetupRestart,

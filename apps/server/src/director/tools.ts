@@ -1,4 +1,4 @@
-import { ApiError, directorTools, type Principal } from "@turnpanel/api";
+import { ApiError, type DirectorWorkItem, directorTools, type Principal } from "@turnpanel/api";
 import type { ToolRegistry } from "../registry/registry.js";
 import type { DirectorService } from "./service.js";
 
@@ -8,7 +8,14 @@ function personOf(p: Principal): string {
 }
 
 /** The person's own Director tools (director.md section 10). The broker has already allowed the person. */
-export function registerDirectorTools(registry: ToolRegistry, director: DirectorService): void {
+export function registerDirectorTools(
+  registry: ToolRegistry,
+  director: DirectorService,
+  work: (personId: string, limit: number) => DirectorWorkItem[] = () => [],
+): void {
+  registry.implement(directorTools.directorWork, (input, ctx) => ({
+    items: work(personOf(ctx.principal), input.limit),
+  }));
   registry.implement(directorTools.directorGet, async (_input, ctx) => {
     const person = personOf(ctx.principal);
     // The month's spend is checked whenever it is shown too (director.md section 8).

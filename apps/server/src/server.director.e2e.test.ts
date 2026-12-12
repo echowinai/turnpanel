@@ -232,6 +232,50 @@ describe("Director", () => {
     expect(resolved?.data.director).toMatchObject({ reason: "It only removes build output." });
   });
 
+  it("keeps track of the jobs it started, with what they ask, until it archives them", async () => {
+    const director = await asDirector();
+    const work = owner.server.superSpaceId;
+    const started = await director(
+      "jobs.start",
+      { message: { text: "pick a release branch" }, title: "Release prep" },
+      work,
+    );
+    const child = started.body.id as string;
+    await waitFor(() => harness.sessions.some((s) => s.launch.jobId === child));
+    harness.sessions
+      .find((s) => s.launch.jobId === child)
+      ?.emit({
+        kind: "question.asked",
+        data: {
+          questionId: "q_branch",
+          text: "Which branch?",
+          choices: ["main", "release"],
+          allowFreeText: false,
+        },
+      });
+    type Work = {
+      items: {
+        jobId: string;
+        title: string;
+        status: string;
+        waiting: { requestId: string; text: string }[];
+      }[];
+    };
+    await waitFor(async () => {
+      const listed = await director("director.work", {});
+      return (listed.body as unknown as Work).items.some((i) => i.jobId === child && i.waiting.length === 1);
+    });
+    // Its person sees the same list.
+    const mine = await owner.tool<Work>("director.work", {});
+    const item = mine.body.items.find((i) => i.jobId === child);
+    expect(item).toMatchObject({ title: "Release prep", status: "waiting" });
+    expect(item?.waiting[0]).toMatchObject({ requestId: "q_branch", text: "Which branch?" });
+
+    await director("jobs.archive", { jobId: child }, work);
+    const after = await director("director.work", {});
+    expect((after.body as unknown as Work).items.some((i) => i.jobId === child)).toBe(false);
+  });
+
   it("marks what it makes as its own, and lists it under what Director did", async () => {
     const director = await asDirector();
     const work = owner.server.superSpaceId;

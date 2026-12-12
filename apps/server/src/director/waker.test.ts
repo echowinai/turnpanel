@@ -74,6 +74,7 @@ function setup(opts: { settings?: DirectorSettings | undefined; jobs?: Job[]; li
     job: (_spaceId, id) => jobs.get(id),
     deliver: (spaceId, jobId, note) => delivered.push({ spaceId, jobId, note }),
     liveWork: () => state.live,
+    lastMessage: (_spaceId, id) => (id === "job_started" ? "The report is in /work/report.md." : null),
     personMessageWaiting: () => held.value,
     spaceName: (id) => (id === WORK ? "Website" : undefined),
     clock: () => now,
@@ -101,6 +102,9 @@ function setup(opts: { settings?: DirectorSettings | undefined; jobs?: Job[]; li
         source: { kind: "automation", id: "aut_1" },
         ...c,
       });
+    },
+    event(jobId: string, kind: string, data: Record<string, unknown>) {
+      tap?.(`job:${jobId}`, { kind, spaceId: WORK, jobId, seq: 1, at: "", id: "evt", data });
     },
     status(id: string, status: Job["status"]) {
       tap?.(`space:${WORK}:jobs`, { type: "job.updated", job: { id, status, title: `Job ${id}` } });
@@ -153,15 +157,82 @@ describe("DirectorWaker", () => {
     const mine = job("job_mine");
     const t = setup({ jobs: [started, mine] });
     t.status("job_started", "running");
-    t.status("job_started", "waiting");
-    t.status("job_started", "waiting");
+    t.status("job_started", "paused_usage_limit");
+    t.status("job_started", "paused_usage_limit");
     t.status("job_mine", "failed");
     t.advance(GATHER_MS);
     expect(t.delivered).toHaveLength(1);
     const text = t.delivered[0]?.note.agentText ?? "";
-    expect(text).toContain('"Job job_started" is waiting for an answer');
-    expect(text.match(/job_started" is waiting/g)).toHaveLength(1);
+    expect(text.match(/"Job job_started" paused at a usage limit/g)).toHaveLength(1);
     expect(text).not.toContain("job_mine");
+  });
+
+  it("tells what a job it started asks, with how to answer", () => {
+    const started = job("job_started", { origin: { kind: "director", directorJobId: DJOB } });
+    const sub = job("job_sub", {
+      parentJobId: "job_started",
+      origin: { kind: "harness_subagent" } as Job["origin"],
+    });
+    const t = setup({ jobs: [started, sub, job("job_mine")] });
+    t.event("job_started", "question.asked", {
+      questionId: "q_1",
+      text: "Which branch should I use?",
+      choices: ["main", "release"],
+      allowFreeText: true,
+    });
+    t.event("job_sub", "approval.requested", {
+      approvalId: "a_1",
+      title: "Run a command",
+      detail: "",
+      command: "pnpm test",
+      options: [{ id: "allow", label: "Allow once", kind: "allow_once" }],
+    });
+    t.event("job_mine", "question.asked", {
+      questionId: "q_2",
+      text: "Not for Director",
+      allowFreeText: true,
+    });
+    t.advance(GATHER_MS);
+    const text = t.delivered[0]?.note.agentText ?? "";
+    expect(text).toContain('"""Which branch should I use?"""');
+    expect(text).toContain('Options: "main", "release"');
+    expect(text).toContain("jobId job_started, requestId q_1, answer");
+    expect(text).toContain("command: pnpm test");
+    expect(text).toContain('allow ("Allow once")');
+    expect(text).toContain("jobId job_sub, requestId a_1, optionId");
+    expect(text).not.toContain("Not for Director");
+  });
+
+  it("leaves a request only its person can answer to them", () => {
+    const started = job("job_started", { origin: { kind: "director", directorJobId: DJOB } });
+    const t = setup({ jobs: [started] });
+    t.event("job_started", "approval.requested", {
+      approvalId: "a_1",
+      title: "Sign in",
+      detail: "",
+      options: [],
+      forPerson: { type: "person", id: PERSON },
+    });
+    t.advance(GATHER_MS);
+    const text = t.delivered[0]?.note.agentText ?? "";
+    expect(text).toContain("Only your person can answer this one");
+    expect(text).not.toContain("Answer with jobs_respond");
+  });
+
+  it("tells a turn's end with the job's last message, once with its status", () => {
+    const started = job("job_started", { origin: { kind: "director", directorJobId: DJOB } });
+    const sub = job("job_sub", { parentJobId: "job_started" });
+    const t = setup({ jobs: [started, sub] });
+    t.status("job_started", "running");
+    t.event("job_started", "turn.ended", { outcome: "failed", error: { message: "The model refused" } });
+    t.status("job_started", "failed");
+    t.event("job_sub", "turn.ended", { outcome: "done" });
+    t.advance(GATHER_MS);
+    const text = t.delivered[0]?.note.agentText ?? "";
+    expect(text.match(/"Job job_started" failed/g)).toHaveLength(1);
+    expect(text).toContain("Error: The model refused");
+    expect(text).toContain('"""The report is in /work/report.md."""');
+    expect(text).not.toContain("job_sub");
   });
 
   it("delivers nothing while Director is paused, and drops what gathered", () => {

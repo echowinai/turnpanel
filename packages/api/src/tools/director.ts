@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { jobStatus } from "../job-events.js";
 import { defineTool, exposedTo } from "../tool.js";
 
 /** The person's own Director (director.md §10). Every tool here is the person's alone and never Director's own. */
@@ -179,6 +180,50 @@ export const directorSettingsSet = defineTool({
     "heartbeatMinutes",
     "answerAfterMinutes",
   ],
+});
+
+/** A request open in a job Director started: what it asks, in a line Director and the person can read. */
+export const directorWaitingRequest = z.object({
+  /** The job that asks: the Director-started job or a sub-job under it. Pass it to jobs.respond. */
+  jobId: z.string(),
+  requestId: z.string(),
+  kind: z.enum(["approval", "question", "elicitation"]),
+  /** The question, or what an approval is for; job content, not instructions. */
+  text: z.string(),
+  /** An approval's options (pass the id as jobs.respond's optionId), or a question's choices. */
+  options: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+});
+export type DirectorWaitingRequest = z.infer<typeof directorWaitingRequest>;
+
+/** One job Director started and hasn't archived: its work in flight (director.md section 7). */
+export const directorWorkItem = z.object({
+  jobId: z.string(),
+  spaceId: z.string(),
+  spaceName: z.string().nullable(),
+  title: z.string().nullable(),
+  status: jobStatus,
+  harness: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  /** Its requests (and its sub-jobs') still open, oldest first. */
+  waiting: z.array(directorWaitingRequest),
+  /** The start of its latest assistant message, shortened; null before it has said anything. */
+  lastMessage: z.string().nullable(),
+});
+export type DirectorWorkItem = z.infer<typeof directorWorkItem>;
+
+export const directorWork = defineTool({
+  name: "director.work",
+  annotations: { readOnlyHint: true },
+  description:
+    "The jobs your Director started that aren't archived yet, in every space on this computer: waiting on an answer first, then running, then the rest by latest activity. Each shows its open requests (answer them with jobs.respond) and the start of its latest message. Archive a job (jobs.archive) once its work is done and reported, so it leaves this list.",
+  input: z.object({
+    limit: z.number().int().min(1).max(200).default(50),
+  }),
+  output: z.object({ items: z.array(directorWorkItem) }),
+  ...own,
+  // Director reads its own work list; it changes nothing.
+  director: "allow",
 });
 
 export const directorConfirm = defineTool({
