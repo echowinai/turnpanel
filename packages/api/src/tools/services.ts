@@ -278,6 +278,7 @@ export const servicesConsent = defineTool({
   input: z.object({ ...ref, grant: z.boolean(), revision: z.string().length(64).optional() }),
   output: z.object({ service: serviceView }),
   access: "manage",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["id", "grant"],

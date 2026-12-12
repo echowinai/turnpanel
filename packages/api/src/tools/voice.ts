@@ -68,6 +68,7 @@ export const voiceStop = defineTool({
   input: z.object({ sessionId: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -80,6 +81,7 @@ export const voiceSettingsGet = defineTool({
   input: z.object({ spaceId: z.string().optional() }),
   output: voiceSettingsView,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -90,6 +92,7 @@ export const voiceSettingsSet = defineTool({
   input: z.object({ spaceId: z.string().optional(), settings: voiceSettings.partial() }),
   output: voiceSettingsView,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -100,6 +103,7 @@ export const voiceDefaultsSet = defineTool({
   input: z.object({ modes: voiceModes.partial() }),
   output: voiceModes,
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });

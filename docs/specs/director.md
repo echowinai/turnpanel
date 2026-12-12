@@ -74,7 +74,7 @@ These hold a credential, prove the person, give consent or change Director itsel
 | Tools | Why |
 |---|---|
 | `harnesses.login`, `github.useToken`, `github.cancelConnect`, `people.turnpanelLink`, `account.connect` | Signing in proves the person, in their browser |
-| `secrets.set`, `automations.setWebhookSecret`, `providers.set`, and any tool whose input carries a secret value | A secret never passes through a model (secrets.md) |
+| `secrets.set`, `automations.setWebhookSecret`, `providers.set`, `backups.targets.add`, and any call whose input carries a secret value (`integrations.connect` and `.update`, `providers.discover` and `.test`, `web.defaults.set`, `web.settings.set`, `backups.targets.update` when they carry one) | A secret never passes through a model (secrets.md) |
 | `keys.create` | A key outlives the conversation and acts without Director's limits |
 | `automations.consent`, `services.consent`, `ports.confirm` with `share` | Consent is only ever given in the app (automations.md §4) |
 | `people.transferOwnership` | Ownership is a person's decision |
@@ -89,7 +89,7 @@ These are hard to undo, lock people out, reach outside the organization or widen
 |---|---|
 | `spaces.delete`, `spaces.archive`, `jobs.delete`, `apps.uninstall`, `skills.remove`, `secrets.delete`, `env.delete`, `integrations.disconnect` | Deleting |
 | `people.invite`, `people.remove`, `people.setRole`, `people.revokeInvite`, `keys.revoke`, `harnesses.logout`, `github.signOut`, `accounts.remove` | People and their accounts |
-| `settings.set`, `settings.airGap`, `reaching.setAddress`, `tunnel.*` (but `tunnel.status`), `nodes.join`, `nodes.approve`, `nodes.remove`, `account.disconnect` | The organization's reach and sign-in |
+| `settings.set`, `settings.airGap`, `reaching.setAddress`, `tunnel.*` (but `tunnel.status`, `tunnel.checkName`, `tunnel.domains.list`), `nodes.join`, `nodes.approve`, `nodes.remove`, `account.disconnect` | The organization's reach and sign-in |
 | `server.update`, `server.updateSpace`, `baseImage.download`, `import.start`, `move.*` (but `move.get`, `move.list`, `move.plan`), `space.migrate`, `spaces.move` | Updates, imports and moves |
 | `backups.plan.set`, `backups.targets.remove`, `backups.recoveryKey.replace`, `backups.restore.*` (but `backups.restore.status`) | Backups |
 | `extensions.install`, `extensions.update`, `extensions.publish`, `harnesses.remove` | Code from elsewhere, and removing a harness people use |

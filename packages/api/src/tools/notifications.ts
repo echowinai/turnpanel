@@ -203,6 +203,7 @@ export const notificationsList = defineTool({
   input: z.object({ ...listFilters, ...pageInput }),
   output: page(notification).extend({ unread: z.number().int().nonnegative() }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "job"),
   scope: "workspace",
 });
@@ -220,6 +221,7 @@ export const notificationsCounts = defineTool({
   input: z.object({}),
   output: unreadCount.extend({ spaces: z.record(z.string(), unreadCount) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -236,6 +238,7 @@ export const notificationsMarkRead = defineTool({
   }),
   output: z.object({ updated: z.number().int().nonnegative() }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -248,6 +251,7 @@ export const notificationsKinds = defineTool({
   input: z.object({}),
   output: z.object({ items: z.array(notificationKind) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "job"),
   scope: "workspace",
 });
@@ -260,6 +264,7 @@ export const notificationsPreferencesGet = defineTool({
   input: z.object({}),
   output: notificationPreferences,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "job"),
   scope: "workspace",
 });
@@ -297,6 +302,7 @@ export const notificationsPreferencesSet = defineTool({
     ),
   output: notificationPreferences,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "job"),
   scope: "workspace",
   auditInput: ["rule", "clear", "popups"],
@@ -308,6 +314,7 @@ export const pushPublicKey = defineTool({
   input: z.object({}),
   output: z.object({ key: z.string() }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -326,6 +333,7 @@ export const pushList = defineTool({
   input: z.object({}),
   output: z.object({ items: z.array(pushSubscription) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -340,6 +348,7 @@ export const pushSubscribe = defineTool({
   }),
   output: pushSubscription,
   access: "self",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["deviceLabel"],
@@ -351,6 +360,7 @@ export const pushUnsubscribe = defineTool({
   input: z.object({ id: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "self",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["id"],

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { harnessCommand } from "../commands.js";
 import { job, modelOptions, page, pageInput, userMessage } from "../entities.js";
+import { HARNESS_CATALOGUE } from "../harnesses.js";
 import { jobEvent, notifyParent } from "../job-events.js";
 import { elicitationAction } from "../mcp.js";
 import { defineTool, exposedTo } from "../tool.js";
@@ -356,6 +357,7 @@ export const jobsDelete = defineTool({
   input: z.object({ jobId: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "space_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["jobId"],
@@ -417,6 +419,11 @@ export const jobsSwitchHarness = defineTool({
   auditInput: ["jobId", "harness"],
 });
 
+/** The job's input names no harness, so a mode counts as risky when any harness marks its mode of that id `high`. */
+function isHighRiskModeAnywhere(mode: string): boolean {
+  return HARNESS_CATALOGUE.some((h) => h.permissionModes.some((m) => m.id === mode && m.risk === "high"));
+}
+
 export const jobsSetPermissionMode = defineTool({
   name: "jobs.setPermissionMode",
   description:
@@ -428,6 +435,7 @@ export const jobsSetPermissionMode = defineTool({
     applies: z.enum(["now", "next_turn"]),
   }),
   access: "act",
+  director: (input) => (isHighRiskModeAnywhere(input.mode) ? "confirm" : "allow"),
   // A job or run can't widen its own permissions: only people, in the UI or with their key.
   exposure: exposedTo("session", "key"),
   scope: "space",
@@ -524,6 +532,7 @@ export const jobsTakeOver = defineTool({
   input: z.object({ jobId: z.string() }),
   output: job,
   access: "act",
+  director: "confirm",
   exposure: exposedTo("session", "key"),
   scope: "space",
   auditInput: ["jobId"],

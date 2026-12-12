@@ -149,6 +149,7 @@ export const settingsGet = defineTool({
   input: z.object({}),
   output: workspaceSettings,
   ...adminTool,
+  director: "allow",
 });
 
 export const settingsSet = defineTool({
@@ -203,6 +204,7 @@ export const settingsSet = defineTool({
   }),
   output: workspaceSettings,
   ...adminTool,
+  director: "confirm",
 });
 
 export const settingsSetLogo = defineTool({
@@ -213,6 +215,7 @@ export const settingsSetLogo = defineTool({
   output: z.object({ logoUrl: z.string().nullable() }),
   ...adminTool,
   auditInput: [],
+  director: "allow",
 });
 
 export const settingsAirGap = defineTool({
@@ -223,6 +226,7 @@ export const settingsAirGap = defineTool({
   output: z.object({ airGap: z.boolean(), managedByConfig: z.boolean() }),
   ...adminTool,
   auditInput: ["enabled"],
+  director: "confirm",
 });
 
 export const settingsTestEmail = defineTool({
@@ -233,6 +237,7 @@ export const settingsTestEmail = defineTool({
   ...adminTool,
   sink: true,
   auditInput: [],
+  director: "allow",
 });
 
 export const telemetryEvent = z.object({ name: z.string(), properties: z.record(z.string(), z.unknown()) });
@@ -244,6 +249,7 @@ export const settingsTelemetryPreview = defineTool({
   input: z.object({}),
   output: z.object({ events: z.array(telemetryEvent), neverSent: z.array(z.string()) }),
   ...adminTool,
+  director: "allow",
 });
 
 // ---- The tunnel add-on (reaching.md section 4) ---------------------------------------------------
@@ -285,6 +291,7 @@ export const tunnelStatus = defineTool({
   input: z.object({}),
   output: tunnelStatusView,
   ...adminTool,
+  director: "allow",
 });
 
 export const tunnelEnable = defineTool({
@@ -295,6 +302,7 @@ export const tunnelEnable = defineTool({
   output: tunnelStatusView,
   ...adminTool,
   needsOutside: true,
+  director: "confirm",
 });
 
 const tunnelName = z
@@ -321,6 +329,7 @@ export const tunnelCheckName = defineTool({
   }),
   ...adminTool,
   needsOutside: true,
+  director: "allow",
 });
 
 export const tunnelClaim = defineTool({
@@ -332,6 +341,7 @@ export const tunnelClaim = defineTool({
   ...adminTool,
   needsOutside: true,
   auditInput: ["name"],
+  director: "confirm",
 });
 
 export const tunnelRename = defineTool({
@@ -343,6 +353,7 @@ export const tunnelRename = defineTool({
   ...adminTool,
   needsOutside: true,
   auditInput: ["name"],
+  director: "confirm",
 });
 
 export const tunnelRelease = defineTool({
@@ -353,6 +364,7 @@ export const tunnelRelease = defineTool({
   output: tunnelStatusView,
   ...adminTool,
   needsOutside: true,
+  director: "confirm",
 });
 
 const tunnelDomain = z.object({
@@ -381,6 +393,7 @@ export const tunnelDomainsList = defineTool({
   output: tunnelDomainsView,
   ...adminTool,
   needsOutside: true,
+  director: "allow",
 });
 
 export const tunnelDomainsAdd = defineTool({
@@ -392,6 +405,7 @@ export const tunnelDomainsAdd = defineTool({
   ...adminTool,
   needsOutside: true,
   auditInput: ["hostname"],
+  director: "confirm",
 });
 
 export const tunnelDomainsRemove = defineTool({
@@ -402,6 +416,7 @@ export const tunnelDomainsRemove = defineTool({
   ...adminTool,
   needsOutside: true,
   auditInput: ["hostname"],
+  director: "confirm",
 });
 
 export const tunnelDisable = defineTool({
@@ -410,6 +425,7 @@ export const tunnelDisable = defineTool({
   input: z.object({}),
   output: tunnelStatusView,
   ...adminTool,
+  director: "confirm",
 });
 
 // ---- The public address (reaching.md section 3.1) -----------------------------------------------
@@ -432,6 +448,7 @@ export const reachingAddress = defineTool({
   input: z.object({}),
   output: reachingAddressView,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -442,6 +459,7 @@ export const reachingSetAddress = defineTool({
   input: z.object({ url: z.url() }),
   output: reachingAddressView,
   ...adminTool,
+  director: "confirm",
 });
 
 // ---- This machine and the base image -----------------------------------------------------------
@@ -531,6 +549,7 @@ export const machineGet = defineTool({
   input: z.object({}),
   output: machineView,
   ...adminTool,
+  director: "allow",
 });
 
 /** Live readings of this node, for the right sidebar's widgets and its folded strip. */
@@ -567,6 +586,7 @@ export const machineVitals = defineTool({
   input: z.object({}),
   output: vitalsView,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -580,6 +600,7 @@ export const baseImageDownload = defineTool({
   ...adminTool,
   needsOutside: true,
   auditInput: ["version"],
+  director: "confirm",
 });
 
 /** `workspace:image`: base image download progress. */
@@ -597,6 +618,7 @@ export const hostedAccessGet = defineTool({
   input: z.object({}),
   output: hostedAccessView,
   ...adminTool,
+  director: "allow",
 });
 
 export const hostedAccessSet = defineTool({
@@ -606,6 +628,7 @@ export const hostedAccessSet = defineTool({
   output: hostedAccessView,
   ...adminTool,
   auditInput: ["allowedSpaces"],
+  director: "allow",
 });
 
 /**
@@ -661,6 +684,7 @@ export const serverUpdateStatus = defineTool({
   input: z.object({}),
   output: serverUpdateView,
   ...adminTool,
+  director: "allow",
 });
 
 export const serverCheckUpdate = defineTool({
@@ -670,6 +694,7 @@ export const serverCheckUpdate = defineTool({
   output: serverUpdateView,
   ...adminTool,
   needsOutside: true,
+  director: "allow",
 });
 
 export const serverUpdate = defineTool({
@@ -681,6 +706,7 @@ export const serverUpdate = defineTool({
   ...adminTool,
   needsOutside: true,
   auditInput: ["version"],
+  director: "confirm",
 });
 
 export const serverUpdateSpace = defineTool({
@@ -692,4 +718,5 @@ export const serverUpdateSpace = defineTool({
   ...adminTool,
   needsOutside: true,
   auditInput: ["spaceId"],
+  director: "confirm",
 });

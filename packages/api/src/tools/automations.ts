@@ -314,6 +314,7 @@ export const automationsConsent = defineTool({
   input: z.object({ id: z.string(), grant: z.boolean() }),
   output: automationView,
   access: "self",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["id", "grant"],
@@ -338,6 +339,7 @@ export const automationsSetWebhookSecret = defineTool({
   input: z.object({ id: z.string(), secret: z.string().min(8).max(512) }),
   output: z.object({ ok: z.literal(true), path: z.string() }),
   access: "manage",
+  director: "never",
   // Not for jobs: a secret pasted by a person shouldn't pass through a model's context.
   exposure: exposedTo("session", "key"),
   scope: "space",
