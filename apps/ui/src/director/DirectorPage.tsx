@@ -151,7 +151,7 @@ function DirectorOn({ status }: { status: Located }) {
                 key={status.jobId}
                 jobId={status.jobId}
                 space={space}
-                embed={{ readOnly: false, compact: true }}
+                embed={{ readOnly: false, compact: false, page: true }}
               />
             </Suspense>
           ) : spaceQuery.error ? (

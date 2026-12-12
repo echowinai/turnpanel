@@ -112,11 +112,13 @@ export function JobPage() {
 /**
  * The job view inside an app's page (`job.embed`, apps.md section 2): the same transcript and composer in a box of
  * its own, which scrolls by itself. `readOnly` leaves out the message box and anything that writes; `compact` the
- * header and the composer's controls.
+ * header and the composer's controls. `page` is for a page of its own around the chat (Director, director.md
+ * section 11): no header, the full composer, and the job page's measure and padding.
  */
 export interface JobEmbed {
   readOnly: boolean;
   compact: boolean;
+  page?: boolean;
 }
 export function JobView({
   jobId,
@@ -1307,14 +1309,16 @@ export function JobView({
       />
     ) : null;
   if (embed) {
-    const pad = embed.compact ? "px-3" : "px-4";
+    const pad = embed.page ? "px-4 sm:px-8" : embed.compact ? "px-3" : "px-4";
+    // A page of its own keeps the job page's reading width, centred.
+    const measure = embed.page ? "mx-auto w-full max-w-[860px]" : "";
     return (
       <div
         data-job-page
         data-job-embed={embed.compact ? "compact" : "full"}
         className="flex h-full min-h-0 flex-col bg-sheet text-ink"
       >
-        {embed.compact ? null : (
+        {embed.compact || embed.page ? null : (
           <header className={`flex shrink-0 flex-col gap-1 ${pad} pt-3 pb-2`}>
             <h2 className="min-w-0 truncate font-display text-body font-semibold" title={shownTitle}>
               {shownTitle}
@@ -1323,17 +1327,20 @@ export function JobView({
           </header>
         )}
         {archived ? (
-          <p className={`shrink-0 ${pad} py-1 text-ui text-ink-muted`}>
+          <p className={`shrink-0 ${measure} ${pad} py-1 text-ui text-ink-muted`}>
             This job is archived. Its transcript stays; restore it in TurnPanel to continue.
           </p>
         ) : null}
         <div ref={embedTop} aria-hidden="true" className="h-0 shrink-0" />
         <div data-transcript-scroller className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div ref={content} className={`${pad} ${embed.compact ? "py-2" : "pt-2 pb-4"}`}>
+          <div
+            ref={content}
+            className={`${measure} ${pad} ${embed.page ? "pt-4 pb-4 sm:pt-6" : embed.compact ? "py-2" : "pt-2 pb-4"}`}
+          >
             {transcript}
           </div>
         </div>
-        <div className="shrink-0">
+        <div className={`shrink-0 ${measure}`}>
           <div className="pointer-events-none relative z-20 w-full">
             {jumpButton}
             <TypingIndicator spaceId={space.id} jobId={jobId} />
