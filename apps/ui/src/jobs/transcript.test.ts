@@ -80,6 +80,20 @@ describe("transcript", () => {
     expect(items[0]).toMatchObject({ type: "assistant", complete: true });
   });
 
+  it("shows nothing for a reply that is only Director's quiet marker, even while it streams", () => {
+    n = 0;
+    const store = new TranscriptStore();
+    store.apply([ev("message.delta", { messageId: "q1", text: "[qui" })]);
+    expect(store.getText("a:q1")).toBe("");
+    store.apply([ev("message.assistant", { messageId: "q1", text: "[quiet]" })]);
+    expect(store.getText("a:q1")).toBe("");
+    // A reply that says something keeps its words without the marker.
+    store.apply([ev("message.assistant", { messageId: "q2", text: "Archived the finished job.\n[quiet]" })]);
+    expect(store.getText("a:q2")).toBe("Archived the finished job.");
+    store.apply([ev("message.assistant", { messageId: "q3", text: "A list [1] of things" })]);
+    expect(store.getText("a:q3")).toBe("A list [1] of things");
+  });
+
   it("changes only the streaming message's text for a delta, not the item list", () => {
     n = 0;
     const store = new TranscriptStore();

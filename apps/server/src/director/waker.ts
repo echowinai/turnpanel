@@ -1,4 +1,5 @@
 import {
+  DIRECTOR_QUIET_MARKER,
   type DirectorWaitingRequest,
   type Job,
   type JobStatus,
@@ -294,7 +295,7 @@ function eventsNote(queue: Queue): SystemNote {
     noteId: newId("message"),
     kind: "director.events",
     summary: n === 1 ? "1 update for Director" : `${n} updates for Director`,
-    agentText: `Things that happened for your person since you last heard. Decide what needs doing: act on work you started, and tell your person about the rest in a short reply only when it matters to them.\n\n${lines.join("\n")}`,
+    agentText: `Things that happened for your person since you last heard. Decide what needs doing: act on work you started, and tell your person about the rest in a short reply only when it matters to them. When nothing here needs them, end with only ${DIRECTOR_QUIET_MARKER}.\n\n${lines.join("\n")}`,
   };
 }
 
@@ -303,8 +304,7 @@ function heartbeatNote(): SystemNote {
     noteId: newId("message"),
     kind: "director.heartbeat",
     summary: "Director checked in",
-    agentText:
-      "Heartbeat. Read director_work for the jobs you started, answer what waits on you, carry on anything stuck, archive what is done and reported, and tell your person only what they need to know. Spaces on other computers in the organization don't wake you yet: read jobs.recent and notifications.list for them.",
+    agentText: `Heartbeat. Read director_work for the jobs you started, answer what waits on you, carry on anything stuck, archive what is done and reported, and tell your person only what they need to know (when nothing needs them, end with only ${DIRECTOR_QUIET_MARKER}). Spaces on other computers in the organization don't wake you yet: read jobs.recent and notifications.list for them.`,
   };
 }
 

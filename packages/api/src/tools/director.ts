@@ -15,6 +15,28 @@ export type DirectorPauseReason = z.infer<typeof directorPauseReason>;
 export const DIRECTOR_UNAVAILABLE_REASONS = ["not_admin", "host_closed", "organization_off"] as const;
 export const directorUnavailableReason = z.enum(DIRECTOR_UNAVAILABLE_REASONS);
 
+/**
+ * What Director ends a turn with when nothing in it needs its person (director.md section 6): a turn woken by a
+ * system note may act and say nothing. Its reply is left out of the chat; what it did stays.
+ */
+export const DIRECTOR_QUIET_MARKER = "[quiet]";
+
+/**
+ * A reply's text without Director's quiet marker: empty when the reply is only the marker, the rest when the marker
+ * ends it. While the reply streams in, a start that could still become the marker shows nothing yet.
+ */
+export function withoutQuietMarker(text: string, complete = true): string {
+  const trimmed = text.trimEnd();
+  const lower = trimmed.toLowerCase();
+  if (lower.endsWith(DIRECTOR_QUIET_MARKER)) return trimmed.slice(0, -DIRECTOR_QUIET_MARKER.length).trimEnd();
+  if (!complete) {
+    // The marker may be arriving: hold back the part of it that has come so far.
+    for (let n = Math.min(DIRECTOR_QUIET_MARKER.length - 1, lower.length); n > 0; n--)
+      if (DIRECTOR_QUIET_MARKER.startsWith(lower.slice(-n))) return trimmed.slice(0, -n).trimEnd();
+  }
+  return text;
+}
+
 /** Defaults and limits (director.md §6, §5). */
 export const DIRECTOR_DEFAULTS = {
   heartbeatMinutes: 60,

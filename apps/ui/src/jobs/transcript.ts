@@ -23,6 +23,7 @@ import {
   type SystemNote,
   splitReasoning,
   type ToolDisplay,
+  withoutQuietMarker,
 } from "@turnpanel/api";
 import type { Surface } from "@turnpanel/ui-schema";
 import { applyPatch } from "@turnpanel/ui-schema";
@@ -553,11 +554,12 @@ export class TranscriptStore {
       const had = this.derived.get(messageId) ?? 0;
       dirtyText.add(id);
       if (had === 0 && !hasReasoningMarkup(raw)) {
-        this.texts.set(id, raw);
+        // Director's quiet marker (director.md section 6) isn't shown: a reply that is only the marker isn't shown at all.
+        this.texts.set(id, withoutQuietMarker(raw, complete));
         return;
       }
       const split = splitReasoning(raw);
-      this.texts.set(id, split.visible.replace(/^\s+/, ""));
+      this.texts.set(id, withoutQuietMarker(split.visible.replace(/^\s+/, ""), complete));
       const blocks = split.live ? [...split.closed, split.live] : split.closed;
       const started = (items[this.index.get(id) ?? -1] as { at?: string } | undefined)?.at ?? at;
       blocks.forEach((block, n) => {
