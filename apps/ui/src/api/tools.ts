@@ -6,6 +6,7 @@ import {
   backupRestoreTools,
   backupTools,
   browserTools,
+  directorTools,
   envTools,
   extensionTools,
   fileTools,
@@ -321,6 +322,15 @@ export const uiTools = {
   "health.checks": healthTools.healthChecks,
   "health.logs": healthTools.healthLogs,
   "health.report": healthTools.healthReport,
+
+  "director.get": directorTools.directorGet,
+  "director.enable": directorTools.directorEnable,
+  "director.disable": directorTools.directorDisable,
+  "director.pause": directorTools.directorPause,
+  "director.resume": directorTools.directorResume,
+  "director.reset": directorTools.directorReset,
+  "director.settings.set": directorTools.directorSettingsSet,
+  "director.confirm": directorTools.directorConfirm,
 
   "notifications.list": notificationTools.notificationsList,
   "notifications.counts": notificationTools.notificationsCounts,

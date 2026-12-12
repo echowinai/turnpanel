@@ -103,6 +103,7 @@ function setup(
       automationHref: (id) => `/spaces/spc_1/automations/${id}`,
       mayCleanup: true,
       cleanup: async () => ({}),
+      directorConfirm: async () => ({}),
     },
     expandEdits: options.expandEdits,
     answersPinned: options.answersPinned,

@@ -58,6 +58,7 @@ export const ACTION_HANDLERS: { [Id in ActionId]: Handler<Id> } = {
   "automations.open": page,
   "automations.new": page,
   "inbox.open": page,
+  "director.open": page,
   "activity.open": page,
   "ports.open": page,
   "spaces.settings": page,

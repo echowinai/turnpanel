@@ -103,6 +103,8 @@ export interface CallApproval {
         feedback?: string | undefined;
         /** TurnPanel allowed it itself under the job's Always allow or Allow edits (ticket #133). */
         auto?: boolean | undefined;
+        /** The person's Director answered it, with its reason (director.md section 5). */
+        director?: { jobId: string; reason: string } | undefined;
       }
     | undefined;
 }
@@ -176,6 +178,7 @@ export type Item =
             by: PersonRef | "timeout" | "cancelled";
             feedback?: string | undefined;
             auto?: boolean | undefined;
+            director?: { jobId: string; reason: string } | undefined;
           }
         | undefined;
     }
@@ -192,7 +195,14 @@ export type Item =
       /** Questions asked together share it and are answered together. */
       groupId?: string | undefined;
       /** `declined`: the person replied in the conversation instead of answering. */
-      resolved?: { answer: string; by: PersonRef | "cancelled"; declined?: boolean } | undefined;
+      resolved?:
+        | {
+            answer: string;
+            by: PersonRef | "cancelled";
+            declined?: boolean;
+            director?: { jobId: string; reason: string } | undefined;
+          }
+        | undefined;
     }
   | {
       /** An MCP server asking the person for input through the harness: a form, or a link to open. */
@@ -1010,6 +1020,7 @@ export class TranscriptStore {
                         by: event.data.by,
                         feedback: event.data.feedback,
                         ...(event.data.auto ? { auto: true } : {}),
+                        ...(event.data.director ? { director: event.data.director } : {}),
                       },
                     },
                   }
@@ -1025,6 +1036,7 @@ export class TranscriptStore {
                     by: event.data.by,
                     feedback: event.data.feedback,
                     ...(event.data.auto ? { auto: true } : {}),
+                    ...(event.data.director ? { director: event.data.director } : {}),
                   },
                 }
               : it,
@@ -1070,6 +1082,7 @@ export class TranscriptStore {
                     answer: event.data.answer,
                     by: event.data.by,
                     ...(event.data.declined ? { declined: true } : {}),
+                    ...(event.data.director ? { director: event.data.director } : {}),
                   },
                 }
               : it,

@@ -1083,3 +1083,25 @@ it("gives native account and permission events grouped system rows with timestam
     },
   ]);
 });
+
+describe("answers from the person's Director", () => {
+  it("keeps the mark and reason on the approval and the question", () => {
+    const director = { jobId: "job_director", reason: "It only reads the build folder." };
+    const by = { type: "person", id: "usr_1" } as const;
+    const store = new TranscriptStore();
+    store.apply([
+      ev("approval.requested", {
+        approvalId: "ap1",
+        title: "Run rm",
+        detail: "rm -rf build",
+        options: [{ id: "o1", label: "Allow once", kind: "allow_once" }],
+      }),
+      ev("approval.resolved", { approvalId: "ap1", optionId: "o1", by, director }),
+      ev("question.asked", { questionId: "q1", text: "Which folder?", allowFreeText: true }),
+      ev("question.answered", { questionId: "q1", answer: "drafts", by, director }),
+    ]);
+    const items = store.getSnapshot().items;
+    expect(items.find((i) => i.type === "approval")).toMatchObject({ resolved: { director } });
+    expect(items.find((i) => i.type === "question")).toMatchObject({ resolved: { director } });
+  });
+});

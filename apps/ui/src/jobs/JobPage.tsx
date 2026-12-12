@@ -250,6 +250,7 @@ export function JobView({
   const cleanup = useToolMutation("requests.cleanup", {
     space: space.id,
   });
+  const directorConfirm = useToolMutation("director.confirm", {});
   const rename = useToolMutation("jobs.rename", {
     space: space.id,
   });
@@ -576,6 +577,7 @@ export function JobView({
   const dismissRequestAsync = dismissRequest.mutateAsync;
   const consentAsync = consent.mutateAsync;
   const cleanupAsync = cleanup.mutateAsync;
+  const directorConfirmAsync = directorConfirm.mutateAsync;
   const editAsync = edit.mutateAsync;
   const retryAsync = retry.mutateAsync;
   const removeMessageAsync = removeMessage.mutateAsync;
@@ -908,6 +910,9 @@ export function JobView({
         cleanup: async ({ requestId, close }) => {
           await cleanupAsync({ jobId, requestId, close });
         },
+        directorConfirm: async (input) => {
+          await directorConfirmAsync(input);
+        },
       },
       responder: {
         personId,
@@ -960,6 +965,7 @@ export function JobView({
       dismissRequestAsync,
       consentAsync,
       cleanupAsync,
+      directorConfirmAsync,
       client,
       jobId,
       space.id,

@@ -1,0 +1,252 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { DirectorStatus } from "@turnpanel/api";
+import { Outlet } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+import { renderPage } from "../testing/harness";
+import { SettingsHub } from "../workspace/SettingsHub";
+import { DirectorPage } from "./DirectorPage";
+
+vi.mock("./lazy-job-view", () => ({
+  lazyJobView: ({ jobId }: { jobId: string }) => <div>Director chat {jobId}</div>,
+}));
+
+const status = (over: Partial<DirectorStatus> = {}): DirectorStatus => ({
+  available: true,
+  enabled: true,
+  state: "idle",
+  spaceId: "spc_director",
+  jobId: "job_director",
+  harness: "claude-code",
+  model: null,
+  modelOptions: {},
+  permissionMode: "ask",
+  budget: { capUsd: null, spentUsd: 12.5, periodStart: "2026-12-01T00:00:00.000Z" },
+  heartbeatMinutes: 60,
+  answerAfterMinutes: 10,
+  attention: 0,
+  ...over,
+});
+
+const directorSpace = {
+  id: "spc_director",
+  name: "Director",
+  kind: "director",
+  role: "admin",
+  icon: null,
+  status: "running",
+};
+const harness = {
+  id: "claude-code",
+  label: "Claude Code",
+  installed: true,
+  capabilities: { anyModel: false },
+  permissionModes: [
+    { id: "ask", label: "Ask first", description: "Asks before shell commands and edits.", risk: "low" },
+    { id: "always", label: "Always allow", description: "Never asks.", risk: "high" },
+  ],
+  permissionMode: "ask",
+  logins: [],
+};
+const pi = { ...harness, id: "pi", label: "Pi", capabilities: { anyModel: true } };
+
+function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = []) {
+  const answer = (name: string) => (input: unknown) => {
+    calls.push([name, input]);
+    return current.value;
+  };
+  return {
+    "director.get": () => current.value,
+    "director.enable": answer("director.enable"),
+    "director.disable": answer("director.disable"),
+    "director.pause": answer("director.pause"),
+    "director.resume": answer("director.resume"),
+    "director.reset": answer("director.reset"),
+    "director.settings.set": answer("director.settings.set"),
+    "spaces.list": () => ({ items: [directorSpace] }),
+    "harnesses.list": () => ({ items: [harness, pi] }),
+    "harnesses.models": () => ({ items: [], defaultModel: null }),
+    "models.list": () => ({ items: [] }),
+  };
+}
+
+const directorRoutes = [
+  {
+    element: <Outlet context={{ spaces: [] }} />,
+    children: [{ path: "/director", element: <DirectorPage /> }],
+  },
+];
+
+describe("the Director page", () => {
+  it("explains Director when it is off and turns it on", async () => {
+    const calls: [string, unknown][] = [];
+    const current = { value: status({ enabled: false, state: "off" }) };
+    const t = tools(current, calls);
+    t["director.enable"] = (input) => {
+      calls.push(["director.enable", input]);
+      current.value = status();
+      return current.value;
+    };
+    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
+    await userEvent.click(await screen.findByRole("button", { name: "Turn on Director" }));
+    expect(calls).toEqual([["director.enable", {}]]);
+    expect(await screen.findByText("Director chat job_director")).toBeInTheDocument();
+  });
+
+  it("says why it isn't there when Director isn't available", async () => {
+    const t = tools({ value: status({ available: false, unavailableReason: "not_admin", enabled: false }) });
+    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
+    expect(await screen.findByText("Director is for organization admins.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on Director" })).toBeNull();
+  });
+
+  it("shows the chat of its job with the state chip and a link to settings", async () => {
+    renderPage(<div />, {
+      routes: directorRoutes,
+      path: "/director",
+      tools: tools({ value: status({ state: "running" }) }),
+    });
+    expect(await screen.findByText("Director chat job_director")).toBeInTheDocument();
+    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Director settings" })).toHaveAttribute(
+      "href",
+      "/settings/director",
+    );
+  });
+
+  it("starts over only after a confirmation", async () => {
+    const calls: [string, unknown][] = [];
+    renderPage(<div />, {
+      routes: directorRoutes,
+      path: "/director",
+      tools: tools({ value: status() }, calls),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Start over" }));
+    expect(calls).toEqual([]);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start over" }));
+    await waitFor(() => expect(calls).toEqual([["director.reset", {}]]));
+  });
+
+  it("changes the harness through director.settings.set", async () => {
+    const calls: [string, unknown][] = [];
+    renderPage(<div />, {
+      routes: directorRoutes,
+      path: "/director",
+      tools: tools({ value: status() }, calls),
+    });
+    await userEvent.click(await screen.findByRole("combobox", { name: "Director harness" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Pi" }));
+    await waitFor(() =>
+      expect(calls).toEqual([
+        ["director.settings.set", { harness: "pi", model: null, modelOptions: {}, permissionMode: null }],
+      ]),
+    );
+  });
+
+  it("says why it is paused and resumes", async () => {
+    const calls: [string, unknown][] = [];
+    const t = tools({ value: status({ state: "paused", pausedReason: "person" }) }, calls);
+    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
+    expect(await screen.findByText(/You paused Director/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Resume" }));
+    expect(calls).toEqual([["director.resume", {}]]);
+  });
+
+  it("calls an exhausted budget over budget, and offers the budget setting", async () => {
+    renderPage(<div />, {
+      routes: directorRoutes,
+      path: "/director",
+      tools: tools({ value: status({ state: "paused", pausedReason: "budget" }) }),
+    });
+    expect(await screen.findByText("Over budget")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Change the budget" })).toHaveAttribute(
+      "href",
+      "/settings/director",
+    );
+  });
+
+  it("gives a Director that lost access no Resume", async () => {
+    renderPage(<div />, {
+      routes: directorRoutes,
+      path: "/director",
+      tools: tools({ value: status({ state: "paused", pausedReason: "lost_access" }) }),
+    });
+    expect(await screen.findByText(/no longer have access/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  });
+});
+
+describe("Settings, Director", () => {
+  const routes = [
+    {
+      element: <Outlet context={{ spaces: [] }} />,
+      children: [{ path: "/settings/:section", element: <SettingsHub /> }],
+    },
+  ];
+  const open = (
+    current: { value: DirectorStatus },
+    calls: [string, unknown][] = [],
+    role: "owner" | "member" = "owner",
+  ) =>
+    renderPage(<div />, {
+      routes,
+      path: "/settings/director",
+      me: { id: "usr_o", role },
+      tools: { ...tools(current, calls), "spaces.list": () => ({ items: [directorSpace] }) },
+    });
+
+  it("is in the You group for someone with a Director, and absent otherwise", async () => {
+    open({ value: status() });
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    expect(await within(nav).findByRole("link", { name: /Director/ })).toBeInTheDocument();
+  });
+
+  it("is left out when Director isn't available", async () => {
+    open({ value: status({ available: false, unavailableReason: "not_admin" }) }, [], "member");
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).queryByRole("link", { name: /Director/ })).toBeNull();
+  });
+
+  it("sends the budget, heartbeat and answer-after settings", async () => {
+    const calls: [string, unknown][] = [];
+    open({ value: status() }, calls);
+    expect(await screen.findByText(/Spent this month: \$12\.50/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Monthly budget in dollars"), "200");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls).toContainEqual(["director.settings.set", { budgetUsdMonth: 200 }]));
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Heartbeat" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Off" }));
+    await waitFor(() => expect(calls).toContainEqual(["director.settings.set", { heartbeatMinutes: null }]));
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Answer my own jobs' requests after" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Never" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual(["director.settings.set", { answerAfterMinutes: null }]),
+    );
+  });
+
+  it("changes the permission mode and links to the harness install in the Director space", async () => {
+    const calls: [string, unknown][] = [];
+    open({ value: status() }, calls);
+    await userEvent.click(await screen.findByRole("combobox", { name: "Permission mode" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Always allow/ }));
+    await waitFor(() =>
+      expect(calls).toContainEqual(["director.settings.set", { permissionMode: "always" }]),
+    );
+    expect(screen.getByRole("link", { name: "Manage harnesses" })).toHaveAttribute(
+      "href",
+      "/spaces/spc_director/settings/tools",
+    );
+  });
+
+  it("turns Director off and pauses it", async () => {
+    const calls: [string, unknown][] = [];
+    open({ value: status() }, calls);
+    await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    expect(calls).toContainEqual(["director.pause", {}]);
+    await userEvent.click(screen.getByRole("switch", { name: "Director" }));
+    expect(calls).toContainEqual(["director.disable", {}]);
+  });
+});

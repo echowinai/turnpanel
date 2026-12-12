@@ -77,6 +77,11 @@ export function approvalWords(approval: CallApproval, viewer?: string): { short:
       : { short: "Waiting for you", full: "Waiting for your answer" };
   if (r.by === "timeout") return { short: "Timed out", full: "Not answered in time" };
   if (r.by === "cancelled") return { short: "Not answered", full: "Not answered: the turn was stopped" };
+  if (r.director) {
+    const short =
+      r.option?.kind === "reject_once" || r.option?.kind === "reject_always" ? "Rejected" : "Allowed";
+    return { short: `${short} by Director`, full: `${short} by Director: ${r.director.reason}` };
+  }
   if (r.auto) return { short: "Auto-allowed", full: "Auto-allowed by the job's permission mode" };
   const kind = r.option?.kind;
   const short =

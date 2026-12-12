@@ -172,6 +172,70 @@ describe("Rail", () => {
     );
   });
 
+  describe("the Director tile", () => {
+    const director = (over: Record<string, unknown> = {}) =>
+      ({
+        callTool: async (name: string) => {
+          if (name === "director.get")
+            return {
+              available: true,
+              enabled: true,
+              state: "idle",
+              spaceId: "spc_director",
+              attention: 0,
+              ...over,
+            };
+          throw new Error("offline");
+        },
+        getJson: async () => {
+          throw new Error("offline");
+        },
+      }) as unknown as ApiClient;
+
+    it("sits under Inbox and above Computer, and opens /director", async () => {
+      renderRail({ me: owner }, director());
+      const tile = await screen.findByRole("link", { name: "Director, idle" });
+      expect(tile).toHaveAttribute("href", "/director");
+      const links = screen.getAllByRole("link").map((l) => l.getAttribute("aria-label") ?? "");
+      const at = links.indexOf("Director, idle");
+      expect(at).toBeGreaterThan(links.indexOf("Inbox"));
+      expect(at).toBeLessThan(links.findIndex((n) => /^Computer/.test(n)));
+    });
+
+    it("is left out where Director isn't available", async () => {
+      renderRail({ me: sam }, director({ available: false, enabled: false }));
+      await screen.findByRole("link", { name: "Inbox" });
+      expect(screen.queryByRole("link", { name: /^Director/ })).toBeNull();
+    });
+
+    it("is left out when director.get fails", async () => {
+      renderRail({ me: owner });
+      await screen.findByRole("link", { name: "Inbox" });
+      expect(screen.queryByRole("link", { name: /^Director/ })).toBeNull();
+    });
+
+    it("carries a solid dot with a count for what waits on the person", async () => {
+      const { container } = renderRail({ me: owner }, director({ attention: 2 }));
+      const tile = await screen.findByRole("link", { name: "Director, 2 waiting for you" });
+      const marker = tile.querySelector("[data-marker]");
+      expect(marker).toHaveAttribute("data-marker", "attention");
+      expect(marker).toHaveTextContent("2");
+      expect(container.querySelectorAll("[data-rail-director]")).toHaveLength(1);
+    });
+
+    it("breathes while Director's turn runs", async () => {
+      renderRail({ me: owner, expanded: true }, director({ state: "running" }));
+      const tile = await screen.findByRole("link", { name: "Director, working" });
+      expect(tile.querySelector("[data-marker]")).toHaveAttribute("data-marker", "running");
+    });
+
+    it("shows no marker while Director is idle", async () => {
+      renderRail({ me: owner }, director());
+      const tile = await screen.findByRole("link", { name: "Director, idle" });
+      expect(tile.querySelector("[data-marker]")).toBeNull();
+    });
+  });
+
   it("caps the inbox badge at 99+ and turns it the attention colour for anything urgent", async () => {
     const client = {
       callTool: async (name: string) => {
