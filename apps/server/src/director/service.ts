@@ -222,6 +222,18 @@ export class DirectorService {
     return this.status(personId);
   }
 
+  /** Shows setup again (director.md section 11): only `setUp` changes; settings and a running Director stay. */
+  async restartSetup(personId: string): Promise<DirectorStatus> {
+    const reason = this.unavailable(personId);
+    if (reason) throw new ApiError("unavailable", unavailableWords(reason));
+    const s = this.d.store.ensure(personId);
+    if (s.setUpAt) {
+      this.d.store.update(personId, { setUpAt: null });
+      this.d.changed?.(personId);
+    }
+    return this.status(personId);
+  }
+
   /** Turns Director on: makes its space the first time and a Director job when there is none (director.md §10). */
   async enable(personId: string): Promise<DirectorStatus> {
     const reason = this.unavailable(personId);

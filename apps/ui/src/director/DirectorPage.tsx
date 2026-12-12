@@ -41,8 +41,8 @@ export function DirectorPage() {
       </Sheet>
     );
   }
-  // Until it is first turned on, the page is Director's setup (director.md section 11).
-  if (!status.enabled && !status.setUp) return <DirectorSetup status={status} />;
+  // Until setup is done (first time, or run again from Settings), the page is Director's setup (director.md §11).
+  if (!status.setUp) return <DirectorSetup status={status} />;
   if (!status.enabled || !status.spaceId || !status.jobId) return <DirectorOff />;
   return <DirectorOn status={{ ...status, spaceId: status.spaceId, jobId: status.jobId }} />;
 }

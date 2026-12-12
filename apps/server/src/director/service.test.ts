@@ -340,6 +340,19 @@ describe("DirectorService setup", () => {
     expect((await t.service.disable(PERSON)).setUp).toBe(true);
   });
 
+  it("shows setup again on request, keeping the settings and a running Director", async () => {
+    const t = setup();
+    await t.service.enable(PERSON);
+    await t.service.setSettings(PERSON, { heartbeatMinutes: 30 });
+    const again = await t.service.restartSetup(PERSON);
+    expect(again).toMatchObject({ setUp: false, enabled: true, heartbeatMinutes: 30 });
+    expect(t.jobs.ended).toEqual([]);
+    // Finishing setup turns nothing on twice: the same job, set up again.
+    const done = await t.service.enable(PERSON);
+    expect(done).toMatchObject({ setUp: true, enabled: true });
+    expect(t.jobs.started).toHaveLength(1);
+  });
+
   it("refuses to prepare for someone who can't have a Director", async () => {
     const t = setup({ role: "member" });
     await expect(t.service.prepare(PERSON)).rejects.toMatchObject({ code: "unavailable" });

@@ -314,6 +314,44 @@ describe("Director's setup", () => {
   });
 });
 
+describe("running setup again", () => {
+  it("is offered in Settings and opens setup on the Director page, with Director still on", async () => {
+    const calls: [string, unknown][] = [];
+    const current = { value: status() };
+    const t: Record<string, ToolHandler> = { ...tools(current, calls) };
+    t["director.setup.restart"] = () => {
+      calls.push(["director.setup.restart", {}]);
+      current.value = { ...current.value, setUp: false };
+      return current.value;
+    };
+    t["director.prepare"] = () => current.value;
+    t["director.enable"] = () => {
+      calls.push(["director.enable", {}]);
+      current.value = { ...current.value, setUp: true };
+      return current.value;
+    };
+    renderPage(<div />, {
+      routes: [
+        {
+          element: <Outlet context={{ spaces: [] }} />,
+          children: [
+            { path: "/settings/:section", element: <SettingsHub /> },
+            { path: "/director", element: <DirectorPage /> },
+          ],
+        },
+      ],
+      path: "/settings/director",
+      me: { id: "usr_o", role: "owner" },
+      tools: t,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Run setup again" }));
+    expect(await screen.findByRole("heading", { name: "Set up Director again" })).toBeInTheDocument();
+    expect(calls).toContainEqual(["director.setup.restart", {}]);
+    await userEvent.click(screen.getByRole("button", { name: "Keep my settings" }));
+    expect(await screen.findByText("Director chat job_director")).toBeInTheDocument();
+  });
+});
+
 describe("Settings, Director", () => {
   const routes = [
     {

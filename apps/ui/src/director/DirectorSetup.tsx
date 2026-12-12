@@ -30,14 +30,14 @@ const STEPS = [
   { id: "agent", label: "Harness and model" },
   { id: "permissions", label: "Permissions" },
   { id: "schedule", label: "Waking and budget" },
-  { id: "review", label: "Turn on" },
+  { id: "review", label: "Finish" },
 ] as const;
 type StepId = (typeof STEPS)[number]["id"];
 
 const rowSelect = "!bg-sheet sm:!w-56";
 
 export function DirectorSetup({ status }: { status: DirectorStatus }) {
-  const [step, setStep] = useState<StepId>(status.spaceId ? "harnesses" : "welcome");
+  const [step, setStep] = useState<StepId>("welcome");
   const at = STEPS.findIndex((s) => s.id === step);
   const go = (offset: number) =>
     setStep(STEPS[Math.min(STEPS.length - 1, Math.max(0, at + offset))]?.id ?? step);
@@ -58,7 +58,7 @@ export function DirectorSetup({ status }: { status: DirectorStatus }) {
             variants={staggerGroup}
             className="flex flex-col gap-6"
           >
-            {step === "welcome" ? <Welcome next={() => go(1)} /> : null}
+            {step === "welcome" ? <Welcome on={status.enabled} next={() => go(1)} /> : null}
             {step !== "welcome" && status.spaceId ? (
               <InSpace status={status} spaceId={status.spaceId} step={step} go={go} />
             ) : null}
@@ -69,15 +69,20 @@ export function DirectorSetup({ status }: { status: DirectorStatus }) {
   );
 }
 
-function Welcome({ next }: { next: () => void }) {
+/** `on`: setup was run again from Settings while Director is on; it keeps running throughout. */
+function Welcome({ on, next }: { on: boolean; next: () => void }) {
   const prepare = useDirectorAction("director.prepare");
   const enable = useDirectorAction("director.enable");
   return (
     <>
       <StepHeading
         hero
-        title="Meet Director"
-        intro="Your own agent for running this organization. It works with your admin access, in a space of its own on this computer."
+        title={on ? "Set up Director again" : "Meet Director"}
+        intro={
+          on
+            ? "Go through Director's choices again. Your current settings are the starting point, and Director keeps running while you do."
+            : "Your own agent for running this organization. It works with your admin access, in a space of its own on this computer."
+        }
       />
       <Rise>
         <ul className="flex flex-col gap-2 text-body text-ink-muted">
@@ -102,12 +107,16 @@ function Welcome({ next }: { next: () => void }) {
             disabled={prepare.isPending || enable.isPending}
             onClick={() => prepare.mutate({}, { onSuccess: next })}
           >
-            {prepare.isPending ? "Preparing its space" : "Set up Director"}
+            {prepare.isPending ? "Preparing its space" : on ? "Start" : "Set up Director"}
           </Button>
         }
         onSkip={() => enable.mutate({})}
-        skipLabel={enable.isPending ? "Turning on" : "Use the defaults"}
-        skipNote="Turns Director on with its default harness, asking before commands and checking in every hour."
+        skipLabel={on ? "Keep my settings" : enable.isPending ? "Turning on" : "Use the defaults"}
+        skipNote={
+          on
+            ? "Leaves setup with Director's settings as they are."
+            : "Turns Director on with its default harness, asking before commands and checking in every hour."
+        }
       />
     </>
   );
@@ -350,8 +359,12 @@ function Review({
   return (
     <>
       <StepHeading
-        title="Turn on Director"
-        intro="Here is how it will start. Change any of it later in Settings."
+        title={status.enabled ? "Finish setup" : "Turn on Director"}
+        intro={
+          status.enabled
+            ? "Director carries on with these choices. Change any of it later in Settings."
+            : "Here is how it will start. Change any of it later in Settings."
+        }
       />
       <Rise>
         <SettingsList label="Director's setup">
@@ -367,7 +380,7 @@ function Review({
         onBack={back}
         primary={
           <Button variant="primary" disabled={enable.isPending} onClick={() => enable.mutate({})}>
-            {enable.isPending ? "Turning on" : "Turn on Director"}
+            {status.enabled ? "Finish setup" : enable.isPending ? "Turning on" : "Turn on Director"}
           </Button>
         }
       />

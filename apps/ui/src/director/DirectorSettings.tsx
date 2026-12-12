@@ -1,6 +1,6 @@
 import type { DirectorStatus } from "@turnpanel/api";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { DirectorActivity } from "../activity/ActivityList";
 import { Button } from "../design/button";
 import {
@@ -197,6 +197,7 @@ function Body({ status }: { status: DirectorStatus }) {
           <DirectorActivity spaceId={status.spaceId} />
         </Group>
       ) : null}
+      {status.setUp ? <RunSetupAgain /> : null}
       {status.enabled ? (
         <Group
           title="Start over"
@@ -225,5 +226,30 @@ function Body({ status }: { status: DirectorStatus }) {
         </p>
       </ConfirmDialog>
     </div>
+  );
+}
+
+/** Shows Director's setup again on its page (director.md section 11). */
+function RunSetupAgain() {
+  const restart = useDirectorAction("director.setup.restart");
+  const navigate = useNavigate();
+  return (
+    <Group
+      title="Setup"
+      note="Go through Director's setup again. Its current settings are the starting point."
+    >
+      <div className="flex flex-col gap-2">
+        <div>
+          <Button
+            variant="neutral"
+            disabled={restart.isPending}
+            onClick={() => restart.mutate({}, { onSuccess: () => navigate("/director") })}
+          >
+            Run setup again
+          </Button>
+        </div>
+        <Outcome error={restart.error} />
+      </div>
+    </Group>
   );
 }

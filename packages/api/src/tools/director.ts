@@ -91,6 +91,16 @@ export const directorPrepare = defineTool({
   ...own,
 });
 
+export const directorSetupRestart = defineTool({
+  name: "director.setup.restart",
+  annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  description:
+    "Show your Director's setup again on its page. Its settings are kept as the starting point, and a running Director keeps running.",
+  input: z.object({}),
+  output: directorStatus,
+  ...own,
+});
+
 export const directorDisable = defineTool({
   name: "director.disable",
   annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },

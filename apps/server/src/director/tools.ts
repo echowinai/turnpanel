@@ -19,6 +19,9 @@ export function registerDirectorTools(registry: ToolRegistry, director: Director
   registry.implement(directorTools.directorPrepare, (_input, ctx) =>
     director.prepare(personOf(ctx.principal)),
   );
+  registry.implement(directorTools.directorSetupRestart, (_input, ctx) =>
+    director.restartSetup(personOf(ctx.principal)),
+  );
   registry.implement(directorTools.directorDisable, (_input, ctx) =>
     director.disable(personOf(ctx.principal)),
   );

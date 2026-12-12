@@ -326,6 +326,7 @@ export const uiTools = {
   "director.get": directorTools.directorGet,
   "director.prepare": directorTools.directorPrepare,
   "director.enable": directorTools.directorEnable,
+  "director.setup.restart": directorTools.directorSetupRestart,
   "director.disable": directorTools.directorDisable,
   "director.pause": directorTools.directorPause,
   "director.resume": directorTools.directorResume,

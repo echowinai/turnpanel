@@ -165,6 +165,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 |---|---|
 | `director.get` | `{ available, unavailableReason?, enabled, setUp, state: "off" \| "starting" \| "running" \| "idle" \| "paused", pausedReason?: "person" \| "budget" \| "lost_access" \| "organization", spaceId?, jobId?, harness, model, modelOptions, permissionMode, budget: { capUsd?, spentUsd, periodStart }, heartbeatMinutes, answerAfterMinutes }` |
 | `director.prepare` | Makes the Director space (first time only) and brings it up without turning Director on or starting a job, so setup (§11) can install harnesses into it and list their models. `unavailable` with the reason when §1 doesn't allow it |
+| `director.setup.restart` | Shows setup (§11) again: clears `setUp` only. Settings are kept as setup's starting point and a running Director keeps running; finishing setup calls `director.enable`, which starts no second job |
 | `director.enable` | Turns Director on: makes the Director space (first time only) and a Director job, and records that setup is done (`setUp`). `unavailable` with the reason when §1 doesn't allow it |
 | `director.disable` | Turns it off: stops its turn and harness, keeps the space and job |
 | `director.pause`, `director.resume` | Pause and resume by hand |
@@ -179,7 +180,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 ## 11. Screens
 
 - **The rail:** a **Director** tile under Inbox and above Computer, for organization admins where Director is available, pinned like Inbox. It carries the rail's markers (screens.md §1): a solid dot for an open `director_confirm` request or a question to the person, the breathing glow while Director's turn runs. With Director off it opens the page's off state.
-- **The Director page** (`/director`) is a job view of the current Director job, with its own header in place of a job's: "Director", its state, the harness and model picker, **Start over**, and a settings button for Settings, Director. Until Director has first been turned on (`setUp` false), the page is Director's **setup**, a few steps in the page itself, each choice saved with `director.settings.set` as it is made so leaving halfway keeps it:
+- **The Director page** (`/director`) is a job view of the current Director job, with its own header in place of a job's: "Director", its state, the harness and model picker, **Start over**, and a settings button for Settings, Director. Until setup is done (`setUp` false: before Director is first turned on, or after **Run setup again**), the page is Director's **setup**, a few steps in the page itself, each choice saved with `director.settings.set` as it is made so leaving halfway keeps it:
   1. **Welcome:** what Director does, in three lines. **Set up Director** calls `director.prepare`; **Use the defaults** turns it on at once with `director.enable`.
   2. **Harnesses:** the harness cards of the Director space (install, update, sign in), as on a space's Tools page. Continue needs one installed.
   3. **Harness and model:** Director's harness and model.
@@ -187,7 +188,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
   5. **Waking and budget:** the heartbeat (§6) and the monthly budget (§8).
   6. **Turn on:** the choices in one list and **Turn on Director**.
 
-  Settings, Director offers **Set up Director** (a link to the page) in place of the switch until then. Off after setup, the page explains Director in two sentences with **Turn on Director**. Paused, a bar says why with **Resume** (or what to change).
+  Run again while Director is on, the welcome says so, **Keep my settings** leaves setup unchanged, and the last step is **Finish setup**. Settings, Director offers **Set up Director** (a link to the page) in place of the switch until the first setup, and **Run setup again** (`director.setup.restart`, then the page) after it. Off after setup, the page explains Director in two sentences with **Turn on Director**. Paused, a bar says why with **Resume** (or what to change).
 - **In other job views:** an answer from Director shows "Answered by Director" with its reason. A job Director started shows "Started by Director" in its header next to the owner.
 - **Activity** names Director's actions "Sam Rivera, via Director" (§12).
 - **Actions:** `director.open` (`/director`) and the `director` section of `settings.open` (actions.md §1). Both need `director.get`.
