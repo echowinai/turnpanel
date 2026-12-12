@@ -149,7 +149,14 @@ export const directorSettingsSet = defineTool({
   }),
   output: directorStatus,
   ...own,
-  auditInput: ["harness", "model", "permissionMode", "budgetUsdMonth", "heartbeatMinutes", "answerAfterMinutes"],
+  auditInput: [
+    "harness",
+    "model",
+    "permissionMode",
+    "budgetUsdMonth",
+    "heartbeatMinutes",
+    "answerAfterMinutes",
+  ],
 });
 
 export const directorConfirm = defineTool({
