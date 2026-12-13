@@ -20,7 +20,7 @@
 // Data and the node secret key live in .dev/, so a development server never touches ~/.turnpanel or
 // the OS keychain. Flags: --no-vm skips the VM setup; --reset deletes .dev/ first.
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -36,6 +36,7 @@ import { arch, networkInterfaces, platform } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { addonBinaryPath, findAddonRepo } from "./addon-dev.mjs";
+import { buildDevImage, devImageInputs } from "./dev-base-image.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const args = new Set(process.argv.slice(2));
@@ -144,10 +145,12 @@ function setUpVms() {
     missing.push(mac ? "brew install slp/krun/gvproxy" : "install gvproxy (gvisor-tap-vsock)");
   if (missing.length) return `missing tools; run:\n    ${missing.join("\n    ")}`;
 
+  // Keep unrelated commits and dirty flags out of the guest binary in both dev build paths.
+  const guestEnv = { ...process.env, GOFLAGS: `${process.env.GOFLAGS ?? ""} -buildvcs=false`.trim() };
   const guest = join(root, "apps/guest-agent");
   if (stale(join(guest, "dist", `tp-guest-linux-${arch() === "arm64" ? "arm64" : "amd64"}`), guest)) {
     say("Building the guest agent.");
-    if (!run("make", ["-C", guest], { optional: true })) return "the guest agent didn't build";
+    if (!run("make", ["-C", guest], { optional: true, env: guestEnv })) return "the guest agent didn't build";
   }
 
   const vmm = join(root, "apps/vmm");
@@ -165,14 +168,26 @@ function setUpVms() {
   const inputs = baseImageInputs();
   const built = existsSync(stamp) ? readFileSync(stamp, "utf8").trim() : undefined;
   // An image built before the stamp existed is kept when it is newer than its inputs.
-  const fresh = existsSync(image) && (built === undefined ? !staleByTime(image) : built === inputs);
+  const fresh =
+    existsSync(image) && (built === undefined ? !staleByTime(image) : built === inputs?.fingerprint);
   if (fresh) {
-    if (built === undefined && inputs) writeFileSync(stamp, `${inputs}\n`);
+    if (built === undefined && inputs) writeFileSync(stamp, `${inputs.fingerprint}\n`);
   } else {
-    say(
-      "Building the base image (downloads Alpine and npm packages; about a minute). Spaces pick it up when they next restart.",
-    );
-    if (!run("bash", [join(root, "images/base/build.sh")], { optional: true })) {
+    const ok = buildDevImage({
+      image,
+      arch: arch() === "arm64" ? "aarch64" : "x86_64",
+      recipe: inputs?.recipe,
+      warn,
+      build: (...flags) => {
+        say(
+          flags.length
+            ? "Refreshing TurnPanel files in the base image."
+            : "Building the full base image. This can take several minutes.",
+        );
+        return run("bash", [join(root, "images/base/build.sh"), ...flags], { optional: true, env: guestEnv });
+      },
+    });
+    if (!ok) {
       // An older image still boots spaces; without one the server would say there is no base image at all.
       const older = newestBuiltImage();
       if (!older) return "the base image didn't build";
@@ -182,7 +197,7 @@ function setUpVms() {
     }
     // build.sh rebuilt the CLI and the guest agent itself, so take the fingerprint again.
     const after = baseImageInputs();
-    if (after) writeFileSync(stamp, `${after}\n`);
+    if (after) writeFileSync(stamp, `${after.fingerprint}\n`);
     else rmSync(stamp, { force: true });
   }
   env.TURNPANEL_BASE_IMAGE = image;
@@ -199,35 +214,7 @@ function baseImageInputs() {
   // The guest agent binary is already current: setUpVms builds it before asking.
   const goarch = arch() === "arm64" ? "arm64" : "amd64";
   if (!pn(["-C", join(root, "apps/cli"), "--silent", "bundle"], { optional: true })) return undefined;
-  const files = [
-    `apps/guest-agent/dist/tp-guest-linux-${goarch}`,
-    "apps/cli/dist/turnpanel.mjs",
-    "packages/pi-extension/package.json",
-    ...filesUnder("packages/pi-extension/src").filter((f) => !/\.test\./.test(f)),
-    "images/base/build.sh",
-    "images/base/recipe.env",
-    "images/base/packages.txt",
-    ...filesUnder("images/base/guest"),
-    "packaging/github-cli.lock.json",
-    "scripts/bundle-github-cli.mjs",
-  ];
-  const hash = createHash("sha256");
-  for (const file of files) {
-    const path = join(root, file);
-    hash.update(
-      `${file}\0${existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : "-"}\0`,
-    );
-  }
-  return hash.digest("hex");
-}
-
-/** Every file under a repository path, relative to the root, in a stable order. */
-function filesUnder(dir) {
-  if (!existsSync(join(root, dir))) return [];
-  return readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile() && !e.name.startsWith("."))
-    .map((e) => join(e.parentPath, e.name).slice(root.length))
-    .sort();
+  return devImageInputs(root, goarch);
 }
 
 /** The check before the fingerprint existed: any of the image's sources modified after it was built. */

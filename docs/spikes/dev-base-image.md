@@ -44,3 +44,9 @@ This measures image refresh with prebuilt inputs. It excludes compiling, validat
 1. Give dev a separate cache for the expensive dependencies. Key it by architecture and all recipe inputs except the guest binary, bundled CLI and extension. Keep a pristine template and update a private copy using shared installation steps. Validate size, inodes, files and filesystem before publishing the new image and metadata. Fall back to a full build on incompatible inputs, insufficient space or failed validation. Keep release builds clean.
 2. Use stable Go build metadata for dev in both the freshness check and the recipe. Test a branch switch with unchanged sources, a real guest edit, a registry change and an extension file deletion.
 3. Capture the absolute-path gh version once. If full builds remain frequent, cache the patched native artifacts by architecture, source, patches, compiler flags, toolchain and library versions. Keep licences and patches in the image on cache hits.
+
+## Implemented dev path
+
+With the shared installer and cache validation in place, a full build took 189.05 seconds on the same Mac. A refresh after adding an extension file took 5.56 seconds, including template verification, guest and CLI builds, filesystem checks and manifest generation. A second refresh removing files took 5.46 seconds. These timings exclude the dev server's other startup work.
+
+I booted the first refreshed image with libkrun, read the new extension file through the guest agent as a space member and ran echo. The package inventory matched the clean build, the image hash matched the new manifest and the manifest recorded GitHub CLI 2.106.1.
