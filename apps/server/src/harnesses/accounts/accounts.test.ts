@@ -67,6 +67,21 @@ describe("the account store", () => {
     expect(accounts.replaceCredential("usr_priya", "codex", Buffer.from("c"), v1)).toBeUndefined();
     expect(kept()).toBe("b");
   });
+
+  it("tells listeners of a new sign-in, not of a refresh, and a failing listener doesn't undo it", () => {
+    const heard: string[] = [];
+    accounts.onSignIn(() => {
+      throw new Error("listener broke");
+    });
+    const off = accounts.onSignIn((person, harness) => heard.push(`${person}/${harness}`));
+    const v1 = accounts.saveSignIn({ personId: "usr_priya", harness: "codex", credential: Buffer.from("a") });
+    accounts.replaceCredential("usr_priya", "codex", Buffer.from("b"), v1);
+    expect(heard).toEqual(["usr_priya/codex"]);
+    expect(kept()).toBe("b");
+    off();
+    accounts.saveSignIn({ personId: "usr_priya", harness: "codex", credential: Buffer.from("c") });
+    expect(heard).toHaveLength(1);
+  });
 });
 
 describe("the credential broker", () => {

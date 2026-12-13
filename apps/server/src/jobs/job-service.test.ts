@@ -1453,6 +1453,52 @@ describe("jobs", () => {
     expect(harness.last.launch.resumeFrom).toBe(`session-${job.id}`);
   });
 
+  it("restarts after a refused sign-in once, so a sign-in that stays bad doesn't loop through restarts", async () => {
+    const { service, harness } = setup();
+    const refused = {
+      kind: "turn.ended",
+      data: { outcome: "failed", error: { code: "auth_required", message: "Sign in.", retryable: false } },
+    } as const;
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.emit(refused);
+    await settle();
+    await service.send(job.id, msg("two"), sam);
+    const second = harness.last;
+    expect(harness.sessions).toHaveLength(2);
+    second.emit(refused);
+    await settle();
+    // Refused again by a process that started after the first refusal: the sign-in itself is bad.
+    expect(second.closed).toBe(false);
+    // A new sign-in clears that: the idle process is replaced.
+    service.harnessSignedIn("usr_sam", "fake");
+    await settle();
+    expect(second.closed).toBe(true);
+  });
+
+  it("lets a job be restarted again after a new sign-in, even one made while it had no process", async () => {
+    const { service, harness } = setup({ idleMs: 20 });
+    const refused = {
+      kind: "turn.ended",
+      data: { outcome: "failed", error: { code: "auth_required", message: "Sign in.", retryable: false } },
+    } as const;
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.emit(refused);
+    await settle();
+    await service.send(job.id, msg("two"), sam);
+    harness.last.reply("done");
+    await settle();
+    // The idle release ends the process; the sign-in then finds none to restart.
+    await new Promise((r) => setTimeout(r, 70));
+    expect(harness.last.closed).toBe(true);
+    service.harnessSignedIn("usr_sam", "fake");
+    await service.send(job.id, msg("three"), sam);
+    const fresh = harness.last;
+    fresh.emit(refused);
+    await settle();
+    // A refusal after the new sign-in restarts again: the earlier one no longer counts against it.
+    expect(fresh.closed).toBe(true);
+  });
+
   it("starts a new process for a person's jobs on a harness when they sign in to it again", async () => {
     const { service, harness } = setup();
     const idle = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
@@ -1479,6 +1525,25 @@ describe("jobs", () => {
     expect(harness.last.launch.resumeFrom).toBe(`session-${idle.id}`);
     expect(service.get(busy.id).status).toBe("idle");
     expect(service.get(others.id).status).not.toBe("failed");
+  });
+
+  it("restarts a job for its owner's sign-in, not for the sign-in of whoever sends its messages", async () => {
+    const { service, harness } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.reply("done");
+    await settle();
+    await service.send(job.id, msg("from priya"), priya);
+    harness.last.reply("done");
+    await settle();
+    const session = harness.last;
+
+    service.harnessSignedIn("usr_priya", "fake");
+    await settle();
+    expect(session.closed).toBe(false);
+
+    service.harnessSignedIn("usr_sam", "fake");
+    await settle();
+    expect(session.closed).toBe(true);
   });
 
   it("keeps the process of a harness that can't resume when what its jobs get changes", async () => {
