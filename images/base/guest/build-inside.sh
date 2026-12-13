@@ -20,11 +20,13 @@ say() { echo "build-inside: $*"; }
 say "installing the tools that make the file system"
 apk add --no-cache e2fsprogs e2fsprogs-extra xz >/dev/null
 
+if [ ! -f "$BUILD/refresh-dev" ]; then
 say "making the work file system"
 # Everything is installed here, then copied into a file system of exactly the size it needs at the end
 # (mkfs.ext4 -d): shrinking this one instead (resize2fs -M) left a third of the image empty. A real ext4, not
 # a folder of the build machine's, so owners and modes are exactly what the packages set.
 mkfs.ext4 -q -F -m 0 -O ^has_journal -E lazy_itable_init=0 "$DEV"
+fi
 mkdir -p /target
 mount "$DEV" /target
 mkdir -p /target/dev /target/proc /target/sys /target/etc/apk
@@ -33,6 +35,7 @@ mount -t proc proc /target/proc
 mount -t sysfs sysfs /target/sys
 
 ARCH=$(apk --print-arch)
+if [ ! -f "$BUILD/refresh-dev" ]; then
 cat > /target/etc/apk/repositories <<REPOS
 $ALPINE_MIRROR/v$ALPINE_BRANCH/main
 $ALPINE_MIRROR/v$ALPINE_BRANCH/community
@@ -106,34 +109,16 @@ install -d "/target$(dirname "$LOADER")"
 ln -sf "/usr/lib/$TRIPLET/$(basename "$LOADER")" "/target$LOADER"
 chroot /target "$LOADER" --version | head -1
 
-say "installing the checksum-pinned GitHub CLI"
-install -d /target/usr/local/bin /target/usr/share/licenses/github-cli
-install -m 0755 "$BUILD/github-cli/bin/gh" /target/usr/local/bin/gh
-install -m 0644 "$BUILD/github-cli/bin/gh.LICENSE" /target/usr/share/licenses/github-cli/LICENSE
-chroot /target /usr/local/bin/gh --version
-
-say "installing TurnPanel's guest agent"
-install -m 0755 "$BUILD/tp-guest" /target/usr/lib/turnpanel/tp-guest
-printf '%s\n' "$IMAGE_VERSION" > /target/usr/lib/turnpanel/image-version
 # Run after a vendor install script (guest-agent.md section 3); glibc-ldd is the ldd it points glibc programs at.
 install -m 0755 "$BUILD/glibc-programs" /target/usr/lib/turnpanel/glibc-programs
 printf '#!/bin/sh\n# ldd for glibc-built programs: what glibc loads for them in this image (base-image.md section 1).\nexec %s --list "$@"\n' "$LOADER" \
   > /target/usr/lib/turnpanel/glibc-ldd
 chmod 0755 /target/usr/lib/turnpanel/glibc-ldd
 
-say "installing the turnpanel CLI"
-# apps/cli bundled into one file (cli.md section 6), run with the image's Node. Programs in the space call TurnPanel's
-# tools with it, the space's integrations among them, using the TURNPANEL_URL and TURNPANEL_TOKEN every job and run has.
-install -m 0644 "$BUILD/turnpanel.mjs" /target/usr/lib/turnpanel/turnpanel.mjs
-printf '#!/bin/sh\nexec /usr/bin/node /usr/lib/turnpanel/turnpanel.mjs "$@"\n' > /target/usr/lib/turnpanel/turnpanel
-chmod 0755 /target/usr/lib/turnpanel/turnpanel
-install -d /target/usr/local/bin
-ln -sf /usr/lib/turnpanel/turnpanel /target/usr/local/bin/turnpanel
-
-if [ -d "$BUILD/pi-extension" ]; then
-  say "installing TurnPanel's pi extension"
-  cp -R "$BUILD/pi-extension" /target/usr/lib/turnpanel/pi-extension
-fi
+say "installing the checksum-pinned GitHub CLI"
+install -d /target/usr/local/bin /target/usr/share/licenses/github-cli
+install -m 0755 "$BUILD/github-cli/bin/gh" /target/usr/local/bin/gh
+install -m 0644 "$BUILD/github-cli/bin/gh.LICENSE" /target/usr/share/licenses/github-cli/LICENSE
 
 # TODO(ca hook): the per-space certificate authority is installed at boot by tp-guest
 # (vm-networking.md section 4); the folder it writes to is made here.
@@ -172,7 +157,39 @@ cat > /target/etc/gitconfig <<'GITCONFIG'
 	sharedRepository = group
 GITCONFIG
 
+else
+  # Discard files that have been removed or renamed since the template was made.
+  rm -rf /target/usr/lib/turnpanel/pi-extension
+fi
+
+say "installing TurnPanel's guest agent"
+install -m 0755 "$BUILD/tp-guest" /target/usr/lib/turnpanel/tp-guest
+printf '%s\n' "$IMAGE_VERSION" > /target/usr/lib/turnpanel/image-version
+say "installing the turnpanel CLI"
+# apps/cli bundled into one file (cli.md section 6), run with the image's Node. Programs in the space call TurnPanel's
+# tools with it, the space's integrations among them, using the TURNPANEL_URL and TURNPANEL_TOKEN every job and run has.
+install -m 0644 "$BUILD/turnpanel.mjs" /target/usr/lib/turnpanel/turnpanel.mjs
+printf '#!/bin/sh\nexec /usr/bin/node /usr/lib/turnpanel/turnpanel.mjs "$@"\n' > /target/usr/lib/turnpanel/turnpanel
+chmod 0755 /target/usr/lib/turnpanel/turnpanel
+install -d /target/usr/local/bin
+ln -sf /usr/lib/turnpanel/turnpanel /target/usr/local/bin/turnpanel
+
+if [ -d "$BUILD/pi-extension" ]; then
+  say "installing TurnPanel's pi extension"
+  cp -R "$BUILD/pi-extension" /target/usr/lib/turnpanel/pi-extension
+fi
+
+cmp "$BUILD/tp-guest" /target/usr/lib/turnpanel/tp-guest
+cmp "$BUILD/turnpanel.mjs" /target/usr/lib/turnpanel/turnpanel.mjs
+if [ -d "$BUILD/pi-extension" ]; then
+  diff -r "$BUILD/pi-extension" /target/usr/lib/turnpanel/pi-extension
+fi
+
 say "recording what is in the image"
+# Capture stdout so gh doesn't wait for terminal queries on the VM console.
+GH_VERSION=$(chroot /target /usr/local/bin/gh --version)
+GUEST_VERSION=$(/target/usr/lib/turnpanel/tp-guest -version)
+CLI_VERSION=$(chroot /target /usr/local/bin/turnpanel --version)
 {
   echo "alpine=$ALPINE_VERSION"
   echo "arch=$ARCH"
@@ -181,7 +198,7 @@ say "recording what is in the image"
   echo "python=$(chroot /target python3 --version | cut -d' ' -f2)"
   echo "uv=$(chroot /target uv --version | cut -d' ' -f2)"
   echo "git=$(chroot /target git --version | cut -d' ' -f3)"
-  echo "gh=$(chroot /target gh --version | head -1 | cut -d' ' -f3)"
+  echo "gh=$(echo "$GH_VERSION" | head -1 | cut -d' ' -f3)"
   echo "pi=$PI_VERSION"
   echo "glibc=$GLIBC_VERSION"
   echo "voxl=$(printf %.12s "$VOXL_COMMIT") with the TurnPanel patch"
@@ -190,8 +207,8 @@ say "recording what is in the image"
   echo "gstreamer=$(chroot /target gst-launch-1.0 --version 2>/dev/null | sed -n 's/^GStreamer //p')"
   echo "x264enc=$(chroot /target gst-inspect-1.0 x264enc >/dev/null 2>&1 && echo yes || echo no)"
   echo "ximagesrc=$(chroot /target gst-inspect-1.0 ximagesrc >/dev/null 2>&1 && echo yes || echo no)"
-  echo "tp-guest=$(/target/usr/lib/turnpanel/tp-guest -version)"
-  echo "turnpanel=$(chroot /target /usr/local/bin/turnpanel --version)"
+  echo "tp-guest=$GUEST_VERSION"
+  echo "turnpanel=$CLI_VERSION"
 } > "$BUILD/out/versions.txt"
 chroot /target apk list --installed 2>/dev/null | sort > "$BUILD/out/packages.lock"
 
@@ -200,6 +217,9 @@ rm -rf /target/var/cache/apk/* /target/root/.npm /target/root/.cache /target/tmp
 : > /target/etc/resolv.conf
 
 umount /target/sys /target/proc /target/dev
+if [ -f "$BUILD/refresh-dev" ]; then
+  IMG="$DEV"
+else
 mount -o remount,ro /target
 
 say "making the image's file system"
@@ -222,12 +242,17 @@ for _ in 1 2 3 4 5 6 7 8; do
   BLOCKS=$((BLOCKS + BLOCKS / 20))
 done
 [ -n "$made" ] || { cat "$BUILD/out/mkfs.log" >&2; say "the file system couldn't be made"; exit 1; }
+fi
 umount /target
 e2fsck -fn "$IMG" >/dev/null || { say "the new file system doesn't check out"; exit 1; }
 FREE=$(dumpe2fs -h "$IMG" 2>/dev/null | sed -n 's/^Free blocks: *//p')
 # mke2fs drops a last block group too small for its own metadata and makes the file that much shorter, so the
 # size is what it made, not what was asked for.
 BLOCKS=$(dumpe2fs -h "$IMG" 2>/dev/null | sed -n 's/^Block count: *//p')
+if [ -f "$BUILD/refresh-dev" ]; then
+  FREE_INODES=$(dumpe2fs -h "$IMG" 2>/dev/null | sed -n 's/^Free inodes: *//p')
+  [ "$FREE" -gt 0 ] && [ "$FREE_INODES" -gt 0 ] || { say "template is full"; exit 1; }
+fi
 say "file system: $((BLOCKS * 4 / 1024)) MiB, $((FREE * 4 / 1024)) MiB of it free"
 echo $((BLOCKS * 4096)) > "$BUILD/out/size-bytes"
 

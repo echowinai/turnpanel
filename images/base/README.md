@@ -6,13 +6,15 @@ It also holds the agent browser (docs/specs/browser.md): Chromium, fonts, `Xvfb`
 
 ## Building
 
+`pnpm dev` skips unchanged images. Its first full build saves a template under `images/base/out/cache/dev-<arch>/`. Subsequent guest agent, CLI and pi extension edits refresh a verified copy of that template. The refresh still needs Alpine's filesystem tools. On filesystems without copy-on-write, allow space for one extra image plus a working copy. A recipe change or invalid template causes a full build. Running `images/base/build.sh` directly always makes a fresh image.
+
 ```sh
 brew install slp/krun/virglrenderer-krun slp/krun/libkrunfw slp/krun/libkrun slp/krun/gvproxy   # macOS, once
 apps/vmm/build.sh                                                      # the VM helper, once
 images/base/build.sh
 ```
 
-You need `curl`, `tar`, `shasum`, `node` and `go` on the host. The build downloads from Alpine's mirror and npm's registry: it is a developer build step, not something TurnPanel does while it runs. It takes about a minute on a fast connection and writes, under `images/base/out/` (not committed):
+You need `curl`, `tar`, `shasum`, `node` and `go` on the host. The build downloads from Alpine's mirror and npm's registry: it is a developer build step, not something TurnPanel does while it runs. A full build can take several minutes and writes, under `images/base/out/` (not committed):
 
 | File | What |
 |---|---|
