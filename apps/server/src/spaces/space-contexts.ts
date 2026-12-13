@@ -265,7 +265,7 @@ export class SpaceContexts {
         },
       },
       // A takeover ends whatever of the job still runs as its previous owner (jobs.md section 9).
-      allowsTurnpanelTools: (job) => this.deps.director?.isDirectorJob(spaceId, job.id) === true,
+      isDirectorJob: (job) => this.deps.director?.isDirectorJob(spaceId, job.id) === true,
       endProcesses: async (job) => {
         await this.deps.launcher(spaceId).endJobProcesses?.(job.id);
       },

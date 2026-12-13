@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { agentTools, jobTools, type Principal, spaceTools } from "@turnpanel/api";
+import { agentTools, jobTools, type Principal, spaceTools, terminalTools } from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import { Broker } from "../broker/broker.js";
 import { type Authenticator, createApp } from "../http/app.js";
@@ -24,6 +24,12 @@ function client(path: string, token = "tp_key_test") {
     await new Promise((resolve) => setTimeout(resolve, slowMs));
     return { ok: true as const };
   });
+  registry.implement(terminalTools.terminalRun, (_input, ctx) => ({
+    output: ctx.spaceId ?? "",
+    exitCode: 0,
+    timedOut: false,
+    truncated: false,
+  }));
   registry.implement(spaceTools.spacesList, () => ({ items: [] }));
   registry.implement(agentTools.toolsSearch, () => ({ items: [] }));
   const auth: Authenticator = {
@@ -177,7 +183,13 @@ describe("MCP for a Director", () => {
     await mcp.connect(transport);
     const { tools } = await mcp.listTools();
     // spaces.list is a Director core tool; jobs.stop isn't listed but still answers by its name.
-    expect(tools.map((t) => t.name).sort()).toEqual(["spaces_list", "tools_search"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["spaces_list", "terminal_run", "tools_search"]);
+    await mcp.callTool({ name: "terminal_run", arguments: { space: "spc_alpha", command: "pwd" } });
+    expect(audit.events.at(-1)).toMatchObject({
+      outcome: "success",
+      actor: { type: "person", id: "usr_dana", via: "director" },
+      context: { space: "spc_alpha" },
+    });
     expect(tools.find((t) => t.name === "tools_search")?.inputSchema.required ?? []).not.toContain("space");
     await mcp.callTool({ name: "jobs_stop", arguments: { jobId: "job_x" } });
     expect(audit.events.at(-1)).toMatchObject({

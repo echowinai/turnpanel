@@ -357,6 +357,12 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
 
   registry.implement(jobTools.jobsStart, async (input, ctx) => {
     const p = ctx.principal;
+    if (p.caller === "director" && ctx.spaceId === p.directorSpaceId) {
+      throw new ApiError(
+        "invalid_input",
+        "Choose a project space from spaces.list or create one with spaces.create. Pass its id as space to jobs.start.",
+      );
+    }
     const personId = p.personId ?? SPACE_OWNER;
     if (input.permissionMode && !mayChooseMode(p, ctx.spaceId)) {
       throw new ApiError(

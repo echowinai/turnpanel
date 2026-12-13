@@ -201,7 +201,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `space.folders.list`, `space.settings.get` | read | ✔ | ✔ (`space.settings.get`) | ✔ (`space.settings.get`) | ✔ (`space.settings.get`) | |
 | `space.settings.set` (including `subagentHarnesses`, the sub-agent allow list; null for any installed harness and model), `space.image.update`, `spaces.delete` (a confirmation token from a first call, scoped to the person and space; replaying the confirmed request succeeds until the token expires) | space_admin | ✔ | | | | |
 | `spaces.retryCleanup` (the signed receipt from a successful delete with clean-up warnings, on the deleted space's home node) | self, organization scope | ✔ | | | | |
-| `terminal.open`, `terminal.close`, `terminal.list` (job terminals: [terminal.md](terminal.md)) | act | ✔ | | | | |
+| `terminal.run`, `terminal.open`, `terminal.close`, `terminal.list` (job terminals: [terminal.md](terminal.md)) | act | ✔ | | | | |
 | `ports.list` (vm-networking.md §5a: what listens in the space with the job that started it, and the caller's own forwards and settings) | read | ✔ | ✔ | ✔ | | |
 | `ports.forward` (a job's request waits for the person's answer the first time; a job's `allowLan` is a request the person approves, answered with `lan`), `ports.stop` | act | ✔ | ✔ | ✔ | | |
 | `ports.confirm` (with `share`, answers a request to share on the local network), `ports.settings` | act | ✔ | | | | |
@@ -284,7 +284,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `notify.send` (named `notify.send` because every tool is `<namespace>.<verb>`) | act | | | ✔ | ✔ | ✔ |
 | `agent.ask` (one turn on the space's background model) | act | | | ✔ | ✔ | ✔ |
 | `models.list` | read | ✔ | ✔ | ✔ | ✔ | |
-| `voice.start` (voice.md), `voice.stop`, `voice.settings.get`, `voice.settings.set` | act (start), self | ✔ | | | | |
+| `voice.start` (voice.md), `voice.preview`, `voice.stop`, `voice.settings.get`, `voice.settings.set` | act (start, preview), self | ✔ | | | | |
 | `voice.defaults.set` (Gemini Live voice and language defaults) | workspace_admin | ✔ | | | | |
 | `providers.list`, `providers.set`, `providers.remove` (keys and secret headers are write-only), `providers.discover` (`GET /models` of a saved or draft provider), `providers.test` (a tiny chat and tool call, models.md §1.1) | workspace_admin | ✔ | | | | |
 | `providers.usage` (tokens and estimated cost on providers' models; a space's for its members, every space's for organization admins) | read | ✔ | | | | |

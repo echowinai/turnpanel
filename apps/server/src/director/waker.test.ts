@@ -125,8 +125,24 @@ describe("DirectorWaker", () => {
     const { note, jobId, spaceId } = t.delivered[0] as (typeof t.delivered)[number];
     expect({ jobId, spaceId }).toEqual({ jobId: DJOB, spaceId: DSPACE });
     expect(note.kind).toBe("director.events");
-    expect(note.summary).toBe("2 updates for Director");
+    expect(note.summary).toBe("An automation failed in Website · A job failed in Website");
     expect(note.agentText).toContain("An automation failed in Website (spc_work)");
+  });
+
+  it("leads with a failed job without promoting command output or messages into the headline", () => {
+    const t = setup({
+      jobs: [
+        job("job_started", { title: "Release checks", origin: { kind: "director", directorJobId: DJOB } }),
+      ],
+    });
+    t.notify({ title: "Build ready", priority: "info" });
+    t.notify({ title: "Report ready", priority: "info" });
+    t.event("job_started", "turn.ended", { outcome: "failed", error: { message: "private log" } });
+    t.advance(GATHER_MS);
+    expect(t.delivered[0]?.note.summary).toBe(
+      "Release checks failed in Website · Build ready in Website · +1 more",
+    );
+    expect(t.delivered[0]?.note.agentText).toContain("private log");
   });
 
   it("sends at most one note a minute", () => {
@@ -195,6 +211,9 @@ describe("DirectorWaker", () => {
     });
     t.advance(GATHER_MS);
     const text = t.delivered[0]?.note.agentText ?? "";
+    expect(t.delivered[0]?.note.summary).toBe(
+      "Job job_started asked a question in Website · Job job_sub requested approval in Website",
+    );
     expect(text).toContain('"""Which branch should I use?"""');
     expect(text).toContain('Options: "main", "release"');
     expect(text).toContain("jobId job_started, requestId q_1, answer");
@@ -258,7 +277,9 @@ describe("DirectorWaker", () => {
     t.held.value = false;
     t.advance(5_000);
     expect(t.delivered).toHaveLength(1);
-    expect(t.delivered[0]?.note.summary).toBe("2 updates for Director");
+    expect(t.delivered[0]?.note.summary).toBe(
+      "A service stopped in Website · An automation failed in Website",
+    );
   });
 
   it("ignores people without an active Director", () => {

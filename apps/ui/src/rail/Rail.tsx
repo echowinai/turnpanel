@@ -7,11 +7,10 @@ import {
   InboxIcon,
   MagnifyingGlassIcon,
   PlusIcon,
-  SparklesIcon,
   WindowIcon,
 } from "@heroicons/react/24/outline";
 import type { Space } from "@turnpanel/api";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { usePublicAddress } from "../api/public-address";
 import type { RailMarkers } from "../api/stream-events";
@@ -515,6 +514,33 @@ function InboxTile({ expanded, onNavigate }: { expanded: boolean; onNavigate?: (
   );
 }
 
+function DirectorIcon() {
+  const gradient = useId();
+  return (
+    <svg aria-hidden="true" viewBox="0 0 32 32" className="size-7 shrink-0">
+      <defs>
+        <linearGradient id={gradient} x1="0%" y1="0%" x2="85%" y2="100%">
+          <stop stopColor="var(--color-accent-deep)" />
+          <stop offset=".48" stopColor="var(--color-splash-ink)" />
+          <stop offset="1" stopColor="var(--color-indigo)" />
+        </linearGradient>
+      </defs>
+      <circle cx="16" cy="16" r="16" fill={`url(#${gradient})`} />
+      <path
+        d="M16 3.5v2M16 26.5v2M3.5 16h2M26.5 16h2"
+        stroke="var(--color-rail)"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <g fill="var(--color-rail)" stroke="var(--color-rail)" strokeLinejoin="round">
+        <path d="M24 8 19.5 19.5 12.5 12.5Z" />
+        <path d="M8 24 12.5 12.5 19.5 19.5Z" opacity=".62" />
+      </g>
+      <circle cx="16" cy="16" r="2" fill={`url(#${gradient})`} />
+    </svg>
+  );
+}
+
 /**
  * Director, the organization admin's own agent (director.md section 11): under Inbox, pinned like it, and there only
  * where `director.get` says it is available. A solid dot (with a count past one) for what waits on the person in its
@@ -567,7 +593,7 @@ function DirectorTile({
         }`}
       >
         <span className="flex size-10 shrink-0 items-center justify-center">
-          <SparklesIcon aria-hidden="true" className="size-6" />
+          <DirectorIcon />
         </span>
         <span className="min-w-0 flex-1 truncate text-ui">Director</span>
         <Marker marker={marker} />
@@ -585,9 +611,7 @@ function DirectorTile({
         onClick={() => onNavigate?.()}
         className={`${NAV_TILE} group relative h-13 outline-none sm:h-14 ${selected ? "is-active" : ""}`}
       >
-        <span className="sidebar-nav-icon flex size-5 shrink-0 items-center justify-center">
-          <SparklesIcon aria-hidden="true" className="size-5" />
-        </span>
+        <DirectorIcon />
         <span className="sidebar-nav-label hidden w-full text-center text-micro leading-none sm:block">
           Director
         </span>

@@ -50,6 +50,19 @@ describe("directorMayAnswer", () => {
   const child = job("job_child", { parentJobId: "job_started" });
   const mine = job("job_mine");
 
+  it("cannot approve its own terminal command even after the waiting period", () => {
+    const d = deps({
+      wait: 0,
+      pending: {
+        kind: "elicitation",
+        createdAt: new Date(NOW - 60000).toISOString(),
+        forPerson: null,
+        data: { server: "terminal", mode: "form" },
+      },
+    });
+    expect(ask(d, job("job_director"))).toMatchObject({ allowed: false, code: "forbidden" });
+  });
+
   it("answers at once on jobs it started and the jobs under them", () => {
     const d = deps({ jobs: [started, child] });
     expect(ask(d, started)).toEqual({ allowed: true, startedByDirector: true });

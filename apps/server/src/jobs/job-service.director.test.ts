@@ -50,7 +50,7 @@ function setup(director: boolean) {
       home: "/home/m-sam",
     }),
     isSpaceAdmin: () => false,
-    allowsTurnpanelTools: () => director,
+    isDirectorJob: () => director,
     stopGraceMs: 50,
   });
   const resolved = (jobId: string) =>

@@ -28,6 +28,26 @@ import {
 import type { Surface } from "@turnpanel/ui-schema";
 import { applyPatch } from "@turnpanel/ui-schema";
 
+/** Older Director notes stored only a count. Recover the generated job header, never its request or reply. */
+function directorHistoryNote(note: SystemNote): SystemNote {
+  const count = /^(\d+) updates? for Director$/.exec(note.summary);
+  if (!count) return note;
+  const headlines = new Set<string>();
+  for (const line of note.agentText.split("\n")) {
+    const match =
+      /^- [\dTZ:.-]+ Your job "(.{1,200}?)" (asks for approval|asks for input|asks|finished its turn|completed|failed|was stopped|was interrupted|paused at a usage limit) \(job \S+ in ([^()]{1,90}) \(spc_[\w-]+\), link \/spaces\//.exec(
+        line,
+      );
+    if (!match) continue;
+    const [, title, change, space] = match;
+    headlines.add(`${title} ${change === "asks" ? "asked a question" : change} in ${space}`);
+    if (headlines.size === 2) break;
+  }
+  if (!headlines.size) return note;
+  const more = Number(count[1]) - headlines.size;
+  return { ...note, summary: [...headlines].join(" · ") + (more > 0 ? ` · +${more} more` : "") };
+}
+
 /**
  * The transcript of one job, built from its events (job-events.md). Two ideas keep it cheap and correct:
  *
@@ -489,7 +509,8 @@ export class TranscriptStore {
       structural = true;
       return true;
     };
-    const addNote = (note: SystemNote, at: string, turnId?: string) => {
+    const addNote = (raw: SystemNote, at: string, turnId?: string) => {
+      const note = raw.kind === "director.events" ? directorHistoryNote(raw) : raw;
       if (
         note.kind === "github.changed" &&
         note.noteId !== "legacy" &&

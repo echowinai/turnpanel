@@ -142,12 +142,21 @@ export function directorWork(
       title: string | null;
       status: JobStatus;
       harness: string;
+      model: string | null;
+      background: number;
       created_at: string;
       updated_at: string;
     }[];
     try {
       rows = space.db.all(
-        `select id, title, status, harness, created_at, updated_at from jobs
+        `select id, title, status, harness, model, created_at, updated_at,
+            case when status = 'idle' then
+              exists (select 1 from json_each(jobs.tasks) where value ->> 'status' = 'running')
+              or exists (select 1 from jobs child where child.parent_job_id = jobs.id
+                and child.archived_at is null and child.status in ('running','starting')
+                and json_extract(child.origin, '$.kind') = 'harness_subagent')
+            else 0 end as background
+          from jobs
           where owner_id = ? and json_extract(origin, '$.kind') = 'director' and archived_at is null
           order by updated_at desc limit ?`,
         [personId, limit],
@@ -165,6 +174,8 @@ export function directorWork(
         // A sub-job's open request makes the work wait on Director too.
         status: waiting.length ? "waiting" : r.status,
         harness: r.harness,
+        model: r.model,
+        background: !waiting.length && Boolean(r.background),
         createdAt: r.created_at,
         updatedAt: r.updated_at,
         waiting,
@@ -172,7 +183,6 @@ export function directorWork(
       });
     }
   }
-  return items
-    .sort((a, b) => (RANK[a.status] ?? 2) - (RANK[b.status] ?? 2) || b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, limit);
+  const rank = (item: DirectorWorkItem) => (item.background ? 1 : (RANK[item.status] ?? 2));
+  return items.sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit);
 }

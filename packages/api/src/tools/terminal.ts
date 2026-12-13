@@ -40,6 +40,24 @@ export const terminalOpen = defineTool({
   auditInput: [],
 });
 
+export const terminalRun = defineTool({
+  name: "terminal.run",
+  description:
+    "Run one short, non-interactive shell command as the person in a named running VM space. Pass the project cwd when needed. Returns bounded output and exit code. Stops after 30 seconds. Delegate longer work to a job.",
+  input: z.object({ command: z.string().min(1).max(16384), cwd: z.string().min(1).optional() }),
+  output: z.object({
+    output: z.string(),
+    exitCode: z.number().nullable(),
+    timedOut: z.boolean(),
+    truncated: z.boolean(),
+  }),
+  access: "act",
+  exposure: exposedTo("session"),
+  scope: "space",
+  sink: true,
+  auditInput: [],
+});
+
 export const terminalClose = defineTool({
   name: "terminal.close",
   description: "Close a terminal you opened.",

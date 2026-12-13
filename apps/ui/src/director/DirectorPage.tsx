@@ -1,16 +1,17 @@
-import { Cog6ToothIcon, QueueListIcon } from "@heroicons/react/24/outline";
+import { Cog6ToothIcon, MicrophoneIcon, QueueListIcon } from "@heroicons/react/24/outline";
 import type { DirectorStatus } from "@turnpanel/api";
-import { Suspense, useState } from "react";
+import { Suspense, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useTool } from "../api/hooks";
-import { useSession } from "../auth/session";
 import { Button } from "../design/button";
+import { pluralise } from "../design/format";
 import { Callout, Chip, ConfirmDialog, Outcome, Page, PageSkeleton, type Tone } from "../design/kit";
 import { buttonLinkClass } from "../design/link-button";
-import { personKey, usePersisted } from "../shell/persist";
 import { Sheet } from "../shell/Sheet";
+import { useVoiceSession } from "../voice/VoicePanel";
 import { DirectorHarnessSelect, DirectorModelPicker } from "./DirectorControls";
 import { DirectorSetup } from "./DirectorSetup";
+import { VoiceKeyDialog } from "./DirectorVoice";
 import { DirectorWorkPanel, useDirectorWork, waitingCount } from "./DirectorWork";
 import { lazyJobView as JobView } from "./lazy-job-view";
 import {
@@ -47,7 +48,9 @@ export function DirectorPage() {
   // Until setup is done (first time, or run again from Settings), the page is Director's setup (director.md §11).
   if (!status.setUp) return <DirectorSetup status={status} />;
   if (!status.enabled || !status.spaceId || !status.jobId) return <DirectorOff />;
-  return <DirectorOn status={{ ...status, spaceId: status.spaceId, jobId: status.jobId }} />;
+  return (
+    <DirectorOn key={status.jobId} status={{ ...status, spaceId: status.spaceId, jobId: status.jobId }} />
+  );
 }
 
 function DirectorOff() {
@@ -94,17 +97,39 @@ function DirectorOn({ status }: { status: Located }) {
   const resume = useDirectorAction("director.resume");
   const reset = useDirectorAction("director.reset");
   const [confirming, setConfirming] = useState(false);
-  const me = useSession().data?.id ?? "";
-  // The Work panel stays open or closed as the person left it, on this device; at first, open where it fits beside
-  // the chat.
-  const [workOpen, setWorkOpen] = usePersisted(
-    personKey(me, "directorWorkOpen"),
-    globalThis.matchMedia?.("(min-width: 1280px)").matches ?? false,
-  );
+  // Measure the sheet after the rail and sidebars take their share. Leave at least 544px for chat.
+  const body = useRef<HTMLDivElement>(null);
+  const [docked, setDocked] = useState(false);
+  const [dockOpen, setDockOpen] = useState(true);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const fits = el.clientWidth >= 800;
+      setDocked(fits);
+      if (fits) setMobileOpen(false);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const workOpen = docked ? dockOpen : mobileOpen;
+  const setWorkOpen = docked ? setDockOpen : setMobileOpen;
   const work = useDirectorWork();
   const open = work.data?.items.length ?? 0;
   const waiting = waitingCount(work.data?.items ?? []);
   const paused = status.state === "paused";
+  const session = useVoiceSession(status.spaceId, status.jobId, paused);
+  const [editingKey, setEditingKey] = useState(false);
+  const missing = session.gate?.available === false && session.gate.missingKey;
+  const voice = {
+    ...session,
+    label: missing ? "Set up Gemini Live" : `Talk to ${status.name}`,
+    blocked: paused ? "Resume Director to talk." : missing ? null : session.blocked,
+    start: missing ? () => setEditingKey(true) : session.start,
+  };
   // A pause by hand or at the budget can be lifted here; lost access and an organization's switch can't.
   const mayResume = paused && (status.pausedReason === "person" || status.pausedReason === "budget");
   return (
@@ -123,9 +148,19 @@ function DirectorOn({ status }: { status: Located }) {
             </Button>
             <button
               type="button"
+              className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-50 coarse:size-11"
+              title={voice.blocked ?? voice.label}
+              aria-label={voice.label}
+              disabled={voice.active || !!voice.blocked || !voice.gate}
+              onClick={voice.start}
+            >
+              <MicrophoneIcon aria-hidden="true" className="size-5" />
+            </button>
+            <button
+              type="button"
               aria-pressed={workOpen}
-              aria-label={`Work: ${open} open${waiting ? `, ${waiting} waiting` : ""}`}
-              title="Jobs Director is running"
+              aria-label={`Work: ${pluralise(open, "job")}${waiting ? `, ${waiting} waiting` : ""}`}
+              title="Jobs Director started"
               onClick={() => setWorkOpen(!workOpen)}
               className={`inline-flex h-8 items-center gap-1.5 rounded-sm px-2 text-ui text-ink-muted hover:bg-wash hover:text-ink coarse:h-11 ${workOpen ? "bg-wash text-ink" : ""}`}
             >
@@ -150,6 +185,20 @@ function DirectorOn({ status }: { status: Located }) {
           </div>
           {save.error ? <Outcome error={save.error} /> : null}
         </header>
+        {session.consent}
+        {editingKey && !paused ? (
+          <VoiceKeyDialog
+            spaceId={status.spaceId}
+            onClose={() => setEditingKey(false)}
+            onReady={session.start}
+          />
+        ) : null}
+        {voice.live ? <div className="shrink-0 px-4 pt-2 sm:px-6">{voice.live}</div> : null}
+        {voice.error ? (
+          <p role="alert" className="px-4 py-2 text-ui text-error-ink">
+            {voice.error}
+          </p>
+        ) : null}
         {paused ? (
           <div className="shrink-0 px-4 pt-3 sm:px-6">
             <Callout tone={status.pausedReason === "budget" ? "danger" : "warning"} role="status">
@@ -175,12 +224,13 @@ function DirectorOn({ status }: { status: Located }) {
             </Callout>
           </div>
         ) : null}
-        <div className="relative flex min-h-0 flex-1">
-          <div className="min-h-0 min-w-0 flex-1">
+        <div ref={body} className="relative flex min-h-0 flex-1">
+          <div className="min-h-0 min-w-0 flex-1" inert={!docked && workOpen}>
             {space ? (
               <Suspense fallback={<PageSkeleton label="Loading Director's chat" />}>
                 <JobView
                   key={status.jobId}
+                  voice={voice}
                   jobId={status.jobId}
                   space={space}
                   embed={{ readOnly: false, compact: false, page: true, agentName: status.name }}
@@ -195,8 +245,7 @@ function DirectorOn({ status }: { status: Located }) {
             )}
           </div>
           {workOpen ? (
-            // Beside the chat on a wide screen; over it, from the right, on a narrow one.
-            <div className="absolute inset-y-0 right-0 z-20 w-80 max-w-full shadow-lg xl:static xl:shadow-none">
+            <div className={docked ? "w-[clamp(256px,30%,320px)] shrink-0" : "absolute inset-0 z-20"}>
               <DirectorWorkPanel onClose={() => setWorkOpen(false)} />
             </div>
           ) : null}

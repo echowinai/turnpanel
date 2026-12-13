@@ -25,7 +25,7 @@ export type VoiceModes = z.infer<typeof voiceModes>;
 
 const availability = z.union([
   z.object({ available: z.literal(true) }),
-  z.object({ available: z.literal(false), reason: z.string() }),
+  z.object({ available: z.literal(false), reason: z.string(), missingKey: z.literal(true).optional() }),
 ]);
 
 export const voiceSettingsView = z.object({
@@ -37,6 +37,17 @@ export const voiceSettingsView = z.object({
   voices: z.object({ gemini: z.array(z.string()) }),
 });
 export type VoiceSettingsView = z.infer<typeof voiceSettingsView>;
+
+export const voicePreview = defineTool({
+  name: "voice.preview",
+  description: "Hear a short Gemini Live sample without changing your voice or opening the microphone.",
+  input: voiceSettings.pick({ geminiVoice: true }),
+  output: z.object({ pcm: z.string().min(1) }),
+  access: "act",
+  exposure: exposedTo("session"),
+  scope: "space",
+  auditInput: ["geminiVoice"],
+});
 
 export const voiceStart = defineTool({
   name: "voice.start",

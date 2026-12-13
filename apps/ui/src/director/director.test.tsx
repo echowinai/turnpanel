@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DirectorStatus } from "@turnpanel/api";
 import { Outlet } from "react-router";
@@ -79,6 +79,16 @@ function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = 
       return directorSpace;
     },
     "director.work": () => ({ items: [] }),
+    "voice.settings.get": () => ({
+      settings: { geminiVoice: "Puck" },
+      voices: { gemini: ["Puck", "Kore"] },
+      effective: { agent: { available: true } },
+    }),
+    "voice.preview": (input: unknown) => {
+      calls.push(["voice.preview", input]);
+      return { pcm: "AQACAA==" };
+    },
+    "voice.settings.set": answer("voice.settings.set"),
     "harnesses.list": () => ({ items: [harness, pi] }),
     "harnesses.models": () => ({ items: [], defaultModel: null }),
     "models.list": () => ({ items: [] }),
@@ -150,6 +160,93 @@ describe("the Director page", () => {
     );
   });
 
+  it("saves a personal voice key and sends speech to the current Director only after consent", async () => {
+    let saved = false;
+    const t: Record<string, ToolHandler> = { ...tools({ value: status() }) };
+    t["voice.settings.get"] = () => ({
+      effective: {
+        agent: saved ? { available: true } : { available: false, missingKey: true, reason: "No key" },
+      },
+    });
+    t["secrets.set"] = () => {
+      saved = true;
+      return {};
+    };
+    const start = vi.fn(() => new Error("Offline"));
+    t["voice.start"] = start;
+    const { callTool } = renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
+    await userEvent.click(await screen.findByRole("button", { name: "Set up Gemini Live" }));
+    await userEvent.type(screen.getByLabelText("Gemini API key"), "fictional-key");
+    await userEvent.click(screen.getByRole("button", { name: "Save and talk" }));
+    expect(callTool).toHaveBeenCalledWith(
+      "secrets.set",
+      {
+        owner: "person",
+        name: "voice.gemini",
+        binding: { mode: "broker" },
+        value: "fictional-key",
+      },
+      { space: "spc_director" },
+    );
+    const consent = await screen.findByRole("button", { name: "Allow the microphone" });
+    expect(start).not.toHaveBeenCalled();
+    await userEvent.click(consent);
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith({ mode: "agent", jobId: "job_director" }, { space: "spc_director" }),
+    );
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("opens Work on every wide visit and keeps narrow views separate across resizes", async () => {
+    let resize = () => {};
+    let width = 872;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private notify: () => void) {}
+        observe(el: HTMLElement) {
+          Object.defineProperty(el, "clientWidth", { configurable: true, get: () => width });
+          resize = () => this.notify();
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      const { router } = renderPage(<div />, {
+        routes: [...directorRoutes, { path: "/elsewhere", element: <div>Another page</div> }],
+        path: "/director",
+        tools: tools({ value: status() }),
+      });
+      const button = await screen.findByRole("button", { name: "Work: 0 jobs" });
+      const chat = await screen.findByText("Director chat job_director");
+      const resizeTo = (next: number) => {
+        width = next;
+        act(resize);
+      };
+      resizeTo(872);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      expect(chat.closest("[inert]")).toBeNull();
+      resizeTo(640);
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      await userEvent.click(button);
+      expect(chat.closest("[inert]")).not.toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Close work" }));
+      resizeTo(872);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("Director chat job_director")).toBe(chat);
+      await userEvent.click(button);
+      resizeTo(640);
+      resizeTo(872);
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      await act(async () => router.navigate("/elsewhere"));
+      await act(async () => router.navigate("/director"));
+      resizeTo(872);
+      expect(await screen.findByRole("complementary", { name: "Director's work" })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("lists the jobs Director is running, what they wait on, and opens them", async () => {
     const t: Record<string, ToolHandler> = { ...tools({ value: status({ state: "running" }) }) };
     t["director.work"] = () => ({
@@ -167,6 +264,34 @@ describe("the Director page", () => {
           lastMessage: null,
         },
         {
+          jobId: "job_live",
+          spaceId: "spc_web",
+          spaceName: "Website",
+          title: "📦 Build preview",
+          status: "running",
+          harness: "pi",
+          model: "Prism",
+          background: false,
+          createdAt: "2026-12-12T09:00:00.000Z",
+          updatedAt: "2026-12-12T09:01:00.000Z",
+          waiting: [],
+          lastMessage: "Building assets.",
+        },
+        {
+          jobId: "job_watch",
+          spaceId: "spc_docs",
+          spaceName: "Docs",
+          title: "Watch the build",
+          status: "idle",
+          harness: "pi",
+          model: null,
+          background: true,
+          createdAt: "2026-12-12T08:00:00.000Z",
+          updatedAt: "2026-12-12T08:30:00.000Z",
+          waiting: [],
+          lastMessage: null,
+        },
+        {
           jobId: "job_notes",
           spaceId: "spc_docs",
           spaceName: "Docs",
@@ -181,7 +306,7 @@ describe("the Director page", () => {
       ],
     });
     renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
-    const button = await screen.findByRole("button", { name: "Work: 2 open, 1 waiting" });
+    const button = await screen.findByRole("button", { name: "Work: 4 jobs, 1 waiting" });
     // Closed at first on a narrow screen; opened from the header.
     if (button.getAttribute("aria-pressed") !== "true") await userEvent.click(button);
     const panel = await screen.findByRole("complementary", { name: "Director's work" });
@@ -189,6 +314,15 @@ describe("the Director page", () => {
       "href",
       "/spaces/spc_web/jobs/job_release",
     );
+    const active = within(panel).getByRole("region", { name: "In progress" });
+    const done = within(panel).getByRole("region", { name: "Done" });
+    expect(within(active).getByText("Build preview")).toBeInTheDocument();
+    expect(within(active).getByText("Prism")).toBeInTheDocument();
+    expect(within(active).getByText("Running")).toBeInTheDocument();
+    expect(within(active).getByText("Waiting in background")).toBeInTheDocument();
+    expect(within(active).getAllByTitle("Started by you")).toHaveLength(2);
+    expect(within(done).getByText("Draft the notes")).toBeInTheDocument();
+    expect(within(done).queryByText("Watch the build")).toBeNull();
     expect(within(panel).getByText("Which branch?")).toBeInTheDocument();
     expect(within(panel).getByText("The notes are in /work/notes.md.")).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Close work" }));
@@ -425,6 +559,48 @@ describe("Settings, Director", () => {
       me: { id: "usr_o", role },
       tools: tools(current, calls),
     });
+
+  it("previews a voice through the speaker and saves only on request", async () => {
+    const close = vi.fn(async () => {});
+    const start = vi.fn();
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        currentTime = 0;
+        close = close;
+        createBuffer() {
+          return { getChannelData: () => new Float32Array(2) };
+        }
+        createBufferSource() {
+          return { connect: vi.fn(), start };
+        }
+      },
+    );
+    try {
+      const calls: [string, unknown][] = [];
+      open({ value: status() }, calls);
+      await userEvent.click(await screen.findByRole("button", { name: "Preview" }));
+      await screen.findByRole("button", { name: "Stop preview" });
+      await userEvent.click(await screen.findByRole("combobox", { name: "Gemini voice" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Kore" }));
+      expect(close).toHaveBeenCalledOnce();
+      await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Stop preview" }));
+      expect(start).toHaveBeenCalledTimes(2);
+      expect(close).toHaveBeenCalledTimes(2);
+      expect(calls).toContainEqual(["voice.preview", { geminiVoice: "Kore" }]);
+      expect(calls.some(([name]) => name === "voice.settings.set")).toBe(false);
+      await userEvent.click(screen.getByRole("button", { name: "Save voice" }));
+      await waitFor(() =>
+        expect(calls).toContainEqual([
+          "voice.settings.set",
+          { spaceId: "spc_director", settings: { geminiVoice: "Kore" } },
+        ]),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("is in the You group for someone with a Director, and absent otherwise", async () => {
     open({ value: status() });

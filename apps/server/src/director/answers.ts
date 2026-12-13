@@ -56,6 +56,12 @@ export function directorMayAnswer(
   const pending = deps.pending(call.spaceId, call.job.id, call.requestId);
   // Nothing open: the job service says so in its own words.
   if (!pending) return { allowed: true, startedByDirector: false };
+  if (
+    call.job.id === call.principal.jobId &&
+    pending.kind === "elicitation" &&
+    pending.data?.server === "terminal"
+  )
+    return never("Only your person can approve your terminal command.");
   if (pending.forPerson)
     return never(
       "This request is about your person's own secrets or sign-ins, so only they can answer it. Tell them it is waiting.",

@@ -2,6 +2,23 @@ import { describe, expect, it } from "vitest";
 import { agentGuidance, instructionsGuidance } from "./guidance.js";
 
 describe("agent guidance", () => {
+  it("teaches Director quick checks and delegates longer work", () => {
+    const instructions = agentGuidance(["terminal.run", "terminal.start"], true).join(" ");
+    expect(instructions).toMatch(/terminal_run.*target VM.*exitCode.*Delegate execution/);
+    expect(instructions).not.toContain("terminal_handToPerson");
+  });
+
+  it("teaches Director when to notify privately without repeating progress", () => {
+    const instructions = agentGuidance(["notify.send"], true).join(" ");
+    expect(instructions).toMatch(/notify_send.*omit space, to and roles.*important.*urgent.*chat echoes/);
+  });
+
+  it("keeps Director conversational even with rich replies available", () => {
+    const instructions = agentGuidance(["ui.show"], true).join(" ");
+    expect(instructions).toContain("one or two short sentences");
+    expect(instructions).not.toContain("generative UI first");
+  });
+
   it("teaches jobs when to use surfaces, how to avoid duplicating them in prose, and how to reach them through the proxy", () => {
     const [line] = agentGuidance(["ui.show"]);
     expect(line).toContain("Answer normally in text or Markdown");

@@ -17,6 +17,7 @@ import {
   settingsTools,
   spaceTools,
   TOOLS,
+  terminalTools,
 } from "@turnpanel/api";
 import {
   BASE_IMAGE_VERSION,
@@ -1799,6 +1800,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       );
       return answer.action === "accept" ? "finished" : answer.action === "decline" ? "declined" : "cancelled";
     },
+    mayRun: (principal, target) =>
+      Boolean(
+        principal.personId &&
+          principal.jobId &&
+          principal.directorSpaceId &&
+          director.credentials.current(principal.personId, principal.jobId)?.spaceId ===
+            principal.directorSpaceId &&
+          broker.decide(principal, terminalTools.terminalRun, target, {}).allowed,
+      ),
     approve: async (spaceId, jobId, action) => {
       const jobs = spaceCtx(spaceId).jobs;
       const job = jobs.get(jobId);
@@ -3249,7 +3259,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           spaceId
             ? [
                 `TurnPanel space "${store.get(spaceId)?.name ?? spaceId}". Call context_get first for orientation. This credential is a ${principal.caller}${principal.scope ? ` with ${principal.scope} scope` : ""}.`,
-                ...agentGuidance(routed.visibleTo(principal, spaceId).map((t) => t.name)),
+                ...agentGuidance(
+                  routed.visibleTo(principal, spaceId).map((t) => t.name),
+                  principal.caller === "director",
+                ),
               ].join("\n\n")
             : "TurnPanel organization. Space tools take a space argument; spaces_list shows the spaces this credential reaches.",
       });

@@ -1314,6 +1314,43 @@ describe("quiet turns (director.md section 6)", () => {
     expect(parts[1]).toHaveTextContent("The README job is done.");
   });
 
+  it("shows the job and action on a folded Director turn, including older count-only events", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.started", { by: system as never, messageId: "m_activity" }, "t1"),
+          ev(
+            "system.note",
+            {
+              noteId: "n_activity",
+              kind: "director.events",
+              summary: "1 update for Director",
+              agentText:
+                '- 2026-12-12T10:00:00.000Z Your job "Release notes" asks for approval (job job_2 in Website (spc_web), link /spaces/spc_web/jobs/job_2). Request details stay folded.',
+            },
+            "t1",
+          ),
+          ...["director_work", "jobs_get", "jobs_respond"].flatMap((name, i) => [
+            ev(
+              "tool.started",
+              { callId: `call_${i}`, name, title: name, category: "turnpanel", input: {} },
+              "t1",
+            ),
+            ev("tool.ended", { callId: `call_${i}`, status: "ok" }, "t1"),
+          ]),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    expect(screen.getByText("Release notes asks for approval in Website")).toBeVisible();
+    expect(screen.queryByText(/Request details stay folded/)).not.toBeVisible();
+    const group = screen.getByRole("button", { name: /Answered the request.*Checked active work/ });
+    await userEvent.click(group);
+    expect(group).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("keeps what a quiet turn did under its line", () => {
     setup(
       {},

@@ -131,6 +131,7 @@ export const uiTools = {
   "terminal.handToPerson": terminalTools.terminalHandToPerson,
   "terminal.control": terminalTools.terminalControl,
   "terminal.restart": terminalTools.terminalRestart,
+  "terminal.run": terminalTools.terminalRun,
   "terminal.open": terminalTools.terminalOpen,
   "terminal.close": terminalTools.terminalClose,
   "terminal.list": terminalTools.terminalList,
@@ -346,6 +347,7 @@ export const uiTools = {
   "push.subscribe": notificationTools.pushSubscribe,
   "push.unsubscribe": notificationTools.pushUnsubscribe,
 
+  "voice.preview": voiceTools.voicePreview,
   "voice.start": voiceTools.voiceStart,
   "voice.stop": voiceTools.voiceStop,
   "voice.settings.get": voiceTools.voiceSettingsGet,

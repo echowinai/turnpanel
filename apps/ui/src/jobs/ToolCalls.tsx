@@ -1,5 +1,5 @@
 import { ArrowUpRightIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
-import { readableToolNames, toolGroupSummary, toolPresentation } from "@turnpanel/api";
+import { directorToolSummary, readableToolNames, toolGroupSummary, toolPresentation } from "@turnpanel/api";
 import { createContext, useContext, useId, useState } from "react";
 import { Link, useParams } from "react-router";
 import { copyText } from "../design/clipboard";
@@ -39,7 +39,11 @@ const joinNaturally = (items: string[]): string =>
       : `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
 
 /** A folded step's sentence: each kind of work it did, counted, in the order it first came ("Read 4 files and ran a command"). */
-export function stepTitle(calls: readonly ToolCall[]): string {
+export function stepTitle(calls: readonly ToolCall[], director = false): string {
+  if (director) {
+    const actions = directorToolSummary(calls);
+    if (actions) return actions;
+  }
   const summary = toolGroupSummary(calls);
   if (summary) return summary;
   const counts = new Map<ToolCategory, number>();
@@ -492,12 +496,14 @@ function LoadWhole({ seqs }: { seqs: readonly number[] }) {
  */
 export function ToolGroupRow({
   group,
+  director = false,
   live = false,
   expandEdits = false,
   viewer,
   pathHost,
 }: {
   group: ToolGroup;
+  director?: boolean;
   live?: boolean;
   viewer?: string | undefined;
   pathHost?: SurfaceHost | undefined;
@@ -507,6 +513,7 @@ export function ToolGroupRow({
   const [chosen, setChosen] = useState<boolean | null>(null);
   const open = chosen ?? (live || opensByDefault(group.category, expandEdits));
   const id = useId();
+  const actions = director ? directorToolSummary(group.calls) : undefined;
   const running = group.calls.some((c) => c.status === "running");
   const failed = group.calls.filter((c) => c.status === "error").length;
   const total = group.calls.reduce((sum, c) => sum + (between(c.startedAt, c.endedAt) ?? 0), 0);
@@ -521,15 +528,16 @@ export function ToolGroupRow({
       >
         <Glyph category={group.category} status={running ? "running" : failed ? "error" : "group"} />
         <span
-          className={`min-w-0 transition-colors duration-100 ${
+          className={`min-w-0 [overflow-wrap:anywhere] transition-colors duration-100 ${
             open ? "font-medium text-ink" : "text-ink-muted group-hover/trace-group:text-ink"
           }`}
         >
-          {toolGroupSummary(group.calls) ? (
-            <ToolGroupLabel calls={group.calls} />
-          ) : (
-            groupTitle(group.category, group.calls.length)
-          )}
+          {actions ??
+            (toolGroupSummary(group.calls) ? (
+              <ToolGroupLabel calls={group.calls} />
+            ) : (
+              groupTitle(group.category, group.calls.length)
+            ))}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2 font-mono text-micro text-ink-subtle tabular-nums">
           {failed ? <span className="text-error-ink">{failed} failed</span> : null}

@@ -33,7 +33,7 @@ export function registerAgentTools(registry: ToolRegistry, deps: AgentToolsDeps)
       instructions: deps.instructions(spaceId),
       pinnedMemories: deps.pinnedMemories(spaceId),
       tools: tools.filter((n) => !TOOL_PROXIES.has(n)),
-      guidance: agentGuidance(tools),
+      guidance: agentGuidance(tools, p.caller === "director"),
     };
   });
 

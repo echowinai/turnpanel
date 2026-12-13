@@ -849,7 +849,7 @@ function StepRow({ step, ctx }: { step: Step; ctx: TranscriptContext }) {
             : 0),
     0,
   );
-  const title = stepTitle(step.calls);
+  const title = stepTitle(step.calls, ctx.mergeRuns);
   return (
     <div className="text-ui">
       <button
@@ -920,6 +920,7 @@ function renderPart(part: RunPart | Step, ctx: TranscriptContext, live = false):
         <ToolGroupRow
           key={part.key}
           group={part}
+          director={ctx.mergeRuns}
           live={live}
           expandEdits={ctx.expandEdits ?? false}
           viewer={ctx.responder.personId}
@@ -1280,7 +1281,10 @@ function QuietRun({ run, ctx }: { run: Run; ctx: TranscriptContext }) {
   const latest = notes.at(-1);
   if (!first || !latest) return null;
   const single = notes.length === 1 && total === 1;
-  const summary = `${single ? first.note.summary : `${total} updates`}, handled without a reply`;
+  const summary =
+    latest.note.kind === "director.events" && !/^\d+ updates? for Director$/.test(latest.note.summary)
+      ? latest.note.summary + (single ? "" : ` · ${total - 1} earlier`)
+      : `${single ? first.note.summary : `${total} updates`}, handled without a reply`;
   return (
     <div className="min-w-0 sm:pl-8" data-quiet-run>
       <div className={RUN_COLUMN}>
@@ -1295,7 +1299,9 @@ function QuietRun({ run, ctx }: { run: Run; ctx: TranscriptContext }) {
               <span aria-hidden="true" className={`${STEP_GLYPH} ${STEP_TONE.neutral}`}>
                 <InformationCircleIcon className="size-3.5" />
               </span>
-              <span className="min-w-0 truncate">{summary}</span>
+              <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]" title={summary}>
+                {summary}
+              </span>
               <Time iso={latest.at} className="shrink-0" />
             </summary>
             <div className="mt-1 flex flex-col pl-7">

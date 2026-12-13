@@ -72,6 +72,7 @@ export const DIRECTOR_CORE_TOOLS: ReadonlySet<string> = new Set([
   "jobs.send",
   "jobs.get",
   "jobs.respond",
+  "terminal.run",
   "director.work",
   "notify.send",
   "actions.run",

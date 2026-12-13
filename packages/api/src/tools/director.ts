@@ -234,6 +234,9 @@ export const directorWorkItem = z.object({
   title: z.string().nullable(),
   status: jobStatus,
   harness: z.string(),
+  model: z.string().nullable(),
+  /** The turn ended, but a task or harness agent is still working. */
+  background: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** Its requests (and its sub-jobs') still open, oldest first. */

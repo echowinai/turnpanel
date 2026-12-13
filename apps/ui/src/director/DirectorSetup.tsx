@@ -88,7 +88,7 @@ function Welcome({ on, next }: { on: boolean; next: () => void }) {
       />
       <Rise>
         <ul className="flex flex-col gap-2 text-body text-ink-muted">
-          <Point>Starts and watches jobs, and keeps apps, automations and spaces in shape.</Point>
+          <Point>Organizes work into spaces, delegates it to jobs and checks the results.</Point>
           <Point>
             Asks you before anything that matters, like deleting things or changing who has access.
           </Point>

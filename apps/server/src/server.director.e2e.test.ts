@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeHarness } from "./testing/fake-harness.js";
 import { type OwnerServer, startOwnerServer, waitFor } from "./testing/owner-server.js";
+import { FakeSocket } from "./voice/fakes.js";
 
 /**
  * Director (director.md): an organization admin's personal agent, in a Director space on the host that only its
@@ -9,6 +10,8 @@ import { type OwnerServer, startOwnerServer, waitFor } from "./testing/owner-ser
 
 vi.setConfig({ testTimeout: 30_000 });
 
+const live = new FakeSocket("test");
+const preview = new FakeSocket("preview");
 const harness = new FakeHarness("pi");
 let owner: OwnerServer;
 
@@ -52,7 +55,31 @@ let noor: { id: string; cookie: string };
 
 describe("Director", () => {
   beforeAll(async () => {
-    owner = await startOwnerServer({ server: { adapters: () => new Map([["pi", harness]]) } });
+    owner = await startOwnerServer({
+      server: {
+        adapters: () => new Map([["pi", harness]]),
+        voice: {
+          socket: () => {
+            const socket = live.sent.length ? preview : live;
+            queueMicrotask(() => {
+              socket.emit("open");
+              socket.serve({ setupComplete: {} });
+              if (socket === preview) {
+                socket.serve({
+                  serverContent: {
+                    modelTurn: {
+                      parts: [{ inlineData: { data: "AQACAA==", mimeType: "audio/pcm;rate=24000" } }],
+                    },
+                    turnComplete: true,
+                  },
+                });
+              }
+            });
+            return socket;
+          },
+        },
+      },
+    });
     priya = await join_("priya@example.org", "Priya Shah", "member", "marigold-harbour-77-lamp");
     noor = await join_("noor@example.org", "Noor Haddad", "admin", "copper-meadow-42-violin");
   }, 60_000);
@@ -102,7 +129,15 @@ describe("Director", () => {
     await waitFor(() => harness.sessions.some((s) => s.launch.jobId === jobId));
     const launch = harness.sessions.find((s) => s.launch.jobId === jobId)?.launch;
     expect(launch?.mcp.url).toMatch(/\/mcp\?tools=core$/);
-    expect(launch?.guidance?.join("\n")).toMatch(/Director/);
+    const guidance = launch?.guidance?.join("\n");
+    expect(guidance).toContain("terminal_run");
+    expect(guidance).toContain("notify_send");
+    expect(guidance).toContain("Delegate execution to TurnPanel jobs");
+    expect(guidance).toMatch(/director_work.*spaces_list.*memory_search.*spaces_create/);
+    expect(guidance).toMatch(/jobs_send.*jobs_subAgentOptions.*jobs_start/);
+    expect(guidance).toContain("memory_save");
+    expect(guidance).toContain("one or two short sentences");
+    expect(guidance).not.toContain("generative UI first");
     const me = await fetch(`${launch?.mcp.url.replace(/\/mcp\?tools=core$/, "")}/api/v1/tools/people.me`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${launch?.mcp.token}` },
@@ -121,6 +156,57 @@ describe("Director", () => {
     expect(res.status).toBe(404);
     const list = await as(noor.cookie)("spaces.list");
     expect(JSON.stringify(list.body)).not.toContain(spaceId);
+  });
+
+  it("routes Gemini Live requests to the current Director and speaks its answer", async () => {
+    const view = () => owner.tool<ToolBody>("voice.settings.get", { spaceId });
+    expect((await view()).body.effective).toMatchObject({ agent: { available: false, missingKey: true } });
+    const sample = () => owner.tool<ToolBody>("voice.preview", { geminiVoice: "Kore" }, spaceId);
+    expect((await sample()).status).toBe(503);
+    const saved = await owner.tool(
+      "secrets.set",
+      {
+        name: "voice.gemini",
+        owner: "person",
+        value: "fictional-gemini-key",
+        binding: { mode: "broker" },
+      },
+      spaceId,
+    );
+    expect(saved.status).toBe(200);
+    expect((await view()).body.effective).toMatchObject({ agent: { available: true } });
+    const started = await owner.tool<ToolBody>("voice.start", { mode: "agent", jobId }, spaceId);
+    expect(started.status).toBe(200);
+    expect((await sample()).body).toEqual({ pcm: "AQACAA==" });
+    expect(preview.sent[0]?.setup).toMatchObject({
+      generationConfig: { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } } },
+    });
+    expect(preview.sent[0]?.setup).not.toHaveProperty("tools");
+    expect(preview.sent[1]).toMatchObject({ realtimeInput: { text: expect.stringContaining("Hi there") } });
+    expect(preview.closed).toBe(true);
+    expect(live.closed).toBe(false);
+    expect((await view()).body.settings).toMatchObject({ geminiVoice: "Puck" });
+    const session = harness.sessions.find((s) => s.launch.jobId === jobId);
+    if (!session) throw new Error("Director has no harness");
+    if (session.sent.length) {
+      session.reply("Ready.");
+      await waitFor(async () => (await owner.tool<ToolBody>("director.get", {})).body.state === "idle");
+    }
+    const text = "What is waiting for me?";
+    live.serve({ serverContent: { inputTranscription: { text } } });
+    live.serve({ toolCall: { functionCalls: [{ id: "call_1", name: "ask_agent", args: { text } }] } });
+    const answering = () =>
+      harness.sessions.find(
+        (s) => s.launch.jobId === jobId && s.sent.some((turn) => turn.message.text === text),
+      );
+    await waitFor(() => !!answering());
+    answering()?.reply("Two reviews are waiting.");
+    await waitFor(() =>
+      live.sent.some((m) => JSON.stringify(m.toolResponse ?? {}).includes("Two reviews are waiting.")),
+    );
+    expect(JSON.stringify(live.sent)).not.toContain("fictional-gemini-key");
+    await owner.tool("voice.stop", { sessionId: started.body.sessionId });
+    expect(live.closed).toBe(true);
   });
 
   it("starts over with a new conversation", async () => {
@@ -164,6 +250,36 @@ describe("Director", () => {
       return { status: res.status, body: (await res.json()) as ToolBody };
     };
   };
+
+  it("delivers private Director alerts to its owner and opens the right conversation", async () => {
+    const director = await asDirector();
+    const alert = {
+      id: "work.ready",
+      label: "Work ready",
+      priority: "important",
+      title: "Release notes ready",
+    };
+    const sent = await director("notify.send", alert);
+    expect(sent.body).toEqual({ sent: 1, kind: `custom:${spaceId}:work.ready` });
+    const work = owner.server.superSpaceId;
+    await director("notify.send", { ...alert, title: "Project check complete" }, work);
+    await director(
+      "notify.send",
+      { ...alert, title: "Team report ready", to: [{ type: "person", id: noor.id }] },
+      work,
+    );
+    const inbox = await owner.tool<{ items: ToolBody[] }>("notifications.list", {});
+    for (const title of [alert.title, "Project check complete"]) {
+      expect(inbox.body.items).toContainEqual(
+        expect.objectContaining({ title, priority: "important", link: { route: "/director" } }),
+      );
+    }
+    const other = await as(noor.cookie)("notifications.list");
+    expect(other.body.items).toContainEqual(
+      expect.objectContaining({ title: "Team report ready", link: { route: `/spaces/${work}` } }),
+    );
+    expect(other.body.items).not.toContainEqual(expect.objectContaining({ title: alert.title }));
+  });
 
   it("waits for its person on a confirm-tier call, then runs it when they allow", async () => {
     const director = await asDirector();
@@ -232,6 +348,22 @@ describe("Director", () => {
     expect(resolved?.data.director).toMatchObject({ reason: "It only removes build output." });
   });
 
+  it("refuses quick commands with an implicit destination or on the host", async () => {
+    const director = await asDirector();
+    const input = { command: "pwd" };
+    expect((await director("terminal.run", input)).status).toBe(400);
+    expect((await director("terminal.run", input, owner.server.superSpaceId)).status).toBe(409);
+  });
+
+  it("requires a destination outside Director even when the space defaults to its own", async () => {
+    const director = await asDirector();
+    for (const target of [undefined, spaceId]) {
+      const result = await director("jobs.start", { message: { text: "Check the release" } }, target);
+      expect(result.status).toBe(400);
+      expect(result.body.code).toBe("invalid_input");
+    }
+  });
+
   it("keeps track of the jobs it started, with what they ask, until it archives them", async () => {
     const director = await asDirector();
     const work = owner.server.superSpaceId;
@@ -268,7 +400,7 @@ describe("Director", () => {
     // Its person sees the same list.
     const mine = await owner.tool<Work>("director.work", {});
     const item = mine.body.items.find((i) => i.jobId === child);
-    expect(item).toMatchObject({ title: "Release prep", status: "waiting" });
+    expect(item).toMatchObject({ spaceId: work, title: "Release prep", status: "waiting" });
     expect(item?.waiting[0]).toMatchObject({ requestId: "q_branch", text: "Which branch?" });
 
     await director("jobs.archive", { jobId: child }, work);

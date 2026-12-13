@@ -26,6 +26,7 @@ import {
   HeartbeatSelect,
   useDirectorHarnesses,
 } from "./DirectorControls";
+import { DirectorVoiceSettings } from "./DirectorVoice";
 import {
   directorStateWords,
   pausedWords,
@@ -178,6 +179,7 @@ function Body({ status }: { status: DirectorStatus }) {
           <p className="text-ui text-ink-muted">Turn Director on to choose its harness and model.</p>
         )}
       </Group>
+      {status.spaceId ? <DirectorVoiceSettings spaceId={status.spaceId} /> : null}
       <Group
         title="Budget"
         note="Director pauses when the month's estimated cost, its jobs included, reaches the budget."

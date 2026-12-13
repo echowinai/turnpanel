@@ -221,10 +221,10 @@ export interface JobServiceDeps {
    */
   endProcesses?(job: Job): Promise<void>;
   /**
-   * Whether TurnPanel answers this job's approvals of its own TurnPanel tool calls itself (a person's Director job,
-   * director.md section 10: the broker and the Director rules are those calls' checks). Absent: never.
+   * The current Director job gets conversational guidance and pre-approved TurnPanel tools
+   * (director.md sections 10 and 12). Absent for ordinary jobs.
    */
-  allowsTurnpanelTools?(job: Job): boolean;
+  isDirectorJob?(job: Job): boolean;
   /**
    * Whether a job's model is one this space has, for harnesses that take any model (pi), and what stands in
    * when it isn't (jobs.md section 3, "A job's model"). Without it the model goes to the harness as stored.
@@ -1364,7 +1364,7 @@ export class JobService {
         guidance: [
           ...(launch.guidance ?? []),
           ...(named ? [] : [NAMING_GUIDANCE]),
-          SURFACES_GUIDANCE,
+          ...(this.deps.isDirectorJob?.(job) ? [] : [SURFACES_GUIDANCE]),
           FILES_GUIDANCE,
           ACTIONS_GUIDANCE,
           // Every harness, whether or not it loads skills itself, saves them in the space (memory-and-skills.md §9).
@@ -4683,7 +4683,7 @@ export class JobService {
       !data.plan &&
       !data.forPerson &&
       this.callsTurnpanelTool(job, data.callId) &&
-      this.deps.allowsTurnpanelTools?.(job)
+      this.deps.isDirectorJob?.(job)
     )
       return data.options.find((o) => o.kind === "allow_once")?.id;
     const mode = permissionModeOf(job.harness, job.permissionMode);

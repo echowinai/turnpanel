@@ -125,15 +125,24 @@ export interface JobEmbed {
    */
   agentName?: string;
 }
-export function JobView({
-  jobId,
-  space,
-  embed,
-}: {
+interface JobViewProps {
   jobId: string;
   space: Space;
   embed?: JobEmbed | undefined;
-}) {
+}
+
+export function JobView(props: JobViewProps) {
+  const voice = useVoiceSession(props.space.id, props.jobId);
+  return <JobConversation {...props} voice={voice} />;
+}
+
+// Director owns the voice session so its controls stay visible even over a narrow Work panel.
+export function JobConversation({
+  jobId,
+  space,
+  embed,
+  voice,
+}: JobViewProps & { voice: ReturnType<typeof useVoiceSession> }) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const me = useSession().data;
@@ -516,7 +525,6 @@ export function JobView({
   // Without the frame (a bare test render) the panel is taken to be beside the sheet.
   const panelInline = useContext(ShellLayoutContext)?.panelInline ?? true;
   const uiActions = useActions();
-  const voice = useVoiceSession(space.id, jobId);
 
   /** A file a job points at, previewed over the page before it is downloaded (ticket #56). */
   const [previewing, setPreviewing] = useState<string | null>(null);
@@ -1377,7 +1385,7 @@ export function JobView({
         ) : null}
         {takeOverDialog}
         {previewDialog}
-        {voice.consent}
+        {embed.page ? null : voice.consent}
       </div>
     );
   }

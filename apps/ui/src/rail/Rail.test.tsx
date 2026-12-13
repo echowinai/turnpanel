@@ -196,6 +196,7 @@ describe("Rail", () => {
       renderRail({ me: owner }, director());
       const tile = await screen.findByRole("link", { name: "Director, idle" });
       expect(tile).toHaveAttribute("href", "/director");
+      expect(tile.querySelector('svg[aria-hidden="true"] > circle')).toBeInTheDocument();
       const links = screen.getAllByRole("link").map((l) => l.getAttribute("aria-label") ?? "");
       const at = links.indexOf("Director, idle");
       expect(at).toBeGreaterThan(links.indexOf("Inbox"));
