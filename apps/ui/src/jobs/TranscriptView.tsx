@@ -21,7 +21,7 @@ import {
   TrashIcon,
   XCircleIcon,
 } from "@heroicons/react/24/outline";
-import type { ActorRef } from "@turnpanel/api";
+import { type ActorRef, directorToolSummary } from "@turnpanel/api";
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ALWAYS_ALLOW_WARNING } from "../composer/always-allow";
 import { PersonAvatar } from "../design/avatar";
@@ -769,12 +769,53 @@ function toRows(blocks: Block[]): Row[] {
   return rows;
 }
 
-/** Marks the runs that read as one reply with the run before or after them (`mergeRuns`). */
-function mergeRuns(rows: Row[]): Row[] {
-  return rows.map((row, i) => {
+type DirectorNote = Extract<RunPart, { type: "systemNote" }>;
+function directorNote(part: RunPart | Step | undefined): part is DirectorNote {
+  return (
+    part?.type === "systemNote" &&
+    (part.note.kind === "director.events" || part.note.kind === "director.heartbeat")
+  );
+}
+
+function activityPart(part: RunPart | Step, expandEdits: boolean) {
+  if (directorNote(part) || part.type === "step" || part.type === "thinking") return true;
+  if (part.type !== "tool" && part.type !== "toolGroup") return false;
+  return callsOf(part).every(
+    (c) =>
+      !c.childJobId &&
+      !opensByDefault(c.category, expandEdits) &&
+      c.status !== "running" &&
+      (!c.approval || c.approval.resolved),
+  );
+}
+
+/** Consecutive background turns can share a disclosure. Keep the reply's own turn for stats and actions. */
+function mergeRuns(rows: Row[], expandEdits: boolean): Row[] {
+  const joined: Row[] = [];
+  let pending: Run | undefined;
+  for (const row of rows) {
+    if (pending && (row.kind !== "run" || !directorNote(row.run.parts[0]))) {
+      joined.push({ kind: "run", run: pending });
+      pending = undefined;
+    }
+    if (row.kind !== "run") {
+      joined.push(row);
+      continue;
+    }
+    const run = row.run;
+    if (run.quiet && directorNote(run.parts[0]) && run.parts.every((p) => activityPart(p, expandEdits))) {
+      pending ??= { ...run, parts: [] };
+      pending.parts.push(...run.parts);
+      continue;
+    }
+    joined.push(pending ? { kind: "run", run: { ...run, parts: [...pending.parts, ...run.parts] } } : row);
+    pending = undefined;
+  }
+  if (pending) joined.push({ kind: "run", run: pending });
+  return joined.map((row, i) => {
     if (row.kind !== "run") return row;
-    const continued = rows[i - 1]?.kind === "run";
-    const followed = rows[i + 1]?.kind === "run";
+    const continued = joined[i - 1]?.kind === "run";
+    const followed = joined[i + 1]?.kind === "run";
     return continued || followed ? { kind: "run", run: { ...row.run, continued, followed } } : row;
   });
 }
@@ -787,7 +828,12 @@ const quietDrops = (p: RunPart) =>
  * Marks the quiet runs (director.md section 6): finished, started by a note, nothing to read in any reply, nothing
  * waiting on a person and no failure. Quiet runs that only hold notes, one after another, become one line.
  */
-function quietRuns(rows: Row[], textOf: (messageId: string) => string, active: boolean): Row[] {
+function quietRuns(
+  rows: Row[],
+  textOf: (messageId: string) => string,
+  active: boolean,
+  director: boolean,
+): Row[] {
   const lastRun = rows.reduce((at, r, i) => (r.kind === "run" ? i : at), -1);
   const out: Row[] = [];
   const notesOnly = (parts: readonly RunPart[]) => parts.every((p) => p.type === "systemNote");
@@ -818,7 +864,13 @@ function quietRuns(rows: Row[], textOf: (messageId: string) => string, active: b
     }
     const kept = parts.filter((p) => !quietDrops(p));
     const prev = out.at(-1);
-    if (prev?.kind === "run" && prev.run.quiet && notesOnly(prev.run.parts) && notesOnly(kept)) {
+    if (
+      prev?.kind === "run" &&
+      prev.run.quiet &&
+      (!director || (!directorNote(opener) && !directorNote(prev.run.parts[0]))) &&
+      notesOnly(prev.run.parts) &&
+      notesOnly(kept)
+    ) {
       out[out.length - 1] = { kind: "run", run: { ...prev.run, parts: [...prev.run.parts, ...kept] } };
       return;
     }
@@ -870,7 +922,7 @@ function StepRow({ step, ctx }: { step: Step; ctx: TranscriptContext }) {
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2 font-mono text-micro text-ink-subtle tabular-nums">
           {failed ? <span className="text-error-ink">{failed} failed</span> : null}
-          <span>{steps} steps</span>
+          {ctx.mergeRuns ? null : <span>{steps} steps</span>}
           {total > 0 ? <span>{formatDuration(total)}</span> : null}
           <Caret
             open={open}
@@ -909,6 +961,7 @@ function renderPart(part: RunPart | Step, ctx: TranscriptContext, live = false):
         <ToolRow
           key={part.key}
           call={part}
+          director={ctx.mergeRuns}
           child={childLink(part, ctx)}
           expandEdits={ctx.expandEdits ?? false}
           viewer={ctx.responder.personId}
@@ -1199,10 +1252,12 @@ function AgentRun({
       )}
       <div className="min-w-0 sm:pl-8">
         <div className={RUN_COLUMN}>
-          {folded.map((part) =>
-            legacySandboxFailure && part.type === "notice" && part.code === "harness_start_failed"
-              ? null
-              : renderPart(part, ctx, open),
+          {renderRunParts(
+            legacySandboxFailure
+              ? folded.filter((part) => part.type !== "notice" || part.code !== "harness_start_failed")
+              : folded,
+            ctx,
+            open,
           )}
         </div>
         {showFooter ? (
@@ -1260,6 +1315,101 @@ function ContinuedAt({ at }: { at: string | undefined }) {
   );
 }
 
+/** A reply, stop, open request or running tool is a boundary, wherever it occurs in the turn. */
+function renderRunParts(parts: (RunPart | Step)[], ctx: TranscriptContext, live = false) {
+  if (!ctx.mergeRuns) return parts.map((p) => renderPart(p, ctx, live));
+  const rows: React.ReactNode[] = [];
+  let chain: (RunPart | Step)[] = [];
+  function flush() {
+    const notes = chain.filter(directorNote);
+    const latest = notes.at(-1);
+    if (latest) {
+      rows.push(
+        <DirectorActivity key={chain[0]?.key} parts={chain} notes={notes} at={latest.at} ctx={ctx} />,
+      );
+    } else {
+      for (const p of chain) rows.push(renderPart(p, ctx, live));
+    }
+    chain = [];
+  }
+  for (const p of parts) {
+    if (activityPart(p, !!ctx.expandEdits)) chain.push(p);
+    else {
+      flush();
+      rows.push(renderPart(p, ctx, live));
+    }
+  }
+  flush();
+  return rows;
+}
+
+function DirectorActivity({
+  parts,
+  notes,
+  ctx,
+  at,
+}: {
+  parts: (RunPart | Step)[];
+  notes: DirectorNote[];
+  ctx: TranscriptContext;
+  at: string;
+}) {
+  const calls = parts.flatMap((p) => (p.type === "step" ? p.calls : callsOf(p)));
+  const headlines = [
+    ...new Set(
+      notes
+        .map((p) => p.note.summary)
+        .filter((text) => !/^\d+ updates? for Director$/.test(text) && text !== "Checking active jobs"),
+    ),
+  ];
+  const failure = /\b(failed|interrupted|could not resume|could not continue)\b/i;
+  const priority = (text: string) =>
+    failure.test(text) ? 0 : /requested (approval|input)|asked a question/i.test(text) ? 1 : 2;
+  headlines.sort((a, b) => priority(a) - priority(b));
+  const failed = calls.some((c) => c.status === "error");
+  const action =
+    directorToolSummary(calls, { highlightsOnly: true }) ?? (failed ? "A check failed" : undefined);
+  const shown = headlines.slice(0, action ? 1 : 2);
+  const more = headlines.length - shown.length;
+  const summary =
+    [...shown, action, more ? `+${more} more` : undefined].filter(Boolean).join(" · ") ||
+    (calls.length ? "Reviewed active work" : "Reviewed recent updates");
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const warning = failed || failure.test(headlines[0] ?? "");
+  const Icon = warning ? ExclamationTriangleIcon : InformationCircleIcon;
+  return (
+    <div className="min-w-0 text-ui">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+        className="group/trace-group -mx-2 flex min-h-6 w-[calc(100%+1rem)] items-center gap-2 rounded-sm px-2 text-left hover:bg-wash focus-visible:outline-2 focus-visible:outline-primary coarse:min-h-8"
+      >
+        <span aria-hidden="true" className={`${STEP_GLYPH} ${warning ? STEP_TONE.failed : STEP_TONE.done}`}>
+          <Icon className="size-3.5" />
+        </span>
+        <span
+          title={summary}
+          className={`min-w-0 line-clamp-2 [overflow-wrap:anywhere] ${open ? "font-medium text-ink" : "text-ink-muted group-hover/trace-group:text-ink"}`}
+        >
+          {summary}
+        </span>
+        <Time iso={at} className="ml-auto hidden shrink-0 sm:inline" />
+        <ChevronDownIcon
+          aria-hidden="true"
+          className={`size-3.5 shrink-0 text-ink-muted ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      <div id={id} hidden={!open} className={`mt-1 mb-1 ml-2 border-l-2 border-line pl-4 ${RUN_COLUMN}`}>
+        {open &&
+          parts.flatMap((p) => (p.type === "step" ? p.parts : [p])).map((part) => renderPart(part, ctx))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * A quiet run (director.md section 6): its notes as one line that says nothing needed a reply, and what the agent did
  * under it, folded like any finished run. Several notes open to each one.
@@ -1276,6 +1426,13 @@ function QuietRun({ run, ctx }: { run: Run; ctx: TranscriptContext }) {
       ),
     [run.parts, ctx.store],
   );
+  if (ctx.mergeRuns && directorNote(run.parts[0])) {
+    return (
+      <div className="min-w-0 sm:pl-8" data-quiet-run>
+        <div className={RUN_COLUMN}>{renderRunParts(run.parts, ctx)}</div>
+      </div>
+    );
+  }
   const total = notes.reduce((n, p) => n + p.count, 0);
   const first = notes[0];
   const latest = notes.at(-1);
@@ -1590,9 +1747,9 @@ export function TranscriptView({
   );
   const turnLive = ctx.turnActive ?? snapshot.turnActive;
   const rows = useMemo(() => {
-    const quiet = quietRuns(toRows(blocks), (id) => ctx.store.getText(`a:${id}`), turnLive);
-    return ctx.mergeRuns ? mergeRuns(quiet) : quiet;
-  }, [blocks, ctx.store, turnLive, ctx.mergeRuns]);
+    const quiet = quietRuns(toRows(blocks), (id) => ctx.store.getText(`a:${id}`), turnLive, !!ctx.mergeRuns);
+    return ctx.mergeRuns ? mergeRuns(quiet, !!ctx.expandEdits) : quiet;
+  }, [blocks, ctx.store, turnLive, ctx.mergeRuns, ctx.expandEdits]);
   const keys = useMemo(() => rows.map(rowKey), [rows]);
   const targets = useMemo(() => rows.map((r) => targetsOf(r).join(" ")), [rows]);
   const facts = useMemo(() => runFacts(rows, snapshot), [rows, snapshot]);

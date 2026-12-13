@@ -7,7 +7,7 @@ import { Database } from "../storage/database.js";
 import { Hub } from "../stream/hub.js";
 import { UsageLedger } from "./ledger.js";
 import { estimate, UsagePrices } from "./prices.js";
-import { mergeUsage, queryUsage } from "./query.js";
+import { mergeUsage, queryUsage, spaceTokenTotals } from "./query.js";
 
 const databases: Database[] = [];
 afterEach(() => {
@@ -85,6 +85,22 @@ function fixture() {
   };
 }
 describe("usage observability", () => {
+  it("keeps the Director space total across jobs, month boundaries and ledger replay", () => {
+    const { db, store, ledger, usage, time, query } = fixture();
+    const month = new Date(query.from);
+    time("2026-01-31T23:59:59.000Z");
+    store.append("job_a", [usage]);
+    time(query.from);
+    const [event] = store.append("job_c", [usage]);
+    if (event) ledger.record(event);
+    expect(spaceTokenTotals(db, month)).toEqual({ monthTokens: 5600, totalTokens: 11200, partial: true });
+    db.run("update usage_backfill set complete=1");
+    expect(spaceTokenTotals(db, month)).toEqual({
+      monthTokens: queryUsage(db, query).totals.tokens,
+      totalTokens: 11200,
+      partial: false,
+    });
+  });
   it("atomically records disjoint tokens, freezes cost and computes cache savings", () => {
     const { db, store, ledger, query, usage } = fixture();
     const [event] = store.append("job_a", [usage]);

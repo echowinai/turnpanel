@@ -227,6 +227,7 @@ export const uiTools = {
   "services.get": serviceTools.servicesGet,
   "services.create": serviceTools.servicesCreate,
   "services.update": serviceTools.servicesUpdate,
+  "services.reviewUpdate": serviceTools.servicesReviewUpdate,
   "services.consent": serviceTools.servicesConsent,
   "services.start": serviceTools.servicesStart,
   "services.stop": serviceTools.servicesStop,
@@ -325,6 +326,7 @@ export const uiTools = {
   "health.report": healthTools.healthReport,
 
   "director.get": directorTools.directorGet,
+  "director.overview": directorTools.directorOverview,
   "director.work": directorTools.directorWork,
   "director.prepare": directorTools.directorPrepare,
   "director.enable": directorTools.directorEnable,

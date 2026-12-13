@@ -14,6 +14,7 @@ import { filesPageLink } from "@turnpanel/api";
 import { DropdownMenu } from "radix-ui";
 import {
   lazy,
+  type ReactNode,
   type RefObject,
   Suspense,
   useCallback,
@@ -124,6 +125,7 @@ export interface JobEmbed {
    * with nothing from a person between them also show as one, with a time where each later part began.
    */
   agentName?: string;
+  aboveComposer?: ReactNode;
 }
 interface JobViewProps {
   jobId: string;
@@ -1361,6 +1363,7 @@ export function JobConversation({
             {jumpButton}
             <TypingIndicator spaceId={space.id} jobId={jobId} />
           </div>
+          {!appReadOnly && !archived && !readOnlyForYou && slot !== "request" ? embed.aboveComposer : null}
           {appReadOnly || archived ? null : readOnlyForYou ? (
             <ReadOnlyJobNotice
               owner={owner}

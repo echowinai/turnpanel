@@ -1344,11 +1344,204 @@ describe("quiet turns (director.md section 6)", () => {
         ],
       },
     );
-    expect(screen.getByText("Release notes asks for approval in Website")).toBeVisible();
-    expect(screen.queryByText(/Request details stay folded/)).not.toBeVisible();
-    const group = screen.getByRole("button", { name: /Answered the request.*Checked active work/ });
-    await userEvent.click(group);
-    expect(group).toHaveAttribute("aria-expanded", "true");
+    const activity = screen.getByRole("button", {
+      name: /Release notes requested approval in Website · Answered the request/,
+    });
+    expect(activity).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByText(/Request details stay folded|Checked active work|Used 3 TurnPanel tools/),
+    ).not.toBeInTheDocument();
+    await userEvent.click(activity);
+    expect(activity).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/Checked active work/)).toBeVisible();
+  });
+
+  it("names a single Director action without repeating the app name", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev(
+            "tool.started",
+            {
+              callId: "read",
+              name: "files_read",
+              category: "turnpanel",
+              title: "Read",
+              input: { path: "/work/notes.md" },
+            },
+            "t1",
+          ),
+          ev("tool.ended", { callId: "read", status: "ok" }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    const row = screen.getByRole("button", { name: /Read notes.md/ });
+    expect(row).not.toHaveTextContent("using TurnPanel");
+  });
+
+  const update = (id: string, summary: string, turn?: string) =>
+    ev("system.note", { noteId: id, kind: "director.events", summary, agentText: `Details for ${id}` }, turn);
+  const check = (id: string, turn?: string) => [
+    ev(
+      "tool.started",
+      { callId: id, name: "director_work", category: "turnpanel", title: "Work", input: {} },
+      turn,
+    ),
+    ev("tool.ended", { callId: id, status: "ok" }, turn),
+  ];
+
+  it("folds the activity after a stop and starts a new chain after the reply", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.ended", { outcome: "stopped" }, "t1"),
+          update("audit", "Audit log chain"),
+          ...check("a"),
+          update("bench", "Benchmark requested approval in Computer"),
+          ...check("b"),
+          ev("message.assistant", { messageId: "a1", text: "The benchmark resumed." }, "t1"),
+          update("release", "Release notes finished in Website"),
+          update("build", "Build failed in Development"),
+          ...check("c"),
+        ],
+      },
+    );
+    expect(screen.getByText("Stopped. Send a message to continue.")).toBeVisible();
+    expect(screen.getByText("The benchmark resumed.")).toBeVisible();
+    const first = screen.getByRole("button", {
+      name: /Benchmark requested approval in Computer · Audit log chain/,
+    });
+    const second = screen.getByRole("button", {
+      name: /Build failed in Development · Release notes finished in Website/,
+    });
+    expect(screen.queryByText(/Checked active work/)).not.toBeInTheDocument();
+    await userEvent.click(first);
+    expect(screen.getAllByText(/Checked active work/)).toHaveLength(2);
+    expect(screen.getByText("Audit log chain")).toBeVisible();
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(first);
+    expect(screen.queryByText("Audit log chain")).not.toBeInTheDocument();
+  });
+
+  it("summarizes consecutive background turns once and preserves all notes and pending decisions", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ...["Report ready", "Report ready", "Deploy failed", "Review requested approval"].flatMap(
+            (headline, index) => {
+              const id = `turn${index}`;
+              return [
+                ev("turn.started", { by: system as never, messageId: id }, id),
+                update(id, headline, id),
+                ...check(id, id),
+                ev("turn.ended", { outcome: "done" }, id),
+              ];
+            },
+          ),
+          ev("turn.started", { by: system as never, messageId: "next" }, "next"),
+          update("next", "Check the launch", "next"),
+          ev("question.asked", { questionId: "q1", text: "Which version?", allowFreeText: true }, "next"),
+        ],
+      },
+    );
+    const summary = screen.getByRole("button", {
+      name: /Deploy failed · Review requested approval · \+2 more/,
+    });
+    expect(screen.getByRole("region", { name: /Which version/ })).toBeVisible();
+    await userEvent.click(summary);
+    expect(screen.getAllByText("Report ready")).toHaveLength(2);
+    expect(screen.getByText("Check the launch")).toBeVisible();
+  });
+
+  it("keeps a failure visible when another job checks in without a reply", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () =>
+          ["Release checks failed in Website", "Draft completed in Docs"].flatMap((summary, index) => {
+            const turn = `t${index}`;
+            return [
+              ev("turn.started", { by: system as never, messageId: `m_${turn}` }, turn),
+              ev(
+                "system.note",
+                { noteId: turn, kind: "director.events", summary, agentText: "private context" },
+                turn,
+              ),
+              ev("turn.ended", { outcome: "done" }, turn),
+            ];
+          }),
+      },
+    );
+    expect(
+      screen.getByRole("button", { name: /Release checks failed in Website · Draft completed in Docs/ }),
+    ).toBeVisible();
+  });
+
+  it("keeps failures visible even when the original note only gave a count", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () =>
+          woken("t1", "n1", "[quiet]", () => [
+            ev(
+              "tool.started",
+              {
+                callId: "c1",
+                name: "terminal_run",
+                title: "Run",
+                category: "turnpanel",
+                input: { command: "private command" },
+              },
+              "t1",
+            ),
+            ev("tool.ended", { callId: "c1", status: "error" }, "t1"),
+          ]),
+      },
+    );
+    expect(screen.getByRole("button", { name: /Command failed/ })).toBeVisible();
+    expect(screen.queryByText(/private command|update for Director/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a written reply visible and hides routine checks behind the job headline", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.started", { by: system as never, messageId: "m1" }, "t1"),
+          ev(
+            "system.note",
+            {
+              noteId: "note",
+              kind: "director.events",
+              summary: "Launch checklist completed in Website",
+              agentText: "private context",
+            },
+            "t1",
+          ),
+          ev(
+            "tool.started",
+            { callId: "c1", name: "director_work", title: "Work", category: "turnpanel", input: {} },
+            "t1",
+          ),
+          ev("tool.ended", { callId: "c1", status: "ok" }, "t1"),
+          ev("message.assistant", { messageId: "a1", text: "The launch is ready." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    expect(screen.getByRole("button", { name: /Launch checklist completed in Website/ })).toBeVisible();
+    expect(screen.getByText("The launch is ready.")).toBeVisible();
+    expect(screen.queryByText(/Checked active work|private context/)).not.toBeInTheDocument();
   });
 
   it("keeps what a quiet turn did under its line", () => {

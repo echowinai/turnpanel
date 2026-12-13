@@ -1,4 +1,4 @@
-import { Cog6ToothIcon, MicrophoneIcon, QueueListIcon } from "@heroicons/react/24/outline";
+import { BookOpenIcon, Cog6ToothIcon, MicrophoneIcon, QueueListIcon } from "@heroicons/react/24/outline";
 import type { DirectorStatus } from "@turnpanel/api";
 import { Suspense, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -10,7 +10,9 @@ import { buttonLinkClass } from "../design/link-button";
 import { Sheet } from "../shell/Sheet";
 import { useVoiceSession } from "../voice/VoicePanel";
 import { DirectorHarnessSelect, DirectorModelPicker } from "./DirectorControls";
+import { DirectorServiceReviews } from "./DirectorServiceReviews";
 import { DirectorSetup } from "./DirectorSetup";
+import { DirectorUsage } from "./DirectorUsage";
 import { VoiceKeyDialog } from "./DirectorVoice";
 import { DirectorWorkPanel, useDirectorWork, waitingCount } from "./DirectorWork";
 import { lazyJobView as JobView } from "./lazy-job-view";
@@ -97,9 +99,10 @@ function DirectorOn({ status }: { status: Located }) {
   const resume = useDirectorAction("director.resume");
   const reset = useDirectorAction("director.reset");
   const [confirming, setConfirming] = useState(false);
-  // Measure the sheet after the rail and sidebars take their share. Leave at least 544px for chat.
+  // Measure the sheet after the rail and sidebars take their share. Keep enough space for the composer before splitting evenly.
   const body = useRef<HTMLDivElement>(null);
   const [docked, setDocked] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [dockOpen, setDockOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   useLayoutEffect(() => {
@@ -175,6 +178,14 @@ function DirectorOn({ status }: { status: Located }) {
               ) : null}
             </button>
             <Link
+              to={`/spaces/${status.spaceId}/memory`}
+              aria-label="Director memory"
+              title="Director memory"
+              className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink coarse:size-11"
+            >
+              <BookOpenIcon aria-hidden="true" className="size-5" />
+            </Link>
+            <Link
               to="/settings/director"
               aria-label="Director settings"
               title="Director settings"
@@ -183,6 +194,7 @@ function DirectorOn({ status }: { status: Located }) {
               <Cog6ToothIcon aria-hidden="true" className="size-5" />
             </Link>
           </div>
+          <DirectorUsage status={status} />
           {save.error ? <Outcome error={save.error} /> : null}
         </header>
         {session.consent}
@@ -225,7 +237,7 @@ function DirectorOn({ status }: { status: Located }) {
           </div>
         ) : null}
         <div ref={body} className="relative flex min-h-0 flex-1">
-          <div className="min-h-0 min-w-0 flex-1" inert={!docked && workOpen}>
+          <div className="min-h-0 min-w-0 flex-1" inert={(!docked || expanded) && workOpen}>
             {space ? (
               <Suspense fallback={<PageSkeleton label="Loading Director's chat" />}>
                 <JobView
@@ -233,7 +245,15 @@ function DirectorOn({ status }: { status: Located }) {
                   voice={voice}
                   jobId={status.jobId}
                   space={space}
-                  embed={{ readOnly: false, compact: false, page: true, agentName: status.name }}
+                  embed={{
+                    readOnly: false,
+                    compact: false,
+                    page: true,
+                    agentName: status.name,
+                    aboveComposer: status.serviceReviews?.length ? (
+                      <DirectorServiceReviews reviews={status.serviceReviews} />
+                    ) : null,
+                  }}
                 />
               </Suspense>
             ) : spaceQuery.error ? (
@@ -244,11 +264,24 @@ function DirectorOn({ status }: { status: Located }) {
               <PageSkeleton label="Loading Director's chat" />
             )}
           </div>
-          {workOpen ? (
-            <div className={docked ? "w-[clamp(256px,30%,320px)] shrink-0" : "absolute inset-0 z-20"}>
-              <DirectorWorkPanel onClose={() => setWorkOpen(false)} />
-            </div>
-          ) : null}
+          <div
+            hidden={!workOpen}
+            className={
+              docked && !expanded
+                ? "w-[min(50%,calc(100%_-_480px))] min-w-0 shrink-0"
+                : "absolute inset-0 z-20"
+            }
+          >
+            <DirectorWorkPanel
+              visible={workOpen}
+              expanded={expanded}
+              toggleExpand={docked ? () => setExpanded(!expanded) : undefined}
+              space={status.spaceId}
+              jobId={status.jobId}
+              paused={paused}
+              onClose={() => setWorkOpen(false)}
+            />
+          </div>
         </div>
         <ConfirmDialog
           open={confirming}

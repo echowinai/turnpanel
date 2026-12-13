@@ -124,6 +124,37 @@ const directorRoutes = [
 ];
 
 describe("the Director page", () => {
+  it("links cumulative tokens to observability and separates the shared budget and provider limits", async () => {
+    const current = {
+      value: status({
+        usage: { totalTokens: 12500, monthTokens: 600, partial: false },
+        budget: { capUsd: 50, spentUsd: 12.5, periodStart: "2026-12-01T00:00:00.000Z" },
+      }),
+    };
+    renderPage(<div />, {
+      routes: directorRoutes,
+      path: "/director",
+      tools: {
+        ...tools(current),
+        "harnesses.usage": () => ({
+          items: [
+            {
+              harness: "claude-code",
+              label: "Claude Code",
+              windows: [{ id: "week", label: "Weekly", usedPercent: 40, resetsAt: null }],
+              stale: false,
+            },
+          ],
+        }),
+      },
+    });
+    expect(await screen.findByRole("link", { name: /13k tokens total.*600 this month/ })).toHaveAttribute(
+      "href",
+      "/usage?space=spc_director",
+    );
+    expect(await screen.findByText("Weekly 60% left")).toBeInTheDocument();
+    expect(screen.getByText(/\$12.50 .*\$50.00 monthly/)).toBeInTheDocument();
+  });
   it("explains Director when it is off and turns it on", async () => {
     const calls: [string, unknown][] = [];
     const current = { value: status({ enabled: false, state: "off" }) };
@@ -154,6 +185,10 @@ describe("the Director page", () => {
     });
     expect(await screen.findByText("Director chat job_director")).toBeInTheDocument();
     expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Director memory" })).toHaveAttribute(
+      "href",
+      "/spaces/spc_director/memory",
+    );
     expect(screen.getByRole("link", { name: "Director settings" })).toHaveAttribute(
       "href",
       "/settings/director",

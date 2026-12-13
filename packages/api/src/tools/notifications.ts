@@ -72,6 +72,11 @@ export const NOTIFICATION_KINDS = {
   "automation.finished": { label: "An automation finished", group: "job_finished", priority: "info" },
   "automation.consent": { label: "An automation needs your consent", group: "access", priority: "important" },
   "automation.blocked": { label: "An automation didn't run", group: "access", priority: "important" },
+  "service.update_requested": {
+    label: "A service update needs review",
+    group: "access",
+    priority: "important",
+  },
   "service.failed": {
     label: "A service stopped restarting",
     group: "automation_failed",

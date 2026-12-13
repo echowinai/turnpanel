@@ -1,5 +1,6 @@
 import { ApiError, type DirectorWorkItem, directorTools, type Principal } from "@turnpanel/api";
 import type { ToolRegistry } from "../registry/registry.js";
+import { overview } from "./overview.js";
 import type { DirectorService } from "./service.js";
 
 function personOf(p: Principal): string {
@@ -13,6 +14,9 @@ export function registerDirectorTools(
   director: DirectorService,
   work: (personId: string, limit: number) => DirectorWorkItem[] = () => [],
 ): void {
+  registry.implement(directorTools.directorOverview, (input, ctx) =>
+    overview(ctx, input.limit, input.spaceId),
+  );
   registry.implement(directorTools.directorWork, (input, ctx) => ({
     items: work(personOf(ctx.principal), input.limit),
   }));

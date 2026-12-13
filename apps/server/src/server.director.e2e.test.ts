@@ -1,5 +1,8 @@
+import { randomBytes } from "node:crypto";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FakeHarness } from "./testing/fake-harness.js";
+import { FAKE_CAPABILITIES, FakeHarness } from "./testing/fake-harness.js";
 import { type OwnerServer, startOwnerServer, waitFor } from "./testing/owner-server.js";
 import { FakeSocket } from "./voice/fakes.js";
 
@@ -131,11 +134,16 @@ describe("Director", () => {
     expect(launch?.mcp.url).toMatch(/\/mcp\?tools=core$/);
     const guidance = launch?.guidance?.join("\n");
     expect(guidance).toContain("terminal_run");
+    expect(guidance).toContain("director_overview");
+    expect(guidance).toContain("/work/Director/Plan.md");
     expect(guidance).toContain("notify_send");
     expect(guidance).toContain("Delegate execution to TurnPanel jobs");
     expect(guidance).toMatch(/director_work.*spaces_list.*memory_search.*spaces_create/);
     expect(guidance).toMatch(/jobs_send.*jobs_subAgentOptions.*jobs_start/);
     expect(guidance).toContain("memory_save");
+    expect(guidance).toContain("turnpanel-director");
+    expect(guidance).not.toContain("Use a built-in sub-agent tool");
+    expect(guidance).not.toContain("call jobs_setTitle");
     expect(guidance).toContain("one or two short sentences");
     expect(guidance).not.toContain("generative UI first");
     const me = await fetch(`${launch?.mcp.url.replace(/\/mcp\?tools=core$/, "")}/api/v1/tools/people.me`, {
@@ -200,6 +208,16 @@ describe("Director", () => {
         (s) => s.launch.jobId === jobId && s.sent.some((turn) => turn.message.text === text),
       );
     await waitFor(() => !!answering());
+    answering()?.emit({
+      kind: "usage",
+      data: {
+        source: "harness",
+        inputTokens: 180,
+        cachedInputTokens: 40,
+        outputTokens: 30,
+        reasoningTokens: 10,
+      },
+    });
     answering()?.reply("Two reviews are waiting.");
     await waitFor(() =>
       live.sent.some((m) => JSON.stringify(m.toolResponse ?? {}).includes("Two reviews are waiting.")),
@@ -209,11 +227,30 @@ describe("Director", () => {
     expect(live.closed).toBe(true);
   });
 
-  it("starts over with a new conversation", async () => {
+  it("starts over with a new conversation and the same private memory", async () => {
+    const director = await asDirector();
+    const saved = await director(
+      "memory.save",
+      { name: "style", kind: "preference", description: "Style", body: "Put the decision first." },
+      spaceId,
+    );
+    expect(saved.status).toBe(200);
     const res = await owner.tool<ToolBody>("director.reset", {});
     expect(res.status).toBe(200);
     expect(res.body.jobId).not.toBe(jobId);
     expect(res.body.spaceId).toBe(spaceId);
+    expect(res.body.usage).toMatchObject({ totalTokens: 250 });
+    const now = new Date();
+    now.setUTCMinutes(0, 0, 0);
+    const filtered = await owner.tool<ToolBody>("usage.query", {
+      filters: { space: spaceId },
+      from: new Date(now.getTime() - 3600000).toISOString(),
+      to: new Date(now.getTime() + 3600000).toISOString(),
+    });
+    expect(filtered.body.totals).toMatchObject({ tokens: 250 });
+    await waitFor(() => harness.sessions.some((s) => s.launch.jobId === res.body.jobId));
+    const next = harness.sessions.find((s) => s.launch.jobId === res.body.jobId);
+    expect(next?.launch.guidance?.join("\n")).toContain("Put the decision first.");
   });
 
   it("pauses and resumes, and changes its settings", async () => {
@@ -250,6 +287,100 @@ describe("Director", () => {
       return { status: res.status, body: (await res.json()) as ToolBody };
     };
   };
+
+  it("reads the coordination guide privately and discovers the target space through the proxy", async () => {
+    const current = (await owner.tool<ToolBody>("director.get", {})).body.jobId;
+    const launch = harness.sessions.find((s) => s.launch.jobId === current)?.launch;
+    if (!launch) throw new Error("Missing Director launch");
+    const mcp = new Client({ name: "director-test", version: "1" });
+    const transport = new StreamableHTTPClientTransport(new URL(launch.mcp.url), {
+      requestInit: { headers: { authorization: `Bearer ${launch.mcp.token}` } },
+    });
+    try {
+      await mcp.connect(transport);
+      const names = (await mcp.listTools()).tools.map((t) => t.name);
+      expect(names).toEqual(expect.arrayContaining(["skills_use", "jobs_subAgentOptions"]));
+      expect(names).not.toContain("services_list");
+      const guide = await mcp.callTool({ name: "skills_use", arguments: { skill: "turnpanel-director" } });
+      expect(guide.structuredContent).toMatchObject({
+        instructions: expect.stringContaining("automations.list"),
+      });
+      const reference = await mcp.callTool({
+        name: "tools_call",
+        arguments: {
+          name: "files.read",
+          input: { path: "/space/skills/turnpanel-director/references/systems.md" },
+        },
+      });
+      expect(reference.structuredContent).toMatchObject({
+        content: expect.stringContaining("automations.runs"),
+      });
+      const space = owner.server.superSpaceId;
+      const schema = await mcp.callTool({
+        name: "tools_describe",
+        arguments: { space, name: "services.list" },
+      });
+      expect(schema.structuredContent).toMatchObject({ name: "services.list" });
+      const result = await mcp.callTool({
+        name: "tools_call",
+        arguments: { space, name: "services.list", input: {} },
+      });
+      expect(result.isError).not.toBe(true);
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  it("projects pending service edits into Director without copying the definition", async () => {
+    const director = await asDirector();
+    const work = owner.server.superSpaceId;
+    const created = await owner.tool<{ service: { id: string; authorization: { revision: string } } }>(
+      "services.create",
+      {
+        definition: { name: "preview", command: "npm start", runAs: "space" },
+        start: false,
+      },
+      work,
+    );
+    expect(created.status).toBe(200);
+    const id = created.body.service.id;
+    const status = async () => (await owner.tool<ToolBody>("director.get", {})).body;
+    const proposed = await director("services.update", { id, changes: { command: "npm run preview" } }, work);
+    expect(proposed.status).toBe(200);
+    const proposalId = proposed.body.proposalId;
+    expect(proposalId).toBeTruthy();
+    expect((await status()).serviceReviews).toEqual([
+      { serviceId: id, spaceId: work, spaceName: expect.any(String), proposalId },
+    ]);
+    const decision = { id, proposalId, approve: false };
+    expect((await director("services.reviewUpdate", decision, work)).status).not.toBe(200);
+    expect((await owner.tool("services.reviewUpdate", decision, work)).status).toBe(200);
+    expect((await status()).serviceReviews).toBeUndefined();
+    const got = await owner.tool<ToolBody>("services.get", { id, lines: 0 }, work);
+    expect(got.body.service).toMatchObject({ definition: { command: "npm start" } });
+
+    const grant = await owner.tool(
+      "services.consent",
+      { id, grant: true, revision: created.body.service.authorization.revision },
+      work,
+    );
+    expect(grant.status).toBe(200);
+    const next = await director("services.update", { id, changes: { command: "npm run serve" } }, work);
+    expect(next.status).toBe(200);
+    expect((await status()).serviceReviews).toMatchObject([
+      { serviceId: id, proposalId: next.body.proposalId },
+    ]);
+    expect((await owner.tool("services.reviewUpdate", { ...decision, approve: true }, work)).status).toBe(
+      409,
+    );
+    const approved = await owner.tool<ToolBody>(
+      "services.reviewUpdate",
+      { id, proposalId: next.body.proposalId, approve: true },
+      work,
+    );
+    expect(approved.body.service).toMatchObject({ definition: { command: "npm run serve" } });
+    expect((await status()).serviceReviews).toBeUndefined();
+  });
 
   it("delivers private Director alerts to its owner and opens the right conversation", async () => {
     const director = await asDirector();
@@ -364,6 +495,24 @@ describe("Director", () => {
     }
   });
 
+  it("shares the private plan with the current Director and refuses stale edits", async () => {
+    const director = await asDirector();
+    const path = "/work/Director/Plan.md";
+    const created = await owner.tool(
+      "files.write",
+      { path, content: "# To do\n- [ ] Atlas", ifAbsent: true },
+      spaceId,
+    );
+    expect(created.status).toBe(200);
+    const read = await director("files.read", { path }, spaceId);
+    expect(read.body.content).toContain("Atlas");
+    expect(read.body.etag).toBeTruthy();
+    const edit = { path, content: "# To do\n- [x] Atlas", ifMatch: read.body.etag };
+    expect((await director("files.write", edit, spaceId)).status).toBe(200);
+    expect((await owner.tool("files.write", edit, spaceId)).status).toBe(409);
+    expect((await as(priya.cookie)("director.overview")).status).toBe(403);
+  });
+
   it("keeps track of the jobs it started, with what they ask, until it archives them", async () => {
     const director = await asDirector();
     const work = owner.server.superSpaceId;
@@ -397,6 +546,18 @@ describe("Director", () => {
       const listed = await director("director.work", {});
       return (listed.body as unknown as Work).items.some((i) => i.jobId === child && i.waiting.length === 1);
     });
+    const overview = await director("director.overview", { spaceId: work });
+    expect(overview.body).toMatchObject({
+      spaces: [
+        {
+          id: work,
+          resources: expect.arrayContaining([
+            expect.objectContaining({ kind: "jobs", id: child, status: "waiting" }),
+          ]),
+        },
+      ],
+    });
+    expect(JSON.stringify(overview.body)).not.toContain("Which branch?");
     // Its person sees the same list.
     const mine = await owner.tool<Work>("director.work", {});
     const item = mine.body.items.find((i) => i.jobId === child);
@@ -463,4 +624,62 @@ describe("Director", () => {
     const res = await owner.tool<ToolBody>("director.disable", {});
     expect(res.body).toMatchObject({ enabled: false, state: "off", spaceId });
   });
+});
+
+it("steers an approval immediately and reports interrupted work across a clean restart", async () => {
+  const secretKey = randomBytes(32);
+  const pi = new FakeHarness("pi", { ...FAKE_CAPABILITIES, steering: true });
+  const server = { adapters: () => new Map([["pi", pi]]) };
+  const first = await startOwnerServer({ secretKey, server });
+  let directorId = "";
+  let child = "";
+  try {
+    const enabled = await first.tool<{ jobId: string }>("director.enable", {});
+    directorId = enabled.body.jobId;
+    await waitFor(() => pi.sessions.some((s) => s.launch.jobId === directorId));
+    const director = pi.sessions.find((s) => s.launch.jobId === directorId);
+    const endpoint = director?.launch.mcp.url.replace(/\/mcp\?tools=core$/, "");
+    const res = await fetch(`${endpoint}/api/v1/spaces/${first.server.superSpaceId}/tools/jobs.start`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${director?.launch.mcp.token}` },
+      body: JSON.stringify({ title: "Check release notes", message: { text: "Check the release notes" } }),
+    });
+    expect(res.status).toBe(200);
+    child = ((await res.json()) as { id: string }).id;
+    await waitFor(() => pi.sessions.some((s) => s.launch.jobId === child));
+    pi.sessions
+      .find((s) => s.launch.jobId === child)
+      ?.emit({
+        kind: "approval.requested",
+        data: {
+          approvalId: "apr_now",
+          title: "Read notes",
+          detail: "",
+          options: [{ id: "allow", label: "Allow once", kind: "allow_once" }],
+        },
+      });
+    await waitFor(
+      () => director?.steered.some((m) => m.text.includes("apr_now")) ?? false,
+      2000,
+      "approval wake-up",
+    );
+  } finally {
+    await first.server.stop();
+  }
+  pi.sessions.length = 0;
+  const second = await startOwnerServer({ secretKey, server, dataDir: first.dataDir });
+  try {
+    const notes = () =>
+      pi.sessions
+        .filter((s) => s.launch.jobId === directorId)
+        .flatMap((s) => s.sent.map((m) => m.message.text));
+    await waitFor(
+      () => notes().some((text) => text.includes(child) && text.includes("interrupted by a restart")),
+      5000,
+      "restart wake-up",
+    );
+    expect(notes().filter((text) => text.includes("interrupted by a restart"))).toHaveLength(1);
+  } finally {
+    await second.server.stop();
+  }
 });

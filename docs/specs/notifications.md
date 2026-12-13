@@ -40,7 +40,7 @@ Kinds fall into these groups:
 | `automation_failed` | `automation.failed` (important), `service.failed` (important: a service stopped restarting, services.md §7) |
 | `mention` | none yet |
 | `agent` | the custom kinds agents declare with `notify.send`, at the priority they give, and `director.answered` (info, director.md §5) |
-| `access` | `job.taken_over`, `automation.consent`, `automation.blocked` (important) |
+| `access` | `job.taken_over`, `automation.consent`, `automation.blocked`, `service.update_requested` (important) |
 | `integration` | `integration.needs_sign_in`, `integration.failing` (important) |
 | `system` | `job.account` (important), `system.health` (urgent), `system.backups` (important), `system.update` (info), `director.budget` and `director.paused` (important); admins only, except `job.account` |
 | `security` | `security.account` (urgent): email can't be turned off |

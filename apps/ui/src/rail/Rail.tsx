@@ -515,28 +515,50 @@ function InboxTile({ expanded, onNavigate }: { expanded: boolean; onNavigate?: (
 }
 
 function DirectorIcon() {
-  const gradient = useId();
+  const id = useId();
   return (
-    <svg aria-hidden="true" viewBox="0 0 32 32" className="size-7 shrink-0">
+    <svg aria-hidden="true" viewBox="0 0 64 64" className="size-8 shrink-0">
       <defs>
-        <linearGradient id={gradient} x1="0%" y1="0%" x2="85%" y2="100%">
-          <stop stopColor="var(--color-accent-deep)" />
-          <stop offset=".48" stopColor="var(--color-splash-ink)" />
-          <stop offset="1" stopColor="var(--color-indigo)" />
+        <radialGradient id={`${id}-face`} cx=".4" cy=".32" r=".69">
+          <stop stopColor="#fff59c" />
+          <stop offset=".6" stopColor="#ffcf40" />
+          <stop offset=".9" stopColor="#ff9f23" />
+          <stop offset="1" stopColor="#ec701c" />
+        </radialGradient>
+        <linearGradient id={`${id}-hat`} x2=".35" y2="1">
+          <stop stopColor="#c2b6ff" />
+          <stop offset=".45" stopColor="#8065ee" />
+          <stop offset="1" stopColor="#47309e" />
         </linearGradient>
       </defs>
-      <circle cx="16" cy="16" r="16" fill={`url(#${gradient})`} />
+      <circle cx="32" cy="35" r="27" fill={`url(#${id}-face)`} />
+      <path d="M10 23Q29 12 55 21" fill="none" stroke="#b15a25" strokeWidth="5" opacity=".4" />
+      <path d="M9 23Q6 17 23 13Q44 9 55 16L55 22Q35 16 9 26Z" fill="#30215c" />
       <path
-        d="M16 3.5v2M16 26.5v2M3.5 16h2M26.5 16h2"
-        stroke="var(--color-rail)"
-        strokeWidth="1.6"
+        d="M9 22C-2 21 3 9 22 5L27 4L26 2Q30-1 33 4C52 2 65 12 56 19Q36 11 9 22Z"
+        fill={`url(#${id}-hat)`}
+      />
+      <path
+        d="M13 13Q19 8 30 7"
+        stroke="#eee8ff"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        fill="none"
+        opacity=".65"
+      />
+      <g fill="#211936">
+        <path d="M6 29Q17 25 30 29V35Q29 43 19 43Q10 43 9 33L6 32ZM58 29Q47 25 34 29V35Q35 43 45 43Q54 43 55 33L58 32Z" />
+        <path d="M28 30Q32 28 36 30V34Q32 32 28 34Z" />
+      </g>
+      <path
+        d="M13 36L18 31M38 36L43 31"
+        fill="none"
+        stroke="#9994cd"
+        strokeWidth="3.5"
         strokeLinecap="round"
       />
-      <g fill="var(--color-rail)" stroke="var(--color-rail)" strokeLinejoin="round">
-        <path d="M24 8 19.5 19.5 12.5 12.5Z" />
-        <path d="M8 24 12.5 12.5 19.5 19.5Z" opacity=".62" />
-      </g>
-      <circle cx="16" cy="16" r="2" fill={`url(#${gradient})`} />
+      <path d="M24 49Q33 55 42 47" fill="none" stroke="#77331b" strokeWidth="3.8" strokeLinecap="round" />
+      <path d="M51 21Q52 28 59 29Q52 30 51 37Q50 30 43 29Q50 28 51 21Z" fill="white" />
     </svg>
   );
 }

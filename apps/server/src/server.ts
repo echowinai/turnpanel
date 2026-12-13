@@ -840,7 +840,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
     },
   });
+  const mayManageServices = (spaceId: string, personId: string) => {
+    const role = broker.effectiveSpaceRole(personId, spaceId);
+    return role === "member" || role === "admin";
+  };
   directorParts = composeDirector({
+    mayManageServices,
+    wakeError: (error) => unexpected("Director wake-up", error),
     cluster,
     registry,
     store,
@@ -1370,10 +1376,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         "select user_id from people where short_id = ? and removed_at is null",
         [shortId],
       )?.user_id,
-    mayActAs: (spaceId, personId) => {
-      const role = broker.effectiveSpaceRole(personId, spaceId);
-      return role === "member" || role === "admin";
-    },
+    mayActAs: mayManageServices,
+    director: director.service,
     registry,
     hub,
     layout,
@@ -1516,6 +1520,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     ...(opts.learningDebounceMs !== undefined ? { learningDebounceMs: opts.learningDebounceMs } : {}),
     space: (id) => spaceCtx(id),
     transcript: (spaceId, jobId) => spaceCtx(spaceId).events.read(jobId, 0, 100_000).events,
+    director: {
+      owner: (id) => director.service.ownerOf(id),
+      active: (person) => director.service.active(person)?.spaceId,
+      archivedDelegation: director.archivedDelegation,
+      isDirector: (job) => director.service.isDirectorJob(job.spaceId, job.id),
+      request: (job) => spaceCtx(job.spaceId).events.latest(job.id, "message.user")?.data.text ?? "",
+    },
     learningTurn: (spaceId, jobId, seq) => spaceCtx(spaceId).events.learningTurn(jobId, seq),
     linuxUser: (principal, _spaceId) =>
       principal.personId ? linuxUserOf(principal.personId) : SPACE_RUNNER_USER,
@@ -1565,6 +1576,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
     call: (request) => routed.call(request),
   });
+  director.waker.listen();
   spaces = new SpaceContexts({
     director: director.launch,
     usageEnvironment: {

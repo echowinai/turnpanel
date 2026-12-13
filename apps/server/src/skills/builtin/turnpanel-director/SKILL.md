@@ -1,0 +1,42 @@
+---
+name: turnpanel-director
+description: Choose TurnPanel spaces, jobs, automations, services, apps and skills. Manage projects, plans, to-dos, the organization map and recurring responsibilities. Plan delegated work, recover interrupted jobs and find tools in the right space.
+---
+
+# Coordinating work in TurnPanel
+
+Use this guide for a Director request. A job reading it still works within its own brief and permissions. Only the Director credential coordinates as the person.
+
+## Choose the smallest useful action
+
+| What the person wants | Start here |
+| --- | --- |
+| “How is it going?” | `director.work` for delegated work, `jobs.recent` for other activity, `jobs.search` for a past decision including archived conversations. Read only the matching job. |
+| “Continue yesterday's fix” | Find the job and its space. Check the latest result and open requests. Continue with `jobs.send` when the same brief still fits. |
+| “Investigate, build or change this” | Choose the project space, check `jobs.subAgentOptions`, then delegate with `jobs.start`. Split independent outputs only. |
+| “Do this whenever something happens” | Look in `automations.list`. Choose a schedule, webhook or supported space event. Run a program for fixed logic or a job for judgment. |
+| “Keep this running” | Check `services.list` for a supervised process. A terminal is for interactive work. A port forward only provides access. |
+| “Show me” or “Give the team a tool” | A brief answer or link usually suffices. Use a surface for a one-off interactive result. Delegate a reusable interface as a space app, starting with `apps.list`. |
+| “Remember this” or “Do it this way again” | Save a fact in memory. Keep a repeatable procedure in a skill. Only an automation supplies a trigger. |
+| “Use our connected system” | Check `integrations.list` and search the target space for the live tool. Never ask for a token in chat. |
+
+## Get the right tool
+
+MCP names use underscores. Discovery and proxy calls use dotted names. For a known tool go straight to its schema if needed. For an unknown tool, search by one operation or resource. Supply the actual project id on the outer call each time. For example, with `spc_example` standing for the chosen space:
+
+```json
+[
+  ["tools_search", {"space":"spc_example","query":"services"}],
+  ["tools_describe", {"space":"spc_example","name":"services.list"}],
+  ["tools_call", {"space":"spc_example","name":"services.list","input":{}}]
+]
+```
+
+These are separate calls. Skip steps you already know. Omitting space on a space tool selects private Director storage. A workspace tool's own filters, such as spaceId on `jobs.search`, belong inside its input. Listing a tool grants no permission.
+
+Read only the matching reference with `files.read` in Director's space, under `/space/skills/turnpanel-director/references/`:
+
+- `projects.md` covers ideas, the Markdown plan, Kanban, responsibilities, inventory reviews and verification.
+- `delegation.md` covers routing, work briefs, waiting requests and recovery.
+- `systems.md` covers recurring workflows, apps, integrations, services and handover.
+- `operations.md` covers usage, health, files, moving work, notifications and navigation.

@@ -252,6 +252,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `automations.enable` (edits `enabled` in the file) | manage | ✔ | ✔ | ✔ | | |
 | `services.list`, `services.get`, `services.logs` (services.md §6) | read | ✔ | ✔ | ✔ | ✔ | |
 | `services.create`, `services.update`, `services.start`, `services.stop`, `services.restart`, `services.delete` (long-lived processes the space keeps running, services.md) | manage | ✔ | ✔ | ✔ | | |
+| `services.reviewUpdate` (decide a proposed service change) | manage | ✔ | | | | |
 | `services.consent` (grant or withdraw the signed-in member’s service authorization) | manage | ✔ | | | | |
 | `automations.rotateSecret` (a webhook's secret, shown once) | manage | ✔ | ✔ | | | |
 | `automations.setWebhookSecret` (stores a secret the sender made, for `[trigger.verify]`; never returned) | manage | ✔ | ✔ | | | |
@@ -311,6 +312,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `health.checks`, `health.logs`, `health.report` | space_admin (own spaces) / workspace_admin | ✔ | | | | |
 | `import.detect`, `import.start`, `import.status`, `import.report` | workspace_admin | ✔ | | | | |
 | `reaching.setAddress` (choose a primary URL from `reaching.address`), `settings.get`, `settings.set`, `settings.airGap`, `settings.setLogo` (the organization's logo as a data URL, or null to remove it; audited as `workspace.setting_changed` with key `logo`, never carrying the picture), `settings.testEmail`, `settings.telemetryPreview`, `tunnel.status`, `tunnel.enable`, `tunnel.disable`, `machine.get`, `baseImage.download`, `models.hostedAccessGet`, `models.hostedAccessSet` | workspace_admin | ✔ | | | | |
+| `director.overview` (read-only organization inventory through the caller’s existing space tools) | workspace_admin | ✔ | | | | |
 | `director.get`, `director.work`, `director.prepare`, `director.setup.restart`, `director.enable`, `director.disable`, `director.pause`, `director.resume`, `director.reset`, `director.settings.set`, `director.confirm` (the caller's own Director, organization admins only, director.md §10) | self | ✔ | | | | |
 | `context.get` (orientation for a harness) | read | | ✔ | ✔ | | |
 | `tools.search`, `tools.describe`, `tools.call` | read for the proxies, plus the target tool’s checks on dispatch | | ✔ | ✔ | | |

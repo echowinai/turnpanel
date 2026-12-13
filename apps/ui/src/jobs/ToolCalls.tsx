@@ -49,7 +49,7 @@ export function stepTitle(calls: readonly ToolCall[], director = false): string 
   const counts = new Map<ToolCategory, number>();
   for (const c of calls) counts.set(c.category, (counts.get(c.category) ?? 0) + 1);
   const parts = [...counts].map(([category, n], i) => {
-    const phrase = groupTitle(category, n);
+    const phrase = director && category === "turnpanel" ? "Workspace activity" : groupTitle(category, n);
     return i === 0 ? phrase : phrase.charAt(0).toLowerCase() + phrase.slice(1);
   });
   return joinNaturally(parts);
@@ -217,6 +217,7 @@ export function progressWords(progress: ToolCall["progress"]): string | undefine
 export function ToolRow({
   call,
   nested = false,
+  director = false,
   child,
   expandEdits = false,
   viewer,
@@ -224,6 +225,7 @@ export function ToolRow({
 }: {
   call: ToolCall;
   nested?: boolean;
+  director?: boolean | undefined;
   /** The person looking, so an approval they gave reads "by you". */
   viewer?: string | undefined;
   pathHost?: SurfaceHost | undefined;
@@ -299,7 +301,13 @@ export function ToolRow({
               running ? "font-medium text-ink" : "text-ink-muted group-hover:text-ink"
             }`}
           >
-            <ToolLabel presentation={presentation} />
+            <ToolLabel
+              presentation={
+                director && presentation.source === "turnpanel" && !running
+                  ? { ...presentation, sentence: presentation.phrase }
+                  : presentation
+              }
+            />
           </span>
           {presentation.meta && presentation.source !== "turnpanel" ? (
             <span className="min-w-0 truncate text-micro text-ink-subtle" title={presentation.meta}>
@@ -513,7 +521,10 @@ export function ToolGroupRow({
   const [chosen, setChosen] = useState<boolean | null>(null);
   const open = chosen ?? (live || opensByDefault(group.category, expandEdits));
   const id = useId();
-  const actions = director ? directorToolSummary(group.calls) : undefined;
+  const actions = director
+    ? (directorToolSummary(group.calls) ??
+      (group.category === "turnpanel" ? "Workspace activity" : undefined))
+    : undefined;
   const running = group.calls.some((c) => c.status === "running");
   const failed = group.calls.filter((c) => c.status === "error").length;
   const total = group.calls.reduce((sum, c) => sum + (between(c.startedAt, c.endedAt) ?? 0), 0);
@@ -541,7 +552,7 @@ export function ToolGroupRow({
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2 font-mono text-micro text-ink-subtle tabular-nums">
           {failed ? <span className="text-error-ink">{failed} failed</span> : null}
-          <span>{group.calls.length} steps</span>
+          {director ? null : <span>{group.calls.length} steps</span>}
           {total > 0 && !running ? <span>{formatDuration(total)}</span> : null}
           <Caret
             open={open}
@@ -556,6 +567,7 @@ export function ToolGroupRow({
               key={c.key}
               call={c}
               nested
+              director={director}
               expandEdits={expandEdits}
               viewer={viewer}
               pathHost={pathHost}

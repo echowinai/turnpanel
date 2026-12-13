@@ -44,8 +44,18 @@ function job(id: string, over: Partial<Job> = {}): Job {
   } as Job;
 }
 
-function setup(opts: { settings?: DirectorSettings | undefined; jobs?: Job[]; live?: boolean } = {}) {
+function setup(
+  opts: {
+    settings?: DirectorSettings | undefined;
+    jobs?: Job[];
+    live?: boolean;
+    booting?: boolean;
+    auto?: Promise<boolean>;
+    requestOpen?: (spaceId: string, jobId: string, requestId: string) => boolean;
+  } = {},
+) {
   const held = { value: false };
+  const resolved = new Set<string>();
   let now = Date.parse("2026-12-11T10:00:00.000Z");
   let observer: ((c: NotificationCandidate) => void) | undefined;
   let tap: ((topic: string, raw: unknown) => void) | undefined;
@@ -73,6 +83,8 @@ function setup(opts: { settings?: DirectorSettings | undefined; jobs?: Job[]; li
       enabledPeople: () => (state.settings?.enabled ? [PERSON] : []),
     },
     job: (_spaceId, id) => jobs.get(id),
+    requestOpen: opts.requestOpen ?? ((_spaceId, _id, requestId) => !resolved.has(requestId)),
+    autoAllowing: () => opts.auto,
     deliver: (spaceId, jobId, note) => delivered.push({ spaceId, jobId, note }),
     liveWork: () => state.live,
     lastMessage: (_spaceId, id) => (id === "job_started" ? "The report is in /work/report.md." : null),
@@ -82,12 +94,14 @@ function setup(opts: { settings?: DirectorSettings | undefined; jobs?: Job[]; li
     setInterval: () => 1,
     clearInterval: () => {},
   });
-  waker.start();
+  waker.listen();
+  if (!opts.booting) waker.start();
   return {
     waker,
     delivered,
     state,
     held,
+    resolved,
     advance(ms: number) {
       now += ms;
       waker.tick();
@@ -105,7 +119,15 @@ function setup(opts: { settings?: DirectorSettings | undefined; jobs?: Job[]; li
       });
     },
     event(jobId: string, kind: string, data: Record<string, unknown>) {
-      tap?.(`job:${jobId}`, { kind, spaceId: WORK, jobId, seq: 1, at: "", id: "evt", data });
+      tap?.(`job:${jobId}`, {
+        kind,
+        spaceId: jobs.get(jobId)?.spaceId ?? WORK,
+        jobId,
+        seq: 1,
+        at: "",
+        id: "evt",
+        data,
+      });
     },
     status(id: string, status: Job["status"]) {
       tap?.(`space:${WORK}:jobs`, { type: "job.updated", job: { id, status, title: `Job ${id}` } });
@@ -114,6 +136,120 @@ function setup(opts: { settings?: DirectorSettings | undefined; jobs?: Job[]; li
 }
 
 describe("DirectorWaker", () => {
+  const delegated = job("job_release", {
+    title: "Release checks",
+    origin: { kind: "director", directorJobId: DJOB },
+  });
+
+  it("delivers requests after publication without advancing time, including during the cooldown", async () => {
+    const t = setup({ jobs: [delegated] });
+    t.notify();
+    t.advance(GATHER_MS);
+    t.event(delegated.id, "approval.requested", { approvalId: "a1", title: "Run tests" });
+    expect(t.delivered).toHaveLength(1);
+    await Promise.resolve();
+    expect(t.delivered[1]?.note.agentText).toContain("requestId a1");
+    t.event(delegated.id, "question.asked", { questionId: "q1", text: "Which branch?" });
+    t.event(delegated.id, "elicitation.requested", { elicitationId: "e1", title: "Sign in", mode: "url" });
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(3);
+    expect(t.delivered[2]?.note.agentText).toContain("Which branch?");
+    expect(t.delivered[2]?.note.agentText).toContain("Only your person");
+    t.advance(MIN_GAP_MS);
+    expect(t.delivered).toHaveLength(3);
+  });
+
+  it("keeps every approval id in a burst exceeding one note across spaces", async () => {
+    const other = { ...delegated, id: "job_other", spaceId: "spc_other" };
+    const t = setup({ jobs: [delegated, other] });
+    for (let i = 0; i < 46; i++)
+      t.event(i % 2 ? other.id : delegated.id, "approval.requested", { approvalId: `approval_${i}` });
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(2);
+    const text = t.delivered.map((d) => d.note.agentText).join("\n");
+    expect(text.match(/requestId approval_\d+/g)).toEqual(
+      Array.from({ length: 46 }, (_, i) => `requestId approval_${i}`),
+    );
+    expect(text).toContain("space spc_other, jobId job_other");
+    expect(t.waker.waiting(PERSON)).toBe(0);
+  });
+
+  it("a space that cannot recheck a request does not hold up another space", async () => {
+    const other = { ...delegated, id: "job_other", spaceId: "spc_other" };
+    let opening = true;
+    const t = setup({
+      jobs: [delegated, other],
+      requestOpen: (spaceId) => {
+        if (opening && spaceId === WORK) throw new Error("Space is reopening");
+        return true;
+      },
+    });
+    t.event(delegated.id, "approval.requested", { approvalId: "first" });
+    t.event(other.id, "approval.requested", { approvalId: "second" });
+    await Promise.resolve();
+    expect(t.delivered[0]?.note.agentText).toContain("requestId second");
+    expect(t.delivered[0]?.note.agentText).not.toContain("requestId first");
+    opening = false;
+    t.advance(5000);
+    expect(t.delivered).toHaveLength(2);
+    expect(t.delivered[1]?.note.agentText).toContain("requestId first");
+    expect(t.delivered[1]?.note.agentText).not.toContain("requestId second");
+  });
+
+  it("keeps requests behind a person's message and drops answered or automatically allowed requests", async () => {
+    const t = setup({ jobs: [delegated] });
+    t.held.value = true;
+    for (const approvalId of ["old", "open"]) t.event(delegated.id, "approval.requested", { approvalId });
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(0);
+    t.resolved.add("old");
+    t.held.value = false;
+    t.event(DJOB, "turn.started", {});
+    await Promise.resolve();
+    expect(t.delivered[0]?.note.agentText).toContain("requestId open");
+    expect(t.delivered[0]?.note.agentText).not.toContain("requestId old");
+    const auto = setup({ jobs: [delegated], auto: Promise.resolve(true) });
+    auto.event(delegated.id, "approval.requested", { approvalId: "a1" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(auto.delivered).toHaveLength(0);
+  });
+
+  it("captures recovery before startup, folds the matching status and reports a later failed resume", async () => {
+    const t = setup({ jobs: [delegated], booting: true });
+    t.event(delegated.id, "turn.ended", { outcome: "interrupted" });
+    t.event(delegated.id, "notice", {
+      code: "turn_interrupted",
+      text: "It continues by itself once the space is back.",
+    });
+    t.status(delegated.id, "interrupted");
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(0);
+    t.waker.start();
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(1);
+    expect(t.delivered[0]?.note.summary).toBe("Release checks was interrupted by a restart in Website");
+    expect(t.delivered[0]?.note.agentText).toContain("continues by itself");
+    t.event(delegated.id, "notice", { code: "resume_failed", text: "Space did not come back" });
+    await Promise.resolve();
+    expect(t.delivered[1]?.note.agentText).toContain("Space did not come back");
+    t.advance(MIN_GAP_MS);
+    expect(t.delivered).toHaveLength(2);
+  });
+
+  it("reports lost queued work and sudden stops without waiting for a heartbeat", async () => {
+    const t = setup({ jobs: [delegated] });
+    t.event(delegated.id, "job.status", { status: "idle", reason: "restarted" });
+    await Promise.resolve();
+    expect(t.delivered[0]?.note.summary).toContain("lost its queued turn");
+    t.event(delegated.id, "turn.ended", { outcome: "stopped" });
+    await Promise.resolve();
+    expect(t.delivered[1]?.note.agentText).toContain("Respect deliberate stops");
+    t.event(delegated.id, "turn.ended", { outcome: "failed", error: { message: "Harness crashed" } });
+    await Promise.resolve();
+    expect(t.delivered[2]?.note.agentText).toContain("Harness crashed");
+  });
+
   it("gathers notifications for 30 seconds and sends them as one note", () => {
     const t = setup();
     t.notify();
@@ -162,6 +298,7 @@ describe("DirectorWaker", () => {
     const child = job("job_child", { parentJobId: "job_started" });
     const t = setup({ jobs: [started, child] });
     t.notify({ kind: "director.budget" });
+    t.notify({ kind: "service.update_requested" });
     t.notify({ spaceId: DSPACE, kind: "job.question" });
     t.notify({ kind: "job.failed", source: { kind: "job", id: "job_child" } });
     t.advance(GATHER_MS);
@@ -169,7 +306,7 @@ describe("DirectorWaker", () => {
     expect(t.waker.waiting(PERSON)).toBe(0);
   });
 
-  it("reports what happens to jobs it started, once per status", () => {
+  it("reports what happens to jobs it started, once per status", async () => {
     const started = job("job_started", { origin: { kind: "director", directorJobId: DJOB } });
     const mine = job("job_mine");
     const t = setup({ jobs: [started, mine] });
@@ -177,6 +314,7 @@ describe("DirectorWaker", () => {
     t.status("job_started", "paused_usage_limit");
     t.status("job_started", "paused_usage_limit");
     t.status("job_mine", "failed");
+    await Promise.resolve();
     t.advance(GATHER_MS);
     expect(t.delivered).toHaveLength(1);
     const text = t.delivered[0]?.note.agentText ?? "";

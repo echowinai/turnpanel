@@ -35,12 +35,20 @@ function directorHistoryNote(note: SystemNote): SystemNote {
   const headlines = new Set<string>();
   for (const line of note.agentText.split("\n")) {
     const match =
-      /^- [\dTZ:.-]+ Your job "(.{1,200}?)" (asks for approval|asks for input|asks|finished its turn|completed|failed|was stopped|was interrupted|paused at a usage limit) \(job \S+ in ([^()]{1,90}) \(spc_[\w-]+\), link \/spaces\//.exec(
+      /^- [\dTZ:.-]+ Your job "(.{1,200}?)" (asks for approval|asks for input|asks|finished its turn|completed|failed|was stopped|was interrupted|paused at a usage limit) \(job \S+ in (?:([^()]{1,90}) \(spc_[\w-]+\)|spc_[\w-]+), link \/spaces\//.exec(
         line,
       );
     if (!match) continue;
     const [, title, change, space] = match;
-    headlines.add(`${title} ${change === "asks" ? "asked a question" : change} in ${space}`);
+    const event =
+      change === "asks"
+        ? "asked a question"
+        : change === "asks for approval"
+          ? "requested approval"
+          : change === "asks for input"
+            ? "requested input"
+            : change;
+    headlines.add(`${title} ${event}${space ? ` in ${space}` : ""}`);
     if (headlines.size === 2) break;
   }
   if (!headlines.size) return note;
@@ -527,7 +535,13 @@ export class TranscriptStore {
       }
       if (items.some((item) => item.type === "systemNote" && item.noteIds.includes(note.noteId))) return;
       const last = items.at(-1);
-      if (last?.type === "systemNote" && last.note.kind === note.kind && last.turnId === turnId) {
+      // Director chains fold at render time so expanding one can show every original update.
+      if (
+        note.kind !== "director.events" &&
+        last?.type === "systemNote" &&
+        last.note.kind === note.kind &&
+        last.turnId === turnId
+      ) {
         replace(last.key, () => ({
           ...last,
           note,

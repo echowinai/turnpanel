@@ -37,6 +37,7 @@ const NEVER = [
   "push.unsubscribe",
   "secrets.set",
   "services.consent",
+  "services.reviewUpdate",
 ];
 
 const CONFIRM = [
@@ -81,6 +82,7 @@ const CONFIRM = [
   "secrets.delete",
   "server.update",
   "server.updateSpace",
+  "services.delete",
   "settings.airGap",
   "settings.set",
   "skills.remove",
@@ -129,12 +131,21 @@ describe("Director rules", () => {
 
   it("never lets Director change its own settings, and lets it read its own work", () => {
     // director.work only reads: the jobs Director started, which it needs to keep track of (director.md section 7).
-    const own = TOOLS.filter((t) => t.name.startsWith("director.") && t.name !== "director.work");
+    const own = TOOLS.filter(
+      (t) => t.name.startsWith("director.") && !["director.work", "director.overview"].includes(t.name),
+    );
     expect(own.length).toBeGreaterThan(0);
     for (const tool of own) expect(directorRuleFor(tool, {}), tool.name).toBe("never");
+    expect(directorRuleFor(byName("director.overview"), {})).toBe("allow");
     const work = byName("director.work");
     expect(work.annotations?.readOnlyHint).toBe(true);
     expect(directorRuleFor(work, {})).toBe("allow");
+  });
+
+  it("confirms creation under the space identity and leaves member drafts to consent", () => {
+    const tool = byName("services.create");
+    expect(directorRuleFor(tool, { definition: { runAs: "space" } })).toBe("confirm");
+    expect(directorRuleFor(tool, { definition: {} })).toBe("allow");
   });
 
   it("decides spaces.create from the runtime", () => {

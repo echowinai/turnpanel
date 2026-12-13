@@ -173,6 +173,12 @@ export const TOOL_LABELS: Readonly<Record<string, Copy>> = {
       ];
     }),
   ),
+  "director.overview": copy(
+    "Checking spaces…",
+    "Reviewed spaces and resources",
+    "Workspace review failed",
+    "chat",
+  ),
   "director.work": copy("Checking active work…", "Checked active work", "Work check failed", "chat"),
   "terminal.run": copy("Running a command…", "Ran a command", "Command failed", "terminal"),
   "terminal.start": copy(
@@ -533,11 +539,15 @@ const DIRECTOR_ACTIONS = new Set([
 
 export function directorToolSummary(
   calls: readonly Parameters<typeof toolPresentation>[0][],
+  { highlightsOnly = false } = {},
 ): string | undefined {
   const actions = new Map<string, { rank: number; count: number; repeated?: (n: number) => string }>();
   for (const call of calls) {
     const label = toolPresentation(call);
-    if (label.source !== "turnpanel") return undefined;
+    if (label.source !== "turnpanel") {
+      if (highlightsOnly) continue;
+      return undefined;
+    }
     const rank =
       call.status === "error"
         ? 0
@@ -548,6 +558,8 @@ export function directorToolSummary(
             : label.id.startsWith("tools.")
               ? 4
               : 3;
+    // When a job headline already explains the check, only add outcomes and failures.
+    if (highlightsOnly && rank > 2) continue;
     let text = label.title;
     if (label.id === "jobs.start" && label.object && call.status === "ok") {
       text = `Started ${label.object.length > 42 ? `${label.object.slice(0, 41)}…` : label.object}`;

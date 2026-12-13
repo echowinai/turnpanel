@@ -2,6 +2,23 @@ import { describe, expect, it } from "vitest";
 import { agentGuidance, instructionsGuidance } from "./guidance.js";
 
 describe("agent guidance", () => {
+  it("keeps Director oriented without giving it a worker’s fallback or title instructions", () => {
+    const tools = [
+      "tools.search",
+      "jobs.start",
+      "jobs.subAgentOptions",
+      "jobs.setTitle",
+      "browser.open",
+      "skills.use",
+    ];
+    const instructions = agentGuidance(tools, true).join(" ");
+    expect(instructions).toContain("inline review in chat");
+    expect(instructions).toContain('skills_use({"skill":"turnpanel-director"})');
+    expect(instructions).toContain('tools_call({"space":"spc_example","name":"services.list","input":{}})');
+    expect(instructions).not.toMatch(/Use a built-in sub-agent tool|call jobs_setTitle/);
+    expect(agentGuidance(tools).join(" ")).toContain("Use a built-in sub-agent tool");
+  });
+
   it("teaches Director quick checks and delegates longer work", () => {
     const instructions = agentGuidance(["terminal.run", "terminal.start"], true).join(" ");
     expect(instructions).toMatch(/terminal_run.*target VM.*exitCode.*Delegate execution/);

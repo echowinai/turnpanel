@@ -1,0 +1,95 @@
+import type {
+  appTools,
+  automationTools,
+  directorTools,
+  Job,
+  Space,
+  serviceTools,
+  skillTools,
+} from "@turnpanel/api";
+import type { CallContext } from "../registry/registry.js";
+
+type Kind = directorTools.OverviewKind;
+type Summary = directorTools.OverviewSpace;
+type Resource = Summary["resources"][number];
+
+/** Reuse routed list calls and the caller's access. Never include prompts, commands or environment values. */
+export async function overview(ctx: Pick<CallContext, "call">, limit: number, spaceId?: string) {
+  const listed = (await ctx.call("spaces.list", {})) as { items: Space[] };
+  const spaces: Summary[] = [];
+  for (const space of listed.items) {
+    if (space.kind === "director" || (spaceId && spaceId !== space.id)) continue;
+    const unavailable: Kind[] = [];
+    const more: Kind[] = [];
+    async function read<T>(
+      kind: Kind,
+      tool: string,
+      project: (item: T) => Omit<Resource, "kind">,
+      input: Record<string, unknown> = {},
+    ): Promise<Resource[]> {
+      try {
+        const page = (await ctx.call(tool, input, space.id)) as { items: T[]; next?: string | null };
+        const rows = page.items.slice(0, limit);
+        if (page.next || page.items.length > limit || (kind === "skills" && page.items.length === 100))
+          more.push(kind);
+        return rows.map((item) => ({ kind, ...project(item) }));
+      } catch {
+        unavailable.push(kind);
+        return [];
+      }
+    }
+    // Bound concurrent calls to one space at a time.
+    const groups = await Promise.all([
+      read<Job>(
+        "jobs",
+        "jobs.list",
+        (j) => ({
+          id: j.id,
+          name: j.title || "Untitled job",
+          status: j.status === "idle" && j.tasks?.some((t) => t.status === "running") ? "running" : j.status,
+        }),
+        { order: "activity", limit },
+      ),
+      read<serviceTools.ServiceView>("services", "services.list", (s) => ({
+        id: s.id,
+        name: s.name,
+        status:
+          s.authorization.state === "pending"
+            ? "needs_consent"
+            : s.health === "unhealthy"
+              ? "unhealthy"
+              : s.status,
+      })),
+      read<appTools.AppSummary>("apps", "apps.list", (a) => ({
+        id: a.id,
+        name: a.name,
+        status: a.problem ? "invalid" : a.status === "draft" ? "draft" : a.enabled ? "installed" : "disabled",
+        detail: a.version,
+      })),
+      read<automationTools.AutomationView>("automations", "automations.list", (a) => ({
+        id: a.id,
+        name: a.name,
+        status:
+          a.status === "active" && ["failed", "interrupted", "timed_out"].includes(a.lastRunStatus ?? "")
+            ? "failed"
+            : a.status,
+        detail: a.triggerSummary,
+      })),
+      read<skillTools.SkillSummary>(
+        "skills",
+        "skills.find",
+        (s) => ({ id: s.name, name: s.name, status: s.thirdParty ? "unreviewed" : "shared" }),
+        { limit: Math.min(100, limit + 1) },
+      ),
+    ]);
+    spaces.push({
+      id: space.id,
+      name: space.name,
+      status: space.status,
+      resources: groups.flat(),
+      unavailable,
+      more,
+    });
+  }
+  return { spaces };
+}

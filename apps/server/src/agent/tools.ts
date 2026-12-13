@@ -9,7 +9,7 @@ export interface AgentToolsDeps {
   personName(personId: string): string;
   jobHarness(spaceId: string, jobId: string): string | undefined;
   /** Instruction files from /space (AGENTS.md and the others), in order. */
-  instructions(spaceId: string): { file: string; text: string }[];
+  instructions(spaceId: string, includeMemoryIndex?: boolean): { file: string; text: string }[];
   pinnedMemories(spaceId: string): { path: string; name: string; text: string }[];
 }
 
@@ -24,14 +24,16 @@ export function registerAgentTools(registry: ToolRegistry, deps: AgentToolsDeps)
   registry.implement(agentTools.contextGet, async (_input, ctx) => {
     const spaceId = ctx.spaceId as string;
     const p = ctx.principal;
+    // The private launch brief already includes selected notes. Keep explicit project lookups intact.
+    const hasBrief = p.caller === "director" && p.directorSpaceId === spaceId;
     const tools = registry.visibleTo(p, spaceId).map((t) => t.name);
     return {
       space: { id: spaceId, name: deps.spaceName(spaceId) },
       machine: await deps.machine?.(spaceId).catch(() => undefined),
       person: p.personId ? { id: p.personId, name: deps.personName(p.personId) } : null,
       job: p.jobId ? { id: p.jobId, harness: deps.jobHarness(spaceId, p.jobId) ?? "unknown" } : null,
-      instructions: deps.instructions(spaceId),
-      pinnedMemories: deps.pinnedMemories(spaceId),
+      instructions: deps.instructions(spaceId, !hasBrief),
+      pinnedMemories: hasBrief ? [] : deps.pinnedMemories(spaceId),
       tools: tools.filter((n) => !TOOL_PROXIES.has(n)),
       guidance: agentGuidance(tools, p.caller === "director"),
     };

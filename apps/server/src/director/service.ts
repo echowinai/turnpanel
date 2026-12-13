@@ -92,7 +92,10 @@ export interface DirectorDeps {
     space: string | undefined;
     input: unknown;
   }): Promise<unknown>;
-  /** What the Director's work cost this month (director.md section 8); the budget workstream fills it. */
+  serviceReviews?(personId: string): NonNullable<DirectorStatus["serviceReviews"]>;
+  /** Tokens in the private space across all Director conversations. */
+  usage?(spaceId: string, periodStart: Date): DirectorStatus["usage"];
+  /** Monthly budget includes delegated work on this node too. */
   spentUsd?(settings: DirectorSettings, periodStart: Date): number;
   notify?(
     personId: string,
@@ -202,10 +205,20 @@ export class DirectorService {
     };
     if (!s?.spaceId) return { ...base, state: "off", attention: 0 };
     const job = s.jobId ? this.tryJob(s.spaceId, s.jobId) : undefined;
+    const serviceReviews = !reason && s.enabled && job ? (this.d.serviceReviews?.(personId) ?? []) : [];
     const attention = job
-      ? this.d.openRequests(s.spaceId, job.id) + this.d.openConfirms(s.spaceId, job.id).length
+      ? serviceReviews.length +
+        this.d.openRequests(s.spaceId, job.id) +
+        this.d.openConfirms(s.spaceId, job.id).length
       : 0;
-    const ids = { spaceId: s.spaceId, ...(job ? { jobId: job.id } : {}) };
+    const usage =
+      !reason && this.ownerOf(s.spaceId) === personId ? this.d.usage?.(s.spaceId, period) : undefined;
+    const ids = {
+      ...(serviceReviews.length ? { serviceReviews } : {}),
+      ...(usage ? { usage } : {}),
+      spaceId: s.spaceId,
+      ...(job ? { jobId: job.id } : {}),
+    };
     const pausedReason = s.pausedReason ?? (reason === "not_admin" ? "lost_access" : undefined);
     if (!s.enabled) return { ...base, ...ids, state: "off", attention };
     if (pausedReason) return { ...base, ...ids, state: "paused", pausedReason, attention };
@@ -646,6 +659,19 @@ export class DirectorService {
       .jobs(s.spaceId)
       .endProcess(s.jobId)
       .catch(() => {});
+  }
+
+  serviceReviewed(personId: string, spaceId: string, serviceId: string, approved: boolean) {
+    this.d.changed?.(personId);
+    const s = this.active(personId);
+    if (!s?.spaceId || !s.jobId) return;
+    const summary = approved ? "Service update approved" : "Service update rejected";
+    this.d.jobs(s.spaceId).deliverNote(s.jobId, {
+      noteId: newId("message"),
+      kind: "director.confirmed",
+      summary,
+      agentText: `${summary} by the member for ${serviceId} in ${spaceId}. ${approved ? "Check current service status before reporting success." : "Leave the settings alone. Do not retry."}`,
+    });
   }
 
   private tell(spaceId: string, jobId: string, open: OpenConfirm, text: string, note: string | undefined) {

@@ -59,6 +59,7 @@ const HANDOFF: Readonly<Record<string, { id: string; params?: Record<string, str
   "providers.set": { id: "settings.open", params: { section: "models" } },
   "automations.consent": { id: "automations.open" },
   "automations.setWebhookSecret": { id: "automations.open" },
+  "services.reviewUpdate": { id: "director.open" },
   "services.consent": { id: "automations.open" },
   "integrations.connect": { id: "integrations.connect" },
   "people.transferOwnership": { id: "settings.open", params: { section: "people" } },

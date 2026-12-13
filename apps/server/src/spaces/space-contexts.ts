@@ -330,7 +330,7 @@ export class SpaceContexts {
 
   async closeAll(): Promise<void> {
     for (const ctx of this.open.values()) {
-      await ctx.jobs.closeAll();
+      await ctx.jobs.closeAll({ serverShutdown: true });
       ctx.db.close();
     }
     this.open.clear();

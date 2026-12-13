@@ -11,9 +11,11 @@ import type { JobService } from "../jobs/job-service.js";
 import type { NotificationService } from "../notifications/service.js";
 import type { ToolRegistry } from "../registry/registry.js";
 import type { RequestService } from "../requests/request-service.js";
+import { ServiceStore } from "../services/store.js";
 import { defaultResources, type SpaceRecord, type SpaceStore } from "../spaces/space-store.js";
 import type { Database } from "../storage/database.js";
 import type { Hub } from "../stream/hub.js";
+import { spaceTokenTotals } from "../usage/query.js";
 
 /** Events that open or close a request in the Director's own job, which change its attention count. */
 const REQUEST_KINDS = new Set([
@@ -27,6 +29,7 @@ const REQUEST_KINDS = new Set([
 
 export interface DirectorParts {
   service: DirectorService;
+  archivedDelegation(personId: string, jobId: string): boolean;
   /** For the credential resolver (director.md section 3). */
   credentials: { current(personId: string, jobId: string): { spaceId: string } | null };
   /** For the space contexts: which job is a Director job, and what it is told. */
@@ -66,8 +69,10 @@ export function composeDirector(o: {
   notifications?: Pick<NotificationService, "send" | "observe">;
   audit: { record(input: AuditRecordInput): unknown };
   hub?: Hub;
+  wakeError?(error: unknown): void;
   /** The spaces homed on this node, for the budget and the waker. */
   localSpaces?(): BudgetSpace[];
+  mayManageServices?(spaceId: string, personId: string): boolean;
   /** Whether the person has the job open now (the space's presence). */
   viewing?(personId: string, spaceId: string, jobId: string): boolean;
   spaceName?(spaceId: string): string | undefined;
@@ -95,6 +100,14 @@ export function composeDirector(o: {
     organizationOn: o.organizationOn,
     personName: o.personName,
     installed: o.installed,
+    serviceReviews: (personId) =>
+      (o.localSpaces?.() ?? []).flatMap(({ id, db }) =>
+        o.mayManageServices?.(id, personId)
+          ? new ServiceStore(db)
+              .pendingReviews(personId)
+              .map((review) => ({ ...review, spaceId: id, spaceName: o.spaceName?.(id) }))
+          : [],
+      ),
     openRequests: (spaceId, jobId) =>
       o
         .space(spaceId)
@@ -124,6 +137,7 @@ export function composeDirector(o: {
         source: { kind: "system" },
       });
     },
+    usage: (spaceId, period) => spaceTokenTotals(o.space(spaceId).db, period),
     spentUsd: (s, period) => directorSpentUsd(o.localSpaces?.() ?? [], s.personId, period),
     changed: (personId) => o.hub?.publish(`director:${personId}`, { type: "director.changed" }),
     audit: (personId, action, details) => {
@@ -155,6 +169,10 @@ export function composeDirector(o: {
     notifications: o.notifications ?? { observe: () => () => {} },
     director: service,
     job: findJob,
+    onError: (error) => o.wakeError?.(error),
+    autoAllowing: (spaceId, jobId, requestId) => o.space(spaceId).jobs.autoAllowing(jobId, requestId),
+    requestOpen: (spaceId, jobId, requestId) =>
+      Boolean(o.space(spaceId).jobs.pendingRequest(jobId, requestId)),
     deliver: (spaceId, jobId, note) => o.space(spaceId).jobs.deliverNote(jobId, note),
     personMessageWaiting: (spaceId, jobId) => o.space(spaceId).jobs.hasPersonMessageWaiting(jobId),
     lastMessage: (spaceId, jobId) => lastMessage(o.space(spaceId).db, jobId),
@@ -236,6 +254,15 @@ export function composeDirector(o: {
   });
   return {
     service,
+    archivedDelegation: (personId, jobId) =>
+      (o.localSpaces?.() ?? []).some(
+        (space) =>
+          space.kind !== "director" &&
+          !!space.db.get(
+            "select 1 from jobs where id = ? and owner_id = ? and json_extract(origin, '$.kind') = 'director' and archived_at is not null",
+            [jobId, personId],
+          ),
+      ),
     waker,
     answers: {
       mayAnswer: (call) =>
