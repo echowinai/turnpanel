@@ -571,11 +571,18 @@ function useActionLinks(actions: ActionsApi) {
 export function ShellGate() {
   const api = useApi();
   const navigate = useNavigate();
-  const session = useSession();
-  const spaces = useTool("spaces.list", {}, { enabled: Boolean(session.data), refetchInterval: 15_000 });
+  const session = useSession({ reconnect: true });
+  const spaces = useTool(
+    "spaces.list",
+    {},
+    {
+      enabled: Boolean(session.data),
+      refetchInterval: ({ state }) => (state.status === "error" && !state.data ? 3000 : 15_000),
+    },
+  );
   const location = useLocation();
 
-  const signedOut = !session.isPending && (session.isError || !session.data);
+  const signedOut = session.isSuccess && session.data === null;
   // Personal on this computer is simply in: ask for the owner's session before showing the sign-in page.
   const [entering, setEntering] = useState(true);
   useEffect(() => {
@@ -593,7 +600,27 @@ export function ShellGate() {
   }, [signedOut, api, navigate]);
 
   if (session.isPending || (signedOut && entering)) return <FrameSkeleton />;
-  if (session.isError || !session.data) {
+  if (session.isError && !session.data) {
+    return (
+      <div className="fixed inset-0 flex items-center justify-center bg-frame p-4">
+        <div role="status" className="max-w-sm rounded-lg bg-sheet p-6">
+          <h1 className="font-display text-h3 font-semibold">Reconnecting to TurnPanel</h1>
+          <p className="mt-2 text-body text-ink-muted">
+            This page will reopen automatically when the server responds.
+          </p>
+          <button
+            type="button"
+            className="link mt-4 text-ui"
+            onClick={() => void session.refetch()}
+            disabled={session.isFetching}
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (!session.data) {
     return (
       <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} replace />
     );
