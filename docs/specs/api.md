@@ -316,6 +316,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `director.get`, `director.work`, `director.prepare`, `director.setup.restart`, `director.enable`, `director.disable`, `director.pause`, `director.resume`, `director.reset`, `director.settings.set`, `director.confirm` (the caller's own Director, organization admins only, director.md §10) | self | ✔ | | | | |
 | `outcomes.list`, `outcomes.get`, `outcomes.create`, `outcomes.update`, `outcomes.cycle.create`, `outcomes.cycle.update`, `outcomes.checkNow` (Director outcome goals and experiment cycles, director.md §10) | self | ✔ | | | | |
 | `outcomes.measure` (record a verified metric reading from a person, Director, delegated job or automation run, director.md §10) | self | ✔ | ✔ | ✔ | ✔ | |
+| `inbox.tasks.list`, `inbox.tasks.create`, `inbox.tasks.update`, `inbox.tasks.delete` (person-scoped Inbox Kanban backlog for decisions, feedback, input and reviews; resolving a Director-created item wakes Director; `delete` is session/Director only; notifications.md §3a) | self | ✔ | ✔ | ✔ | ✔ | |
 | `context.get` (orientation for a harness) | read | | ✔ | ✔ | | |
 | `tools.search`, `tools.describe`, `tools.call` | read for the proxies, plus the target tool’s checks on dispatch | | ✔ | ✔ | | |
 | `resources.get` (host and space usage) | read | ✔ | ✔ | | | |

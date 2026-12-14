@@ -17,6 +17,7 @@ import * as harnessSync from "./tools/harness-sync.js";
 import * as harnesses from "./tools/harnesses.js";
 import * as health from "./tools/health.js";
 import * as importTools from "./tools/import.js";
+import * as inboxTasks from "./tools/inbox-tasks.js";
 import * as integrations from "./tools/integrations.js";
 import * as jobs from "./tools/jobs.js";
 import * as memory from "./tools/memory.js";
@@ -84,6 +85,7 @@ export const TOOLS: readonly AnyTool[] = collect(
   harnessSync,
   health,
   importTools,
+  inboxTasks,
   integrations,
   migrations,
   models,

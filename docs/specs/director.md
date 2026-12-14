@@ -143,6 +143,7 @@ Harnesses don't listen for events (api.md §6), so the server wakes Director by 
   | `director.events` | Immediate or batched events from the feeds above. Name the job, change and space for the two most useful distinct updates, prioritizing personal decisions, failures and requests. Count the rest. Keep commands, replies and instructions in Details. |
   | `director.heartbeat` | The heartbeat below |
   | `director.outcome_check` | An active outcome reached its `next_check_at` cadence or the person clicked Check now |
+  | `director.inbox_task_resolved` | The person submitted a response or marked a Director-created Inbox Kanban card done |
   | `director.confirmed` | The person answered a `director_confirm` request (§4.1), with the result |
   | `director.renamed` | The person renamed Director (§11). It needs no reply |
 - **Heartbeat:** every `heartbeat_minutes` (default 60; 15 to 1440, or off) the server sends a `director.heartbeat` note, but only while something Director started is running or waiting. An idle heartbeat costs nothing.
@@ -262,7 +263,7 @@ Director's settings are the person's own, under Settings, **Director** (screens.
 
 - Every call is audited as the person, with the actor `{ type: "person", id: <usr>, via: "director", job: <Director job id>, harness }` (audit.md §2). Confirmed calls also carry the `director_confirm` request id.
 - Activity says "<name>, via Director". `activity.list` takes `via: "director"`: only what the caller's own Director did, in every space, newest first. Unlike other activity its tool calls are listed, since they are the record, except reads, refusals and `director.*`. Settings, Director shows it as "What Director did", asked through the Director space.
-- New audit actions: `director.enabled`, `director.disabled`, `director.paused`, `director.resumed`, `director.reset`, `director.settings_changed`, `director.confirm_requested`, `director.confirm_resolved`, `outcome.created`, `outcome.updated`, `outcome.measured`, `outcome.cycle_created`, `outcome.cycle_updated`.
+- New audit actions: `director.enabled`, `director.disabled`, `director.paused`, `director.resumed`, `director.reset`, `director.settings_changed`, `director.confirm_requested`, `director.confirm_resolved`, `outcome.created`, `outcome.updated`, `outcome.measured`, `outcome.cycle_created`, `outcome.cycle_updated`, `inbox_task.created`, `inbox_task.updated`, `inbox_task.deleted`.
 
 ## 14. Data
 

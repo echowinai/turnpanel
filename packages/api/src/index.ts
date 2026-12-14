@@ -36,6 +36,8 @@ export * as harnessSyncTools from "./tools/harness-sync.js";
 export * as harnessTools from "./tools/harnesses.js";
 export * as healthTools from "./tools/health.js";
 export * as importTools from "./tools/import.js";
+export * as inboxTaskTools from "./tools/inbox-tasks.js";
+export * from "./tools/inbox-tasks.js";
 export * as integrationTools from "./tools/integrations.js";
 export type { JobHistoryTotals } from "./tools/jobs.js";
 export * as jobTools from "./tools/jobs.js";

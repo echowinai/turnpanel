@@ -70,6 +70,9 @@ const CATALOGUE = {
     "outcome.measured",
     "outcome.cycle_created",
     "outcome.cycle_updated",
+    "inbox_task.created",
+    "inbox_task.updated",
+    "inbox_task.deleted",
   ],
   authorization: [
     "access.denied",

@@ -43,6 +43,7 @@ export const ID_PREFIXES = {
   outcome: "out",
   outcomeCycle: "cyc",
   outcomeMeasurement: "msr",
+  inboxTask: "tsk",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

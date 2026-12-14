@@ -62,6 +62,7 @@ export function NotificationsListener() {
     if (!parsed.success) return;
     refresh();
     const event = parsed.data;
+    if (event.type === "inbox.tasks.changed") return;
     const pending = approvals.current;
     if (event.type !== "notification.created") {
       for (const [id, entry] of pending) {

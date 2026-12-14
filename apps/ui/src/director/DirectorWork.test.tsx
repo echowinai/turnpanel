@@ -526,6 +526,57 @@ describe("Living Topology Canvas & Inspector", () => {
     expect(calls).toEqual([["services.start", { id: "svc_web" }]]);
   });
 
+  it("returns to Work when clicking Back from a job inspector instead of jumping to its space", async () => {
+    const onBack = vi.fn();
+    const onClose = vi.fn();
+    const onSelect = vi.fn();
+    renderPage(
+      <DirectorInspector
+        target={{ kind: "job", spaceId: "spc_atlas", spaceName: "Atlas", jobId: "job_1", title: "Audit" }}
+        onBack={onBack}
+        backLabel="Back to Work"
+        onClose={onClose}
+        onSelect={onSelect}
+        onAskDirector={() => {}}
+        paused={false}
+      />,
+      {
+        tools: {
+          "jobs.get": () => ({
+            job: {
+              id: "job_1",
+              spaceId: "spc_atlas",
+              title: "Audit",
+              harness: "pi",
+              model: null,
+              ownerId: "usr_sam",
+              createdBy: { type: "person", id: "usr_sam" },
+              status: "idle",
+              parentJobId: null,
+              workdir: "/work",
+              permissionMode: "default",
+              lastSeq: 0,
+              archivedAt: null,
+              createdAt: "2026-12-12T09:00:00Z",
+              updatedAt: "2026-12-12T09:00:00Z",
+            },
+            events: [],
+            hasOlder: false,
+            firstSeq: 0,
+          }),
+        },
+      },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Back to Work" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Clicking the space subtitle still lets the user jump to that space intentionally.
+    await userEvent.click(screen.getByRole("button", { name: /Atlas/ }));
+    expect(onSelect).toHaveBeenCalledWith({ kind: "space", spaceId: "spc_atlas", spaceName: "Atlas" });
+  });
+
   it("extracts Space emoji icons for department signs, hover cards and fast travel labels", () => {
     const baseSpace = (overrides: Partial<Space>): Space =>
       ({

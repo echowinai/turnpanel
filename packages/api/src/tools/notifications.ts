@@ -397,4 +397,5 @@ export const notificationStreamEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("notification.created"), personId: z.string(), notification }),
   z.object({ type: z.literal("notification.read"), personId: z.string(), ids: z.array(z.string()) }),
   z.object({ type: z.literal("notification.removed"), personId: z.string(), spaceId: z.string() }),
+  z.object({ type: z.literal("inbox.tasks.changed"), personId: z.string() }),
 ]);

@@ -56,6 +56,7 @@ interface DirectorInspectorProps {
   overviewSpaces?: readonly OverviewSpace[] | undefined;
   onClose: () => void;
   onBack?: (() => void) | undefined;
+  backLabel?: string | undefined;
   onSelect: (next: InspectTarget) => void;
   onAskDirector: (prompt: string) => void;
   asking?: boolean | undefined;
@@ -105,6 +106,7 @@ export function DirectorInspector({
   overviewSpaces = [],
   onClose,
   onBack,
+  backLabel = "Back",
   onSelect,
   onAskDirector,
   asking = false,
@@ -133,37 +135,19 @@ export function DirectorInspector({
             ? (target.name ?? "Service")
             : (target.name ?? "Automation");
   const openHref = fullPathFor(target);
-  const backSpace =
-    !onBack && target.kind !== "space" && target.kind !== "outcome" && target.spaceName
-      ? { spaceId: target.spaceId, spaceName: target.spaceName }
-      : null;
+  const handleBack = onBack ?? onClose;
 
   return (
     <aside aria-label={`Inspect ${heading}`} className="flex h-full min-h-0 w-full flex-col bg-sheet">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
-        {onBack ? (
-          <IconButton label="Back" onClick={onBack} className="!size-8 coarse:!size-11">
-            <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          </IconButton>
-        ) : backSpace ? (
-          <IconButton
-            label={`Back to ${backSpace.spaceName}`}
-            onClick={() =>
-              onSelect({
-                kind: "space",
-                spaceId: backSpace.spaceId,
-                spaceName: backSpace.spaceName,
-              })
-            }
-            className="!size-8 coarse:!size-11"
-          >
-            <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          </IconButton>
-        ) : target.kind === "space" && spaceInfo ? (
-          <SpaceGlyph space={spaceInfo} size="sm" className="!size-8 !rounded-sm" />
+        <IconButton label={backLabel} onClick={handleBack} className="!size-8 coarse:!size-11">
+          <ArrowLeftIcon aria-hidden="true" className="size-4" />
+        </IconButton>
+        {target.kind === "space" && spaceInfo ? (
+          <SpaceGlyph space={spaceInfo} size="sm" className="!size-7 !rounded-sm" />
         ) : (
-          <span className="grid size-8 shrink-0 place-items-center rounded-sm bg-well text-ink-muted">
-            <Icon aria-hidden="true" className="size-4.5" />
+          <span className="grid size-7 shrink-0 place-items-center rounded-sm bg-well text-ink-muted">
+            <Icon aria-hidden="true" className="size-4" />
           </span>
         )}
         <div className="min-w-0 flex-1">
@@ -173,7 +157,19 @@ export function DirectorInspector({
           {target.kind === "outcome" ? (
             <p className="truncate text-micro text-ink-subtle">Outcome goal</p>
           ) : target.kind !== "space" && target.spaceName ? (
-            <p className="truncate text-micro text-ink-subtle">{formatSpaceTitle(target.spaceName, emoji)}</p>
+            <button
+              type="button"
+              onClick={() =>
+                onSelect({
+                  kind: "space",
+                  spaceId: target.spaceId,
+                  spaceName: target.spaceName ?? target.spaceId,
+                })
+              }
+              className="block max-w-full truncate text-left text-micro text-ink-subtle transition-colors hover:text-ink hover:underline"
+            >
+              {formatSpaceTitle(target.spaceName, emoji)}
+            </button>
           ) : null}
         </div>
         <Button

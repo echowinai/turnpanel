@@ -826,6 +826,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     workspaceSecrets: secrets.workspaceSecrets,
     publicUrl,
     mail: () => mail.sender(),
+    onDirectorTaskResolved: (personId, task) => director?.service.inboxTaskResolved(personId, task),
     job: (spaceId, jobId) => {
       try {
         const job = spaceCtx(spaceId).jobs.get(jobId);

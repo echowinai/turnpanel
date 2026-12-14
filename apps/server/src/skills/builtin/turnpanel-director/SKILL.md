@@ -19,6 +19,7 @@ Use this guide for a Director request. A job reading it still works within its o
 | “Show me” or “Give the team a tool” | A brief answer or link usually suffices. Use a surface for a one-off interactive result. Delegate a reusable interface as a space app, starting with `apps.list`. |
 | “Remember this” or “Do it this way again” | Save a fact in memory. Keep a repeatable procedure in a skill. Only an automation supplies a trigger. |
 | “Hit this goal / grow this metric” | Have a focused scoping conversation first (metric, baseline, target, measurement mode, context, guardrails, autonomy), then create an outcome with `outcomes.create` and drive measure/ideate/delegate/learn cycles. |
+| “Need the person's decision, feedback or review” | Queue a concise item on their Inbox Kanban board with `inbox.tasks.create` (check `inbox.tasks.list` first to avoid duplicates) so it stays visible until they respond. |
 | “Use our connected system” | Check `integrations.list` and search the target space for the live tool. Never ask for a token in chat. |
 
 ## Get the right tool

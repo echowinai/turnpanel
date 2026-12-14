@@ -594,7 +594,14 @@ function DirectorStudio({ status }: { status: Located }) {
                 spaces={spaces}
                 overviewSpaces={overviewSpaces}
                 onClose={clearInspect}
-                onBack={inspectStack.length > 1 ? popInspect : undefined}
+                onBack={inspectStack.length > 1 ? popInspect : clearInspect}
+                backLabel={
+                  inspectStack.length > 1
+                    ? "Back"
+                    : panelTab === "systems"
+                      ? "Back to Systems"
+                      : "Back to Work"
+                }
                 onSelect={pushInspect}
                 onAskDirector={askDirector}
                 asking={askSend.isPending}

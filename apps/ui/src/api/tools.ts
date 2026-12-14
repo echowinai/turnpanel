@@ -15,6 +15,7 @@ import {
   harnessTools,
   healthTools,
   importTools,
+  inboxTaskTools,
   integrationTools,
   jobTools,
   memoryTools,
@@ -349,6 +350,10 @@ export const uiTools = {
 
   "notifications.list": notificationTools.notificationsList,
   "notifications.counts": notificationTools.notificationsCounts,
+  "inbox.tasks.list": inboxTaskTools.inboxTasksList,
+  "inbox.tasks.create": inboxTaskTools.inboxTasksCreate,
+  "inbox.tasks.update": inboxTaskTools.inboxTasksUpdate,
+  "inbox.tasks.delete": inboxTaskTools.inboxTasksDelete,
   "notifications.kinds": notificationTools.notificationsKinds,
   "notifications.markRead": notificationTools.notificationsMarkRead,
   "notifications.preferences.get": notificationTools.notificationsPreferencesGet,

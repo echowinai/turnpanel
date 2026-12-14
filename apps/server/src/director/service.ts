@@ -5,6 +5,7 @@ import {
   DIRECTOR_QUIET_MARKER,
   type DirectorStatus,
   type directorTools,
+  type InboxTask,
   injectSystemNote,
   type Job,
   type ModelOptions,
@@ -711,6 +712,33 @@ export class DirectorService {
       kind: "director.confirmed",
       summary,
       agentText: `${summary} by the member for ${serviceId} in ${spaceId}. ${approved ? "Check current service status before reporting success." : "Leave the settings alone. Do not retry."}`,
+    });
+  }
+
+  /** Wakes Director when its person answers or resolves a Director-created item on the Inbox Kanban board. */
+  inboxTaskResolved(personId: string, task: InboxTask) {
+    this.d.changed?.(personId);
+    const s = this.active(personId);
+    if (!s?.spaceId || !s.jobId) return;
+    const refs = [
+      task.spaceId ? `space ${task.spaceId}` : null,
+      task.jobId ? `job ${task.jobId}` : null,
+      task.outcomeId ? `outcome ${task.outcomeId}` : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const summary = `Inbox task resolved: ${task.title}`.slice(0, 160);
+    const agentText = [
+      `Your person ${task.response ? "responded to" : "completed"} the Inbox ${task.kind} task "${task.title}" (${task.id}${refs ? `, ${refs}` : ""}).`,
+      ...(task.response ? ["", `Their response: ${task.response}`] : []),
+      "",
+      "Act on their input and follow up on any blocked work, outcome cycle or job. Reply in chat only if there is a result or follow-up question they need to see.",
+    ].join("\n");
+    this.d.jobs(s.spaceId).deliverNote(s.jobId, {
+      noteId: newId("message"),
+      kind: "director.inbox_task_resolved",
+      summary,
+      agentText,
     });
   }
 
