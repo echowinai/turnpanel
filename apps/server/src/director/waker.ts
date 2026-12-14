@@ -60,7 +60,11 @@ export interface WakerDeps {
   notifications: { observe(fn: (c: NotificationCandidate) => void): () => void };
   director: {
     /** The settings of a Director that may be woken now, else undefined. */
-    active(personId: string): Pick<DirectorSettings, "spaceId" | "jobId" | "heartbeatMinutes"> | undefined;
+    active(personId: string):
+      | (Pick<DirectorSettings, "spaceId" | "jobId" | "heartbeatMinutes"> & {
+          answerAfterMinutes?: number | null | undefined;
+        })
+      | undefined;
     enabledPeople(): string[];
   };
   /** A job on this node, or undefined. */
@@ -92,6 +96,8 @@ interface Pending {
   /** Said by the job's own events and kept over a status line with the same key. */
   strong?: boolean;
   immediate?: boolean;
+  /** Earliest timestamp (ms) at which this event may wake Director (e.g. after `answerAfterMinutes`). */
+  notBefore?: number;
   request?: { spaceId: string; jobId: string; requestId: string };
 }
 
@@ -175,6 +181,7 @@ export class DirectorWaker {
     this.ready = false;
     this.inbox.length = 0;
     this.queues.clear();
+    this.statuses.clear();
     for (const off of this.detach.splice(0)) off();
     if (this.timer !== undefined)
       (this.d.clearInterval ?? ((h) => clearInterval(h as NodeJS.Timeout)))(this.timer);
@@ -208,15 +215,20 @@ export class DirectorWaker {
     if (c.body) parts.push(c.body);
     if (c.request) parts.push(`request ${c.request.requestId} in job ${c.request.jobId}`);
     if (c.link) parts.push(`link ${c.link.route}`);
+    const waitMin = c.request ? (s.answerAfterMinutes ?? null) : null;
+    const delayed = Boolean(c.request && waitMin !== null && waitMin > 0);
+    const immediate = Boolean(c.request && waitMin === 0);
+    const notBefore = delayed ? this.now() + (waitMin as number) * 60_000 : undefined;
     this.add(c.personId, `[${c.priority}] ${parts.join(". ")}`, {
       headline: this.headline(c.spaceId, c.title),
-      immediate: Boolean(c.request),
+      immediate,
+      ...(notBefore !== undefined ? { notBefore } : {}),
       ...(c.request && c.spaceId
         ? { request: { spaceId: c.spaceId, jobId: c.request.jobId, requestId: c.request.requestId } }
         : {}),
       rank: c.priority === "urgent" ? 0 : c.priority === "important" ? 2 : 4,
     });
-    if (c.request) this.schedule();
+    if (immediate) this.schedule();
   }
 
   /** What happens to jobs Director started (feed B), from the space job summaries. */
@@ -232,6 +244,7 @@ export class DirectorWaker {
     if (update?.type !== "job.updated" || !update.job) return;
     const { id, status } = update.job;
     const before = this.statuses.get(id);
+    if (this.statuses.size > 2000) this.statuses.clear();
     this.statuses.set(id, status);
     if (before === status) return;
     const words = STATUS_WORDS[status];
@@ -373,8 +386,10 @@ export class DirectorWaker {
     const now = this.now();
     const entry: Pending = { line, at: now, ...opts };
     const queue = this.queues.get(personId);
+    const entryDue = opts.notBefore ?? (opts.immediate ? now : undefined);
     if (queue) {
       if (opts.immediate) queue.dueAt = now;
+      else if (entryDue !== undefined && entryDue < queue.dueAt) queue.dueAt = entryDue;
       const same = opts.key ? queue.events.findIndex((e) => e.key === opts.key) : -1;
       const existing = same >= 0 ? queue.events[same] : undefined;
       if (existing) {
@@ -393,8 +408,10 @@ export class DirectorWaker {
       return;
     }
     const last = this.lastSent.get(personId);
-    const dueAt = Math.max(now + GATHER_MS, last === undefined ? 0 : last + MIN_GAP_MS);
-    this.queues.set(personId, { events: [entry], dueAt: opts.immediate ? now : dueAt, folded: 0 });
+    const dueAt =
+      opts.notBefore ??
+      (opts.immediate ? now : Math.max(now + GATHER_MS, last === undefined ? 0 : last + MIN_GAP_MS));
+    this.queues.set(personId, { events: [entry], dueAt, folded: 0 });
   }
 
   /** Sends what is due and the heartbeats. Public so tests can drive it. */
@@ -427,8 +444,13 @@ export class DirectorWaker {
         if (this.d.personMessageWaiting?.(s.spaceId, s.jobId)) continue;
         // A space opening or closing must not block requests from another space.
         const retry: Pending[] = [];
+        const future: Pending[] = [];
         const ready: Pending[] = [];
         for (const event of queue.events) {
+          if (event.notBefore !== undefined && now < event.notBefore) {
+            future.push(event);
+            continue;
+          }
           const r = event.request;
           try {
             if (!r || this.d.requestOpen?.(r.spaceId, r.jobId, r.requestId) !== false) ready.push(event);
@@ -448,12 +470,14 @@ export class DirectorWaker {
           );
           ready.splice(0, batch.length);
           queue.folded = 0;
-          queue.events = [...ready, ...retry];
+          queue.events = [...ready, ...retry, ...future];
           this.lastSent.set(personId, now);
         }
-        if (retry.length) {
-          queue.events = retry;
-          queue.dueAt = now + TICK_MS;
+        const remaining = [...retry, ...future];
+        if (remaining.length) {
+          queue.events = remaining;
+          const nextFuture = future.reduce((min, e) => Math.min(min, e.notBefore ?? Infinity), Infinity);
+          queue.dueAt = retry.length ? now + TICK_MS : nextFuture;
         } else this.queues.delete(personId);
       } catch (error) {
         this.d.onError?.(error);
@@ -474,10 +498,11 @@ export class DirectorWaker {
       return;
     }
     if (now - since < s.heartbeatMinutes * 60_000) return;
+    // Defer to the next tick when the person's own message is waiting rather than skipping a full cycle.
+    if (this.d.personMessageWaiting?.(s.spaceId, s.jobId)) return;
     this.lastHeartbeat.set(personId, now);
     // An idle heartbeat costs nothing: it goes only while work the Director started is still going.
     if (!this.d.liveWork(personId)) return;
-    if (this.d.personMessageWaiting?.(s.spaceId, s.jobId)) return;
     this.d.deliver(s.spaceId, s.jobId, heartbeatNote());
   }
 

@@ -108,7 +108,7 @@ export function attachNotificationHooks(deps: NotificationHookDeps): () => void 
                   ? `${event.data.server} is asking you for input`
                   : "A job has a question for you",
             body: job.title ?? undefined,
-            link: { route: jobRoute(spaceId, jobId, id) },
+            link: { route: job.director ? "/director" : jobRoute(spaceId, jobId, id) },
             source: { kind: "job", id: jobId },
             // What the inbox needs to answer it there (notifications.md §3a). A plan is read in the job, not approved blind.
             request: {

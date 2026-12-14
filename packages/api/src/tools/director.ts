@@ -280,10 +280,20 @@ const overviewSpace = z.object({
       name: z.string(),
       status: z.string(),
       detail: z.string().optional(),
+      iconUrl: z.string().nullable().optional(),
     }),
   ),
   unavailable: z.array(overviewKind),
   more: z.array(overviewKind),
+  counts: z
+    .object({
+      jobs: z.number().int().min(0).optional(),
+      services: z.number().int().min(0).optional(),
+      apps: z.number().int().min(0).optional(),
+      automations: z.number().int().min(0).optional(),
+      skills: z.number().int().min(0).optional(),
+    })
+    .optional(),
 });
 export type OverviewSpace = z.infer<typeof overviewSpace>;
 export const directorOverview = defineTool({

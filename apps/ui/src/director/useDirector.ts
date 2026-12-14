@@ -13,8 +13,11 @@ export function useDirector(enabled = true) {
   const me = useSession().data?.id;
   useStreamTopic(enabled && me ? `director:${me}` : null, undefined, () => {
     void client.invalidateQueries({ queryKey: toolKey("director.get", null, {}) });
-    // Director's work list changes with the jobs it started; the server says so on the same topic.
+    // Director's work list, systems overview, all-spaces jobs and plan follow the same live topic.
     void client.invalidateQueries({ queryKey: ["tool", "director.work"] });
+    void client.invalidateQueries({ queryKey: ["tool", "director.overview"] });
+    void client.invalidateQueries({ queryKey: ["tool", "jobs.recent"] });
+    void client.invalidateQueries({ queryKey: ["tool", "files.read"] });
   });
   return useTool("director.get", {}, { staleTime: 15_000, refetchInterval: 30_000, retry: false, enabled });
 }

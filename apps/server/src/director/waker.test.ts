@@ -444,4 +444,46 @@ describe("DirectorWaker", () => {
     t.advance(24 * 60 * 60_000);
     expect(t.delivered).toHaveLength(0);
   });
+
+  it("defers a heartbeat behind a waiting person message instead of skipping a full cycle", () => {
+    const t = setup({ settings: settings({ heartbeatMinutes: 15 }), live: true });
+    t.advance(5_000);
+    t.held.value = true;
+    t.advance(15 * 60_000);
+    expect(t.delivered).toHaveLength(0);
+    t.held.value = false;
+    t.advance(5_000);
+    expect(t.delivered.map((d) => d.note.kind)).toEqual(["director.heartbeat"]);
+  });
+
+  it("holds a person's own job request until answerAfterMinutes elapses, and drops it if answered sooner", async () => {
+    const mine = job("job_mine", { status: "waiting" });
+    const t = setup({ settings: settings({ answerAfterMinutes: 10 }), jobs: [mine] });
+    t.notify({
+      kind: "job.needs_approval",
+      priority: "urgent",
+      title: "A job needs your approval",
+      source: { kind: "job", id: mine.id },
+      request: { kind: "approval", jobId: mine.id, requestId: "apr_wait", summary: "Run build", options: [] },
+    });
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(0);
+    t.advance(9 * 60_000);
+    expect(t.delivered).toHaveLength(0);
+    t.advance(60_000);
+    expect(t.delivered).toHaveLength(1);
+    expect(t.delivered[0]?.note.agentText).toContain("apr_wait");
+
+    // If the person answers before the wait expires, Director is never woken.
+    t.notify({
+      kind: "job.needs_approval",
+      priority: "urgent",
+      title: "A job needs your approval",
+      source: { kind: "job", id: mine.id },
+      request: { kind: "approval", jobId: mine.id, requestId: "apr_done", summary: "Run test", options: [] },
+    });
+    t.resolved.add("apr_done");
+    t.advance(10 * 60_000);
+    expect(t.delivered).toHaveLength(1);
+  });
 });

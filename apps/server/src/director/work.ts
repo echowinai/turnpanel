@@ -153,12 +153,20 @@ export function directorWork(
             case when status = 'idle' then
               exists (select 1 from json_each(jobs.tasks) where value ->> 'status' = 'running')
               or exists (select 1 from jobs child where child.parent_job_id = jobs.id
-                and child.archived_at is null and child.status in ('running','starting')
-                and json_extract(child.origin, '$.kind') = 'harness_subagent')
+                and child.archived_at is null and child.status in ('running','starting','waiting'))
             else 0 end as background
           from jobs
           where owner_id = ? and json_extract(origin, '$.kind') = 'director' and archived_at is null
-          order by updated_at desc limit ?`,
+          order by
+            case
+              when status = 'waiting' then 0
+              when exists (select 1 from pending_requests pr where pr.job_id = jobs.id and pr.resolved_at is null) then 0
+              when status in ('queued', 'starting', 'running', 'paused_usage_limit') then 1
+              when background = 1 then 1
+              else 2
+            end,
+            updated_at desc
+          limit ?`,
         [personId, limit],
       );
     } catch {

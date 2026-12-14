@@ -161,7 +161,7 @@ export class DirectorService {
   current(personId: string, jobId: string): { spaceId: string } | null {
     const s = this.d.store.get(personId);
     if (!s?.enabled || s.jobId !== jobId || !s.spaceId) return null;
-    if (s.pausedReason === "lost_access" || s.pausedReason === "organization") return null;
+    if (s.pausedReason) return null;
     if (this.unavailable(personId)) return null;
     return { spaceId: s.spaceId };
   }
@@ -181,7 +181,7 @@ export class DirectorService {
     return space?.kind === "director" ? (space.ownerPersonId ?? undefined) : undefined;
   }
 
-  status(personId: string): DirectorStatus {
+  status(personId: string, precomputedSpent?: number): DirectorStatus {
     const reason = this.unavailable(personId);
     const s = this.d.store.get(personId);
     const period = this.periodStart();
@@ -197,7 +197,7 @@ export class DirectorService {
       permissionMode: s?.permissionMode ?? null,
       budget: {
         capUsd: s?.budgetUsdMonth ?? null,
-        spentUsd: s ? (this.d.spentUsd?.(s, period) ?? 0) : 0,
+        spentUsd: s ? (precomputedSpent ?? this.d.spentUsd?.(s, period) ?? 0) : 0,
         periodStart: period.toISOString(),
       },
       heartbeatMinutes: s ? s.heartbeatMinutes : 60,
@@ -261,6 +261,7 @@ export class DirectorService {
     const wasOff = !s.enabled;
     s = this.d.store.update(personId, {
       enabled: true,
+      pausedReason: null,
       ...(s.setUpAt ? {} : { setUpAt: this.clock().toISOString() }),
     });
     if (!job || job.archivedAt) await this.startJob(s, space.id);
@@ -316,6 +317,7 @@ export class DirectorService {
     const reason = this.unavailable(personId);
     if (reason) throw new ApiError("unavailable", unavailableWords(reason));
     const s = this.requireOn(personId);
+    if (s.pausedReason) throw new ApiError("conflict", "Resume Director before starting over.");
     const spaceId = s.spaceId as string;
     const by: PersonRef = { type: "person", id: personId };
     if (s.jobId) {
@@ -355,19 +357,19 @@ export class DirectorService {
     const jobs = s.spaceId ? this.d.jobs(s.spaceId) : undefined;
     const harnessChanged = input.harness !== undefined && input.harness !== s.harness;
     const name = input.name !== undefined ? input.name?.trim() || null : s.name;
-    // A running conversation hears its new name; nothing needs saying back.
-    if (name !== s.name && live && jobs)
+    if (harnessChanged && s.spaceId && !this.d.installed(s.spaceId, input.harness as string))
+      throw new ApiError(
+        "invalid_input",
+        `${input.harness} isn't installed for your Director. Install it from Director settings first.`,
+      );
+    // A running conversation hears its new name; nothing needs saying back. Never wake off/paused Directors.
+    if (name !== s.name && s.enabled && !s.pausedReason && live && jobs)
       jobs.deliverNote(live.id, {
         noteId: newId("message"),
         kind: "director.renamed",
         summary: `Renamed to ${name ?? DIRECTOR_DEFAULT_NAME}`,
         agentText: `Your person now calls you ${name ?? DIRECTOR_DEFAULT_NAME}. Use that name for yourself from now on. No reply is needed: end with only ${DIRECTOR_QUIET_MARKER}.`,
       });
-    if (harnessChanged && s.spaceId && !this.d.installed(s.spaceId, input.harness as string))
-      throw new ApiError(
-        "invalid_input",
-        `${input.harness} isn't installed for your Director. Install it from Director settings first.`,
-      );
     if (harnessChanged && live && jobs) await jobs.switchHarness(live.id, input.harness as string, by);
     const harness = input.harness ?? s.harness;
     // A new harness starts on its own default model unless one is named with it.
@@ -387,12 +389,16 @@ export class DirectorService {
       ...(input.heartbeatMinutes !== undefined ? { heartbeatMinutes: input.heartbeatMinutes } : {}),
       ...(input.answerAfterMinutes !== undefined ? { answerAfterMinutes: input.answerAfterMinutes } : {}),
     });
-    // A raised budget lets a Director paused at its cap carry on.
+    // A raised budget lets a Director paused at its cap carry on; a lowered cap pauses immediately if exceeded.
     const after = this.d.store.get(personId) as DirectorSettings;
-    if (after.pausedReason === "budget" && input.budgetUsdMonth !== undefined) {
-      const spent = this.d.spentUsd?.(after, this.periodStart()) ?? 0;
-      if (after.budgetUsdMonth === null || spent < after.budgetUsdMonth)
-        this.d.store.update(personId, { pausedReason: null });
+    if (input.budgetUsdMonth !== undefined) {
+      if (after.pausedReason === "budget") {
+        const spent = this.d.spentUsd?.(after, this.periodStart()) ?? 0;
+        if (after.budgetUsdMonth === null || spent < after.budgetUsdMonth)
+          this.d.store.update(personId, { pausedReason: null });
+      } else if (after.enabled && !after.pausedReason && after.budgetUsdMonth !== null) {
+        await this.checkBudget(personId);
+      }
     }
     this.d.audit?.(personId, "director.settings_changed", {
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
@@ -422,10 +428,13 @@ export class DirectorService {
     if (!input.allow) {
       this.d.closeConfirm(spaceId, jobId, open.requestId, "declined", by);
       this.d.audit?.(personId, "director.confirm_resolved", { requestId: open.requestId, allow: false });
-      this.tell(spaceId, jobId, open, `${this.d.personName(personId)} declined: ${open.summary}.`, note);
+      if (s.enabled && !s.pausedReason)
+        this.tell(spaceId, jobId, open, `${this.d.personName(personId)} declined: ${open.summary}.`, note);
       this.d.changed?.(personId);
       return { ok: true };
     }
+    if (!s.enabled || s.pausedReason)
+      throw new ApiError("conflict", "Turn on and resume Director before allowing this action.");
     if (inputHash(open.tool, open.spaceId, open.input) !== open.inputHash) {
       this.d.closeConfirm(spaceId, jobId, open.requestId, "superseded", "system");
       throw new ApiError(
@@ -553,16 +562,16 @@ export class DirectorService {
    * Checks the month's spend against the cap (director.md section 8): one warning at 80% each month, and a pause at
    * 100% that stops the Director's turn. Jobs it started keep running.
    */
-  async checkBudget(personId: string): Promise<void> {
+  async checkBudget(personId: string): Promise<number | undefined> {
     const s = this.d.store.get(personId);
-    if (!s?.enabled || s.budgetUsdMonth === null) return;
+    if (!s?.enabled || s.budgetUsdMonth === null) return undefined;
     const period = this.periodStart();
     const spent = this.d.spentUsd?.(s, period) ?? 0;
     const cap = s.budgetUsdMonth;
     const month = period.toISOString().slice(0, 7);
     const money = (n: number) => `$${n.toFixed(2)}`;
     if (spent >= cap) {
-      if (s.pausedReason) return;
+      if (s.pausedReason) return spent;
       this.d.store.update(personId, { pausedReason: "budget", budgetWarnedPeriod: month });
       await this.endProcess(s);
       this.d.audit?.(personId, "director.paused", { reason: "budget" });
@@ -574,7 +583,13 @@ export class DirectorService {
         "/settings/director",
       );
       this.d.changed?.(personId);
-      return;
+      return spent;
+    }
+    if (s.pausedReason === "budget") {
+      this.d.store.update(personId, { pausedReason: null });
+      this.d.audit?.(personId, "director.resumed");
+      this.d.changed?.(personId);
+      return spent;
     }
     if (spent >= cap * 0.8 && s.budgetWarnedPeriod !== month) {
       this.d.store.update(personId, { budgetWarnedPeriod: month });
@@ -587,6 +602,7 @@ export class DirectorService {
       );
       this.d.changed?.(personId);
     }
+    return spent;
   }
 
   /** Tells the person something about their Director (director.md section 9). */

@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DirectorStatus } from "@turnpanel/api";
 import { Outlet } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage, type ToolHandler } from "../testing/harness";
 import { SettingsHub } from "../workspace/SettingsHub";
 import { DirectorPage } from "./DirectorPage";
@@ -79,6 +79,12 @@ function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = 
       return directorSpace;
     },
     "director.work": () => ({ items: [] }),
+    "director.overview": () => ({ spaces: [] }),
+    "files.read": () => ({
+      encoding: "utf8",
+      content: "# To do\n\n# Responsibilities\n\n# Scratchpad\n",
+      etag: "plan-1",
+    }),
     "voice.settings.get": () => ({
       settings: { geminiVoice: "Puck" },
       voices: { gemini: ["Puck", "Kore"] },
@@ -119,12 +125,15 @@ function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = 
 const directorRoutes = [
   {
     element: <Outlet context={{ spaces: [] }} />,
-    children: [{ path: "/director", element: <DirectorPage /> }],
+    children: [{ path: "/director/*", element: <DirectorPage /> }],
   },
 ];
 
 describe("the Director page", () => {
-  it("links cumulative tokens to observability and separates the shared budget and provider limits", async () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+  });
+  it("links cumulative tokens to observability and separates the shared budget and provider limits in the vitals popover", async () => {
     const current = {
       value: status({
         usage: { totalTokens: 12500, monthTokens: 600, partial: false },
@@ -148,12 +157,13 @@ describe("the Director page", () => {
         }),
       },
     });
+    await userEvent.click(await screen.findByRole("button", { name: "Director status and usage" }));
     expect(await screen.findByRole("link", { name: /13k tokens total.*600 this month/ })).toHaveAttribute(
       "href",
       "/usage?space=spc_director",
     );
     expect(await screen.findByText("Weekly 60% left")).toBeInTheDocument();
-    expect(screen.getByText(/\$12.50 .*\$50.00 monthly/)).toBeInTheDocument();
+    expect(screen.getByText(/\$12\.50 \/ \$50\.00 monthly/)).toBeInTheDocument();
   });
   it("explains Director when it is off and turns it on", async () => {
     const calls: [string, unknown][] = [];
@@ -177,19 +187,20 @@ describe("the Director page", () => {
     expect(screen.queryByRole("button", { name: "Turn on Director" })).toBeNull();
   });
 
-  it("shows the chat of its job with the state chip and a link to settings", async () => {
+  it("opens chat-first with a toggleable Work panel and links to memory and settings", async () => {
     renderPage(<div />, {
       routes: directorRoutes,
       path: "/director",
       tools: tools({ value: status({ state: "running" }) }),
     });
     expect(await screen.findByText("Director chat job_director")).toBeInTheDocument();
-    expect(screen.getByText("Running")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Director memory" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Show work panel" })).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(screen.getByRole("button", { name: "Director actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Director memory" })).toHaveAttribute(
       "href",
       "/spaces/spc_director/memory",
     );
-    expect(screen.getByRole("link", { name: "Director settings" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: "Director settings" })).toHaveAttribute(
       "href",
       "/settings/director",
     );
@@ -232,58 +243,115 @@ describe("the Director page", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
-  it("opens Work on every wide visit and keeps narrow views separate across resizes", async () => {
-    let resize = () => {};
-    let width = 872;
+  it("docks Director chat persistently side-by-side on wide views and preserves the mounted chat across modes", async () => {
+    const listeners = new Set<() => void>();
+    const resize = () => {
+      for (const fn of listeners) fn();
+    };
+    let width = 1080;
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        constructor(private notify: () => void) {}
+        private cb: () => void;
+        constructor(private notify: () => void) {
+          this.cb = () => this.notify();
+        }
         observe(el: HTMLElement) {
           Object.defineProperty(el, "clientWidth", { configurable: true, get: () => width });
-          resize = () => this.notify();
+          listeners.add(this.cb);
         }
-        disconnect() {}
+        disconnect() {
+          listeners.delete(this.cb);
+        }
       },
     );
     try {
+      const calls: [string, unknown][] = [];
+      const t: Record<string, ToolHandler> = {
+        ...tools({ value: status() }, calls),
+        "jobs.send": (input) => {
+          calls.push(["jobs.send", input]);
+          return { delivered: "turn" };
+        },
+      };
       const { router } = renderPage(<div />, {
         routes: [...directorRoutes, { path: "/elsewhere", element: <div>Another page</div> }],
         path: "/director",
-        tools: tools({ value: status() }),
+        tools: t,
       });
-      const button = await screen.findByRole("button", { name: "Work: 0 jobs" });
       const chat = await screen.findByText("Director chat job_director");
       const resizeTo = (next: number) => {
         width = next;
         act(resize);
       };
-      resizeTo(872);
-      expect(button).toHaveAttribute("aria-pressed", "true");
-      expect(chat.closest("[inert]")).toBeNull();
-      resizeTo(640);
-      expect(button).toHaveAttribute("aria-pressed", "false");
-      await userEvent.click(button);
-      expect(chat.closest("[inert]")).not.toBeNull();
-      await userEvent.click(screen.getByRole("button", { name: "Close work" }));
-      resizeTo(872);
-      expect(button).toHaveAttribute("aria-pressed", "true");
+      resizeTo(1080);
+      // Chat is primary on the left and the toggleable Work/Board/Systems panel starts docked open on wide windows.
+      expect(chat).toBeVisible();
+      expect(screen.getByRole("button", { name: "Hide work panel" })).toHaveAttribute("aria-pressed", "true");
+      const panel = screen.getByRole("complementary", { name: "Director operations panel" });
+      expect(within(panel).getByRole("button", { name: /^Work/ })).toHaveAttribute("aria-pressed", "true");
+
+      // Switching between unified Work and Systems keeps the exact same chat DOM node mounted.
+      await userEvent.click(within(panel).getByRole("button", { name: "Systems" }));
+      expect(within(panel).getByRole("button", { name: "Systems" })).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByText("Director chat job_director")).toBe(chat);
-      await userEvent.click(button);
+      await userEvent.click(within(panel).getByRole("button", { name: /^Work/ }));
+      expect(within(panel).getByRole("button", { name: /^Work/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("Director chat job_director")).toBe(chat);
+
+      // Expanding the Operations panel to full width shows the Kanban lanes without unmounting chat, then restores.
+      await userEvent.click(screen.getByRole("button", { name: "Expand panel to full width" }));
+      const restoreBtn = screen.getByRole("button", { name: "Exit full-width panel" });
+      expect(restoreBtn).toHaveAttribute("aria-pressed", "true");
+      expect(within(panel).getByRole("region", { name: "In progress" })).toBeInTheDocument();
+      expect(within(panel).getByRole("region", { name: "Done" })).toBeInTheDocument();
+      expect(screen.getByText("Director chat job_director")).toBe(chat);
+      await userEvent.click(restoreBtn);
+      expect(screen.getByRole("button", { name: "Hide work panel" })).toBeVisible();
+      expect(screen.getByText("Director chat job_director")).toBe(chat);
+
+      // Toggling the panel off leaves Director Chat full width, and toggling back restores it.
+      await userEvent.click(screen.getByRole("button", { name: "Close work panel" }));
+      expect(screen.getByRole("button", { name: "Show work panel" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      expect(screen.getByText("Director chat job_director")).toBe(chat);
+      await userEvent.click(screen.getByRole("button", { name: "Show work panel" }));
+      expect(screen.getByRole("button", { name: "Hide work panel" })).toHaveAttribute("aria-pressed", "true");
+
+      // Deep-links switch panel tabs without remounting chat.
+      await act(async () => router.navigate("/director/board"));
+      expect(screen.getByText("Director chat job_director")).toBe(chat);
+
+      // Narrow windows collapse the panel to an on-demand slide-over without unmounting chat.
       resizeTo(640);
-      resizeTo(872);
-      expect(button).toHaveAttribute("aria-pressed", "false");
-      await act(async () => router.navigate("/elsewhere"));
-      await act(async () => router.navigate("/director"));
-      resizeTo(872);
-      expect(await screen.findByRole("complementary", { name: "Director's work" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Show work panel" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      expect(screen.getByText("Director chat job_director")).toBe(chat);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("lists the jobs Director is running, what they wait on, and opens them", async () => {
-    const t: Record<string, ToolHandler> = { ...tools({ value: status({ state: "running" }) }) };
+  it("maps spaces, live work and floating Needs You pills and inspects them in place on the canvas", async () => {
+    const calls: [string, unknown][] = [];
+    const t: Record<string, ToolHandler> = { ...tools({ value: status({ state: "running" }) }, calls) };
+    t["spaces.get"] = (_input: unknown, ctx: { space?: string }) => {
+      if (ctx.space === "spc_web") {
+        return {
+          id: "spc_web",
+          name: "Website",
+          kind: "regular",
+          role: "admin",
+          icon: null,
+          status: "running",
+        };
+      }
+      return directorSpace;
+    };
     t["director.work"] = () => ({
       items: [
         {
@@ -312,77 +380,72 @@ describe("the Director page", () => {
           waiting: [],
           lastMessage: "Building assets.",
         },
+      ],
+    });
+    t["director.overview"] = () => ({
+      spaces: [
         {
-          jobId: "job_watch",
-          spaceId: "spc_docs",
-          spaceName: "Docs",
-          title: "Watch the build",
-          status: "idle",
-          harness: "pi",
-          model: null,
-          background: true,
-          createdAt: "2026-12-12T08:00:00.000Z",
-          updatedAt: "2026-12-12T08:30:00.000Z",
-          waiting: [],
-          lastMessage: null,
-        },
-        {
-          jobId: "job_notes",
-          spaceId: "spc_docs",
-          spaceName: "Docs",
-          title: "Draft the notes",
-          status: "idle",
-          harness: "pi",
-          createdAt: "2026-12-12T08:00:00.000Z",
-          updatedAt: "2026-12-12T08:30:00.000Z",
-          waiting: [],
-          lastMessage: "The notes are in /work/notes.md.",
+          id: "spc_web",
+          name: "Website",
+          status: "running",
+          more: [],
+          unavailable: [],
+          resources: [{ kind: "services", id: "svc_api", name: "Preview server", status: "unhealthy" }],
         },
       ],
     });
-    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
-    const button = await screen.findByRole("button", { name: "Work: 4 jobs, 1 waiting" });
-    // Closed at first on a narrow screen; opened from the header.
-    if (button.getAttribute("aria-pressed") !== "true") await userEvent.click(button);
-    const panel = await screen.findByRole("complementary", { name: "Director's work" });
-    expect(within(panel).getByRole("link", { name: /Release prep/ })).toHaveAttribute(
-      "href",
-      "/spaces/spc_web/jobs/job_release",
+    t["jobs.send"] = (input) => {
+      calls.push(["jobs.send", input]);
+      return { delivered: "turn" };
+    };
+    renderPage(<div />, { routes: directorRoutes, path: "/director/systems", tools: t });
+
+    // Systems tab renders Subsystem Matrix counts alongside non-nominal jobs and services
+    expect(await screen.findByRole("button", { name: "Inspect Website" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Website Open jobs: 2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Website Services: 0/1" })).toBeInTheDocument();
+    expect(screen.getByText("Preview server")).toBeInTheDocument();
+    expect(screen.getByText("Release prep")).toBeInTheDocument();
+
+    // Clicking the waiting job inspects it in place inside the right panel while Director Chat stays open
+    await userEvent.click(screen.getByRole("button", { name: /Release prep/ }));
+    const inspector = await screen.findByRole("complementary", { name: "Inspect Release prep" });
+    expect(within(inspector).getByText("Director chat job_release")).toBeInTheDocument();
+
+    // Asking Director from the inspector sends context straight to Director's main chat
+    await userEvent.click(within(inspector).getByRole("button", { name: "Ask Director" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual([
+        "jobs.send",
+        expect.objectContaining({
+          jobId: "job_director",
+          message: { text: expect.stringContaining("Release prep") },
+        }),
+      ]),
     );
-    const active = within(panel).getByRole("region", { name: "In progress" });
-    const done = within(panel).getByRole("region", { name: "Done" });
-    expect(within(active).getByText("Build preview")).toBeInTheDocument();
-    expect(within(active).getByText("Prism")).toBeInTheDocument();
-    expect(within(active).getByText("Running")).toBeInTheDocument();
-    expect(within(active).getByText("Waiting in background")).toBeInTheDocument();
-    expect(within(active).getAllByTitle("Started by you")).toHaveLength(2);
-    expect(within(done).getByText("Draft the notes")).toBeInTheDocument();
-    expect(within(done).queryByText("Watch the build")).toBeNull();
-    expect(within(panel).getByText("Which branch?")).toBeInTheDocument();
-    expect(within(panel).getByText("The notes are in /work/notes.md.")).toBeInTheDocument();
-    await userEvent.click(within(panel).getByRole("button", { name: "Close work" }));
-    expect(screen.queryByRole("complementary", { name: "Director's work" })).toBeNull();
   });
 
-  it("starts over only after a confirmation", async () => {
+  it("starts over only after a confirmation from the Director actions menu", async () => {
     const calls: [string, unknown][] = [];
     renderPage(<div />, {
       routes: directorRoutes,
       path: "/director",
       tools: tools({ value: status() }, calls),
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Start over" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Director actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Start over" }));
     expect(calls).toEqual([]);
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Start over" }));
     await waitFor(() => expect(calls).toEqual([["director.reset", {}]]));
   });
 
-  it("changes the harness through director.settings.set", async () => {
+  it("changes the harness through director.settings.set on the Chat view", async () => {
     const calls: [string, unknown][] = [];
     renderPage(<div />, {
       routes: directorRoutes,
-      path: "/director",
+      path: "/director/chat",
       tools: tools({ value: status() }, calls),
     });
     await userEvent.click(await screen.findByRole("combobox", { name: "Director harness" }));
@@ -409,7 +472,7 @@ describe("the Director page", () => {
       path: "/director",
       tools: tools({ value: status({ state: "paused", pausedReason: "budget" }) }),
     });
-    expect(await screen.findByText("Over budget")).toBeInTheDocument();
+    expect((await screen.findAllByText("Over budget")).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "Change the budget" })).toHaveAttribute(
       "href",
       "/settings/director",

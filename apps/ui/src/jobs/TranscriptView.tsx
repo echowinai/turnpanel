@@ -83,6 +83,8 @@ import { useRowWindow } from "./useRowWindow";
 
 export interface TranscriptContext {
   store: TranscriptStore;
+  /** When set, assistant prose fills the wider chat column instead of clamping at 72ch. */
+  wide?: boolean | undefined;
   /** The agent's name above its replies: the job's harness now. */
   harnessLabel: string;
   /** Any harness's name by id, for replies written before the job switched harness. */
@@ -623,14 +625,19 @@ const AssistantText = memo(function AssistantText({
         <span aria-hidden="true" className={`${STEP_GLYPH} ${STEP_TONE.neutral} text-micro leading-none`}>
           🧠
         </span>
-        <div className="min-w-0 max-w-[72ch] break-words [overflow-wrap:anywhere] [&_h3]:mt-2 [&_h3]:text-micro [&_h4]:mt-2 [&_h4]:text-micro">
+        <div
+          className={`min-w-0 ${ctx.wide ? "max-w-full flex-1" : "max-w-[72ch]"} break-words [overflow-wrap:anywhere] [&_h3]:mt-2 [&_h3]:text-micro [&_h4]:mt-2 [&_h4]:text-micro`}
+        >
           <Prose text={text} host={ctx.host} streaming={!item.complete} />
         </div>
       </div>
     );
   }
   return (
-    <div className="max-w-[72ch] text-body text-ink" data-message-id={item.messageId}>
+    <div
+      className={`${ctx.wide ? "max-w-full" : "max-w-[72ch]"} text-body text-ink`}
+      data-message-id={item.messageId}
+    >
       <Prose text={text} host={ctx.host} streaming={!item.complete} />
     </div>
   );

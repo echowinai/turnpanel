@@ -645,7 +645,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
 
   registry.implement(jobTools.jobsSetTitle, (input, ctx) => {
     const jobId = ctx.principal.jobId;
-    if (ctx.principal.caller !== "job" || !jobId) {
+    if ((ctx.principal.caller !== "job" && ctx.principal.caller !== "director") || !jobId) {
       throw new ApiError(
         "forbidden",
         "Only a running job names itself. People rename jobs with jobs.rename.",

@@ -54,4 +54,40 @@ describe("Director overview", () => {
     });
     expect(JSON.stringify(result)).not.toContain("private command");
   });
+
+  it("includes app iconUrl when apps ship an icon", async () => {
+    const result = await overview(
+      {
+        call: async (name) => {
+          if (name === "spaces.list") return { items: [{ id: "spc_pub", name: "Ops", status: "running" }] };
+          if (name === "apps.list")
+            return {
+              items: [
+                {
+                  id: "app_1",
+                  name: "Tracker",
+                  status: "installed",
+                  enabled: true,
+                  version: "1.0.0",
+                  problem: null,
+                  iconUrl: "/app-icon/spc_pub/app_1?v=3",
+                },
+              ],
+            };
+          return { items: [] };
+        },
+      },
+      8,
+    );
+    expect(result.spaces[0]?.resources).toEqual([
+      {
+        kind: "apps",
+        id: "app_1",
+        name: "Tracker",
+        status: "installed",
+        detail: "1.0.0",
+        iconUrl: "/app-icon/spc_pub/app_1?v=3",
+      },
+    ]);
+  });
 });

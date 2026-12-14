@@ -1,24 +1,19 @@
-import {
-  ArrowUpRightIcon,
-  ChevronDownIcon,
-  DocumentTextIcon,
-  PencilSquareIcon,
-  PlusIcon,
-} from "@heroicons/react/24/outline";
+import { ArrowUpRightIcon, PencilSquareIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { directorTools } from "@turnpanel/api";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
 import { useTool, useToolMutation } from "../api/hooks";
 import { Button, field } from "../design/button";
+import { CheckBox } from "../design/controls";
 import { Outcome } from "../design/kit";
 
-const path = directorTools.DIRECTOR_PLAN_PATH;
+export const PLAN_PATH = directorTools.DIRECTOR_PLAN_PATH;
 const template = "# To do\n\n# Responsibilities\n\n# Scratchpad\n";
 type Version = { content: string; etag?: string };
-type Draft = Version & { section?: string; prefix?: string; suffix?: string };
+export type Draft = Version & { section?: string; prefix?: string; suffix?: string };
 
 /** Edit one heading without reformatting the rest of the person's Markdown. */
-function sectionDraft(version: Version, section: string): Draft {
+export function sectionDraft(version: Version, section: string): Draft {
   const headings = [...version.content.matchAll(/^# (.+)$/gm)];
   const at = headings.findIndex((m) => m[1]?.trim() === section);
   const heading = headings[at];
@@ -33,10 +28,11 @@ function sectionDraft(version: Version, section: string): Draft {
     suffix: `\n\n${version.content.slice(end)}`,
   };
 }
-type Task = { line: number; done: boolean; text: string; link?: string };
 
-export function planTasks(content: string) {
-  const tasks: Task[] = [];
+export type PlanTask = { line: number; done: boolean; text: string; link?: string };
+
+export function planTasks(content: string): PlanTask[] {
+  const tasks: PlanTask[] = [];
   let code = false;
   content.split("\n").forEach((line, i) => {
     if (/^\s*(```|~~~)/.test(line)) code = !code;
@@ -65,8 +61,8 @@ function appendTask(content: string, text: string) {
 export function usePlan(space: string, enabled: boolean) {
   const file = useTool(
     "files.read",
-    { path },
-    { space, enabled, refetchInterval: 15000, retry: false, staleTime: 0 },
+    { path: PLAN_PATH },
+    { space, enabled, refetchInterval: 15_000, retry: false, staleTime: 0 },
   );
   const version: Version | undefined =
     file.error?.code === "not_found"
@@ -89,7 +85,7 @@ export function usePlan(space: string, enabled: boolean) {
   });
   function save(value: Draft) {
     write.mutate({
-      path,
+      path: PLAN_PATH,
       content: (value.prefix ?? "") + value.content + (value.suffix ?? ""),
       ...(value.etag ? { ifMatch: value.etag } : { ifAbsent: true }),
     });
@@ -106,7 +102,7 @@ export function usePlan(space: string, enabled: boolean) {
     save,
     error: file.error?.code === "not_found" ? null : file.error,
     loading: file.isPending,
-    toggle(task: Task) {
+    toggle(task: PlanTask) {
       if (!version) return;
       const lines = version.content.split("\n");
       lines[task.line] = lines[task.line]?.replace(/\[[ xX]\]/, task.done ? "[ ]" : "[x]") ?? "";
@@ -116,293 +112,303 @@ export function usePlan(space: string, enabled: boolean) {
 }
 export type Plan = ReturnType<typeof usePlan>;
 
+/** Quick task capture bar following design.md input styling (well fill, splash focus ring, no resting border). */
 export function QuickTask({ plan, compact = false }: { plan: Plan; compact?: boolean }) {
   const { version, write, idea, setIdea, save } = plan;
   const busy = write.isPending;
   if (!version || plan.error) return null;
   return (
     <form
-      className="flex min-w-0 flex-1 items-center rounded-sm border border-line bg-sheet px-2 focus-within:border-splash"
+      className="flex min-w-0 flex-1 items-center gap-1 rounded-sm bg-well px-2.5 transition-[background-color,box-shadow] duration-[240ms] focus-within:bg-sheet focus-within:shadow-[0_0_0_1px_var(--color-splash),0_0_0_4px_color-mix(in_oklab,var(--color-splash)_28%,transparent)]"
       onSubmit={(e) => {
         e.preventDefault();
         if (idea.trim() && !busy) save({ ...version, content: appendTask(version.content, idea.trim()) });
       }}
     >
-      <PlusIcon aria-hidden="true" className="size-4 text-ink-subtle" />
+      <PlusIcon aria-hidden="true" className="size-4 shrink-0 text-ink-subtle" />
       <input
         aria-label="New to-do"
-        className="h-9 min-w-0 flex-1 bg-transparent px-2 text-ui outline-none placeholder:text-ink-subtle"
-        placeholder={compact ? "Task…" : "Add a task or idea…"}
+        className="h-9 min-w-0 flex-1 bg-transparent px-1.5 text-ui text-ink outline-none placeholder:text-ink-subtle coarse:h-11"
+        placeholder={compact ? "Add task…" : "Capture a task or idea for your plan…"}
         disabled={busy}
         value={idea}
         onChange={(e) => setIdea(e.target.value)}
       />
-      <button
-        className="rounded-sm px-2 py-1 text-micro font-semibold text-splash-ink hover:bg-wash disabled:text-ink-subtle"
-        type="submit"
-        disabled={!idea.trim() || busy}
-      >
+      <Button size="sm" variant="tonal" type="submit" disabled={!idea.trim() || busy}>
         Add
-      </button>
+      </Button>
     </form>
   );
 }
 
-export function PlanPanel({
-  plan,
-  live,
-  history,
+/** Inline confirmation strip when delegating a planned task to Director. */
+export function DelegatePrompt({
+  task,
+  tasks,
   jobId,
   space,
   paused,
+  onDone,
+  onCancel,
 }: {
-  plan: Plan;
-  live: ReactNode;
-  history: ReactNode;
+  task: PlanTask;
+  tasks: PlanTask[];
   jobId: string;
   space: string;
   paused: boolean;
+  onDone: () => void;
+  onCancel: () => void;
 }) {
-  const { draft, setDraft, version, write, save, tasks } = plan;
-  const [dispatch, setDispatch] = useState<Task | null>(null);
-  const send = useToolMutation("jobs.send", { space, onSuccess: () => setDispatch(null) });
-  const busy = write.isPending;
-  const taskLines = new Set(tasks.map((t) => t.line));
-  const done = tasks.filter((t) => t.done).length;
-  if (!version || plan.error)
-    return (
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {live}
-        {plan.error ? (
-          <Outcome error={plan.error} />
-        ) : (
-          <p className="p-2 text-micro text-ink-muted">
-            {plan.loading
-              ? "Loading plan…"
-              : "Open the plan in Files. Only complete UTF-8 files can be edited here."}
-          </p>
-        )}
-        {history}
-      </div>
-    );
+  const send = useToolMutation("jobs.send", { space, onSuccess: onDone });
+  const stillValid = tasks.some((t) => t.text === task.text && !t.done && !t.link);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3 text-ui">
-      {draft && <h3 className="pt-3 font-display font-semibold">{draft.section ?? "Edit plan"}</h3>}
-      {write.error && <Outcome error={write.error} />}
-      {send.error && <Outcome error={send.error} />}
-      {draft ? (
-        <>
-          <p className="text-micro text-ink-muted">
-            {draft.section === "Responsibilities"
-              ? "Describe the scope, permitted actions, triggers and escalation rules. Saving doesn't grant access or start a schedule."
-              : draft.section === "Scratchpad"
-                ? "Keep temporary ideas and working notes here."
-                : "Use - [ ] for tasks. Keep ideas and standing responsibilities under their headings."}
-          </p>
-          <textarea
-            className={`${field} min-h-48 flex-1 font-mono text-micro`}
-            aria-label={draft.section ?? "Plan Markdown"}
-            disabled={busy}
-            value={draft.content}
-            onChange={(e) => setDraft({ ...draft, content: e.target.value })}
-          />
-          {draft.etag !== version.etag && (
-            <div role="alert" className="text-warning-ink">
-              This plan changed elsewhere. Copy your edits, cancel and merge them with the new version.
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap">{version.content}</pre>
-            </div>
-          )}
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={busy || draft.etag !== version.etag}
-              onClick={() => save(draft)}
-            >
-              Save plan
-            </Button>
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                write.reset();
-                setDraft(null);
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="sticky top-0 z-10 flex shrink-0 items-center gap-1 bg-frame pb-1 pt-3">
-            <QuickTask plan={plan} />
-            <button
-              type="button"
-              aria-label="Edit Markdown"
-              title="Edit Markdown"
-              className="grid size-9 place-items-center rounded-sm text-ink-muted hover:bg-wash"
-              disabled={busy}
-              onClick={() => {
-                write.reset();
-                setDraft(version);
-              }}
-            >
-              <PencilSquareIcon className="size-5" />
-            </button>
-          </div>
-          {live}
-          {tasks.length > 0 && (
-            <section aria-label="To-do">
-              <h3 className="flex items-center gap-2 px-1 py-1 text-micro font-semibold text-ink-muted">
-                <span className="size-2 rounded-full border border-splash" />
-                To-do <span className="font-mono font-normal text-ink-subtle">{tasks.length - done}</span>
-                <span className="ml-auto text-ink-subtle font-normal">
-                  {done}/{tasks.length} done
-                </span>
-              </h3>
-              <ul className="divide-y divide-line">
-                {tasks.map((t) => (
-                  <li className="flex flex-wrap items-center gap-2 px-1 py-1" key={t.line}>
-                    <label className="flex min-w-0 flex-1 items-start gap-2">
-                      <input
-                        className="mt-0.5 size-4 shrink-0 accent-splash"
-                        type="checkbox"
-                        checked={t.done}
-                        disabled={busy}
-                        onChange={() => plan.toggle(t)}
-                      />
-                      <span
-                        className={`break-words [overflow-wrap:anywhere] ${t.done ? "text-ink-subtle line-through" : ""}`}
-                      >
-                        {t.text}
-                      </span>
-                    </label>
-                    {t.link ? (
-                      <Link className="link" to={t.link}>
-                        Open job
-                      </Link>
-                    ) : (
-                      !t.done && (
-                        <Button
-                          className="!px-1.5 !py-1 !text-micro"
-                          size="sm"
-                          variant="ghost"
-                          disabled={paused || send.isPending}
-                          onClick={() => {
-                            send.reset();
-                            setDispatch(t);
-                          }}
-                        >
-                          Delegate <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
-                        </Button>
-                      )
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {dispatch && (
-            <div className="rounded-md bg-well p-3">
-              <p className="break-words">Ask Director to organize and start “{dispatch.text}”?</p>
-              <div className="mt-2 flex gap-2">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={
-                    paused ||
-                    send.isPending ||
-                    !tasks.some((t) => t.text === dispatch.text && !t.done && !t.link)
-                  }
-                  onClick={() =>
-                    send.mutate({
-                      jobId,
-                      message: {
-                        text: `Please take on this planned task from ${path}: ${JSON.stringify(dispatch.text)}. Check for existing work first, confirm unclear scope, then delegate in the right space. Link the job on the matching task and verify the outcome before checking it off.`,
-                      },
-                    })
-                  }
-                >
-                  Send to Director
-                </Button>
-                <Button size="sm" disabled={send.isPending} onClick={() => setDispatch(null)}>
-                  Cancel
-                </Button>
+    <div className="flex flex-col gap-2 rounded-md bg-well p-3.5 text-ui">
+      <p className="break-words text-ink">Ask Director to organize and start “{task.text}”?</p>
+      {send.error ? <Outcome error={send.error} /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={paused || send.isPending || !stillValid}
+          onClick={() =>
+            send.mutate({
+              jobId,
+              message: {
+                text: `Please take on this planned task from ${PLAN_PATH}: ${JSON.stringify(task.text)}. Check for existing work first, confirm unclear scope, then delegate in the right space. Link the job on the matching task and verify the outcome before checking it off.`,
+              },
+            })
+          }
+        >
+          Send to Director
+        </Button>
+        <Button size="sm" variant="neutral" disabled={send.isPending} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Clean Radix-based task row used in the Work List view. */
+export function TaskRow({
+  task,
+  busy,
+  paused,
+  onToggle,
+  onDelegate,
+}: {
+  task: PlanTask;
+  busy: boolean;
+  paused: boolean;
+  onToggle: () => void;
+  onDelegate: () => void;
+}) {
+  return (
+    <li className="group flex min-h-10 items-center gap-3 rounded-sm px-2.5 py-1.5 hover:bg-wash coarse:min-h-12">
+      <CheckBox
+        label={task.text}
+        checked={task.done}
+        disabled={busy}
+        onCheckedChange={() => !busy && onToggle()}
+      />
+      <span
+        className={`min-w-0 flex-1 text-ui [overflow-wrap:anywhere] ${
+          task.done ? "text-ink-subtle line-through" : "text-ink"
+        }`}
+      >
+        {task.text}
+      </span>
+      {task.link ? (
+        <Link className="link shrink-0 text-micro" to={task.link}>
+          Open job
+        </Link>
+      ) : !task.done ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={paused}
+          onClick={onDelegate}
+          className="shrink-0 opacity-80 group-hover:opacity-100"
+        >
+          Delegate
+          <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
+        </Button>
+      ) : null}
+    </li>
+  );
+}
+
+/** Markdown editor for either the whole Plan.md or a single section (Responsibilities / Scratchpad). */
+export function PlanMarkdownEditor({ plan }: { plan: Plan }) {
+  const { draft, setDraft, version, write, save } = plan;
+  if (!draft || !version) return null;
+  const busy = write.isPending;
+  const conflicted = draft.etag !== version.etag;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 rounded-md bg-well p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-display text-body font-semibold text-ink">{draft.section ?? "Edit plan"}</h3>
+        <span className="font-mono text-micro text-ink-subtle">{PLAN_PATH}</span>
+      </div>
+      <p className="text-micro text-ink-muted">
+        {draft.section === "Responsibilities"
+          ? "Describe the scope, permitted actions, triggers and escalation rules. Saving does not grant access or start a schedule."
+          : draft.section === "Scratchpad"
+            ? "Keep temporary ideas and working notes here."
+            : "Use - [ ] for tasks. Keep ideas and standing responsibilities under their headings."}
+      </p>
+      {write.error ? <Outcome error={write.error} /> : null}
+      <textarea
+        className={`${field} !bg-sheet min-h-56 flex-1 font-mono text-micro leading-relaxed`}
+        aria-label={draft.section ?? "Plan Markdown"}
+        disabled={busy}
+        value={draft.content}
+        onChange={(e) => setDraft({ ...draft, content: e.target.value })}
+      />
+      {conflicted ? (
+        <div role="alert" className="rounded-sm bg-sheet p-3 text-ui text-warning-ink">
+          This plan changed elsewhere. Copy your edits, cancel and merge them with the new version.
+          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap font-mono text-micro text-ink-muted">
+            {version.content}
+          </pre>
+        </div>
+      ) : null}
+      <div className="flex gap-2">
+        <Button size="sm" variant="primary" disabled={busy || conflicted} onClick={() => save(draft)}>
+          Save plan
+        </Button>
+        <Button
+          size="sm"
+          variant="neutral"
+          disabled={busy}
+          onClick={() => {
+            write.reset();
+            setDraft(null);
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Dedicated Responsibilities & Scratchpad cards for the Work hub. */
+export function ResponsibilitiesView({
+  plan,
+  jobId,
+  space,
+  paused,
+  onSent,
+}: {
+  plan: Plan;
+  jobId: string;
+  space: string;
+  paused: boolean;
+  onSent?: (() => void) | undefined;
+}) {
+  const { version, write, setDraft, tasks } = plan;
+  const send = useToolMutation("jobs.send", { space, onSuccess: onSent });
+  const busy = write.isPending;
+
+  if (!version) {
+    return (
+      <p className="rounded-md bg-well p-4 text-ui text-ink-muted">
+        {plan.loading
+          ? "Loading plan…"
+          : "Open the plan in Files. Only complete UTF-8 files can be edited here."}
+      </p>
+    );
+  }
+
+  const taskLines = new Set(tasks.map((t) => t.line));
+  const sections = version.content
+    .split("\n")
+    .filter((line, i) => !taskLines.has(i) && !/^# To do\s*$/i.test(line))
+    .join("\n")
+    .split(/^# /m)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return (
+    <div className="flex flex-col gap-4">
+      {send.error ? <Outcome error={send.error} /> : null}
+      {send.isSuccess ? (
+        <p role="status" className="text-ui text-accent-deep">
+          Requested a read-only review from Director. Follow the reply in chat.
+        </p>
+      ) : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {sections.map((section) => {
+          const [heading, ...body] = section.split("\n");
+          const text = body.join("\n").trim();
+          const editable = heading === "Scratchpad" || heading === "Responsibilities";
+          return (
+            <section key={section} className="flex flex-col gap-3 rounded-md bg-well p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-h3 font-semibold text-ink">{heading}</h3>
+                {editable ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Edit ${heading}`}
+                    disabled={busy}
+                    onClick={() => {
+                      write.reset();
+                      setDraft(sectionDraft(version, heading));
+                    }}
+                  >
+                    <PencilSquareIcon aria-hidden="true" className="size-4" />
+                    Edit
+                  </Button>
+                ) : null}
               </div>
-            </div>
-          )}
-          {send.isSuccess && <p role="status">Sent to Director. Follow progress in chat.</p>}
-          {history}
-          <details className="group/notes mt-1 border-t border-line">
-            <summary className="flex cursor-pointer list-none items-center gap-2 py-2 text-ui text-ink-muted hover:text-ink [&::-webkit-details-marker]:hidden">
-              <DocumentTextIcon className="size-4" />
-              Notes and responsibilities
-              <ChevronDownIcon className="ml-auto size-4 -rotate-90 group-open/notes:rotate-0" />
-            </summary>
-            <div className="flex flex-col gap-1">
-              {version.content
-                .split("\n")
-                .filter((line, i) => !taskLines.has(i) && !/^# To do\s*$/i.test(line))
-                .join("\n")
-                .split(/^# /m)
-                .map((section) => section.trim())
-                .filter(Boolean)
-                .map((section) => {
-                  const [heading, ...body] = section.split("\n");
-                  const text = body.join("\n").trim();
-                  return (
-                    <div key={section} className="rounded-md bg-well p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <h4 className="break-words font-medium">{heading}</h4>
-                        {(heading === "Scratchpad" || heading === "Responsibilities") && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Edit ${heading}`}
-                            disabled={busy}
-                            onClick={() => {
-                              write.reset();
-                              setDraft(sectionDraft(version, heading));
-                            }}
-                          >
-                            Edit
-                          </Button>
-                        )}
-                      </div>
-                      <p className="mt-1 whitespace-pre-wrap break-words text-ink-muted">
-                        {text ||
-                          (heading === "Scratchpad"
-                            ? "Keep ideas and working notes here."
-                            : heading === "Responsibilities"
-                              ? "No standing responsibilities recorded."
-                              : "")}
-                      </p>
-                      {heading === "Responsibilities" && text && (
-                        <Button
-                          size="sm"
-                          className="mt-2"
-                          disabled={paused || send.isPending || busy}
-                          onClick={() =>
-                            send.mutate({
-                              jobId,
-                              message: {
-                                text: `Review the Responsibilities section in ${path} against current resources and existing automations. Report gaps and suggest a maintenance plan with review dates. Read only. Ask me before making changes or scheduling anything.`,
-                              },
-                            })
-                          }
-                        >
-                          Review with Director
-                        </Button>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
-            <p className="break-all pt-2 font-mono text-micro text-ink-subtle">{path}</p>
-          </details>
-        </>
-      )}
+              <p className="min-h-16 whitespace-pre-wrap break-words text-ui leading-relaxed text-ink-muted">
+                {text ||
+                  (heading === "Scratchpad"
+                    ? "Keep working notes, loose ideas and rough context here."
+                    : heading === "Responsibilities"
+                      ? "No standing responsibilities recorded yet. Add what Director should monitor over time."
+                      : "")}
+              </p>
+              {heading === "Responsibilities" && text ? (
+                <div className="mt-auto pt-1">
+                  <Button
+                    size="sm"
+                    variant="tonal"
+                    disabled={paused || send.isPending || busy}
+                    onClick={() =>
+                      send.mutate({
+                        jobId,
+                        message: {
+                          text: `Review the Responsibilities section in ${PLAN_PATH} against current resources and existing automations. Report gaps and suggest a maintenance plan with review dates. Read only. Ask me before making changes or scheduling anything.`,
+                        },
+                      })
+                    }
+                  >
+                    Review with Director
+                  </Button>
+                </div>
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-micro text-ink-subtle">
+        <span className="font-mono break-all">{PLAN_PATH}</span>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            write.reset();
+            setDraft(version);
+          }}
+        >
+          <PencilSquareIcon aria-hidden="true" className="size-4" />
+          Edit full Markdown
+        </Button>
+      </div>
     </div>
   );
 }

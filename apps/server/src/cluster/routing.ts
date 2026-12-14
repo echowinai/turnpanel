@@ -31,6 +31,7 @@ interface ForwardedCall {
   space?: string;
   input: unknown;
   requestId?: string;
+  confirmedBy?: string;
 }
 
 function impliedSpace(p: Principal): string | undefined {
@@ -84,6 +85,19 @@ export class ToolRouter {
   async call(req: CallRequest): Promise<unknown> {
     const nodeId = this.target(req);
     if (nodeId === this.opts.selfId) return this.opts.local(req);
+    // Director confirm/never rules must open the confirmation request in the Director's own local space.
+    if (req.principal.caller === "director" && !req.confirmedBy) {
+      const tool = findTool(req.tool);
+      const rawRule = tool?.director;
+      const decision =
+        typeof rawRule === "function"
+          ? (() => {
+              const parsed = tool?.input.safeParse(req.input);
+              return parsed?.success ? rawRule(parsed.data) : undefined;
+            })()
+          : rawRule;
+      if (decision === "confirm" || decision === "never") return this.opts.local(req);
+    }
     const space = req.space ?? impliedSpace(req.principal);
     const home = space ? this.opts.home(space) : undefined;
     if (this.opts.presence.isOffline(nodeId) || !this.opts.links.isUp(nodeId)) {
@@ -99,6 +113,7 @@ export class ToolRouter {
       input: req.input,
       ...(space ? { space } : {}),
       ...(req.requestId ? { requestId: req.requestId } : {}),
+      ...(req.confirmedBy ? { confirmedBy: req.confirmedBy } : {}),
     };
     return this.opts.links.request(nodeId, "tool.call", forwarded, this.opts.timeoutMs ?? 120_000);
   }

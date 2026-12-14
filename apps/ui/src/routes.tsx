@@ -215,7 +215,7 @@ export const routes: RouteObject[] = [
         ],
       },
       { path: "inbox", element: <InboxPage /> },
-      { path: "director", element: <DirectorPage /> },
+      { path: "director/*", element: <DirectorPage /> },
       { path: "usage", element: <UsagePage /> },
       { path: "people/:personId", element: <PersonProfilePage /> },
       { path: "settings", element: <SettingsHub /> },

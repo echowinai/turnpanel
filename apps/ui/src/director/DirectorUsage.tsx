@@ -18,7 +18,7 @@ function Totals({ usage, exact = false }: { usage: NonNullable<DirectorStatus["u
   );
 }
 
-function Allowance({ status }: { status: DirectorStatus }) {
+function Allowance({ status, stacked = false }: { status: DirectorStatus; stacked?: boolean }) {
   const usage = useTool(
     "harnesses.usage",
     { stale: true },
@@ -43,7 +43,7 @@ function Allowance({ status }: { status: DirectorStatus }) {
   });
   if (!windows.length) return null;
   return (
-    <span className="flex flex-wrap gap-x-2">
+    <span className={`flex flex-wrap gap-x-2 gap-y-0.5 ${stacked ? "text-micro text-ink-subtle" : ""}`}>
       <span>
         {account.label}
         {account.stale ? " (last known)" : ""}
@@ -53,14 +53,15 @@ function Allowance({ status }: { status: DirectorStatus }) {
   );
 }
 
+/** Inline usage strip used when Director is rendered without the shell left panel. */
 export function DirectorUsage({ status }: { status: DirectorStatus }) {
   const { usage, budget, spaceId } = status;
   if (!usage || !spaceId) return null;
   return (
-    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-micro tabular-nums text-ink-subtle">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1 font-mono text-micro tabular-nums text-ink-subtle">
       <Link
         to={`/usage?space=${encodeURIComponent(spaceId)}`}
-        className="hover:underline"
+        className="hover:text-ink"
         title={`${usage.totalTokens.toLocaleString()} reported tokens across Director chats, excluding delegated jobs. Open usage observability.`}
       >
         <Totals usage={usage} />
@@ -74,6 +75,55 @@ export function DirectorUsage({ status }: { status: DirectorStatus }) {
         {budget.capUsd === null
           ? "No monthly budget cap"
           : `${money(budget.spentUsd)} / ${money(budget.capUsd)} monthly · API estimate`}
+      </Link>
+    </div>
+  );
+}
+
+/** Compact vitals block resting at the bottom of the Director navigation panel. */
+export function DirectorUsageCompact({
+  status,
+  onNavigate,
+}: {
+  status: DirectorStatus;
+  onNavigate?: (() => void) | undefined;
+}) {
+  const { usage, budget, spaceId } = status;
+  if (!usage || !spaceId) return null;
+  const pct =
+    budget.capUsd !== null && budget.capUsd > 0
+      ? Math.min(100, Math.round((budget.spentUsd / budget.capUsd) * 100))
+      : null;
+  const barTone =
+    pct !== null && pct >= 100 ? "bg-error" : pct !== null && pct >= 80 ? "bg-warning" : "bg-accent";
+
+  return (
+    <div className="mt-2 flex flex-col gap-1.5 rounded-md bg-well p-2.5 font-mono text-micro tabular-nums text-ink-subtle">
+      <Link
+        to={`/usage?space=${encodeURIComponent(spaceId)}`}
+        onClick={onNavigate}
+        className="leading-snug hover:text-ink"
+        title={`${usage.totalTokens.toLocaleString()} reported tokens across Director chats, excluding delegated jobs. Open usage observability.`}
+      >
+        <Totals usage={usage} />
+      </Link>
+      <Allowance status={status} stacked />
+      <Link
+        to="/settings/director"
+        onClick={onNavigate}
+        className="flex flex-col gap-1 hover:text-ink"
+        title="Monthly API estimate including delegated jobs on this node. Actual billing may differ."
+      >
+        <span>
+          {budget.capUsd === null
+            ? `${money(budget.spentUsd)} this month`
+            : `${money(budget.spentUsd)} / ${money(budget.capUsd)} monthly`}
+        </span>
+        {pct !== null ? (
+          <span aria-hidden="true" className="block h-1 w-full overflow-hidden rounded-full bg-line">
+            <span className={`block h-full rounded-full ${barTone}`} style={{ width: `${pct}%` }} />
+          </span>
+        ) : null}
       </Link>
     </div>
   );

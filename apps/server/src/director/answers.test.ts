@@ -50,8 +50,8 @@ describe("directorMayAnswer", () => {
   const child = job("job_child", { parentJobId: "job_started" });
   const mine = job("job_mine");
 
-  it("cannot approve its own terminal command even after the waiting period", () => {
-    const d = deps({
+  it("cannot approve its own terminal command, host approval, or question even after the waiting period", () => {
+    const dTerminal = deps({
       wait: 0,
       pending: {
         kind: "elicitation",
@@ -60,7 +60,25 @@ describe("directorMayAnswer", () => {
         data: { server: "terminal", mode: "form" },
       },
     });
-    expect(ask(d, job("job_director"))).toMatchObject({ allowed: false, code: "forbidden" });
+    expect(ask(dTerminal, job("job_director"))).toMatchObject({ allowed: false, code: "forbidden" });
+    const dApproval = deps({
+      wait: 0,
+      pending: {
+        kind: "approval",
+        createdAt: new Date(NOW - 60000).toISOString(),
+        forPerson: null,
+        data: {},
+      },
+    });
+    expect(ask(dApproval, job("job_director"))).toMatchObject({ allowed: false, code: "forbidden" });
+    expect(
+      directorMayAnswer(dApproval, {
+        principal,
+        spaceId: "spc_director",
+        job: job("job_other_in_director_space", { spaceId: "spc_director" }),
+        requestId: "apr_2",
+      }),
+    ).toMatchObject({ allowed: false, code: "forbidden" });
   });
 
   it("answers at once on jobs it started and the jobs under them", () => {

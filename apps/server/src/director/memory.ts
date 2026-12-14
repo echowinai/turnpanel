@@ -65,7 +65,10 @@ export async function tidyDirectorMemory(
       const first = file.body.trim().split("\n")[0]?.trim() ?? "";
       const job = /^focus-(job_[a-z0-9]+)$/.exec(note.name)?.[1];
       const until = /^Expires (\d{4}-\d\d-\d\d)$/.exec(first)?.[1];
-      const expired = schedule === "weekly" && until && Date.parse(`${until}T23:59:59.999Z`) < now;
+      const expired =
+        (schedule === "daily" || schedule === "weekly") &&
+        until &&
+        Date.parse(`${until}T23:59:59.999Z`) < now;
       const retired = schedule === "daily" && job && archivedJob(job);
       if (first !== "Resolved" && !expired && !retired) continue;
     } else {

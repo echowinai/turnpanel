@@ -580,7 +580,8 @@ function DirectorTile({
   const director = useDirector();
   const status = director.data;
   const refetch = director.refetch;
-  const selected = useLocation().pathname === "/director";
+  const pathname = useLocation().pathname;
+  const selected = pathname === "/director" || pathname.startsWith("/director/");
   // The stream tells the rail when the Director space needs someone or is working; the status follows.
   const streamed = status?.spaceId ? markers[status.spaceId] : undefined;
   const streamedAttention = streamed?.attention;

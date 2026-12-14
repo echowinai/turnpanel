@@ -184,6 +184,8 @@ export const jobsStart = defineTool({
   }),
   output: job,
   access: "act",
+  director: (input) =>
+    input.permissionMode && isHighRiskModeAnywhere(input.permissionMode) ? "confirm" : "allow",
   exposure: exposedTo("session", "key", "job", "run", "app"),
   scope: "space",
   auditInput: [

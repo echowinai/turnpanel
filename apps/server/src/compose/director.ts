@@ -9,7 +9,7 @@ import { DirectorWaker } from "../director/waker.js";
 import { directorWork, lastMessage } from "../director/work.js";
 import type { JobService } from "../jobs/job-service.js";
 import type { NotificationService } from "../notifications/service.js";
-import type { ToolRegistry } from "../registry/registry.js";
+import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import type { RequestService } from "../requests/request-service.js";
 import { ServiceStore } from "../services/store.js";
 import { defaultResources, type SpaceRecord, type SpaceStore } from "../spaces/space-store.js";
@@ -25,6 +25,8 @@ const REQUEST_KINDS = new Set([
   "question.answered",
   "elicitation.requested",
   "elicitation.resolved",
+  "request.pending",
+  "request.resolved",
 ]);
 
 export interface DirectorParts {
@@ -55,6 +57,8 @@ export interface DirectorParts {
 export function composeDirector(o: {
   cluster: Database;
   registry: ToolRegistry;
+  /** Routed call helper for multi-node spaces (director.overview and confirmed calls). */
+  route?: (req: CallRequest) => Promise<unknown>;
   store: SpaceStore;
   nodeId: string;
   bringUp(space: SpaceRecord): Promise<void>;
@@ -120,13 +124,21 @@ export function composeDirector(o: {
       o.requests.decideOne(spaceId, jobId, requestId, outcome, by);
     },
     runConfirmed: ({ principal, requestId, tool, space, input }) =>
-      o.registry.runConfirmed({
-        principal,
-        tool,
-        input,
-        ...(space ? { space } : {}),
-        confirmRequestId: requestId,
-      }),
+      o.route
+        ? o.route({
+            principal,
+            tool,
+            input,
+            ...(space ? { space } : {}),
+            confirmedBy: requestId,
+          })
+        : o.registry.runConfirmed({
+            principal,
+            tool,
+            input,
+            ...(space ? { space } : {}),
+            confirmRequestId: requestId,
+          }),
     notify: (personId, kind, title, body, route) => {
       o.notifications?.send({
         to: [personId],
@@ -150,12 +162,16 @@ export function composeDirector(o: {
       });
     },
   });
-  registerDirectorTools(o.registry, service, (personId, limit) =>
-    directorWork(
-      (o.localSpaces?.() ?? []).map((s) => ({ ...s, name: o.spaceName?.(s.id) ?? null })),
-      personId,
-      limit,
-    ),
+  registerDirectorTools(
+    o.registry,
+    service,
+    (personId, limit) =>
+      directorWork(
+        (o.localSpaces?.() ?? []).map((s) => ({ ...s, name: o.spaceName?.(s.id) ?? null })),
+        personId,
+        limit,
+      ),
+    o.route,
   );
   const findJob = (spaceId: string, jobId: string): Job | undefined => {
     try {
@@ -173,23 +189,37 @@ export function composeDirector(o: {
     autoAllowing: (spaceId, jobId, requestId) => o.space(spaceId).jobs.autoAllowing(jobId, requestId),
     requestOpen: (spaceId, jobId, requestId) =>
       Boolean(o.space(spaceId).jobs.pendingRequest(jobId, requestId)),
-    deliver: (spaceId, jobId, note) => o.space(spaceId).jobs.deliverNote(jobId, note),
+    deliver: (spaceId, jobId, note) => o.space(spaceId).jobs.deliverNote(jobId, note, o.wakeError),
     personMessageWaiting: (spaceId, jobId) => o.space(spaceId).jobs.hasPersonMessageWaiting(jobId),
     lastMessage: (spaceId, jobId) => lastMessage(o.space(spaceId).db, jobId),
-    liveWork: (personId) =>
-      (o.localSpaces?.() ?? []).some((space) => {
+    liveWork: (personId) => {
+      // If the cluster has non-director spaces on remote nodes, let heartbeats poll them.
+      if (
+        o.store
+          .all({ includeArchived: false })
+          .some((s) => s.kind !== "director" && s.homeNodeId !== o.nodeId)
+      )
+        return true;
+      return (o.localSpaces?.() ?? []).some((space) => {
         if (space.kind === "director") return false;
         try {
           return !!space.db.get(
             `select 1 from jobs where owner_id = ? and json_extract(origin, '$.kind') = 'director'
-               and archived_at is null and status in ('queued', 'starting', 'running', 'waiting', 'paused_usage_limit')
+               and archived_at is null and (
+                 status in ('queued', 'starting', 'running', 'waiting', 'paused_usage_limit')
+                 or exists (select 1 from json_each(jobs.tasks) where value ->> 'status' = 'running')
+                 or exists (select 1 from jobs child where child.parent_job_id = jobs.id
+                   and child.archived_at is null and child.status in ('running', 'starting', 'waiting'))
+                 or exists (select 1 from pending_requests pr where pr.job_id = jobs.id and pr.resolved_at is null)
+               )
              limit 1`,
             [personId],
           );
         } catch {
           return false;
         }
-      }),
+      });
+    },
     ...(o.spaceName ? { spaceName: o.spaceName } : {}),
   });
   // What a Director creates is marked as its own (director.md sections 7 and 14).
@@ -209,6 +239,18 @@ export function composeDirector(o: {
         (i?.appId ?? r?.id) as string,
       ]);
   });
+  let overviewDebounce: ReturnType<typeof setTimeout> | undefined;
+  const notifyOverview = () => {
+    if (overviewDebounce) return;
+    overviewDebounce = setTimeout(() => {
+      overviewDebounce = undefined;
+      for (const personId of service.enabledPeople()) {
+        o.hub?.publish(`director:${personId}`, { type: "director.changed", scope: "overview" });
+      }
+    }, 250);
+    overviewDebounce.unref?.();
+  };
+
   o.hub?.tap((topic, raw) => {
     // The Director job's state and open requests are on the person's `director:<personId>` topic (director.md
     // section 10), so its page and tile follow without polling.
@@ -223,10 +265,21 @@ export function composeDirector(o: {
           o.hub?.publish(`director:${owner}`, { type: "director.changed" });
         return;
       }
-      // A job Director started changed: its work list follows (director.md section 11).
+      // A job Director started (or under one) changed: its work list follows immediately.
       const job = findJob(spaceId, update.job.id);
-      if (job?.origin?.kind === "director" && service.settings(job.ownerId)?.enabled)
+      if (
+        job &&
+        startedByDirector(job, (id) => findJob(spaceId, id)) &&
+        service.settings(job.ownerId)?.enabled
+      ) {
         o.hub?.publish(`director:${job.ownerId}`, { type: "director.changed" });
+      } else {
+        notifyOverview();
+      }
+      return;
+    }
+    if (/^space:[^:]+:(services|automations|runtime|apps|skills)$/.test(topic)) {
+      notifyOverview();
       return;
     }
     if (!topic.startsWith("job:")) return;

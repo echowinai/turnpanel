@@ -25,7 +25,7 @@ export function NotificationsListener() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const inDirector = Boolean(useMatch("/director"));
+  const inDirector = Boolean(useMatch("/director/*"));
   const approvals = useRef(new Map<string, { notice: Notification; toastId?: number }>());
   const popups = prefs.data?.popups ?? true;
   const show = useCallback(

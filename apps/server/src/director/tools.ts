@@ -1,5 +1,5 @@
 import { ApiError, type DirectorWorkItem, directorTools, type Principal } from "@turnpanel/api";
-import type { ToolRegistry } from "../registry/registry.js";
+import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import { overview } from "./overview.js";
 import type { DirectorService } from "./service.js";
 
@@ -13,9 +13,24 @@ export function registerDirectorTools(
   registry: ToolRegistry,
   director: DirectorService,
   work: (personId: string, limit: number) => DirectorWorkItem[] = () => [],
+  route?: (req: CallRequest) => Promise<unknown>,
 ): void {
   registry.implement(directorTools.directorOverview, (input, ctx) =>
-    overview(ctx, input.limit, input.spaceId),
+    overview(
+      route
+        ? {
+            call: (tool, toolInput, space) =>
+              route({
+                tool,
+                input: toolInput,
+                ...(space ? { space } : {}),
+                principal: ctx.principal,
+              }),
+          }
+        : ctx,
+      input.limit,
+      input.spaceId,
+    ),
   );
   registry.implement(directorTools.directorWork, (input, ctx) => ({
     items: work(personOf(ctx.principal), input.limit),
@@ -23,8 +38,8 @@ export function registerDirectorTools(
   registry.implement(directorTools.directorGet, async (_input, ctx) => {
     const person = personOf(ctx.principal);
     // The month's spend is checked whenever it is shown too (director.md section 8).
-    await director.checkBudget(person).catch(() => {});
-    return director.status(person);
+    const spent = await director.checkBudget(person).catch(() => undefined);
+    return director.status(person, spent);
   });
   registry.implement(directorTools.directorEnable, (_input, ctx) => director.enable(personOf(ctx.principal)));
   registry.implement(directorTools.directorPrepare, (_input, ctx) =>

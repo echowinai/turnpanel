@@ -3651,6 +3651,7 @@ export class JobService {
                 action: answer.action,
                 ...(answer.content ? { content: answer.content } : {}),
                 by,
+                ...(opts.director ? { director: opts.director } : {}),
               },
             },
     ]);
@@ -4896,7 +4897,7 @@ export class JobService {
    * Hands a job a system note (job-events.md, "Agent system notes"): steered into a running turn where the harness
    * can steer, otherwise sent as its own turn, which wakes an idle job. Used by the Director (director.md section 6).
    */
-  deliverNote(jobId: string, note: SystemNote): void {
+  deliverNote(jobId: string, note: SystemNote, onError?: (err: unknown) => void): void {
     const job = this.get(jobId);
     if (job.archivedAt) return;
     const live = this.live.get(jobId);
@@ -4928,15 +4929,19 @@ export class JobService {
             }
           },
         )
-        .catch(() => {});
+        .catch((err) => onError?.(err));
       return;
     }
-    void this.send(jobId, message, job.createdBy, { background: true }).catch(() => {});
+    void this.send(jobId, message, job.createdBy, { background: true }).catch((err) => onError?.(err));
   }
 
   /** Whether a person's message waits for the job's turn to end (a system note doesn't count), director.md section 6. */
   hasPersonMessageWaiting(jobId: string): boolean {
-    return this.live.get(jobId)?.queue.some((q) => !readSystemNote(q.message.text)) ?? false;
+    return (
+      Boolean(this.live.get(jobId)?.queue.some((q) => !readSystemNote(q.message.text))) ||
+      Boolean(this.launching.get(jobId)?.some((q) => !readSystemNote(q.message.text))) ||
+      this.waiting.some((w) => w.jobId === jobId && !readSystemNote(w.message.text))
+    );
   }
 
   /** Stops the job's turn and ends its harness process (a Director paused or turned off, director.md section 1). */

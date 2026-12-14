@@ -35,6 +35,7 @@ function PendingReview({ review }: { review: Reviews[number] }) {
       spaceId={spaceId}
       refresh={() => {
         void client.invalidateQueries({ queryKey: toolKey("director.get", null, {}) });
+        void client.invalidateQueries({ queryKey: ["tool", "director.overview"] });
         void client.invalidateQueries({
           queryKey: toolKey("services.get", spaceId, { id: serviceId, lines: 0 }),
         });
@@ -43,11 +44,21 @@ function PendingReview({ review }: { review: Reviews[number] }) {
   );
 }
 
-export function DirectorServiceReviews({ reviews }: { reviews: Reviews }) {
+export function DirectorServiceReviews({
+  reviews,
+  layout = "composer",
+}: {
+  reviews: Reviews;
+  layout?: "composer" | "panel";
+}) {
   return (
     <section
       aria-label="Service approvals"
-      className="grid max-h-[min(25dvh,10rem)] gap-1.5 overflow-y-auto overscroll-contain px-3 pb-2 sm:px-6"
+      className={
+        layout === "panel"
+          ? "grid gap-2"
+          : "grid max-h-[min(25dvh,10rem)] gap-1.5 overflow-y-auto overscroll-contain px-3 pb-2 sm:px-6"
+      }
     >
       {reviews.map((review) => (
         <PendingReview key={review.proposalId} review={review} />

@@ -494,6 +494,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       restartTls: () => tlsController.restart(),
       tlsStatus: () => tlsController.status(),
       airGapChanged: (enabled) => settingsHooks.airGapChanged(enabled),
+      directorChanged: (enabled) => settingsHooks.directorChanged(enabled),
     },
   });
   settingsService.init();
@@ -849,6 +850,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     wakeError: (error) => unexpected("Director wake-up", error),
     cluster,
     registry,
+    route: (req) => routed.call(req),
     store,
     nodeId: node.id,
     bringUp: (space) => manager.bringUp(space),

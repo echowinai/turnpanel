@@ -120,6 +120,8 @@ export interface JobEmbed {
   readOnly: boolean;
   compact: boolean;
   page?: boolean;
+  /** Use a wider chat column and let replies fill it (Director chat). */
+  wide?: boolean;
   /**
    * The agent's own name in place of its harness's on each reply (Director's, director.md section 11). Its replies
    * with nothing from a person between them also show as one, with a time where each later part began.
@@ -815,6 +817,7 @@ export function JobConversation({
   const ctx: TranscriptContext = useMemo(
     () => ({
       store,
+      wide: Boolean(embed?.wide),
       harnessLabel: embed?.agentName ?? harnessLabel,
       labelOf: (id: string) =>
         embed?.agentName ?? harnesses.data?.items.find((h) => h.id === id)?.label ?? id,
@@ -1328,8 +1331,12 @@ export function JobConversation({
     ) : null;
   if (embed) {
     const pad = embed.page ? "px-4 sm:px-8" : embed.compact ? "px-3" : "px-4";
-    // A page of its own keeps the job page's reading width, centred.
-    const measure = embed.page ? "mx-auto w-full max-w-[860px]" : "";
+    // A page of its own keeps the job page's reading width, centred (wider when requested).
+    const measure = embed.page
+      ? embed.wide
+        ? "mx-auto w-full max-w-[1120px]"
+        : "mx-auto w-full max-w-[860px]"
+      : "";
     return (
       <div
         data-job-page

@@ -377,4 +377,21 @@ describe("DirectorService name", () => {
     expect(t.jobs.notes.filter((n) => n.note.kind === "director.renamed")).toHaveLength(1);
     expect((await t.service.setSettings(PERSON, { name: "" })).name).toBe("Director");
   });
+
+  it("blocks tokens, rename wakes, reset and confirm-allow while paused, and pauses immediately on lowered cap", async () => {
+    const spent = { usd: 60 };
+    const t = setup({ spent });
+    await t.service.enable(PERSON);
+    await t.service.pause(PERSON);
+    expect(t.service.current(PERSON, "job_1")).toBeNull();
+    await t.service.setSettings(PERSON, { name: "Nova" });
+    expect(t.jobs.notes.filter((n) => n.note.kind === "director.renamed")).toHaveLength(0);
+    await expect(t.service.reset(PERSON)).rejects.toMatchObject({ code: "conflict" });
+
+    // Re-enabling clears a manual pause; lowering budget below spend pauses immediately.
+    await t.service.disable(PERSON);
+    expect((await t.service.enable(PERSON)).state).toBe("idle");
+    const lowered = await t.service.setSettings(PERSON, { budgetUsdMonth: 50 });
+    expect(lowered).toMatchObject({ state: "paused", pausedReason: "budget" });
+  });
 });

@@ -100,6 +100,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
   const location = useLocation();
   const navigationType = useNavigationType();
   const spaceMatch = useMatch("/spaces/:spaceId/*");
+  const inDirector = Boolean(useMatch("/director/*"));
   const selectedId = spaceMatch?.params.spaceId;
   const selected = spaces.find((s) => s.id === selectedId);
   const jobMatch = useMatch("/spaces/:spaceId/jobs/:jobId");
@@ -270,7 +271,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
   const titleReady = !methods.isPending;
   const organization = titleOrganization(methods.data);
   const openJobTitle = openJob?.title;
-  const spaceName = selected?.name;
+  const spaceName = selected?.name ?? (inDirector ? "Director" : undefined);
   useEffect(() => {
     if (titleReady) document.title = windowTitle({ organization, space: spaceName, job: openJobTitle });
   }, [titleReady, organization, spaceName, openJobTitle]);
@@ -302,7 +303,11 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
       previousJob: () => stepRecent(-1),
       nextJob: () => stepRecent(1),
       newJob: selected ? () => navigate(`${spacePath(selected.id)}/new`) : undefined,
-      settings: selected ? () => navigate(spacePath(selected.id, "settings")) : undefined,
+      settings: selected
+        ? () => navigate(spacePath(selected.id, "settings"))
+        : inDirector
+          ? () => navigate("/settings/director")
+          : undefined,
       archiveJob:
         selectedId && openJobId
           ? () =>
@@ -314,9 +319,16 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
                 },
               )
           : undefined,
-      focusComposer: () =>
-        document.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Message"]')?.focus(),
-      stopTurn: () => document.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')?.click(),
+      focusComposer: () => {
+        const list = document.querySelectorAll<HTMLTextAreaElement>('textarea[aria-label^="Message"]');
+        const visible = [...list].find((el) => !el.closest("[hidden],[inert]"));
+        (visible ?? list[0])?.focus();
+      },
+      stopTurn: () => {
+        const list = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Stop"]');
+        const visible = [...list].find((el) => !el.closest("[hidden],[inert]"));
+        (visible ?? list[0])?.click();
+      },
       toggleTerminal: openTerminal,
     };
     quickSpaces.forEach((space, i) => {
@@ -325,6 +337,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
     return h;
   }, [
     selected,
+    inDirector,
     toggleLeft,
     toggleRight,
     navigate,
@@ -422,7 +435,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
                     </IconButton>
                   ) : null
                 }
-                spaceName={selected?.name}
+                spaceName={selected?.name ?? (inDirector ? "Director" : undefined)}
                 openJob={openJob}
                 openJobWaiting={openJob ? waitingOf(openJob) : undefined}
                 searchHint={searchHint}
