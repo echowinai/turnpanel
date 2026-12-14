@@ -157,13 +157,29 @@ export const jobsGet = defineTool({
   auditInput: ["jobId"],
 });
 
+export const jobAttachmentInput = z.object({
+  path: z.string().min(1),
+  name: z.string().min(1).optional(),
+  mime: z.string().min(1).optional(),
+  bytes: z.number().int().nonnegative().optional(),
+  /** Space that currently holds this file when attaching a file from another space (such as Director's space). */
+  fromSpace: z.string().min(1).optional(),
+});
+export type JobAttachmentInput = z.infer<typeof jobAttachmentInput>;
+
+export const jobMessageInput = z.object({
+  text: z.string().min(1),
+  attachments: z.array(jobAttachmentInput).default([]),
+});
+export type JobMessageInput = z.infer<typeof jobMessageInput>;
+
 export const jobsStart = defineTool({
   name: "jobs.start",
   annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
   description:
-    'Start a job: a conversation with a harness in this space. Pass parentJobId to start a sub-job from inside a job. A sub-job reports back to its parent by itself (its result, failures, questions waiting on a person, usage pauses), waking the parent when it is idle, so there is no need to poll it; notifyParent and wakeParent change that. When the person asks for a particular model, pass it as model (an id or name from jobs.subAgentOptions; a sub-job started by a job takes a name such as "Fable 5.2" as its id): without one the job runs on the harness\'s default model.',
+    'Start a job: a conversation with a harness in this space. Pass parentJobId to start a sub-job from inside a job. A sub-job reports back to its parent by itself (its result, failures, questions waiting on a person, usage pauses), waking the parent when it is idle, so there is no need to poll it; notifyParent and wakeParent change that. When the person asks for a particular model, pass it as model (an id or name from jobs.subAgentOptions; a sub-job started by a job takes a name such as "Fable 5.2" as its id): without one the job runs on the harness\'s default model. To attach a file from another space (such as an upload in Director chat), include it in message.attachments with fromSpace and path; TurnPanel stages one shared copy in the target space without duplicating identical files.',
   input: z.object({
-    message: userMessage,
+    message: jobMessageInput,
     harness: z.string().optional(),
     model: z.string().optional(),
     /** Options for a harness's own model, such as effort, from `harnesses.models`. */
@@ -233,8 +249,8 @@ export const jobsSubAgentOptions = defineTool({
 export const jobsSend = defineTool({
   name: "jobs.send",
   description:
-    "Send a message to a job. While a turn runs it steers the turn where the harness supports it; otherwise it is queued as the next turn.",
-  input: z.object({ jobId: z.string(), message: userMessage }),
+    "Send a message to a job. While a turn runs it steers the turn where the harness supports it; otherwise it is queued as the next turn. Attachments may set fromSpace to stage a file from another space without duplicating identical files.",
+  input: z.object({ jobId: z.string(), message: jobMessageInput }),
   output: z.object({ delivered: z.enum(["turn", "steer", "queued"]) }),
   access: "act",
   exposure: exposedTo("session", "key", "job", "run", "app"),

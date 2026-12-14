@@ -211,7 +211,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `jobs.list`, `jobs.get` (paged events, forward after a seq or back from the latest, plain or in the job view's light form: job-events.md section 4, "Reading a thread") | read | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.recent` (the most recently active jobs across the spaces you can read, paged), `jobs.search` (titles and message text across those spaces, or one with `spaceId`, paged) | read, organization scope | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.subAgentOptions` (answers `{ unrestricted, default: { harness, model } \| null, harnesses: [{ harness, label, allModels, models: [{ id, name }] }], notInstalled: [{ harness, label, ownModels? }] }`: the installed harnesses and models a job may start a sub-agent on with `jobs.start`, after the space's `subagent_harnesses` list, and the catalogue's harnesses not installed in the space, for the job to recommend, jobs.md §3) | read | ✔ | ✔ | ✔ | ✔ | |
-| `jobs.start`, `jobs.send`, `jobs.resume`, `jobs.stop`, `jobs.stopTask`, `jobs.archive` (`jobs.start` takes `notifyParent` and `wakeParent` for a sub-job, jobs.md "Helpers report back"; `jobs.send` and `jobs.resume` are the job's owner's alone and `jobs.stop`/`jobs.stopTask`/`jobs.archive` the owner's or a space admin's, jobs.md section 9) | act | ✔ | ✔ | ✔ | ✔ | ✔ (manifest-declared) |
+| `jobs.start`, `jobs.send`, `jobs.resume`, `jobs.stop`, `jobs.stopTask`, `jobs.archive` (`jobs.start` takes `notifyParent` and `wakeParent` for a sub-job, jobs.md "Helpers report back"; `jobs.start` and `jobs.send` attachments accept optional `fromSpace` to stage a file from another space via `files.transfer` without duplicating identical files; `jobs.send` and `jobs.resume` are the job's owner's alone and `jobs.stop`/`jobs.stopTask`/`jobs.archive` the owner's or a space admin's, jobs.md section 9) | act | ✔ | ✔ | ✔ | ✔ | ✔ (manifest-declared) |
 | `jobs.compact`, `jobs.setModel` | act | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.commands` (the slash commands the job's harness last reported, harnesses.md section 10) | read | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.switchHarness` (`{ jobId, harness }`; the owner moves the job to another installed harness between turns, keeping its conversation, jobs.md §5c) | act | ✔ | ✔ | | | |
@@ -246,7 +246,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `files.resolve` (follows allowed links and identifies a file, folder or missing path, including the nearest accessible parent folder when missing) | read | ✔ | | | | |
 | `files.open` (returns a Files link for a folder, or opens the file with the host's own app when the person's browser is on that computer, origin `local`; anyone else gets `{ opened: false, reason: "remote" }` and the page downloads it; a file in a VM is copied out first) | read | ✔ | | | | |
 | `files.write` (optional `ifMatch` for version-checked edits, `ifAbsent` for new files) | manage | ✔ | ✔ | ✔ | ✔ | ✔ (granted paths) |
-| `files.transfer` (copy or move, no replacement), `files.mkdir` | manage | ✔ | | | | |
+| `files.transfer` (copy or move within this space, or into `toSpace` where the broker also decides `files.write`; optional `makeDirs` and `reuseIdentical`; no overwriting of different files), `files.mkdir` | manage (`read` on source for cross-space copy) | ✔ | | | | |
 | `automations.list` | read | ✔ | ✔ | ✔ | ✔ | |
 | `automations.create`, `automations.update`, `automations.delete` (write `/space/automations/` files), `automations.run` | manage | ✔ | ✔ | ✔ | | ✔ (`automations.run` only, declared) |
 | `automations.enable` (edits `enabled` in the file) | manage | ✔ | ✔ | ✔ | | |
@@ -314,6 +314,8 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `reaching.setAddress` (choose a primary URL from `reaching.address`), `settings.get`, `settings.set`, `settings.airGap`, `settings.setLogo` (the organization's logo as a data URL, or null to remove it; audited as `workspace.setting_changed` with key `logo`, never carrying the picture), `settings.testEmail`, `settings.telemetryPreview`, `tunnel.status`, `tunnel.enable`, `tunnel.disable`, `machine.get`, `baseImage.download`, `models.hostedAccessGet`, `models.hostedAccessSet` | workspace_admin | ✔ | | | | |
 | `director.overview` (read-only organization inventory through the caller’s existing space tools) | workspace_admin | ✔ | | | | |
 | `director.get`, `director.work`, `director.prepare`, `director.setup.restart`, `director.enable`, `director.disable`, `director.pause`, `director.resume`, `director.reset`, `director.settings.set`, `director.confirm` (the caller's own Director, organization admins only, director.md §10) | self | ✔ | | | | |
+| `outcomes.list`, `outcomes.get`, `outcomes.create`, `outcomes.update`, `outcomes.cycle.create`, `outcomes.cycle.update`, `outcomes.checkNow` (Director outcome goals and experiment cycles, director.md §10) | self | ✔ | | | | |
+| `outcomes.measure` (record a verified metric reading from a person, Director, delegated job or automation run, director.md §10) | self | ✔ | ✔ | ✔ | ✔ | |
 | `context.get` (orientation for a harness) | read | | ✔ | ✔ | | |
 | `tools.search`, `tools.describe`, `tools.call` | read for the proxies, plus the target tool’s checks on dispatch | | ✔ | ✔ | | |
 | `resources.get` (host and space usage) | read | ✔ | ✔ | | | |

@@ -122,6 +122,14 @@ export function compactJobPreview(raw: string | null | undefined): string | unde
   if (!raw) return undefined;
   const collapsed = raw.replace(/\s+/g, " ").trim();
   if (!collapsed) return undefined;
+  // Clean raw MCP tool call strings (e.g. `Run a command. command: mcp.turnpanel.terminal_start`)
+  const mcpMatch = collapsed.match(
+    /^([^.!?]{3,60}[.!?])\s+command:\s*(?:mcp\.[a-z0-9_.-]+\.)?([a-z0-9_.-]+)$/i,
+  );
+  if (mcpMatch?.[1] && mcpMatch[2]) {
+    const toolLabel = mcpMatch[2].replaceAll("_", " ");
+    return `${mcpMatch[1].replace(/\.$/, "")} · ${toolLabel}`;
+  }
   const payloadMatch = collapsed.match(
     /^([^.!?]{3,80}[.!?])\s+(?:command|args|arguments|input|payload|script|code|content)\s*:/i,
   );

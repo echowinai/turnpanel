@@ -21,7 +21,7 @@ Here the filter belongs to the health tool inside `tools.call`. A space-scoped t
 
 ## Where is the output? Can we move it?
 
-Resolve the source space and use `files.resolve` or `files.list`. Check the artifact with a bounded `files.read`. A path alone is ambiguous across spaces. Include the space and a working link in the handover. `files.transfer` acts within one space. For moving a job tree use `jobs.movePlan` first. For copying or moving an app use `apps.transferPlan`. Review destination access, optional files or data, active work, warnings and new permissions before proceeding. Keep secrets in their original access boundary.
+Resolve the source space and use `files.resolve` or `files.list`. Check the artifact with a bounded `files.read`. A path alone is ambiguous across spaces. Include the space and a working link in the handover. `files.transfer` copies or moves files within one space or into another space when `toSpace` is set (use `makeDirs: true` and `reuseIdentical: true` to avoid duplicate copies). Never copy binary or large files by reading and rewriting them through `files.read` and `files.write`. For passing a file or chat upload to a job in another space, attach it on `jobs.start` or `jobs.send` with `fromSpace` so TurnPanel stages one copy directly on the server. For moving a job tree use `jobs.movePlan` first. For copying or moving an app use `apps.transferPlan`. Review destination access, optional files or data, active work, warnings and new permissions before proceeding. Keep secrets in their original access boundary.
 
 ## Show me or tell me later
 

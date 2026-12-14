@@ -1,33 +1,35 @@
 import {
   ArrowTopRightOnSquareIcon,
   ArrowUpRightIcon,
+  BoltIcon,
   CheckCircleIcon,
   ChevronDownIcon,
   DocumentTextIcon,
+  ExclamationTriangleIcon,
+  HandRaisedIcon,
   MagnifyingGlassIcon,
+  PauseCircleIcon,
   PencilSquareIcon,
+  QuestionMarkCircleIcon,
+  ShieldExclamationIcon,
+  SparklesIcon,
+  Square3Stack3DIcon,
+  StopCircleIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import type { DirectorWorkItem, Space } from "@turnpanel/api";
+import type { DirectorWorkItem, OutcomeSummary, Space } from "@turnpanel/api";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useTool, useToolPages } from "../api/hooks";
-import { useSession } from "../auth/session";
 import { Button, field, IconButton } from "../design/button";
 import { CheckBox, RadioGroup } from "../design/controls";
 import { Outcome } from "../design/kit";
 import { splitTitleEmoji } from "../design/title-emoji";
 import { useVisibleNow } from "../design/visibility";
-import { BACKGROUND_WORD, STATUS, statusLook } from "../jobs/status";
+import { HarnessLogo } from "../harnesses/HarnessLogo";
+import { STATUS } from "../jobs/status";
 import { formatLastActive } from "../sidebar/hover-stats";
-import {
-  JobEngineLine,
-  JobHoverStats,
-  JobLeadingEmoji,
-  type JobOwner,
-  jobDotClass,
-  useJobHover,
-} from "../sidebar/JobRow";
+import { DirectorOutcomesStrip } from "./DirectorOutcomesStrip";
 import {
   DelegatePrompt,
   type Plan,
@@ -37,12 +39,15 @@ import {
   ResponsibilitiesView,
   TaskRow,
 } from "./DirectorPlan";
-import { formatSpaceTitle, spaceEmoji } from "./topology-data";
+import { compactJobPreview, formatSpaceTitle, spaceEmoji } from "./topology-data";
 import type { InspectTarget } from "./useDirectorData";
 import { workGroup } from "./work-group";
 
 interface DirectorWorkViewProps {
   items: DirectorWorkItem[];
+  outcomes?: readonly OutcomeSummary[] | undefined;
+  outcomesLoading?: boolean | undefined;
+  loading?: boolean | undefined;
   spaces?: readonly Space[] | undefined;
   workError: Error | null;
   plan: Plan;
@@ -56,6 +61,7 @@ interface DirectorWorkViewProps {
 }
 
 type ScopeMode = "delegated" | "all";
+type WaitingKind = "approval" | "question" | "elicitation";
 
 interface WorkTicket {
   jobId: string;
@@ -63,12 +69,14 @@ interface WorkTicket {
   spaceName: string | null;
   title: string | null;
   status: DirectorWorkItem["status"];
+  harness: string;
+  model: string | null;
   background: boolean;
+  delegated: boolean;
   updatedAt?: string | undefined;
   note?: string | undefined;
   waitingCount: number;
-  /** Present for delegated jobs from `director.work`, enabling engine badge and hover stats. */
-  source?: DirectorWorkItem | undefined;
+  waitingKind?: WaitingKind | undefined;
 }
 
 const BOARD_MIN_WIDTH = 640;
@@ -80,15 +88,40 @@ const LANES = [
   { key: "Done", dot: "bg-ink-subtle" },
 ] as const;
 
+function requestKindLabel(kind: WaitingKind | undefined, count: number): string {
+  if (count > 1) return `${count} requests`;
+  if (kind === "approval") return "Approval";
+  if (kind === "question") return "Question";
+  if (kind === "elicitation") return "Input";
+  return "Waiting";
+}
+
+function shortModelLabel(model: string | null, harness: string): string {
+  if (model) {
+    return model
+      .replace(/^claude-/i, "")
+      .replace(/^gpt-/i, "GPT-")
+      .replace(/-(\d)/g, " $1");
+  }
+  if (harness === "claude-code") return "Claude Code";
+  if (harness === "codex") return "Codex";
+  if (harness === "opencode") return "OpenCode";
+  if (harness === "pi") return "Pi";
+  return harness;
+}
+
 /**
- * Unified Work and Board view for Director's Operations panel.
- * Combines live delegated or cross-space jobs, planned Markdown tasks (`/work/Director/Plan.md`),
- * quick capture, delegation and standing Responsibilities in one adaptive surface:
- * - Compact stacked ticket stream when docked beside Director Chat (`< 640px`)
- * - Multi-column Kanban board when expanded (`>= 640px`, 2 columns at 640px, 4 at 1080px)
+ * Unified Work and Board view for Director's Operations panel:
+ * - Zero nested dark boxes (flat `bg-well` cards on `bg-sheet`, matching Systems)
+ * - Semantic status icons, Harness logos, Space identity tags, and humanized 1-line previews
+ * - Stable geometry (`scrollbar-gutter: stable`, fixed-height summary/capture bars, skeleton parity,
+ *   and non-wrapping metadata rows to eliminate flicker and layout shift)
  */
 export function DirectorWorkView({
   items,
+  outcomes = [],
+  outcomesLoading = false,
+  loading = false,
   spaces: propSpaces = [],
   workError,
   plan,
@@ -118,7 +151,6 @@ export function DirectorWorkView({
       return;
     }
     const measure = () => {
-      // In tests without layout metrics (`clientWidth === 0`), fall back to the `expanded` hint.
       setWideContainer(el.clientWidth > 0 ? el.clientWidth >= BOARD_MIN_WIDTH : expanded);
     };
     measure();
@@ -151,7 +183,10 @@ export function DirectorWorkView({
           spaceName: knownSpaces.find((s) => s.id === j.spaceId)?.name ?? null,
           title: j.title,
           status: j.status,
+          harness: j.harness ?? "",
+          model: j.model ?? null,
           background: !!j.tasks?.some((t) => t.status === "running") || activeParents.has(j.id),
+          delegated: j.origin?.kind === "director",
           updatedAt: j.updatedAt,
           waitingCount: j.status === "waiting" ? 1 : 0,
         }))
@@ -161,17 +196,16 @@ export function DirectorWorkView({
         spaceName: i.spaceName,
         title: i.title,
         status: i.status,
+        harness: i.harness,
+        model: i.model,
         background: Boolean(i.background),
+        delegated: true,
         updatedAt: i.updatedAt,
-        note: i.waiting[0]?.text ?? i.lastMessage ?? undefined,
+        note: compactJobPreview(i.waiting[0]?.text ?? i.lastMessage),
         waitingCount: i.waiting.length,
-        source: i,
+        waitingKind: i.waiting[0]?.kind,
       }));
 
-  const me = useSession().data;
-  const owner: JobOwner | undefined = me
-    ? { id: me.id, name: me.name, image: me.image, you: true }
-    : undefined;
   const now = useVisibleNow(true, 30_000);
 
   useEffect(() => {
@@ -184,7 +218,7 @@ export function DirectorWorkView({
   const match = (text: string) => !term || text.toLowerCase().includes(term);
 
   const filteredTickets = tickets.filter((t) =>
-    match(`${t.title ?? ""} ${t.spaceName ?? ""} ${t.note ?? ""} ${t.status}`),
+    match(`${t.title ?? ""} ${t.spaceName ?? ""} ${t.note ?? ""} ${t.status} ${t.harness} ${t.model ?? ""}`),
   );
   const groups = Object.groupBy(filteredTickets, workGroup);
 
@@ -199,6 +233,14 @@ export function DirectorWorkView({
   const inProgress = groups["In progress"] ?? [];
   const doneTickets = groups.Done ?? [];
   const hasActiveWork = needsAttention.length > 0 || inProgress.length > 0 || plannedTasks.length > 0;
+  const totalCount =
+    needsAttention.length +
+    inProgress.length +
+    plannedTasks.length +
+    doneTickets.length +
+    completedTasks.length;
+
+  const initialLoading = (all ? recent.isPending : loading) && tickets.length === 0 && plan.loading;
 
   const visibleBoardLanes = showStopped ? [...LANES, { key: "Stopped" as const, dot: "bg-error" }] : LANES;
 
@@ -214,15 +256,15 @@ export function DirectorWorkView({
   return (
     <div
       ref={scrollerRef}
-      className="@container min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+      className="@container min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-sheet [scrollbar-gutter:stable]"
     >
       <div
-        className={`mx-auto flex w-full flex-col gap-3.5 px-4 pt-3.5 pb-20 ${
+        className={`mx-auto flex w-full flex-col gap-3 px-4 pt-3.5 pb-20 ${
           boardLayout ? "max-w-[1440px] sm:px-6" : ""
         }`}
       >
-        {/* Single calm toolbar: scope on the left, subtle search / rules / Markdown controls on the right */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Fixed-slot toolbar: scope on the left, search / rules / Markdown controls on the right */}
+        <div className="flex min-h-8 flex-wrap items-center gap-2">
           {!showRules ? (
             <RadioGroup
               label="Job scope"
@@ -269,22 +311,22 @@ export function DirectorWorkView({
               <span>Rules</span>
             </button>
 
-            {plan.version && !plan.draft ? (
-              <IconButton
-                label="Edit Markdown"
-                onClick={() => {
-                  plan.write.reset();
-                  plan.setDraft(plan.version ?? null);
-                }}
-                className="!size-8 coarse:!size-10"
-              >
-                <PencilSquareIcon aria-hidden="true" className="size-4" />
-              </IconButton>
-            ) : null}
+            <IconButton
+              label="Edit Markdown"
+              disabled={!plan.version || Boolean(plan.draft)}
+              onClick={() => {
+                if (!plan.version) return;
+                plan.write.reset();
+                plan.setDraft(plan.version);
+              }}
+              className="!size-8 coarse:!size-10"
+            >
+              <PencilSquareIcon aria-hidden="true" className="size-4" />
+            </IconButton>
           </div>
         </div>
 
-        {/* Collapsible search input (keeps the docked sidebar clean unless actively filtering) */}
+        {/* Collapsible search input */}
         {!showRules && (searchOpen || filter.length > 0) ? (
           <div className="relative flex items-center">
             <MagnifyingGlassIcon
@@ -295,7 +337,7 @@ export function DirectorWorkView({
               ref={searchInputRef}
               type="search"
               aria-label="Filter work"
-              placeholder="Filter tickets, tasks or spaces…"
+              placeholder="Filter tickets, spaces, models or requests…"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               onKeyDown={(e) => {
@@ -340,6 +382,23 @@ export function DirectorWorkView({
           />
         ) : (
           <>
+            {/* Outcomes sit at the top of the Work tab once created through Director chat */}
+            <DirectorOutcomesStrip
+              outcomes={outcomes}
+              loading={outcomesLoading}
+              wide={boardLayout}
+              onInspect={onInspect}
+            />
+
+            {/* Fixed-height workload pulse & proportion strip (zero layout shift as counts change) */}
+            <WorkloadPulseBar
+              waiting={needsAttention.length}
+              active={inProgress.length}
+              planned={plannedTasks.length}
+              done={doneTickets.length + completedTasks.length}
+              total={totalCount}
+            />
+
             <QuickTask plan={plan} />
 
             {delegating ? (
@@ -372,9 +431,21 @@ export function DirectorWorkView({
               </div>
             ) : null}
 
-            {boardLayout ? (
-              /* WIDE / EXPANDED: Multi-column responsive Kanban board (2 cols >= 640px, 4 cols >= 1080px) */
-              <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 pb-1 @[640px]:grid-cols-2 @[1080px]:grid-cols-4">
+            {initialLoading ? (
+              <div className="flex flex-col gap-2">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="flex items-start gap-3 rounded-md bg-well p-3">
+                    <span className="skeleton size-8 shrink-0 rounded-sm" />
+                    <div className="flex min-w-0 flex-1 flex-col gap-2 py-0.5">
+                      <span className="skeleton h-3.5 w-3/4" />
+                      <span className="skeleton h-3 w-1/2" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : boardLayout ? (
+              /* EXPANDED KANBAN BOARD: clean open columns with flat `bg-well` cards (zero nested dark boxes) */
+              <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 pb-1 @[640px]:grid-cols-2 @[1080px]:grid-cols-4">
                 {visibleBoardLanes.map((lane) => {
                   const laneTickets = lane.key === "Planned" ? [] : (groups[lane.key] ?? []);
                   const count =
@@ -387,9 +458,9 @@ export function DirectorWorkView({
                     <section
                       key={lane.key}
                       aria-label={lane.key}
-                      className="flex min-h-56 min-w-0 flex-col rounded-md bg-well p-3"
+                      className="flex min-h-56 min-w-0 flex-col gap-2"
                     >
-                      <div className="flex items-center gap-2 px-1.5 pb-2.5">
+                      <div className="flex items-center gap-2 border-b border-line/60 px-0.5 pb-2">
                         <span aria-hidden="true" className={`size-2 rounded-full ${lane.dot}`} />
                         <h3 className="text-micro font-semibold text-ink-muted">{lane.key}</h3>
                         <span className="ml-auto font-mono text-micro tabular-nums text-ink-subtle">
@@ -415,10 +486,10 @@ export function DirectorWorkView({
                         ) : (
                           <>
                             {laneTickets.map((ticket) => (
-                              <BoardTicketCard
+                              <WorkTicketCard
                                 key={ticket.jobId}
                                 ticket={ticket}
-                                lane={lane.key}
+                                showOriginBadge={all}
                                 spaceEmoji={spaceEmojiById.get(ticket.spaceId)}
                                 now={now}
                                 onInspect={() => openInspect(ticket)}
@@ -443,7 +514,7 @@ export function DirectorWorkView({
                         )}
 
                         {count === 0 ? (
-                          <p className="py-6 text-center text-micro text-ink-subtle">
+                          <p className="rounded-md bg-well/45 py-6 text-center text-micro text-ink-subtle">
                             {all && recent.isFetching
                               ? "Loading…"
                               : lane.key === "Planned"
@@ -457,47 +528,49 @@ export function DirectorWorkView({
                 })}
               </div>
             ) : (
-              /* DOCKED SIDEBAR: Compact, priority-ordered ticket sections with zero wasted height */
+              /* DOCKED SIDEBAR: flat `bg-well` cards directly on `bg-sheet` (zero box-in-box nesting) */
               <div className="flex flex-col gap-4">
                 {needsAttention.length > 0 ? (
-                  <section aria-label="Needs attention" className="flex flex-col gap-1.5">
+                  <section aria-label="Needs attention" className="flex flex-col gap-2">
                     <SectionHeading dot="bg-warning" title="Needs attention" count={needsAttention.length} />
-                    <ul className="flex flex-col gap-1 rounded-md bg-well p-1.5">
+                    <ul className="flex flex-col gap-2">
                       {needsAttention.map((ticket) => (
-                        <CompactTicketRow
-                          key={ticket.jobId}
-                          ticket={ticket}
-                          spaceEmoji={spaceEmojiById.get(ticket.spaceId)}
-                          owner={owner}
-                          now={now}
-                          onInspect={() => openInspect(ticket)}
-                        />
+                        <li key={ticket.jobId}>
+                          <WorkTicketCard
+                            ticket={ticket}
+                            showOriginBadge={all}
+                            spaceEmoji={spaceEmojiById.get(ticket.spaceId)}
+                            now={now}
+                            onInspect={() => openInspect(ticket)}
+                          />
+                        </li>
                       ))}
                     </ul>
                   </section>
                 ) : null}
 
                 {inProgress.length > 0 ? (
-                  <section aria-label="In progress" className="flex flex-col gap-1.5">
+                  <section aria-label="In progress" className="flex flex-col gap-2">
                     <SectionHeading dot="bg-accent" title="In progress" count={inProgress.length} />
-                    <ul className="flex flex-col gap-1 rounded-md bg-well p-1.5">
+                    <ul className="flex flex-col gap-2">
                       {inProgress.map((ticket) => (
-                        <CompactTicketRow
-                          key={ticket.jobId}
-                          ticket={ticket}
-                          spaceEmoji={spaceEmojiById.get(ticket.spaceId)}
-                          owner={owner}
-                          now={now}
-                          onInspect={() => openInspect(ticket)}
-                        />
+                        <li key={ticket.jobId}>
+                          <WorkTicketCard
+                            ticket={ticket}
+                            showOriginBadge={all}
+                            spaceEmoji={spaceEmojiById.get(ticket.spaceId)}
+                            now={now}
+                            onInspect={() => openInspect(ticket)}
+                          />
+                        </li>
                       ))}
                     </ul>
                   </section>
                 ) : null}
 
                 {plannedTasks.length > 0 || completedTasks.length > 0 ? (
-                  <section aria-label="Planned" className="flex flex-col gap-1.5">
-                    <div className="flex items-center gap-2 px-1 text-micro font-semibold text-ink-muted">
+                  <section aria-label="Planned" className="flex flex-col gap-2">
+                    <div className="flex items-center gap-2 px-0.5 text-micro font-semibold text-ink-muted">
                       <span aria-hidden="true" className="size-2 rounded-full bg-sky" />
                       <h3>Planned</h3>
                       <span className="font-mono font-normal tabular-nums text-ink-subtle">
@@ -543,7 +616,7 @@ export function DirectorWorkView({
                 {doneTickets.length > 0 ? (
                   <section aria-label="Done">
                     <details open={!hasActiveWork && doneTickets.length <= 4} className="group/section">
-                      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm px-1 py-1.5 text-micro font-semibold text-ink-muted hover:bg-wash [&::-webkit-details-marker]:hidden">
+                      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm px-0.5 py-1.5 text-micro font-semibold text-ink-muted hover:bg-wash [&::-webkit-details-marker]:hidden">
                         <span aria-hidden="true" className="size-2 rounded-full bg-ink-subtle" />
                         <span>Done</span>
                         <span className="font-mono font-normal tabular-nums text-ink-subtle">
@@ -551,16 +624,17 @@ export function DirectorWorkView({
                         </span>
                         <ChevronDownIcon className="ml-auto size-3.5 -rotate-90 transition-transform group-open/section:rotate-0" />
                       </summary>
-                      <ul className="mt-1 flex flex-col gap-1 rounded-md bg-well p-1.5">
+                      <ul className="mt-2 flex flex-col gap-2">
                         {doneTickets.map((ticket) => (
-                          <CompactTicketRow
-                            key={ticket.jobId}
-                            ticket={ticket}
-                            spaceEmoji={spaceEmojiById.get(ticket.spaceId)}
-                            owner={owner}
-                            now={now}
-                            onInspect={() => openInspect(ticket)}
-                          />
+                          <li key={ticket.jobId}>
+                            <WorkTicketCard
+                              ticket={ticket}
+                              showOriginBadge={all}
+                              spaceEmoji={spaceEmojiById.get(ticket.spaceId)}
+                              now={now}
+                              onInspect={() => openInspect(ticket)}
+                            />
+                          </li>
                         ))}
                       </ul>
                     </details>
@@ -568,18 +642,19 @@ export function DirectorWorkView({
                 ) : null}
 
                 {showStopped && stopped.length > 0 ? (
-                  <section aria-label="Stopped" className="flex flex-col gap-1.5">
+                  <section aria-label="Stopped" className="flex flex-col gap-2">
                     <SectionHeading dot="bg-error" title="Stopped" count={stopped.length} />
-                    <ul className="flex flex-col gap-1 rounded-md bg-well p-1.5">
+                    <ul className="flex flex-col gap-2">
                       {stopped.map((ticket) => (
-                        <CompactTicketRow
-                          key={ticket.jobId}
-                          ticket={ticket}
-                          spaceEmoji={spaceEmojiById.get(ticket.spaceId)}
-                          owner={owner}
-                          now={now}
-                          onInspect={() => openInspect(ticket)}
-                        />
+                        <li key={ticket.jobId}>
+                          <WorkTicketCard
+                            ticket={ticket}
+                            showOriginBadge={all}
+                            spaceEmoji={spaceEmojiById.get(ticket.spaceId)}
+                            now={now}
+                            onInspect={() => openInspect(ticket)}
+                          />
+                        </li>
                       ))}
                     </ul>
                   </section>
@@ -653,9 +728,54 @@ export function DirectorWorkView({
   );
 }
 
+/** Fixed-height workload readout + 4px proportional status bar (zero layout shift). */
+function WorkloadPulseBar({
+  waiting,
+  active,
+  planned,
+  done,
+  total,
+}: {
+  waiting: number;
+  active: number;
+  planned: number;
+  done: number;
+  total: number;
+}) {
+  const pct = (n: number) => (total > 0 ? `${(n / total) * 100}%` : "0%");
+  return (
+    <div className="flex flex-col gap-1.5 px-0.5">
+      <div className="flex min-h-5 items-center justify-between gap-2 font-mono text-micro tabular-nums">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+          <span
+            className={`inline-flex items-center gap-1 ${waiting > 0 ? "font-medium text-warning-ink" : "text-ink-subtle/70"}`}
+          >
+            <ShieldExclamationIcon aria-hidden="true" className="size-3.5 shrink-0" />
+            {waiting} waiting
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 ${active > 0 ? "font-medium text-accent-deep" : "text-ink-subtle/70"}`}
+          >
+            <BoltIcon aria-hidden="true" className="size-3.5 shrink-0" />
+            {active} active
+          </span>
+          <span className={planned > 0 ? "text-ink-muted" : "text-ink-subtle/70"}>{planned} planned</span>
+        </span>
+        <span className="shrink-0 text-ink-subtle">{done} done</span>
+      </div>
+      <div aria-hidden="true" className="flex h-1 w-full overflow-hidden rounded-full bg-well">
+        {waiting > 0 ? <span className="h-full bg-warning" style={{ width: pct(waiting) }} /> : null}
+        {active > 0 ? <span className="h-full bg-accent" style={{ width: pct(active) }} /> : null}
+        {planned > 0 ? <span className="h-full bg-sky/75" style={{ width: pct(planned) }} /> : null}
+        {done > 0 ? <span className="h-full bg-ink-subtle/35" style={{ width: pct(done) }} /> : null}
+      </div>
+    </div>
+  );
+}
+
 function SectionHeading({ dot, title, count }: { dot: string; title: string; count: number }) {
   return (
-    <h3 className="flex items-center gap-2 px-1 text-micro font-semibold text-ink-muted">
+    <h3 className="flex items-center gap-2 px-0.5 text-micro font-semibold text-ink-muted">
       <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
       {title}
       <span className="font-mono font-normal tabular-nums text-ink-subtle">{count}</span>
@@ -677,7 +797,7 @@ function PlannedTaskCard({
   onDelegate: () => void;
 }) {
   return (
-    <div className="group flex flex-col gap-2 rounded-sm bg-sheet p-3 transition-colors duration-[140ms] hover:bg-wash">
+    <div className="group flex flex-col gap-2 rounded-md bg-well p-3 transition-colors duration-[140ms] hover:bg-wash">
       <div className="flex items-start gap-2.5">
         <CheckBox
           label={task.text}
@@ -706,165 +826,215 @@ function PlannedTaskCard({
   );
 }
 
-function BoardTicketCard({
-  ticket,
-  lane,
-  spaceEmoji: spaceIcon,
-  now,
-  onInspect,
-}: {
-  ticket: WorkTicket;
-  lane: string;
-  spaceEmoji?: string | null | undefined;
-  now: number;
-  onInspect: () => void;
-}) {
-  const { emoji, label } = splitTitleEmoji(ticket.title ?? "");
-  const waiting = lane === "Needs attention";
-  return (
-    <div className="group relative flex flex-col gap-1.5 rounded-sm bg-sheet p-3 transition-colors duration-[140ms] hover:bg-wash">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-micro text-ink-subtle">
-          {formatSpaceTitle(ticket.spaceName ?? ticket.spaceId, spaceIcon)}
-        </span>
-        <div className="flex shrink-0 items-center gap-1">
-          {ticket.updatedAt ? (
-            <time className="font-mono text-micro text-ink-subtle" dateTime={ticket.updatedAt}>
-              {formatLastActive(ticket.updatedAt, now)}
-            </time>
-          ) : null}
-          <Link
-            to={`/spaces/${ticket.spaceId}/jobs/${ticket.jobId}`}
-            aria-label={`Open ${label || "job"} in space`}
-            title="Open in space"
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-xs text-ink-subtle opacity-0 hover:bg-well hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-          >
-            <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-3.5" />
-          </Link>
-        </div>
-      </div>
-      <button type="button" onClick={onInspect} className="flex flex-col gap-1.5 text-left">
-        <span className="flex items-start gap-1.5">
-          {emoji ? <JobLeadingEmoji emoji={emoji} /> : null}
-          <span className="min-w-0 flex-1 text-ui font-medium text-ink [overflow-wrap:anywhere]">
-            {label || "Untitled job"}
-          </span>
-        </span>
-        <span
-          className={`text-micro ${
-            waiting ? "text-warning-ink" : lane === "In progress" ? "text-accent-deep" : "text-ink-subtle"
-          }`}
-        >
-          {ticket.background && ticket.status === "idle"
-            ? "Working in background"
-            : STATUS[ticket.status].word}
-        </span>
-        {ticket.note ? (
-          <p className="line-clamp-2 text-micro text-ink-muted [overflow-wrap:anywhere]">{ticket.note}</p>
+function TicketStatusGlyph({ ticket, emoji }: { ticket: WorkTicket; emoji: string | null }) {
+  const group = workGroup(ticket);
+  const isWaiting =
+    group === "Needs attention" && ticket.status !== "failed" && ticket.status !== "interrupted";
+  const isFailed = ticket.status === "failed" || ticket.status === "interrupted";
+  const isPaused = ticket.status === "paused_usage_limit";
+  const isBackground = ticket.background && group === "In progress";
+  const isRunning = group === "In progress" && !isBackground;
+  const isDone = group === "Done";
+
+  const tileTone = isFailed
+    ? "bg-error/14 text-error-ink"
+    : isWaiting || isPaused
+      ? "bg-warning/16 text-warning-ink"
+      : isBackground
+        ? "bg-indigo/16 text-indigo"
+        : isRunning
+          ? "bg-accent/14 text-accent-deep"
+          : "bg-sheet/70 text-ink-subtle";
+
+  const cornerDot = isFailed
+    ? "bg-error"
+    : isWaiting || isPaused
+      ? "bg-warning"
+      : isRunning || isBackground
+        ? "bg-accent live-dot"
+        : null;
+
+  if (emoji) {
+    return (
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-body leading-none ${tileTone}`}
+      >
+        <span>{emoji}</span>
+        {cornerDot ? (
+          <span
+            className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-well ${cornerDot}`}
+          />
         ) : null}
-      </button>
-    </div>
+      </span>
+    );
+  }
+
+  const Icon = isFailed
+    ? ExclamationTriangleIcon
+    : isPaused
+      ? PauseCircleIcon
+      : isWaiting
+        ? ticket.waitingKind === "question"
+          ? QuestionMarkCircleIcon
+          : ticket.waitingKind === "elicitation"
+            ? HandRaisedIcon
+            : ShieldExclamationIcon
+        : isBackground
+          ? Square3Stack3DIcon
+          : isRunning
+            ? BoltIcon
+            : isDone
+              ? CheckCircleIcon
+              : StopCircleIcon;
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative inline-flex size-8 shrink-0 items-center justify-center rounded-sm ${tileTone}`}
+    >
+      <Icon className="size-4.5" />
+      {isRunning || isBackground ? (
+        <span className="live-dot absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-accent ring-2 ring-well" />
+      ) : null}
+    </span>
   );
 }
 
-function CompactTicketRow({
+/**
+ * Clean, flat Prism Substrate ticket card used in both docked sidebar and expanded Kanban board:
+ * - Zero nested dark boxes (sits directly on `bg-well`)
+ * - Semantic status glyph tile (no generic grey speech bubble)
+ * - Strictly single-line title + single-line non-wrapping metadata (no orphan timestamps or vertical jitter)
+ * - Clean single-line request / message preview with humanized tool names
+ */
+function WorkTicketCard({
   ticket,
+  showOriginBadge,
   spaceEmoji: spaceIcon,
-  owner,
   now,
   onInspect,
 }: {
   ticket: WorkTicket;
+  showOriginBadge: boolean;
   spaceEmoji?: string | null | undefined;
-  owner?: JobOwner | undefined;
   now: number;
   onInspect: () => void;
 }) {
-  const { rowRef, hoverAnchor, startHover, clearHover } = useJobHover<HTMLButtonElement>();
   const { emoji, label } = splitTitleEmoji(ticket.title ?? "");
-  const space = formatSpaceTitle(ticket.spaceName ?? "A space", spaceIcon);
-  const waiting = ticket.waitingCount > 0 ? "an answer" : undefined;
-  const background = ticket.background ? BACKGROUND_WORD : undefined;
-  const status = background ?? statusLook({ status: ticket.status }, waiting).word;
+  const spaceLabel = formatSpaceTitle(ticket.spaceName ?? "A space", spaceIcon);
   const group = workGroup(ticket);
-  const done = group === "Done";
-  const quiet = done || group === "Stopped";
-  const tone =
-    ticket.status === "failed"
-      ? "text-error-ink"
-      : group === "Needs attention"
-        ? "text-warning-ink"
-        : quiet
-          ? "text-ink-subtle"
-          : "text-accent-deep";
+  const isWaiting =
+    group === "Needs attention" && ticket.status !== "failed" && ticket.status !== "interrupted";
+  const isFailed = ticket.status === "failed" || ticket.status === "interrupted";
+  const isQuiet = group === "Done" || group === "Stopped";
+  const modelText = shortModelLabel(ticket.model, ticket.harness);
+
+  const statusTag = isFailed
+    ? STATUS[ticket.status].word
+    : ticket.background && group === "In progress"
+      ? "Background"
+      : group === "In progress"
+        ? STATUS[ticket.status].word
+        : ticket.status === "paused_usage_limit"
+          ? "Paused"
+          : null;
 
   return (
-    <li className="group flex items-center gap-1 rounded-sm bg-sheet transition-colors duration-[140ms] hover:bg-wash">
-      <button
-        type="button"
-        ref={rowRef}
-        onMouseEnter={ticket.source ? startHover : undefined}
-        onMouseLeave={ticket.source ? clearHover : undefined}
-        onClick={onInspect}
-        className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left"
-      >
-        <span className={quiet ? "shrink-0 opacity-60" : "shrink-0"}>
-          <JobLeadingEmoji emoji={emoji} />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-2">
-            <span
-              className={`min-w-0 flex-1 truncate text-ui ${quiet ? "text-ink-muted" : "font-medium text-ink"}`}
-              title={ticket.title ?? undefined}
-            >
-              {label || "Untitled job"}
-            </span>
-            {done ? (
-              <CheckCircleIcon aria-hidden="true" className="size-4 shrink-0 text-ink-subtle" />
-            ) : (
+    <div className="group/ticket relative rounded-md bg-well transition-colors duration-[140ms] hover:bg-wash">
+      <button type="button" onClick={onInspect} className="flex w-full min-w-0 flex-col gap-2 p-3 text-left">
+        {/* Top row: semantic status icon + title + fixed-slot right timestamp */}
+        <span className="flex w-full min-w-0 items-start gap-2.5">
+          <TicketStatusGlyph ticket={ticket} emoji={emoji || null} />
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="flex min-w-0 items-center gap-2">
               <span
-                aria-hidden="true"
-                className={`size-2 shrink-0 rounded-full ${jobDotClass({ status: ticket.status, archivedAt: null }, null, background)}`}
-              />
-            )}
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-micro text-ink-muted">
-            <span className="max-w-[44%] truncate" title={space}>
-              {space}
+                className={`min-w-0 flex-1 truncate text-ui leading-snug ${
+                  isQuiet ? "text-ink-muted" : "font-medium text-ink"
+                }`}
+                title={ticket.title ?? undefined}
+              >
+                {label || "Untitled job"}
+              </span>
+              {ticket.updatedAt ? (
+                <time
+                  dateTime={ticket.updatedAt}
+                  className="shrink-0 font-mono text-micro tabular-nums text-ink-subtle transition-opacity duration-[140ms] group-hover/ticket:opacity-0 [@media(hover:none)]:mr-7 [@media(hover:none)]:group-hover/ticket:opacity-100"
+                >
+                  {formatLastActive(ticket.updatedAt, now)}
+                </time>
+              ) : null}
             </span>
-            <span className={tone}>{status}</span>
-            {ticket.source ? <JobEngineLine job={ticket.source} owner={owner} /> : null}
-            {ticket.updatedAt ? (
-              <time className="ml-auto shrink-0 font-mono text-ink-subtle" dateTime={ticket.updatedAt}>
-                {formatLastActive(ticket.updatedAt, now)}
-              </time>
-            ) : null}
-          </span>
-          {ticket.note ? (
-            <span
-              className={
-                ticket.waitingCount > 0
-                  ? "line-clamp-2 text-micro text-warning-ink [overflow-wrap:anywhere]"
-                  : `truncate text-micro ${quiet ? "text-ink-subtle" : "text-ink-muted"}`
-              }
-            >
-              {ticket.waitingCount > 1 ? `${ticket.waitingCount} requests. ` : ""}
-              {ticket.note}
+
+            {/* Single-line non-wrapping metadata: Space · HarnessLogo + Model · optional status */}
+            <span className="flex h-4.5 min-w-0 items-center gap-2 overflow-hidden text-micro text-ink-muted">
+              <span className="min-w-0 max-w-[42%] shrink truncate" title={spaceLabel}>
+                {spaceLabel}
+              </span>
+              {ticket.harness || ticket.model ? (
+                <>
+                  <span aria-hidden="true" className="shrink-0 text-ink-subtle/60">
+                    ·
+                  </span>
+                  <span className="inline-flex min-w-0 shrink items-center gap-1.5 text-ink-subtle">
+                    {ticket.harness ? (
+                      <HarnessLogo id={ticket.harness} label={ticket.harness} className="size-3.5 shrink-0" />
+                    ) : null}
+                    <span className="truncate font-mono">{modelText}</span>
+                  </span>
+                </>
+              ) : null}
+              {showOriginBadge && ticket.delegated ? (
+                <span
+                  title="Started by Director"
+                  className="inline-flex shrink-0 items-center gap-0.5 text-accent-deep"
+                >
+                  <SparklesIcon aria-hidden="true" className="size-3" />
+                </span>
+              ) : null}
+              {statusTag ? (
+                <span
+                  className={`ml-auto shrink-0 font-medium ${
+                    isFailed ? "text-error-ink" : ticket.background ? "text-indigo" : "text-accent-deep"
+                  }`}
+                >
+                  {statusTag}
+                </span>
+              ) : null}
             </span>
-          ) : null}
+          </span>
         </span>
+
+        {/* Bottom 1-line strip: waiting request callout OR quiet message preview */}
+        {isWaiting ? (
+          <span className="flex w-full min-w-0 items-center gap-2 border-t border-line/50 pt-2 text-micro">
+            <span className="shrink-0 font-medium text-warning-ink">
+              {requestKindLabel(ticket.waitingKind, ticket.waitingCount)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-ink-muted">
+              {ticket.note || "Needs your response to continue"}
+            </span>
+          </span>
+        ) : ticket.note ? (
+          <span
+            className={`block w-full truncate border-t border-line/40 pt-1.5 text-micro ${
+              isQuiet ? "text-ink-subtle" : "text-ink-muted"
+            }`}
+          >
+            {ticket.note}
+          </span>
+        ) : null}
       </button>
+
+      {/* Hover-revealed external link overlays the timestamp slot cleanly with zero width loss */}
       <Link
         to={`/spaces/${ticket.spaceId}/jobs/${ticket.jobId}`}
         aria-label={`Open ${label || "job"} in space`}
         title="Open in space"
-        className="mr-2 inline-flex size-7 shrink-0 items-center justify-center rounded-sm text-ink-subtle opacity-0 hover:bg-well hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+        className="absolute top-2.5 right-2.5 inline-flex size-7 items-center justify-center rounded-sm bg-well text-ink-subtle opacity-0 transition-opacity duration-[140ms] hover:bg-sheet hover:text-ink focus-visible:opacity-100 group-hover/ticket:opacity-100 [@media(hover:none)]:opacity-100"
       >
-        <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-4" />
+        <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-3.5" />
       </Link>
-      {hoverAnchor && ticket.source ? (
-        <JobHoverStats job={ticket.source} spaceName={space} anchor={hoverAnchor} waiting={waiting} />
-      ) : null}
-    </li>
+    </div>
   );
 }

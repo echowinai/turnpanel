@@ -87,11 +87,25 @@ export type InspectTarget =
       spaceName?: string | undefined;
       automationId: string;
       name?: string | undefined;
+    }
+  | {
+      kind: "outcome";
+      outcomeId: string;
+      title?: string | undefined;
     };
+
+/** Active and historical Director outcome goals, kept current by `director:<personId>`. */
+export function useDirectorOutcomes(enabled = true) {
+  return useTool(
+    "outcomes.list",
+    { includeArchived: false },
+    { staleTime: 10_000, refetchInterval: 30_000, retry: false, enabled },
+  );
+}
 
 /** The jobs Director started and hasn't archived (director.md section 11), kept current by `director:<personId>`. */
 export function useDirectorWork(enabled = true) {
-  return useTool("director.work", {}, { refetchInterval: 30_000, retry: false, enabled });
+  return useTool("director.work", {}, { staleTime: 10_000, refetchInterval: 30_000, retry: false, enabled });
 }
 
 /** Cross-space resource overview across all visible active spaces (director.md section 10). */

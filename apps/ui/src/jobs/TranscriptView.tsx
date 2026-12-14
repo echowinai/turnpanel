@@ -780,7 +780,9 @@ type DirectorNote = Extract<RunPart, { type: "systemNote" }>;
 function directorNote(part: RunPart | Step | undefined): part is DirectorNote {
   return (
     part?.type === "systemNote" &&
-    (part.note.kind === "director.events" || part.note.kind === "director.heartbeat")
+    (part.note.kind === "director.events" ||
+      part.note.kind === "director.heartbeat" ||
+      part.note.kind === "director.outcome_check")
   );
 }
 

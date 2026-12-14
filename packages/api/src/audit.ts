@@ -65,6 +65,11 @@ const CATALOGUE = {
     "director.resumed",
     "director.reset",
     "director.settings_changed",
+    "outcome.created",
+    "outcome.updated",
+    "outcome.measured",
+    "outcome.cycle_created",
+    "outcome.cycle_updated",
   ],
   authorization: [
     "access.denied",

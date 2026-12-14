@@ -1,4 +1,12 @@
-import { ApiError, type Job, type PersonRef, type SystemNote, type WorkspaceRole } from "@turnpanel/api";
+import {
+  ApiError,
+  type directorTools,
+  type Job,
+  type PersonRef,
+  readSystemNote,
+  type SystemNote,
+  type WorkspaceRole,
+} from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import { inputHash } from "../registry/director-rule.js";
 import type { SpaceRecord } from "../spaces/space-store.js";
@@ -11,6 +19,7 @@ const PERSON = "usr_01jdirectortestaaaaaaaaaaaa";
 class FakeJobs implements DirectorJobs {
   jobs = new Map<string, Job>();
   started: { harness?: string | undefined; model?: string | undefined; title?: string | undefined }[] = [];
+  startedMessages: string[] = [];
   notes: { jobId: string; note: SystemNote }[] = [];
   ended: string[] = [];
   switched: string[] = [];
@@ -31,6 +40,7 @@ class FakeJobs implements DirectorJobs {
     } as unknown as Job;
     this.jobs.set(id, job);
     this.started.push({ harness: input.harness, model: input.model, title: input.title });
+    this.startedMessages.push(input.message.text);
     return job;
   }
   get(jobId: string): Job {
@@ -63,7 +73,13 @@ class FakeJobs implements DirectorJobs {
 }
 
 function setup(
-  opts: { role?: WorkspaceRole | undefined; host?: boolean; org?: boolean; spent?: { usd: number } } = {},
+  opts: {
+    role?: WorkspaceRole | undefined;
+    host?: boolean;
+    org?: boolean;
+    spent?: { usd: number };
+    onboardingOverview?: (personId: string) => Promise<directorTools.OverviewSpace[]>;
+  } = {},
 ) {
   const told: { kind: string; title: string }[] = [];
   const db = Database.openMemory("cluster");
@@ -115,6 +131,7 @@ function setup(
     },
     clock: () => new Date("2026-12-11T10:00:00Z"),
     spentUsd: () => opts.spent?.usd ?? 0,
+    ...(opts.onboardingOverview ? { onboardingOverview: opts.onboardingOverview } : {}),
     notify: (_person, kind, title) => {
       told.push({ kind, title });
     },
@@ -393,5 +410,62 @@ describe("DirectorService name", () => {
     expect((await t.service.enable(PERSON)).state).toBe("idle");
     const lowered = await t.service.setSettings(PERSON, { budgetUsdMonth: 50 });
     expect(lowered).toMatchObject({ state: "paused", pausedReason: "budget" });
+  });
+});
+
+describe("DirectorService onboarding assessment", () => {
+  it("loads a workspace overview snapshot on first onboarding start, and skips re-onboarding on reset", async () => {
+    let overviewCalls = 0;
+    const t = setup({
+      onboardingOverview: async () => {
+        overviewCalls++;
+        return [
+          {
+            id: "spc_ops",
+            name: "Operations",
+            status: "running",
+            resources: [
+              { kind: "apps", id: "app_dash", name: "Ops Board", status: "installed" },
+              { kind: "services", id: "svc_sync", name: "sync-worker", status: "failed" },
+            ],
+            unavailable: [],
+            more: [],
+            counts: { apps: 1, services: 1 },
+          },
+        ];
+      },
+    });
+    await t.service.prepare(PERSON);
+    await t.service.setSettings(PERSON, { name: "Atlas" });
+    await t.service.enable(PERSON);
+
+    expect(overviewCalls).toBe(1);
+    const firstNote = readSystemNote(t.jobs.startedMessages[0] ?? "");
+    expect(firstNote?.kind).toBe("director.started");
+    expect(firstNote?.summary).toContain("initial workspace assessment");
+    expect(firstNote?.agentText).toContain("Atlas, Sam Rivera's Director");
+    expect(firstNote?.agentText).toContain("Operations (spc_ops, running)");
+    expect(firstNote?.agentText).toContain("sync-worker [failed]");
+    expect(firstNote?.agentText).toContain("memory.save");
+
+    // Start over keeps private memory and does not re-run the onboarding snapshot.
+    await t.service.reset(PERSON);
+    expect(overviewCalls).toBe(1);
+    const resetNote = readSystemNote(t.jobs.startedMessages[1] ?? "");
+    expect(resetNote?.kind).toBe("director.started");
+    expect(resetNote?.summary).toBe("Director started");
+    expect(resetNote?.agentText).toContain("private memory from earlier work is intact");
+  });
+
+  it("falls back cleanly when the onboarding snapshot fails so enable never breaks", async () => {
+    const t = setup({
+      onboardingOverview: async () => {
+        throw new Error("remote node unreachable");
+      },
+    });
+    const status = await t.service.enable(PERSON);
+    expect(status.enabled).toBe(true);
+    const firstNote = readSystemNote(t.jobs.startedMessages[0] ?? "");
+    expect(firstNote?.agentText).toContain("Start by calling director.overview");
   });
 });

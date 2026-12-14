@@ -599,6 +599,115 @@ describe("Director's setup", () => {
     expect(await screen.findByRole("link", { name: "Set up Director" })).toHaveAttribute("href", "/director");
     expect(screen.queryByRole("switch", { name: "Director" })).toBeNull();
   });
+
+  it("guides users to install recommended harnesses, preselects a ready one, and lets them choose default harness and model", async () => {
+    const { calls, current, t } = server();
+    current.value = { ...current.value, harness: "pi" };
+    t["models.list"] = () => ({
+      items: [
+        { id: "neon-pro", name: "Neon Pro", kind: "provider" },
+        { id: "mini-fast", name: "Mini Fast", kind: "provider" },
+      ],
+      hostedModels: { available: false, reason: "no_account" },
+    });
+    t["harnesses.models"] = () => ({
+      items: [
+        { id: "default", label: "Default", isDefault: true, options: [] },
+        { id: "claude-opus-5-5", label: "Opus 5.5", options: [] },
+        { id: "claude-fable-5-2", label: "Fable 5.2", options: [] },
+        { id: "claude-haiku-5-5", label: "Haiku 5.5", options: [] },
+      ],
+      defaultModel: "default",
+    });
+    t["harnesses.list"] = () => ({
+      items: [
+        {
+          ...harness,
+          id: "claude-code",
+          label: "Claude Code",
+          installed: true,
+          builtIn: false,
+          loginFlow: "copy_code",
+          logins: [{ personId: "usr_me", state: "signed_in", accountLabel: "sam@example.test" }],
+        },
+        {
+          ...harness,
+          id: "codex",
+          label: "Codex",
+          installed: false,
+          builtIn: false,
+          loginFlow: "device_code",
+          logins: [],
+        },
+        {
+          ...harness,
+          id: "pi",
+          label: "Pi",
+          installed: true,
+          builtIn: true,
+          loginFlow: "none",
+          capabilities: { anyModel: true },
+          logins: [],
+        },
+      ],
+    });
+    renderPage(<div />, {
+      routes: directorRoutes,
+      path: "/director",
+      me: { id: "usr_me", role: "admin" },
+      tools: t,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Set up Director" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+
+    // Step 3 groups Recommended harnesses ahead of Built-in/other harnesses and shows live readiness
+    expect(await screen.findByRole("heading", { name: "Install harnesses" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Recommended for Director" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Built-in and other harnesses" })).toBeInTheDocument();
+    expect(screen.getByText(/Claude Code is ready for Director/)).toBeInTheDocument();
+
+    // Continuing from built-in pi automatically preselects the ready recommended harness (Claude Code)
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual([
+        "director.settings.set",
+        { harness: "claude-code", model: null, modelOptions: {}, permissionMode: null },
+      ]),
+    );
+
+    // Step 4 renders selectable harness cards and recommends larger models (Opus, Fable; excludes Haiku)
+    expect(await screen.findByRole("heading", { name: "Choose its harness and model" })).toBeInTheDocument();
+    const claudeRadio = screen.getByRole("radio", { name: /Claude Code/ });
+    const piRadio = screen.getByRole("radio", { name: /Pi/ });
+    expect(claudeRadio).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: /Install another harness/ })).toBeInTheDocument();
+
+    const recommendedModels = await screen.findByRole("region", { name: "Recommended models for Director" });
+    expect(within(recommendedModels).getByRole("button", { name: "Opus 5.5" })).toBeInTheDocument();
+    expect(within(recommendedModels).getByRole("button", { name: "Fable 5.2" })).toBeInTheDocument();
+    expect(within(recommendedModels).queryByRole("button", { name: "Haiku 5.5" })).toBeNull();
+    await userEvent.click(within(recommendedModels).getByRole("button", { name: "Fable 5.2" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual([
+        "director.settings.set",
+        { model: "claude-fable-5-2", modelOptions: {} },
+      ]),
+    );
+
+    await userEvent.click(piRadio);
+    await waitFor(() =>
+      expect(calls).toContainEqual([
+        "director.settings.set",
+        { harness: "pi", model: null, modelOptions: {}, permissionMode: null },
+      ]),
+    );
+    expect(await screen.findByRole("button", { name: "Neon Pro" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mini Fast" })).toBeNull();
+    expect(await screen.findByRole("link", { name: "Manage providers and models" })).toHaveAttribute(
+      "href",
+      "/settings/models",
+    );
+  });
 });
 
 describe("running setup again", () => {

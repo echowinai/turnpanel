@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   ArrowPathIcon,
   ArrowTopRightOnSquareIcon,
+  ArrowTrendingUpIcon,
   BoltIcon,
   BookOpenIcon,
   ChatBubbleLeftRightIcon,
@@ -32,6 +33,7 @@ import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
 import { SpaceGlyph } from "../rail/SpaceTile";
 import type { useVoiceSession } from "../voice/VoicePanel";
+import { DirectorOutcomeInspector } from "./DirectorOutcomeInspector";
 import { lazyJobView as JobView } from "./lazy-job-view";
 import { formatSpaceTitle, spaceEmoji } from "./topology-data";
 import {
@@ -68,7 +70,8 @@ const KIND_ICONS: Record<OverviewKind, typeof ServerStackIcon> = {
   skills: BookOpenIcon,
 };
 
-function fullPathFor(target: InspectTarget): string {
+function fullPathFor(target: InspectTarget): string | null {
+  if (target.kind === "outcome") return null;
   if (target.kind === "space") return `/spaces/${target.spaceId}`;
   if (target.kind === "job") return `/spaces/${target.spaceId}/jobs/${target.jobId}`;
   if (target.kind === "service") return `/spaces/${target.spaceId}/automations/services/${target.serviceId}`;
@@ -76,6 +79,9 @@ function fullPathFor(target: InspectTarget): string {
 }
 
 function defaultAskPrompt(target: InspectTarget): string {
+  if (target.kind === "outcome") {
+    return `Review the outcome "${target.title ?? target.outcomeId}" (${target.outcomeId}). Summarize current metric progress, what our recent experiments taught us, and what you recommend for the next cycle.`;
+  }
   if (target.kind === "space") {
     return `Give me a quick health and activity summary for the space "${target.spaceName}" (space ${target.spaceId}) and flag anything that needs attention.`;
   }
@@ -104,26 +110,33 @@ export function DirectorInspector({
   asking = false,
   paused,
 }: DirectorInspectorProps) {
-  const spaceInfo = spaces.find((s) => s.id === target.spaceId);
+  const spaceInfo = target.kind === "outcome" ? undefined : spaces.find((s) => s.id === target.spaceId);
   const emoji = spaceEmoji(spaceInfo);
   const Icon =
-    target.kind === "space"
-      ? CubeIcon
-      : target.kind === "job"
-        ? CommandLineIcon
-        : target.kind === "service"
-          ? ServerStackIcon
-          : BoltIcon;
+    target.kind === "outcome"
+      ? ArrowTrendingUpIcon
+      : target.kind === "space"
+        ? CubeIcon
+        : target.kind === "job"
+          ? CommandLineIcon
+          : target.kind === "service"
+            ? ServerStackIcon
+            : BoltIcon;
   const heading =
-    target.kind === "space"
-      ? target.spaceName
-      : target.kind === "job"
-        ? (target.title ?? "Job")
-        : target.kind === "service"
-          ? (target.name ?? "Service")
-          : (target.name ?? "Automation");
+    target.kind === "outcome"
+      ? (target.title ?? "Outcome")
+      : target.kind === "space"
+        ? target.spaceName
+        : target.kind === "job"
+          ? (target.title ?? "Job")
+          : target.kind === "service"
+            ? (target.name ?? "Service")
+            : (target.name ?? "Automation");
   const openHref = fullPathFor(target);
-  const canBackToSpace = !onBack && target.kind !== "space" && Boolean(target.spaceName);
+  const backSpace =
+    !onBack && target.kind !== "space" && target.kind !== "outcome" && target.spaceName
+      ? { spaceId: target.spaceId, spaceName: target.spaceName }
+      : null;
 
   return (
     <aside aria-label={`Inspect ${heading}`} className="flex h-full min-h-0 w-full flex-col bg-sheet">
@@ -132,14 +145,14 @@ export function DirectorInspector({
           <IconButton label="Back" onClick={onBack} className="!size-8 coarse:!size-11">
             <ArrowLeftIcon aria-hidden="true" className="size-4" />
           </IconButton>
-        ) : canBackToSpace ? (
+        ) : backSpace ? (
           <IconButton
-            label={`Back to ${target.spaceName}`}
+            label={`Back to ${backSpace.spaceName}`}
             onClick={() =>
               onSelect({
                 kind: "space",
-                spaceId: target.spaceId,
-                spaceName: target.spaceName ?? target.spaceId,
+                spaceId: backSpace.spaceId,
+                spaceName: backSpace.spaceName,
               })
             }
             className="!size-8 coarse:!size-11"
@@ -157,7 +170,9 @@ export function DirectorInspector({
           <h2 className="truncate font-display text-body font-semibold text-ink" title={heading}>
             {heading}
           </h2>
-          {target.kind !== "space" && target.spaceName ? (
+          {target.kind === "outcome" ? (
+            <p className="truncate text-micro text-ink-subtle">Outcome goal</p>
+          ) : target.kind !== "space" && target.spaceName ? (
             <p className="truncate text-micro text-ink-subtle">{formatSpaceTitle(target.spaceName, emoji)}</p>
           ) : null}
         </div>
@@ -171,21 +186,32 @@ export function DirectorInspector({
           <ChatBubbleLeftRightIcon aria-hidden="true" className="size-4" />
           <span className="max-sm:sr-only">Ask Director</span>
         </Button>
-        <Link
-          to={openHref}
-          aria-label="Open in space"
-          title="Open in space"
-          className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink coarse:size-11"
-        >
-          <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-4.5" />
-        </Link>
+        {openHref ? (
+          <Link
+            to={openHref}
+            aria-label="Open in space"
+            title="Open in space"
+            className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink coarse:size-11"
+          >
+            <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-4.5" />
+          </Link>
+        ) : null}
         <IconButton label="Close inspector" onClick={onClose} className="!size-8 coarse:!size-11">
           <XMarkIcon aria-hidden="true" className="size-4.5" />
         </IconButton>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {target.kind === "space" ? (
+        {target.kind === "outcome" ? (
+          <DirectorOutcomeInspector
+            outcomeId={target.outcomeId}
+            spaces={spaces}
+            paused={paused}
+            onSelect={onSelect}
+            onAskDirector={onAskDirector}
+            onArchived={onClose}
+          />
+        ) : target.kind === "space" ? (
           <SpaceInspectorBody
             spaceId={target.spaceId}
             spaceName={target.spaceName}

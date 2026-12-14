@@ -42,6 +42,7 @@ import {
 import {
   computeDirectorPulse,
   type InspectTarget,
+  useDirectorOutcomes,
   useDirectorOverview,
   useDirectorWork,
 } from "./useDirectorData";
@@ -216,6 +217,7 @@ function DirectorStudio({ status }: { status: Located }) {
   const setPanelOpen = sideBySide ? setDockedPanelOpen : setNarrowPanelOpen;
 
   const work = useDirectorWork(true);
+  const outcomesQuery = useDirectorOutcomes(true);
   const overview = useDirectorOverview(true);
   const plan = usePlan(status.spaceId, true);
 
@@ -681,6 +683,9 @@ function DirectorStudio({ status }: { status: Located }) {
                 ) : (
                   <DirectorWorkView
                     items={workItems}
+                    outcomes={outcomesQuery.data?.items ?? []}
+                    outcomesLoading={outcomesQuery.isPending}
+                    loading={work.isPending}
                     spaces={spaces}
                     workError={work.error}
                     plan={plan}

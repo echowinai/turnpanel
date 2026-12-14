@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Job, JobEvent, Principal } from "@turnpanel/api";
-import { harnessSyncTools, skillTools, spaceTools } from "@turnpanel/api";
+import { fileTools, harnessSyncTools, skillTools, spaceTools } from "@turnpanel/api";
 import { instructionsGuidance } from "../agent/guidance.js";
 import type { Broker } from "../broker/broker.js";
 import { directorBrief, tidyDirectorMemory } from "../director/memory.js";
@@ -21,7 +21,7 @@ import { learningEvidence } from "../memory/learning-evidence.js";
 import { applySkillCorrections, repairSkillLinks } from "../memory/skill-upkeep.js";
 import { readMemorySettings, registerMemoryTools } from "../memory/tools.js";
 import type { Models } from "../models/index.js";
-import type { ToolRegistry } from "../registry/registry.js";
+import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import type { GuestUsers } from "../runtime/guest-users.js";
 import type { GuestAgentClient } from "../runtime/types.js";
 import type { SpaceSecrets } from "../secrets/store.js";
@@ -74,6 +74,14 @@ export function composeKnowledge(o: {
   /** Computer's folders on the host: its /work, and TurnPanel's data folder that stays closed (files/space-files.ts). */
   computer?: { work(spaceId: string): string | undefined; closed(spaceId: string): string | undefined };
   appMayAccess?(principal: Principal, spaceId: string, path: string, mode: "read" | "write"): boolean;
+  /** Why a destination space cannot accept a file transfer (archived or missing), or undefined when writable. */
+  fileTransferTargetProblem?(
+    spaceId: string,
+  ): { code: "not_found" | "conflict"; message: string } | undefined;
+  /** Whether a space lives on another cluster node rather than this node. */
+  isRemoteSpace?(spaceId: string): boolean;
+  /** Routed tool dispatch for cross-node file transfers. */
+  route?(req: CallRequest): Promise<unknown>;
   director?: {
     owner(spaceId: string): string | undefined;
     active(personId: string): string | null | undefined;
@@ -143,7 +151,15 @@ export function composeKnowledge(o: {
     db: knowledge.db,
     jobWorkdir: (spaceId, jobId) => o.job(spaceId, jobId)?.workdir,
   });
-  registerFileTools(o.registry, { files, openLocally: (path) => openOnThisComputer(path) });
+  registerFileTools(o.registry, {
+    files,
+    mayWriteSpace: (principal, spaceId, path) =>
+      o.broker.decide(principal, fileTools.filesWrite, spaceId, { path, encoding: "utf8", makeDirs: false }),
+    ...(o.fileTransferTargetProblem ? { targetProblem: o.fileTransferTargetProblem } : {}),
+    ...(o.isRemoteSpace ? { isRemoteSpace: o.isRemoteSpace } : {}),
+    ...(o.route ? { route: o.route } : {}),
+    openLocally: (path) => openOnThisComputer(path),
+  });
 
   const harnessSync = new HarnessSync({
     db: (id) => o.space(id).db,

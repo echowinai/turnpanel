@@ -45,6 +45,8 @@ export * as modelTools from "./tools/models.js";
 export * as moveTools from "./tools/move.js";
 export * as notificationTools from "./tools/notifications.js";
 export * as onboardingTools from "./tools/onboarding.js";
+export * as outcomeTools from "./tools/outcomes.js";
+export * from "./tools/outcomes.js";
 export * as portTools from "./tools/ports.js";
 export * as preferencesTools from "./tools/preferences.js";
 export * as railTools from "./tools/rail.js";

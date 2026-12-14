@@ -4,11 +4,13 @@ import {
   type Job,
   type JobStatus,
   newId,
+  type OutcomeSummary,
   type SystemNote,
 } from "@turnpanel/api";
 import type { NotificationCandidate } from "../notifications/service.js";
 import type { Hub } from "../stream/hub.js";
 import { startedByDirector } from "./answers.js";
+import { outcomeCheckNote } from "./outcomes-tools.js";
 import type { DirectorSettings } from "./store.js";
 import { describeRequest } from "./work.js";
 
@@ -77,6 +79,8 @@ export interface WakerDeps {
   deliver(spaceId: string, jobId: string, note: SystemNote): void;
   /** Whether something the person's Director started is running or waiting on this node. */
   liveWork(personId: string): boolean;
+  /** Claims active outcomes due for a scheduled check-in, advancing each to its next check slot. */
+  claimDueOutcomes?(personId: string, nowMs: number): OutcomeSummary[];
   /** The start of a job's latest assistant message, told with a turn's end. */
   lastMessage?(spaceId: string, jobId: string): string | null;
   spaceName?(spaceId: string): string | undefined;
@@ -418,7 +422,10 @@ export class DirectorWaker {
   tick(): void {
     this.flush();
     const now = this.now();
-    for (const personId of this.d.director.enabledPeople()) this.heartbeat(personId, now);
+    for (const personId of this.d.director.enabledPeople()) {
+      this.heartbeat(personId, now);
+      this.outcomeChecks(personId, now);
+    }
   }
 
   private flush(): void {
@@ -504,6 +511,22 @@ export class DirectorWaker {
     // An idle heartbeat costs nothing: it goes only while work the Director started is still going.
     if (!this.d.liveWork(personId)) return;
     this.d.deliver(s.spaceId, s.jobId, heartbeatNote());
+  }
+
+  private outcomeChecks(personId: string, now: number): void {
+    if (!this.d.claimDueOutcomes) return;
+    const s = this.d.director.active(personId);
+    if (!s?.spaceId || !s.jobId) return;
+    if (this.d.personMessageWaiting?.(s.spaceId, s.jobId)) return;
+    let due: OutcomeSummary[];
+    try {
+      due = this.d.claimDueOutcomes(personId, now);
+    } catch (error) {
+      this.d.onError?.(error);
+      return;
+    }
+    if (due.length === 0) return;
+    this.d.deliver(s.spaceId, s.jobId, outcomeCheckNote(due, now));
   }
 
   private spaceLabel(spaceId: string): string {

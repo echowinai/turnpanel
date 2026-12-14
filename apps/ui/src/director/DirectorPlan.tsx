@@ -62,7 +62,7 @@ export function usePlan(space: string, enabled: boolean) {
   const file = useTool(
     "files.read",
     { path: PLAN_PATH },
-    { space, enabled, refetchInterval: 15_000, retry: false, staleTime: 0 },
+    { space, enabled, staleTime: 10_000, refetchInterval: 15_000, retry: false },
   );
   const version: Version | undefined =
     file.error?.code === "not_found"
@@ -114,12 +114,18 @@ export type Plan = ReturnType<typeof usePlan>;
 
 /** Quick task capture bar following design.md input styling (well fill, splash focus ring, no resting border). */
 export function QuickTask({ plan, compact = false }: { plan: Plan; compact?: boolean }) {
-  const { version, write, idea, setIdea, save } = plan;
+  const { version, write, idea, setIdea, save, loading } = plan;
   const busy = write.isPending;
-  if (!version || plan.error) return null;
+  // Reserve the exact 40px height with a skeleton while Plan.md is loading so the Work list never shifts down.
+  if (!version) {
+    return loading ? (
+      <div aria-hidden="true" className="skeleton h-10 w-full shrink-0 rounded-sm coarse:h-11" />
+    ) : null;
+  }
+  if (plan.error) return null;
   return (
     <form
-      className="flex min-w-0 flex-1 items-center gap-1 rounded-sm bg-well px-2.5 transition-[background-color,box-shadow] duration-[240ms] focus-within:bg-sheet focus-within:shadow-[0_0_0_1px_var(--color-splash),0_0_0_4px_color-mix(in_oklab,var(--color-splash)_28%,transparent)]"
+      className="flex h-10 min-w-0 shrink-0 items-center gap-1 rounded-sm bg-well px-2.5 transition-[background-color,box-shadow] duration-[240ms] focus-within:bg-sheet focus-within:shadow-[0_0_0_1px_var(--color-splash),0_0_0_4px_color-mix(in_oklab,var(--color-splash)_28%,transparent)] coarse:h-11"
       onSubmit={(e) => {
         e.preventDefault();
         if (idea.trim() && !busy) save({ ...version, content: appendTask(version.content, idea.trim()) });
@@ -129,7 +135,7 @@ export function QuickTask({ plan, compact = false }: { plan: Plan; compact?: boo
       <input
         aria-label="New to-do"
         className="h-9 min-w-0 flex-1 bg-transparent px-1.5 text-ui text-ink outline-none placeholder:text-ink-subtle coarse:h-11"
-        placeholder={compact ? "Add task…" : "Capture a task or idea for your plan…"}
+        placeholder={compact ? "Add task…" : "Add a task or idea…"}
         disabled={busy}
         value={idea}
         onChange={(e) => setIdea(e.target.value)}

@@ -26,6 +26,7 @@ import * as move from "./tools/move.js";
 import * as nodes from "./tools/nodes.js";
 import * as notifications from "./tools/notifications.js";
 import * as onboarding from "./tools/onboarding.js";
+import * as outcomes from "./tools/outcomes.js";
 import * as ports from "./tools/ports.js";
 import * as preferences from "./tools/preferences.js";
 import * as rail from "./tools/rail.js";
@@ -89,6 +90,7 @@ export const TOOLS: readonly AnyTool[] = collect(
   nodes,
   notifications,
   onboarding,
+  outcomes,
   ports,
   preferences,
   rail,

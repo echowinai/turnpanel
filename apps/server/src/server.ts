@@ -1545,6 +1545,21 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     guest: (spaceId) =>
       !onHost(spaceId) && runtime?.status(spaceId) === "running" ? runtime.agent(spaceId) : undefined,
     appMayAccess: apps.mayAccessFiles,
+    fileTransferTargetProblem: (spaceId) => {
+      const target = store.get(spaceId);
+      if (!target) return { code: "not_found", message: "That space doesn't exist." };
+      if (target.archivedAt)
+        return {
+          code: "conflict",
+          message: "That space is archived. Restore it before copying files into it.",
+        };
+      return undefined;
+    },
+    isRemoteSpace: (spaceId) => {
+      const target = store.get(spaceId);
+      return Boolean(target && target.homeNodeId !== node.id);
+    },
+    route: (req) => routed.call(req),
     computer: {
       work: (spaceId) => (onHost(spaceId) ? layout.workdir(spaceId, "/work") : undefined),
       closed: (spaceId) => (onHost(spaceId) ? dataDir : undefined),

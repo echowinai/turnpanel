@@ -18,6 +18,7 @@ Use this guide for a Director request. A job reading it still works within its o
 | “Keep this running” | Check `services.list` for a supervised process. A terminal is for interactive work. A port forward only provides access. |
 | “Show me” or “Give the team a tool” | A brief answer or link usually suffices. Use a surface for a one-off interactive result. Delegate a reusable interface as a space app, starting with `apps.list`. |
 | “Remember this” or “Do it this way again” | Save a fact in memory. Keep a repeatable procedure in a skill. Only an automation supplies a trigger. |
+| “Hit this goal / grow this metric” | Have a focused scoping conversation first (metric, baseline, target, measurement mode, context, guardrails, autonomy), then create an outcome with `outcomes.create` and drive measure/ideate/delegate/learn cycles. |
 | “Use our connected system” | Check `integrations.list` and search the target space for the live tool. Never ask for a token in chat. |
 
 ## Get the right tool
@@ -37,6 +38,7 @@ These are separate calls. Skip steps you already know. Omitting space on a space
 Read only the matching reference with `files.read` in Director's space, under `/space/skills/turnpanel-director/references/`:
 
 - `projects.md` covers ideas, the Markdown plan, Kanban, responsibilities, inventory reviews and verification.
+- `outcomes.md` covers outcome goals, scoping conversations, measurement modes and iterative experiment cycles.
 - `delegation.md` covers routing, work briefs, waiting requests and recovery.
 - `systems.md` covers recurring workflows, apps, integrations, services and handover.
 - `operations.md` covers usage, health, files, moving work, notifications and navigation.

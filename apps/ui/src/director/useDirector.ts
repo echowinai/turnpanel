@@ -1,7 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
-import type { DirectorStatus } from "@turnpanel/api";
+import { type UseMutationResult, useQueryClient } from "@tanstack/react-query";
+import type { ApiError, DirectorStatus } from "@turnpanel/api";
 import { toolKey, useStreamTopic, useTool, useToolMutation } from "../api/hooks";
-import type { ToolName } from "../api/tools";
+import type { ToolInput, ToolName } from "../api/tools";
 import { useSession } from "../auth/session";
 
 /**
@@ -11,13 +11,20 @@ import { useSession } from "../auth/session";
 export function useDirector(enabled = true) {
   const client = useQueryClient();
   const me = useSession().data?.id;
-  useStreamTopic(enabled && me ? `director:${me}` : null, undefined, () => {
+  useStreamTopic(enabled && me ? `director:${me}` : null, undefined, (raw) => {
+    const scope = (raw as { scope?: string } | null)?.scope;
+    if (scope === "overview") {
+      void client.invalidateQueries({ queryKey: ["tool", "director.overview"] });
+      void client.invalidateQueries({ queryKey: ["tool", "jobs.recent"] });
+      return;
+    }
     void client.invalidateQueries({ queryKey: toolKey("director.get", null, {}) });
-    // Director's work list, systems overview, all-spaces jobs and plan follow the same live topic.
+    // Director's work list, outcomes, systems overview, and all-spaces jobs follow the same live topic.
     void client.invalidateQueries({ queryKey: ["tool", "director.work"] });
+    void client.invalidateQueries({ queryKey: ["tool", "outcomes.list"] });
+    void client.invalidateQueries({ queryKey: ["tool", "outcomes.get"] });
     void client.invalidateQueries({ queryKey: ["tool", "director.overview"] });
     void client.invalidateQueries({ queryKey: ["tool", "jobs.recent"] });
-    void client.invalidateQueries({ queryKey: ["tool", "files.read"] });
   });
   return useTool("director.get", {}, { staleTime: 15_000, refetchInterval: 30_000, retry: false, enabled });
 }
@@ -33,7 +40,9 @@ type DirectorTool =
   | "director.settings.set";
 
 /** A Director tool that answers the new status: it replaces `director.get`'s answer, so every view follows. */
-export function useDirectorAction<N extends DirectorTool & ToolName>(name: N) {
+export function useDirectorAction<N extends DirectorTool & ToolName>(
+  name: N,
+): UseMutationResult<DirectorStatus, ApiError, ToolInput<N>> {
   const client = useQueryClient();
   return useToolMutation(name, {
     onSuccess: (status) => client.setQueryData<DirectorStatus>(toolKey("director.get", null, {}), status),

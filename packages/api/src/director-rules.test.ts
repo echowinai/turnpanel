@@ -30,6 +30,7 @@ const NEVER = [
   "github.useToken",
   "harnesses.login",
   "keys.create",
+  "outcomes.checkNow",
   "people.transferOwnership",
   "people.turnpanelLink",
   "providers.set",
@@ -74,6 +75,7 @@ const CONFIRM = [
   "nodes.approve",
   "nodes.join",
   "nodes.remove",
+  "outcomes.create",
   "people.invite",
   "people.remove",
   "people.revokeInvite",
@@ -169,6 +171,16 @@ describe("Director rules", () => {
     const job = byName("jobs.setPermissionMode");
     expect(directorRuleFor(job, { jobId: "job_1", mode: "bypassPermissions" })).toBe("confirm");
     expect(directorRuleFor(job, { jobId: "job_1", mode: "acceptEdits" })).toBe("allow");
+  });
+
+  it("confirms widening autonomy, boundaries, budget or spaces on outcomes.update", () => {
+    const tool = byName("outcomes.update");
+    expect(directorRuleFor(tool, { outcomeId: "out_1", status: "paused" })).toBe("allow");
+    expect(directorRuleFor(tool, { outcomeId: "out_1", autonomy: "propose_each_cycle" })).toBe("allow");
+    expect(directorRuleFor(tool, { outcomeId: "out_1", autonomy: "bounded_auto" })).toBe("confirm");
+    expect(directorRuleFor(tool, { outcomeId: "out_1", boundaries: "Updated" })).toBe("confirm");
+    expect(directorRuleFor(tool, { outcomeId: "out_1", budgetUsd: 50 })).toBe("confirm");
+    expect(directorRuleFor(tool, { outcomeId: "out_1", spaceIds: ["spc_1"] })).toBe("confirm");
   });
 
   it("refuses a call that carries a secret value and allows the same call without one", () => {

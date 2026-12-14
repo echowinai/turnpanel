@@ -2,6 +2,9 @@ import type { AuditRecordInput, Job, Principal, WorkspaceRole } from "@turnpanel
 import { directorGuidance } from "../agent/guidance.js";
 import { type AnswerDecision, directorMayAnswer, startedByDirector } from "../director/answers.js";
 import { type BudgetSpace, directorSpentUsd } from "../director/budget.js";
+import { OutcomeStore } from "../director/outcomes.js";
+import { outcomeCheckNote, registerOutcomeTools } from "../director/outcomes-tools.js";
+import { overview } from "../director/overview.js";
 import { DirectorService, type OpenConfirm } from "../director/service.js";
 import { DirectorStore } from "../director/store.js";
 import { registerDirectorTools } from "../director/tools.js";
@@ -151,6 +154,15 @@ export function composeDirector(o: {
     },
     usage: (spaceId, period) => spaceTokenTotals(o.space(spaceId).db, period),
     spentUsd: (s, period) => directorSpentUsd(o.localSpaces?.() ?? [], s.personId, period),
+    onboardingOverview: async (personId) => {
+      const principal: Principal = { caller: "session", personId, spaces: "all", origin: "internal" };
+      const call = (tool: string, input: unknown, space?: string) =>
+        o.route
+          ? o.route({ tool, input, ...(space ? { space } : {}), principal })
+          : o.registry.call({ tool, input, ...(space ? { space } : {}), principal });
+      const result = await overview({ call }, 12);
+      return result.spaces;
+    },
     changed: (personId) => o.hub?.publish(`director:${personId}`, { type: "director.changed" }),
     audit: (personId, action, details) => {
       o.audit.record({
@@ -173,6 +185,25 @@ export function composeDirector(o: {
       ),
     o.route,
   );
+  const outcomeStoreFor = (personId: string): OutcomeStore | undefined => {
+    const s = store.get(personId);
+    if (!s?.spaceId) return undefined;
+    try {
+      return new OutcomeStore(o.space(s.spaceId).db);
+    } catch {
+      return undefined;
+    }
+  };
+  registerOutcomeTools(o.registry, {
+    storeFor: outcomeStoreFor,
+    changed: (personId) => o.hub?.publish(`director:${personId}`, { type: "director.changed" }),
+    wakeOutcomeCheck: (personId, outcome) => {
+      const active = service.active(personId);
+      if (!active?.spaceId || !active.jobId) return false;
+      o.space(active.spaceId).jobs.deliverNote(active.jobId, outcomeCheckNote([outcome]), o.wakeError);
+      return true;
+    },
+  });
   const findJob = (spaceId: string, jobId: string): Job | undefined => {
     try {
       return o.space(spaceId).jobs.get(jobId);
@@ -220,6 +251,7 @@ export function composeDirector(o: {
         }
       });
     },
+    claimDueOutcomes: (personId, nowMs) => outcomeStoreFor(personId)?.claimDue(nowMs) ?? [],
     ...(o.spaceName ? { spaceName: o.spaceName } : {}),
   });
   // What a Director creates is marked as its own (director.md sections 7 and 14).

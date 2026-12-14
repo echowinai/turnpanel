@@ -4,6 +4,7 @@ import {
   DIRECTOR_DEFAULT_NAME,
   DIRECTOR_QUIET_MARKER,
   type DirectorStatus,
+  type directorTools,
   injectSystemNote,
   type Job,
   type ModelOptions,
@@ -15,6 +16,7 @@ import {
 } from "@turnpanel/api";
 import { inputHash } from "../registry/director-rule.js";
 import type { SpaceRecord } from "../spaces/space-store.js";
+import { onboardingStartNote, resetStartNote } from "./onboarding.js";
 import type { DirectorSettings, DirectorStore } from "./store.js";
 
 /** What the Director needs of a space's jobs (the space's JobService). */
@@ -105,6 +107,8 @@ export interface DirectorDeps {
     route?: string,
   ): void;
   audit?(personId: string, action: DirectorAuditAction, details?: Record<string, unknown>): void;
+  /** Best-effort live space snapshot gathered during first-time onboarding (reuses `director.overview`). */
+  onboardingOverview?(personId: string): Promise<directorTools.OverviewSpace[]>;
   /** Director's state changed (the rail tile and the Director page read it again). */
   changed?(personId: string): void;
   clock?: () => Date;
@@ -123,16 +127,22 @@ export type DirectorAuditAction = Extract<
 >;
 
 const ADMIN_ROLES: ReadonlySet<WorkspaceRole> = new Set(["owner", "admin"]);
+const ONBOARDING_OVERVIEW_TIMEOUT_MS = 1_500;
 
-/** The first message of a new Director job: a system note, so the Director greets its person. */
-function startNote(name: string): string {
-  const note: SystemNote = {
-    noteId: newId("message"),
-    kind: "director.started",
-    summary: "Director started",
-    agentText: `You are ${name}'s Director and they just turned you on. Greet them in one or two short sentences: say that you can start and watch jobs, build apps and automations, create spaces and answer their jobs' approvals for them, and ask what they would like you to look after. Don't call any tools yet.`,
-  };
-  return injectSystemNote(note);
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), ms);
+      }),
+    ]);
+  } catch {
+    return undefined;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /**
@@ -259,12 +269,13 @@ export class DirectorService {
     let s = ensured.s;
     const job = s.jobId ? this.tryJob(space.id, s.jobId) : undefined;
     const wasOff = !s.enabled;
+    const isFirstSetup = !s.setUpAt;
     s = this.d.store.update(personId, {
       enabled: true,
       pausedReason: null,
       ...(s.setUpAt ? {} : { setUpAt: this.clock().toISOString() }),
     });
-    if (!job || job.archivedAt) await this.startJob(s, space.id);
+    if (!job || job.archivedAt) await this.startJob(s, space.id, { onboarding: isFirstSetup });
     if (wasOff) this.d.audit?.(personId, "director.enabled");
     this.d.changed?.(personId);
     return this.status(personId);
@@ -651,12 +662,25 @@ export class DirectorService {
     }
   }
 
-  private async startJob(s: DirectorSettings, spaceId: string): Promise<Job> {
+  private async startJob(
+    s: DirectorSettings,
+    spaceId: string,
+    opts: { onboarding?: boolean } = {},
+  ): Promise<Job> {
     const harness = this.d.installed(spaceId, s.harness) ? s.harness : "pi";
+    const personName = this.d.personName(s.personId);
+    const directorName = s.name || DIRECTOR_DEFAULT_NAME;
+    const snapshot =
+      opts.onboarding && this.d.onboardingOverview
+        ? await withTimeout(this.d.onboardingOverview(s.personId), ONBOARDING_OVERVIEW_TIMEOUT_MS)
+        : undefined;
+    const note = opts.onboarding
+      ? onboardingStartNote({ personName, directorName, snapshot })
+      : resetStartNote({ personName, directorName });
     const job = await this.d.jobs(spaceId).start({
       owner: s.personId,
       createdBy: { type: "person", id: s.personId },
-      message: { text: startNote(this.d.personName(s.personId)), attachments: [] },
+      message: { text: injectSystemNote(note), attachments: [] },
       harness,
       ...(harness === s.harness && s.model ? { model: s.model } : {}),
       ...(harness === s.harness && Object.keys(s.modelOptions).length
