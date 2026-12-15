@@ -71,6 +71,7 @@ export const secretsSet = defineTool({
   }),
   output: secretInfo,
   access: "space_admin",
+  director: "never",
   accessFor: (input) => (input.owner === "space" ? "space_admin" : "self"),
   exposure: exposedTo("session", "key"),
   scope: "space",
@@ -98,6 +99,7 @@ export const secretsCopy = defineTool({
     ),
   }),
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["secretIds", "toSpaces", "replace"],
@@ -115,6 +117,7 @@ export const secretsDelete = defineTool({
   }),
   output: z.object({ ok: z.literal(true) }),
   access: "space_admin",
+  director: "confirm",
   // The broker decides from what the caller says it is deleting; the handler refuses a mismatch with not_found.
   accessFor: (input) =>
     input.owner !== "space" && !input.personId

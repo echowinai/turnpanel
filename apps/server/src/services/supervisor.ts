@@ -20,6 +20,13 @@ type ServiceDefinition = serviceTools.ServiceDefinition;
 type ServiceStatus = serviceTools.ServiceStatus;
 type ServiceView = serviceTools.ServiceView;
 type ServiceActor = serviceTools.ServiceActor;
+type PendingUpdate = {
+  id: string;
+  base: string;
+  by: Omit<ServiceActor, "name">;
+  definition: ServiceDefinition;
+  proposedAt: string;
+};
 type HealthCheck = serviceTools.ServiceHealthCheck;
 type LogLine = serviceTools.ServiceLogLine;
 type Exit = { code: number | null; signal: string | null };
@@ -304,6 +311,7 @@ export class ServiceSupervisor {
       id,
       name: def.name,
       definition: JSON.stringify(def),
+      pending_update: null,
       authorization: opts.needsConsent ? "pending" : null,
       desired: opts.start ? "running" : "stopped",
       status: "stopped",
@@ -334,11 +342,45 @@ export class ServiceSupervisor {
     ref: string,
     changes: Record<string, unknown>,
     by: Omit<ServiceActor, "name">,
-  ): Promise<{ service: ServiceView; restarted: boolean }> {
+  ): Promise<{ service: ServiceView; restarted: boolean; proposalId?: string }> {
     const row = this.require(ref);
     const before = parseDefinition(JSON.parse(row.definition));
     const after = applyChanges(before, changes);
     const member = row.authorization !== null && row.authorization !== "pending";
+    if ((by.type === "director" || by.type === "job") && before.runAs !== after.runAs)
+      throw new ApiError("forbidden", "An agent cannot change the service identity.");
+    if ((member && by.type === "job") || (by.type === "director" && row.authorization !== "pending")) {
+      if (
+        !by.personId ||
+        (member && by.personId !== row.authorization) ||
+        !by.id ||
+        by.id === "unknown" ||
+        !this.deps.mayActAs?.(by.personId)
+      )
+        throw new ApiError(
+          "forbidden",
+          "Only an agent of the authorizing member can propose changes under the same identity.",
+        );
+      if (JSON.stringify(before) === JSON.stringify(after))
+        return { service: this.get(row.id), restarted: false };
+      if (row.pending_update) throw new ApiError("conflict", "A service update is already awaiting review.");
+      this.validateUpdate(row, before, after);
+      if (
+        by.type === "director" &&
+        Object.keys(changes).every((key) => ["name", "description", "restart"].includes(key))
+      )
+        return this.applyUpdate(row, before, after, by, row.authorization);
+      const proposal: PendingUpdate = {
+        id: randomUUID(),
+        base: this.authorizationRevision(row),
+        by,
+        definition: after,
+        proposedAt: this.clock().toISOString(),
+      };
+      this.store.update(row.id, { pending_update: JSON.stringify(proposal) });
+      this.changed(row.id);
+      return { service: this.get(row.id), restarted: false, proposalId: proposal.id };
+    }
     if (member && (by.type !== "person" || by.personId !== row.authorization)) {
       throw new ApiError("forbidden", "Only the member who authorized this service can change its settings.");
     }
@@ -346,6 +388,67 @@ export class ServiceSupervisor {
     const consentInvalidated = member && needsRestart(before, after);
     const authorization =
       after.runAs === "space" ? null : identityChanged || consentInvalidated ? "pending" : row.authorization;
+    this.validateUpdate(row, before, after);
+    return this.applyUpdate(row, before, after, by, authorization);
+  }
+
+  pendingUpdate(ref: string, personId: string): serviceTools.ServiceProposal | undefined {
+    const row = this.require(ref);
+    if (
+      !row.pending_update ||
+      (row.authorization !== null && row.authorization !== personId) ||
+      !this.deps.mayActAs?.(personId)
+    )
+      return;
+    const { base, by, definition, ...proposal } = JSON.parse(row.pending_update) as PendingUpdate;
+    if (base !== this.authorizationRevision(row) || by.personId !== personId) return;
+    return {
+      ...proposal,
+      definition,
+      by: { ...by, name: this.deps.actorName?.(by) ?? null },
+      requiresRestart: needsRestart(parseDefinition(JSON.parse(row.definition)), definition),
+    };
+  }
+
+  async reviewUpdate(
+    ref: string,
+    personId: string,
+    shortId: string,
+    proposalId: string,
+    approve: boolean,
+    record: (row: ServiceRow, by: ServiceActor) => void,
+  ) {
+    const row = this.require(ref);
+    if ((row.authorization !== null && row.authorization !== personId) || !this.deps.mayActAs?.(personId))
+      throw new ApiError("forbidden", "Only the authorizing member can review this update.");
+    const proposal = this.pendingUpdate(row.id, personId);
+    if (!proposal || proposal.id !== proposalId)
+      throw new ApiError("conflict", "This proposal is no longer current. Refresh the service.");
+    if (!approve) {
+      this.store.update(row.id, { pending_update: null });
+      record(row, proposal.by);
+      this.changed(row.id);
+      return { service: this.get(row.id), restarted: false };
+    }
+    const before = parseDefinition(JSON.parse(row.definition));
+    const after = parseDefinition(proposal.definition);
+    if (
+      before.runAs !== after.runAs ||
+      (before.runAs ?? "space") !== (row.authorization === null ? "space" : shortId)
+    )
+      throw new ApiError("forbidden", "A proposal cannot change the service identity.");
+    this.validateUpdate(row, before, after);
+    return this.applyUpdate(
+      row,
+      before,
+      after,
+      { type: "person", id: personId, personId },
+      row.authorization,
+      () => record(row, proposal.by),
+    );
+  }
+
+  private validateUpdate(row: ServiceRow, before: ServiceDefinition, after: ServiceDefinition) {
     this.checkAgainstOthers(after, row.id);
     if (after.name !== before.name) {
       const dependents = this.store
@@ -357,6 +460,16 @@ export class ServiceSupervisor {
           `${dependents.map((r) => r.name).join(", ")} depend on ${before.name}, so it can't be renamed. Change their dependsOn first.`,
         );
     }
+  }
+
+  private async applyUpdate(
+    row: ServiceRow,
+    before: ServiceDefinition,
+    after: ServiceDefinition,
+    by: Omit<ServiceActor, "name">,
+    authorization: string | null,
+    committed?: () => void,
+  ) {
     this.store.update(row.id, {
       name: after.name,
       definition: JSON.stringify(after),
@@ -364,6 +477,7 @@ export class ServiceSupervisor {
       updated_by: JSON.stringify(by),
       updated_at: this.clock().toISOString(),
     });
+    committed?.();
     this.logs.system(row.id, "Its settings were changed.", after.logs);
     const live = this.live.get(row.id);
     const running = live?.proc !== undefined || ["starting", "restarting", "waiting"].includes(row.status);

@@ -54,6 +54,7 @@ export const accountGet = defineTool({
   input: z.object({ refresh: z.boolean().default(false) }),
   output: accountInfo,
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -82,6 +83,7 @@ export const accountConnect = defineTool({
     z.object({ status: z.literal("expired") }),
   ]),
   access: "workspace_admin",
+  director: "never",
   sink: true,
   needsOutside: true,
   exposure: exposedTo("session"),
@@ -95,6 +97,7 @@ export const accountDisconnect = defineTool({
   input: z.object({}),
   output: z.object({ ok: z.literal(true) }),
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
 });

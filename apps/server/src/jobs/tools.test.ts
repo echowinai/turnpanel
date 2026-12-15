@@ -1,6 +1,11 @@
-import { type Principal, TOOLS } from "@turnpanel/api";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileTools, type Principal, TOOLS } from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import { Broker } from "../broker/broker.js";
+import { SpaceFiles } from "../files/space-files.js";
+import { registerFileTools } from "../files/tools.js";
 import { ToolRegistry } from "../registry/registry.js";
 import { Database } from "../storage/database.js";
 import { Hub } from "../stream/hub.js";
@@ -20,6 +25,7 @@ function build(
     isSpaceAdmin?: (personId: string, spaceId: string) => boolean;
     personName?: (id: string) => string;
     subAgents?: Parameters<typeof registerJobTools>[1]["subAgents"];
+    directorMayAnswer?: Parameters<typeof registerJobTools>[1]["directorMayAnswer"];
   } = {},
 ) {
   const db = Database.openMemory("space");
@@ -1338,4 +1344,293 @@ it("drops a native caller's pending tools on cutoff so a subsequent root jobs.st
     input: { message: { text: "Root helper" } },
   })) as { parentJobId: string };
   expect(child.parentJobId).toBe(root.id);
+});
+
+describe("a Director answering its person's job", () => {
+  const director: Principal = {
+    caller: "director",
+    personId: "usr_admin",
+    workspaceRole: "admin",
+    spaces: "all",
+    jobId: "job_director",
+    directorSpaceId: "spc_admin_director",
+    origin: "internal",
+  };
+
+  async function waiting(extra: Parameters<typeof build>[0] = {}) {
+    const built = build(extra);
+    const job = await built.jobs.start({
+      owner: "usr_admin",
+      createdBy: { type: "person", id: "usr_admin" },
+      message: { text: "Tidy the build folder", attachments: [] },
+    });
+    await settle();
+    built.harness.last.emit({
+      kind: "approval.requested",
+      data: {
+        approvalId: "apr_1",
+        title: "Run rm -rf build",
+        detail: "in /work",
+        options: [
+          { id: "allow", label: "Allow once", kind: "allow_once" },
+          { id: "deny", label: "Deny", kind: "reject_once" },
+        ],
+      },
+    });
+    await settle();
+    const respond = (input: Record<string, unknown>) =>
+      built.registry.call({
+        principal: director,
+        tool: "jobs.respond",
+        space: SPACE,
+        input: { jobId: job.id, requestId: "apr_1", optionId: "allow", ...input },
+      });
+    return { ...built, job, respond };
+  }
+
+  it("needs a reason, and records it with the answer as the person's", async () => {
+    const { respond, db, job } = await waiting();
+    await expect(respond({})).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(respond({ reason: "It only removes build output." })).resolves.toEqual({ ok: true });
+    const row = db.get<{ data: string }>(
+      "select data from job_events where job_id = ? and kind = 'approval.resolved'",
+      [job.id],
+    );
+    expect(JSON.parse(row?.data ?? "{}")).toMatchObject({
+      optionId: "allow",
+      by: { type: "person", id: "usr_admin" },
+      director: { jobId: "job_director", reason: "It only removes build output." },
+    });
+  });
+
+  it("is refused when the Director module says it may not answer yet", async () => {
+    const { respond } = await waiting({
+      directorMayAnswer: () => ({ allowed: false, code: "conflict", message: "Wait 9 more minutes." }),
+    });
+    await expect(respond({ reason: "Looks safe." })).rejects.toMatchObject({
+      code: "conflict",
+      message: "Wait 9 more minutes.",
+    });
+  });
+});
+
+describe("cross-space attachment staging in jobs.start and jobs.send", () => {
+  const DIR_SPACE = "spc_director";
+  const DEV_SPACE = "spc_dev";
+
+  function setupStaging() {
+    const root = mkdtempSync(join(tmpdir(), "tp-job-attach-"));
+    const folders = {
+      [DIR_SPACE]: join(root, "director"),
+      [DEV_SPACE]: join(root, "dev"),
+    };
+    mkdirSync(join(folders[DIR_SPACE], ".jobs", "uploads", "batch_1"), { recursive: true });
+    mkdirSync(join(folders[DIR_SPACE], "docs"), { recursive: true });
+    mkdirSync(folders[DEV_SPACE], { recursive: true });
+    const pdfBytes = Buffer.from("%PDF-1.7 fictional invoice data");
+    writeFileSync(join(folders[DIR_SPACE], ".jobs", "uploads", "batch_1", "invoice.pdf"), pdfBytes);
+    writeFileSync(join(folders[DIR_SPACE], "docs", "spec.md"), "# Spec v1\n");
+
+    const db = Database.openMemory("space");
+    const hub = new Hub();
+    const harness = new FakeHarness("pi");
+    const events = new JobEventStore(db, DEV_SPACE, hub);
+    const jobs = new JobService({
+      spaceId: DEV_SPACE,
+      db,
+      events,
+      hub,
+      settings: {
+        defaultHarnessModel: () => ({ harness: "pi", model: null }),
+        permissionMode: () => undefined,
+        concurrentLimit: () => 4,
+        idleTimeoutMs: () => 600_000,
+      },
+      adapter: (id) => (id === "pi" ? harness : undefined),
+      launchFor: async (job) => ({
+        spaceId: DEV_SPACE,
+        jobId: job.id,
+        user: "space-runner",
+        workdir: job.workdir,
+        permissionMode: job.permissionMode,
+        env: {},
+        files: [],
+        mcp: { url: "http://turnpanel.internal/mcp", token: "tp_job_x" },
+        launcher: { start: async () => Promise.reject(new Error("unused")), writeFile: async () => {} },
+        home: "/home/x",
+      }),
+      isSpaceAdmin: () => false,
+    });
+
+    const facts = new FakeFacts()
+      .person("usr_admin", "admin")
+      .director(DIR_SPACE, "usr_admin")
+      .space(DEV_SPACE)
+      .member("usr_admin", DEV_SPACE, "admin");
+    const broker = new Broker(facts);
+    const registry = new ToolRegistry(broker, new MemoryAudit(), TOOLS);
+    const files = new SpaceFiles({
+      folder: (id) => (folders as Record<string, string>)[id] as string,
+      mounts: () => [],
+      guest: () => undefined,
+      linuxUser: () => "m-admin",
+    });
+    registerFileTools(registry, {
+      files,
+      mayWriteSpace: (principal, spaceId, path) =>
+        broker.decide(principal, fileTools.filesWrite, spaceId, { path, encoding: "utf8", makeDirs: false }),
+    });
+    registerJobTools(registry, {
+      space: () => ({ jobs, events }),
+      mayChangePermissionMode: () => true,
+    });
+    const director: Principal = {
+      caller: "director",
+      personId: "usr_admin",
+      directorSpaceId: DIR_SPACE,
+      jobId: "job_director",
+      spaces: "all",
+      origin: "internal",
+    };
+    return { registry, folders, pdfBytes, director, events, jobs };
+  }
+
+  it("auto-stages Director chat uploads into the target space, keeps Director's copy intact, and reuses identical files without duplicates", async () => {
+    const { registry, folders, pdfBytes, director, events } = setupStaging();
+
+    // Director omits fromSpace for an upload in its own space, and accidentally lists it twice.
+    const first = (await registry.call({
+      principal: director,
+      tool: "jobs.start",
+      space: DEV_SPACE,
+      input: {
+        message: {
+          text: "Extract line items from this invoice.",
+          attachments: [
+            { path: "/space/.jobs/uploads/batch_1/invoice.pdf" },
+            { path: "/space/.jobs/uploads/batch_1/invoice.pdf", fromSpace: DIR_SPACE },
+          ],
+        },
+      },
+    })) as { id: string };
+
+    const devCopy = join(folders[DEV_SPACE], ".jobs", "uploads", "batch_1", "invoice.pdf");
+    expect(readFileSync(devCopy)).toEqual(pdfBytes);
+    // Director's own copy remains intact so Director chat previews stay unbroken.
+    expect(readFileSync(join(folders[DIR_SPACE], ".jobs", "uploads", "batch_1", "invoice.pdf"))).toEqual(
+      pdfBytes,
+    );
+
+    const firstMsg = events.read(first.id, 0, 50).events.find((e) => e.kind === "message.user");
+    expect(firstMsg?.data).toMatchObject({
+      text: "Extract line items from this invoice.",
+      attachments: [
+        {
+          name: "invoice.pdf",
+          mime: "application/pdf",
+          bytes: pdfBytes.length,
+          path: "/space/.jobs/uploads/batch_1/invoice.pdf",
+        },
+      ],
+    });
+
+    // Re-attaching the same upload on jobs.send reuses the single copy in DEV_SPACE (zero duplicates).
+    await registry.call({
+      principal: director,
+      tool: "jobs.send",
+      space: DEV_SPACE,
+      input: {
+        jobId: first.id,
+        message: {
+          text: "Double check totals on the same PDF.",
+          attachments: [{ path: "/space/.jobs/uploads/batch_1/invoice.pdf", fromSpace: DIR_SPACE }],
+        },
+      },
+    });
+    expect(readdirSync(join(folders[DEV_SPACE], ".jobs", "uploads"))).toEqual(["batch_1"]);
+  });
+
+  it("stages non-upload files into a shared slot, reuses unchanged files, and allocates a fresh slot when the source changes", async () => {
+    const { registry, folders, director, events } = setupStaging();
+
+    const j1 = (await registry.call({
+      principal: director,
+      tool: "jobs.start",
+      space: DEV_SPACE,
+      input: {
+        message: {
+          text: "Read spec v1",
+          attachments: [{ path: "/space/docs/spec.md", fromSpace: DIR_SPACE }],
+        },
+      },
+    })) as { id: string };
+    const j2 = (await registry.call({
+      principal: director,
+      tool: "jobs.start",
+      space: DEV_SPACE,
+      input: {
+        message: {
+          text: "Also read spec v1",
+          attachments: [{ path: "/space/docs/spec.md", fromSpace: DIR_SPACE }],
+        },
+      },
+    })) as { id: string };
+
+    const p1 = events.read(j1.id, 0, 50).events.find((e) => e.kind === "message.user")?.data.attachments[0];
+    const p2 = events.read(j2.id, 0, 50).events.find((e) => e.kind === "message.user")?.data.attachments[0];
+    expect(p1?.path).toBe(p2?.path);
+    expect(p1?.mime).toBe("text/markdown");
+
+    // Edit source spec.md: staging creates a fresh batch without overwriting the earlier job's copy.
+    writeFileSync(join(folders[DIR_SPACE], "docs", "spec.md"), "# Spec v2\n");
+    const j3 = (await registry.call({
+      principal: director,
+      tool: "jobs.start",
+      space: DEV_SPACE,
+      input: {
+        message: {
+          text: "Read spec v2",
+          attachments: [{ path: "/space/docs/spec.md", fromSpace: DIR_SPACE }],
+        },
+      },
+    })) as { id: string };
+    const p3 = events.read(j3.id, 0, 50).events.find((e) => e.kind === "message.user")?.data.attachments[0];
+    expect(p1?.path).toBeDefined();
+    expect(p3?.path).toBeDefined();
+    expect(p3?.path).not.toBe(p1?.path);
+    expect(readFileSync(join(folders[DEV_SPACE], (p1?.path ?? "").slice("/space/".length)), "utf8")).toBe(
+      "# Spec v1\n",
+    );
+    expect(readFileSync(join(folders[DEV_SPACE], (p3?.path ?? "").slice("/space/".length)), "utf8")).toBe(
+      "# Spec v2\n",
+    );
+  });
+
+  it("refuses cross-space attachment staging from a single-space job token", async () => {
+    const { registry, jobs } = setupStaging();
+    const parent = await jobs.start({
+      owner: "usr_admin",
+      createdBy: { type: "person", id: "usr_admin" },
+      message: { text: "Parent job", attachments: [] },
+    });
+    const jobToken: Principal = {
+      caller: "job",
+      spaces: [DEV_SPACE],
+      jobId: parent.id,
+      origin: "internal",
+    };
+    await expect(
+      registry.call({
+        principal: jobToken,
+        tool: "jobs.start",
+        space: DEV_SPACE,
+        input: {
+          message: {
+            text: "Steal Director file",
+            attachments: [{ path: "/space/.jobs/uploads/batch_1/invoice.pdf", fromSpace: DIR_SPACE }],
+          },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
 });

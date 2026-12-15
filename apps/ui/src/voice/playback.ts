@@ -5,7 +5,7 @@ export interface PlaybackNode {
   start(when: number): void;
   stop(): void;
   connect(destination: unknown): void;
-  onended: (() => void) | null;
+  onended: ((event: Event) => void) | null;
   buffer: unknown;
 }
 export interface PlaybackContext {
@@ -24,7 +24,7 @@ const PREBUFFER_SECONDS = 0.12;
 
 /**
  * Plays the speech frames the server sends, back to back with no gaps, and drops everything queued when the
- * person talks over it (barge-in). Frames can arrive faster than they play: each is scheduled at the end of
+ * person presses Interrupt. Frames can arrive faster than they play: each is scheduled at the end of
  * the one before.
  */
 export class Playback {

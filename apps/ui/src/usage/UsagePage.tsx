@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from "react-router";
 import { useTool } from "../api/hooks";
 import { Button } from "../design/button";
 import { Labeled as Field, Page, Loaded as QueryState, Select } from "../design/kit";
+import { DirectorUsageSummary } from "../director/DirectorUsage";
 import { HarnessLogo } from "../harnesses/HarnessLogo";
 import { Breakdown } from "./Breakdown";
 import { CacheChart, CostBar, type Metric, TimeChart } from "./Charts";
@@ -81,6 +82,12 @@ export function UsagePage() {
       title="Usage observability"
       description="Token usage and estimated API cost. Members see their own usage; organization admins see all members."
     >
+      {!spaceId && (
+        <DirectorUsageSummary
+          filter={params.get("space") ?? undefined}
+          onFilter={(space) => update({ space })}
+        />
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Period">
           <Select
