@@ -77,6 +77,10 @@ export const DIRECTOR_CORE_TOOLS: ReadonlySet<string> = new Set([
   "terminal.run",
   "director.overview",
   "director.work",
+  "canvas.get",
+  "canvas.set",
+  "canvas.patch",
+  "ui.describe",
   "notify.send",
   "actions.run",
 ]);
