@@ -357,6 +357,11 @@ export function createInvitation(
         `There is no space ${s.spaceId} to invite ${email} into. Pick an existing space.`,
       );
     }
+    if (space.kind === "director")
+      throw new ApiError(
+        "forbidden",
+        `${space.name} is someone's Director space, and nobody can be invited into one.`,
+      );
     // Computer and local spaces run on the host: only workspace admins reach them (identity.md).
     if ((space.kind === "local" || space.kind === "super") && input.role !== "admin") {
       throw new ApiError(

@@ -8,6 +8,7 @@ import * as automations from "./tools/automations.js";
 import * as backups from "./tools/backups.js";
 import * as backupsRestore from "./tools/backups-restore.js";
 import * as browser from "./tools/browser.js";
+import * as director from "./tools/director.js";
 import * as env from "./tools/env.js";
 import * as extensions from "./tools/extensions.js";
 import * as files from "./tools/files.js";
@@ -16,6 +17,7 @@ import * as harnessSync from "./tools/harness-sync.js";
 import * as harnesses from "./tools/harnesses.js";
 import * as health from "./tools/health.js";
 import * as importTools from "./tools/import.js";
+import * as inboxTasks from "./tools/inbox-tasks.js";
 import * as integrations from "./tools/integrations.js";
 import * as jobs from "./tools/jobs.js";
 import * as memory from "./tools/memory.js";
@@ -25,6 +27,7 @@ import * as move from "./tools/move.js";
 import * as nodes from "./tools/nodes.js";
 import * as notifications from "./tools/notifications.js";
 import * as onboarding from "./tools/onboarding.js";
+import * as outcomes from "./tools/outcomes.js";
 import * as ports from "./tools/ports.js";
 import * as preferences from "./tools/preferences.js";
 import * as rail from "./tools/rail.js";
@@ -75,18 +78,21 @@ export const TOOLS: readonly AnyTool[] = collect(
   backupsRestore,
   move,
   browser,
+  director,
   env,
   extensions,
   harnesses,
   harnessSync,
   health,
   importTools,
+  inboxTasks,
   integrations,
   migrations,
   models,
   nodes,
   notifications,
   onboarding,
+  outcomes,
   ports,
   preferences,
   rail,

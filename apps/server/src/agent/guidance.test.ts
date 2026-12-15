@@ -2,6 +2,40 @@ import { describe, expect, it } from "vitest";
 import { agentGuidance, instructionsGuidance } from "./guidance.js";
 
 describe("agent guidance", () => {
+  it("keeps Director oriented without giving it a worker’s fallback or title instructions", () => {
+    const tools = [
+      "tools.search",
+      "jobs.start",
+      "jobs.subAgentOptions",
+      "jobs.setTitle",
+      "browser.open",
+      "skills.use",
+    ];
+    const instructions = agentGuidance(tools, true).join(" ");
+    expect(instructions).toContain("inline review in chat");
+    expect(instructions).toContain('skills_use({"skill":"turnpanel-director"})');
+    expect(instructions).toContain('tools_call({"space":"spc_example","name":"services.list","input":{}})');
+    expect(instructions).not.toMatch(/Use a built-in sub-agent tool|call jobs_setTitle/);
+    expect(agentGuidance(tools).join(" ")).toContain("Use a built-in sub-agent tool");
+  });
+
+  it("teaches Director quick checks and delegates longer work", () => {
+    const instructions = agentGuidance(["terminal.run", "terminal.start"], true).join(" ");
+    expect(instructions).toMatch(/terminal_run.*target VM.*exitCode.*Delegate execution/);
+    expect(instructions).not.toContain("terminal_handToPerson");
+  });
+
+  it("teaches Director when to notify privately without repeating progress", () => {
+    const instructions = agentGuidance(["notify.send"], true).join(" ");
+    expect(instructions).toMatch(/notify_send.*omit space, to and roles.*important.*urgent.*chat echoes/);
+  });
+
+  it("keeps Director conversational even with rich replies available", () => {
+    const instructions = agentGuidance(["ui.show"], true).join(" ");
+    expect(instructions).toContain("one or two short sentences");
+    expect(instructions).not.toContain("generative UI first");
+  });
+
   it("teaches jobs when to use surfaces, how to avoid duplicating them in prose, and how to reach them through the proxy", () => {
     const [line] = agentGuidance(["ui.show"]);
     expect(line).toContain("Answer normally in text or Markdown");

@@ -38,6 +38,7 @@ These documents are the contracts TurnPanel v2 is built against. Each one is sho
 | [Apps](apps.md) | The app runtime and SDK, capabilities, building with any harness, per-app SQLite |
 | [Surfaces](surfaces.md) | The one in-chat UI format: inline tags, `ui.show`, trusted units |
 | [Actions](actions.md) | One registry of pages and dialogs: the palette, `<action>` buttons from agents, `actions.list` and `actions.run` |
+| [Director](director.md) | Each organization admin's personal agent: its principal, which tools it may call, confirmations, waking, approvals, budget |
 | [Notifications](notifications.md) | Types, channels (in app, Web Push, email), who receives what |
 | [Voice](voice.md) | Gemini Live voice agent |
 | [Extensions](extensions.md) | Extension packages, installing into a space, the marketplace |
@@ -52,13 +53,14 @@ These documents are the contracts TurnPanel v2 is built against. Each one is sho
 
 - **Organization:** everything one team runs: its people, spaces and machines. Also called a **cluster** when it spans more than one machine.
 - **Node:** one TurnPanel install on one machine.
-- **Space:** a unit of work with its own people, files, memory, skills, apps, automations and jobs. It lives on its **home node** and is one of three kinds (`kind`): a **regular space** is a libkrun VM; the **Super Space** and **local spaces** have no VM and run directly on the host.
+- **Space:** a unit of work with its own people, files, memory, skills, apps, automations and jobs. It lives on its **home node** and is one of four kinds (`kind`): a **regular space** is a libkrun VM; the **Super Space**, **local spaces** and **Director spaces** (director.md §2) have no VM and run directly on the host.
 - **Super Space:** the one space per node that runs directly on the host, for admins only. People see it as **Computer** (decided 2026-10-26): it is named "Computer", or "Computer on <node>" when several nodes each have one, and drawn with a computer icon unless someone gives it another. "Super Space" stays the specs' and the code's name for the kind (`kind: "super"`). A deployment can close it to everyone (`host_access = false`, space-runtime.md §8), as TurnPanel Cloud does.
 - **Local space** (`kind: "local"`, decided 2026-10-26): a space that runs directly on its node's host like the Super Space, with no sandbox, but is otherwise like a regular space: several may exist, each has folders of its own, sits among the spaces on the rail and can be deleted. Only organization admins may create one or be in one (identity.md §2). "Runs on the host" means the Super Space or a local space (`runsOnHost` in `packages/api`).
 - **Job:** one conversation with one harness, in one space.
 - **Harness:** the agent program that runs a job: pi (built in), Claude Code, Codex, OpenCode, Cursor and others.
 - **Registry:** the single list of tools TurnPanel offers, served to every caller (harnesses over MCP, programs through the CLI, apps through the app SDK, people through API keys).
 - **Broker:** the one component that decides whether a caller may do something.
+- **Director:** an organization admin's personal agent, which uses TurnPanel for them with exactly their rights, from a Director space on the host (director.md).
 
 ## Platforms
 
