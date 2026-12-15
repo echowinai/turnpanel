@@ -407,6 +407,7 @@ describe("built-in skills", () => {
       "SKILL.md",
       "references/delegation.md",
       "references/operations.md",
+      "references/outcomes.md",
       "references/projects.md",
       "references/systems.md",
     ]);

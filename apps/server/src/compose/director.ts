@@ -271,19 +271,28 @@ export function composeDirector(o: {
         (i?.appId ?? r?.id) as string,
       ]);
   });
+  let stopped = false;
   let overviewDebounce: ReturnType<typeof setTimeout> | undefined;
   const notifyOverview = () => {
-    if (overviewDebounce) return;
+    if (stopped || overviewDebounce) return;
     overviewDebounce = setTimeout(() => {
       overviewDebounce = undefined;
-      for (const personId of service.enabledPeople()) {
+      if (stopped) return;
+      let people: string[];
+      try {
+        people = service.enabledPeople();
+      } catch {
+        // Server or database already closed during shutdown.
+        return;
+      }
+      for (const personId of people) {
         o.hub?.publish(`director:${personId}`, { type: "director.changed", scope: "overview" });
       }
     }, 250);
     overviewDebounce.unref?.();
   };
 
-  o.hub?.tap((topic, raw) => {
+  const detachHub = o.hub?.tap((topic, raw) => {
     // The Director job's state and open requests are on the person's `director:<personId>` topic (director.md
     // section 10), so its page and tile follow without polling.
     const summary = /^space:([^:]+):jobs$/.exec(topic);
@@ -337,6 +346,17 @@ export function composeDirector(o: {
     if (!service.settings(owner)?.budgetUsdMonth) return;
     void service.checkBudget(owner).catch(() => {});
   });
+  const stopWaker = waker.stop.bind(waker);
+  waker.stop = () => {
+    stopped = true;
+    if (overviewDebounce) {
+      clearTimeout(overviewDebounce);
+      overviewDebounce = undefined;
+    }
+    detachHub?.();
+    stopWaker();
+  };
+
   return {
     service,
     archivedDelegation: (personId, jobId) =>
