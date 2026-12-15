@@ -405,6 +405,7 @@ describe("built-in skills", () => {
     const guide = store.use("turnpanel-director");
     expect(guide.files).toEqual([
       "SKILL.md",
+      "references/canvas.md",
       "references/delegation.md",
       "references/operations.md",
       "references/outcomes.md",

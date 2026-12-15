@@ -26,6 +26,8 @@ export * as automationTools from "./tools/automations.js";
 export * as backupTools from "./tools/backups.js";
 export * as backupRestoreTools from "./tools/backups-restore.js";
 export * as browserTools from "./tools/browser.js";
+export * as canvasTools from "./tools/canvas.js";
+export * from "./tools/canvas.js";
 export * as directorTools from "./tools/director.js";
 export * from "./tools/director.js";
 export * as envTools from "./tools/env.js";

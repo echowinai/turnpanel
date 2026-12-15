@@ -72,12 +72,16 @@ Cloud VMs: regular spaces need nested virtualisation or bare metal. Most small V
 
 ## Linux service (no Docker)
 
-Download the tarball for your CPU from the release page, check it, and install:
+Download the Server Edition tarball for your CPU and verify its SHA-256 against the published release manifest. Set `version` and `arch` to match the downloaded file (`x64` or `arm64` for Linux). The archive contains its own `SHA256SUMS`, so extract it before checking the bundled files.
 
 ```sh
-sha256sum -c SHA256SUMS
-tar xzf turnpanel-<version>-linux-x64.tar.gz && cd turnpanel-<version>-linux-x64
-sudo ./install.sh --system
+version=1.2.3 # replace with the downloaded version
+arch=x64     # use arm64 for an ARM64 download
+release="turnpanel-${version}-linux-${arch}"
+tar -xzf "$release.tar.gz" &&
+  cd "$release" &&
+  sha256sum -c SHA256SUMS &&
+  sudo ./install.sh --system
 ```
 
 `--system` creates a `turnpanel` user in the `kvm` group, installs to `/opt/turnpanel`, creates `/etc/turnpanel/secret.key` (back it up) and starts a systemd service. The key is passed to the server as a systemd credential, never stored in the data folder. Data is in `/var/lib/turnpanel`, settings in `/etc/turnpanel/turnpanel.toml`. Logs: `journalctl -u turnpanel`.

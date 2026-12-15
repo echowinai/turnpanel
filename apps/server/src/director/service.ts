@@ -3,6 +3,7 @@ import {
   type AuditAction,
   DIRECTOR_DEFAULT_NAME,
   DIRECTOR_QUIET_MARKER,
+  type DirectorCanvas,
   type DirectorStatus,
   type directorTools,
   type InboxTask,
@@ -15,6 +16,7 @@ import {
   type SystemNote,
   type WorkspaceRole,
 } from "@turnpanel/api";
+import type { SurfaceOutcome } from "@turnpanel/ui-schema";
 import { inputHash } from "../registry/director-rule.js";
 import type { SpaceRecord } from "../spaces/space-store.js";
 import { onboardingStartNote, resetStartNote } from "./onboarding.js";
@@ -732,11 +734,47 @@ export class DirectorService {
       `Your person ${task.response ? "responded to" : "completed"} the Inbox ${task.kind} task "${task.title}" (${task.id}${refs ? `, ${refs}` : ""}).`,
       ...(task.response ? ["", `Their response: ${task.response}`] : []),
       "",
-      "Act on their input and follow up on any blocked work, outcome cycle or job. Reply in chat only if there is a result or follow-up question they need to see.",
+      "Act on their input, update your live Canvas with canvas_patch (focus: false) if it tracks this decision or workstream, and follow up on any blocked work, outcome cycle or job. Reply in chat only if there is a result or follow-up question they need to see.",
     ].join("\n");
     this.d.jobs(s.spaceId).deliverNote(s.jobId, {
       noteId: newId("message"),
       kind: "director.inbox_task_resolved",
+      summary,
+      agentText,
+    });
+  }
+
+  /** Wakes Director when its person interacts with a button, choice, board, simulator or form on Canvas. */
+  canvasInteracted(
+    personId: string,
+    event: {
+      canvas: DirectorCanvas;
+      action: string;
+      summary: string;
+      outcome: SurfaceOutcome;
+      stateUpdated: boolean;
+    },
+  ) {
+    const s = this.active(personId);
+    if (!s?.spaceId || !s.jobId) return;
+    const summary = `Canvas (${event.canvas.title}): ${event.summary}`.slice(0, 160);
+    const payload = JSON.stringify(event.outcome);
+    const agentText = [
+      `Your person interacted with your live Canvas "${event.canvas.title}" (revision ${event.canvas.revision}).`,
+      `Action: ${event.action}`,
+      `Summary: ${event.summary}`,
+      `Outcome payload: ${payload}`,
+      ...(event.stateUpdated
+        ? [
+            "TurnPanel already applied this state update to Canvas surface.data live. Act only if further work or layout adaptation is needed; otherwise end with [quiet].",
+          ]
+        : [
+            "Act on this interaction now (for example dispatch/update work, run checks, or call canvas.patch / canvas.set to adapt the Canvas). Reply in chat only if there is a result or decision they need to see; otherwise end with [quiet].",
+          ]),
+    ].join("\n");
+    this.d.jobs(s.spaceId).deliverNote(s.jobId, {
+      noteId: newId("message"),
+      kind: "director.canvas_action",
       summary,
       agentText,
     });

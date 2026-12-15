@@ -8,6 +8,7 @@ import * as automations from "./tools/automations.js";
 import * as backups from "./tools/backups.js";
 import * as backupsRestore from "./tools/backups-restore.js";
 import * as browser from "./tools/browser.js";
+import * as canvas from "./tools/canvas.js";
 import * as director from "./tools/director.js";
 import * as env from "./tools/env.js";
 import * as extensions from "./tools/extensions.js";
@@ -78,6 +79,7 @@ export const TOOLS: readonly AnyTool[] = collect(
   backupsRestore,
   move,
   browser,
+  canvas,
   director,
   env,
   extensions,
