@@ -74,6 +74,23 @@ export interface SendInput {
 }
 
 /** The group and default priority of a kind; undefined for a custom kind nobody declared. */
+/**
+ * A notification about to be made for one person, before their own rules decide whether and how it is delivered
+ * (the Director's wake feed, director.md section 6).
+ */
+export interface NotificationCandidate {
+  personId: string;
+  kind: string;
+  group: NotificationType;
+  priority: NotificationPriority;
+  spaceId?: string;
+  title: string;
+  body?: string;
+  link?: { route: string };
+  source: NotificationView["source"];
+  request?: NotificationView["request"];
+}
+
 export function kindInfo(
   store: NotificationStore,
   kind: string,
@@ -111,6 +128,7 @@ export class NotificationService {
   private lastPurge = 0;
   private timer: NodeJS.Timeout | undefined;
   private autoDispatch = false;
+  private readonly observers = new Set<(c: NotificationCandidate) => void>();
 
   constructor(private readonly deps: NotificationServiceDeps) {
     this.clock = deps.clock ?? (() => new Date());
@@ -129,6 +147,15 @@ export class NotificationService {
 
   quietHours(personId: string): QuietHours | null {
     return this.deps.store.quietHours(personId);
+  }
+
+  /**
+   * Sees every notification made for a person, after the access and mute checks and before the person's own rules
+   * (director.md section 6). Returns a function that stops observing.
+   */
+  observe(fn: (candidate: NotificationCandidate) => void): () => void {
+    this.observers.add(fn);
+    return () => this.observers.delete(fn);
   }
 
   // Sending
@@ -150,6 +177,24 @@ export class NotificationService {
       if (input.spaceId && !NOT_SPACE_BOUND.has(type)) {
         if (!this.deps.canAccessSpace(personId, input.spaceId)) continue;
         if (this.deps.mutedTypes?.(input.spaceId)?.includes(type)) continue;
+      }
+      for (const observe of this.observers) {
+        try {
+          observe({
+            personId,
+            kind: input.kind,
+            group: type,
+            priority,
+            ...(input.spaceId ? { spaceId: input.spaceId } : {}),
+            title: input.title,
+            ...(input.body ? { body: input.body } : {}),
+            ...(input.link ? { link: input.link } : {}),
+            source: input.source,
+            ...(input.request ? { request: input.request } : {}),
+          });
+        } catch {
+          // An observer never stops a notification.
+        }
       }
       const prefs = resolveDelivery(this.deps.store.rules(personId), input.kind, priority, type);
       if (!prefs.enabled) continue;

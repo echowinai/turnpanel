@@ -609,17 +609,26 @@ export class SpaceFiles {
     return { path: t.virtual, size: bytes.length, deleted: false };
   }
 
-  /** Copy or move one entry without replacing anything already at the destination. */
+  /** Copy or move one entry without replacing a different file at the destination. */
   async transfer(
     principal: Principal,
     spaceId: string,
     from: string,
     to: string,
     operation: "copy" | "move",
-  ): Promise<{ from: string; to: string; size: number }> {
+    options: {
+      toSpace?: string | undefined;
+      makeDirs?: boolean | undefined;
+      reuseIdentical?: boolean | undefined;
+    } = {},
+  ): Promise<{ from: string; to: string; size: number; toSpace?: string; reused?: boolean }> {
+    const targetSpaceId = options.toSpace ?? spaceId;
+    const crossSpace = targetSpaceId !== spaceId;
+    const makeDirs = Boolean(options.makeDirs);
+    const reuseIdentical = Boolean(options.reuseIdentical);
     const source = this.resolve(principal, spaceId, from, "read");
-    const target = this.resolve(principal, spaceId, to, "write");
-    if (source.virtual === target.virtual)
+    const target = this.resolve(principal, targetSpaceId, to, "write");
+    if (!crossSpace && source.virtual === target.virtual)
       throw new ApiError("invalid_input", "Choose a different destination for the file.");
     if (target.kind === "host" && target.readOnly)
       throw new ApiError("forbidden", `${target.virtual} is in a read-only folder.`);
@@ -632,18 +641,39 @@ export class SpaceFiles {
     const entry = await this.entry(principal, spaceId, source);
     if (!entry) throw new ApiError("not_found", `${source.virtual} doesn't exist.`);
     if (entry.kind === "symlink") throw new ApiError("forbidden", "Links cannot be copied or moved here.");
-    if (await this.entry(principal, spaceId, target))
+    const existing = await this.entry(principal, targetSpaceId, target);
+    if (existing) {
+      if (
+        operation === "copy" &&
+        reuseIdentical &&
+        entry.kind === "file" &&
+        existing.kind === "file" &&
+        entry.size === existing.size &&
+        (await this.hashEntry(principal, spaceId, source)) ===
+          (await this.hashEntry(principal, targetSpaceId, target))
+      ) {
+        if (target.kind === "host" && target.space) shareInSpace(target.abs);
+        return {
+          from: source.virtual,
+          to: target.virtual,
+          size: entry.size,
+          ...(crossSpace ? { toSpace: targetSpaceId } : {}),
+          reused: true,
+        };
+      }
       throw new ApiError("conflict", `${target.virtual} already exists. Choose another name.`);
+    }
     if (source.kind === "host" && target.kind === "host") {
-      if (!existsSync(dirname(target.abs)))
+      if (!makeDirs && !existsSync(dirname(target.abs)))
         throw new ApiError("not_found", "The destination folder doesn't exist.");
       if (entry.kind === "dir") {
         const sourceReal = realpathSync(source.abs);
-        const destinationReal = join(realpathSync(dirname(target.abs)), basename(target.abs));
+        const destinationReal = join(canonical(dirname(target.abs)), basename(target.abs));
         if (destinationReal === sourceReal || destinationReal.startsWith(`${sourceReal}${sep}`))
           throw new ApiError("invalid_input", "A folder cannot be copied into itself.");
       }
       const sameSkillFolder =
+        !crossSpace &&
         operation === "move" &&
         entry.kind === "dir" &&
         source.space &&
@@ -658,12 +688,16 @@ export class SpaceFiles {
           throw new ApiError("quota_exceeded", "This file is too large to copy into a guarded folder.");
       }
       // Both ends are reached through their folders held open from their roots, as in write.
-      const from = this.hold(source, { principal, spaceId, mode: "read" });
+      const fromHeld = this.hold(source, { principal, spaceId, mode: "read" });
       try {
-        const to = this.hold(target, { principal, spaceId, mode: "write" });
+        const toHeld = this.hold(
+          target,
+          { principal, spaceId: targetSpaceId, mode: "write" },
+          { create: makeDirs },
+        );
         try {
-          const fromPath = from.dir.path(from.name);
-          const toPath = to.dir.path(to.name);
+          const fromPath = fromHeld.dir.path(fromHeld.name);
+          const toPath = toHeld.dir.path(toHeld.name);
           if (sameSkillFolder) {
             if (!lstatSync(fromPath).isDirectory() || existsSync(toPath))
               throw new ApiError("conflict", "The folder changed while it was being moved.");
@@ -679,17 +713,18 @@ export class SpaceFiles {
                   posix.join(source.virtual, name),
                   posix.join(target.virtual, name),
                   "copy",
+                  { toSpace: targetSpaceId, reuseIdentical },
                 );
             } catch (error) {
               try {
-                removeTree(to.dir, to.name);
+                removeTree(toHeld.dir, toHeld.name);
               } catch {
                 // Best effort: what was copied so far stays, and the first error is the one to report.
               }
               throw error;
             }
           } else {
-            const fd = this.openHeld(source, from.dir, from.name);
+            const fd = this.openHeld(source, fromHeld.dir, fromHeld.name);
             try {
               this.assertOpened(principal, spaceId, source, fd);
               if (!fstatSync(fd).isFile())
@@ -698,9 +733,13 @@ export class SpaceFiles {
                 refuseSecrets(
                   readFileSync(fd, "utf8"),
                   `The file ${target.virtual}`,
-                  this.deps.secrets?.(spaceId),
+                  this.deps.secrets?.(targetSpaceId),
                 );
-              await copyFile(from.dir.fdPath(fd) ?? fromPath, toPath, constants.COPYFILE_EXCL);
+              await copyFile(
+                fromHeld.dir.fdPath(fd) ?? fromPath,
+                toPath,
+                constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
+              );
             } finally {
               closeSync(fd);
             }
@@ -709,7 +748,7 @@ export class SpaceFiles {
           if (operation === "move" && !sameSkillFolder) {
             try {
               // A folder is emptied through descriptors, so a sub-folder swapped for a link isn't followed out.
-              if (entry.kind === "dir") removeTree(from.dir, from.name);
+              if (entry.kind === "dir") removeTree(fromHeld.dir, fromHeld.name);
               else rmSync(fromPath);
             } catch {
               throw new ApiError(
@@ -719,19 +758,25 @@ export class SpaceFiles {
             }
           }
         } finally {
-          to.dir.close();
+          toHeld.dir.close();
         }
       } finally {
-        from.dir.close();
+        fromHeld.dir.close();
       }
       if (source.space && operation === "move") this.deps.afterSpaceWrite?.(spaceId, source.rel);
-      if (target.space) this.deps.afterSpaceWrite?.(spaceId, target.rel);
-      return { from: source.virtual, to: target.virtual, size: entry.size };
+      if (target.space) this.deps.afterSpaceWrite?.(targetSpaceId, target.rel);
+      return {
+        from: source.virtual,
+        to: target.virtual,
+        size: entry.size,
+        ...(crossSpace ? { toSpace: targetSpaceId } : {}),
+      };
     }
     if (entry.kind === "dir") {
-      if (source.kind === "guest" && target.kind === "guest") {
+      if (!crossSpace && source.kind === "guest" && target.kind === "guest") {
         if (target.abs.startsWith(`${source.abs}/`))
           throw new ApiError("invalid_input", "A folder cannot be copied into itself.");
+        if (makeDirs) await this.ensureGuestParent(principal, targetSpaceId, target.abs);
         if (operation === "move")
           await this.asUser(principal, spaceId, (fs, user) => fs.rename(user, source.abs, target.abs));
         else {
@@ -762,7 +807,8 @@ export class SpaceFiles {
         "Moving or copying this folder between filesystems isn't available. Move its files individually.",
       );
     }
-    if (source.kind === "guest" && target.kind === "guest") {
+    if (!crossSpace && source.kind === "guest" && target.kind === "guest") {
+      if (makeDirs) await this.ensureGuestParent(principal, targetSpaceId, target.abs);
       await this.asUser(principal, spaceId, (fs, user) =>
         operation === "move"
           ? fs.rename(user, source.abs, target.abs)
@@ -770,28 +816,64 @@ export class SpaceFiles {
       );
       return { from: source.virtual, to: target.virtual, size: entry.size };
     }
-    if (entry.size > FILE_WRITE_MAX_BYTES)
-      throw new ApiError(
-        "quota_exceeded",
-        `Cross-filesystem copies are limited to ${FILE_WRITE_MAX_BYTES} bytes.`,
-      );
-    const pieces: Buffer[] = [];
-    for (let offset = 0; offset < entry.size; ) {
-      const part = await this.read(principal, spaceId, source.virtual, { offset });
-      const bytes = Buffer.from(part.content, part.encoding === "base64" ? "base64" : "utf8");
-      if (bytes.length === 0)
-        throw new ApiError("conflict", `${source.virtual} changed while it was being copied.`);
-      pieces.push(bytes);
-      offset += bytes.length;
+    if (entry.size > fileTools.FILE_UPLOAD_MAX_BYTES)
+      throw new ApiError("quota_exceeded", fileTools.FILE_UPLOAD_LIMIT_MESSAGE);
+    if (entry.size <= FILE_WRITE_MAX_BYTES) {
+      const pieces: Buffer[] = [];
+      for (let offset = 0; offset < entry.size; ) {
+        const part = await this.read(principal, spaceId, source.virtual, { offset });
+        const bytes = Buffer.from(part.content, part.encoding === "base64" ? "base64" : "utf8");
+        if (bytes.length === 0)
+          throw new ApiError("conflict", `${source.virtual} changed while it was being copied.`);
+        pieces.push(bytes);
+        offset += bytes.length;
+      }
+      const content = Buffer.concat(pieces);
+      await this.write(principal, targetSpaceId, {
+        path: target.virtual,
+        content: content.toString("base64"),
+        encoding: "base64",
+        makeDirs,
+        ifAbsent: true,
+      });
+    } else {
+      const uploadId = `transfer-${randomUUID()}`;
+      try {
+        let offset = 0;
+        while (offset < entry.size) {
+          const length = Math.min(fileTools.FILE_UPLOAD_CHUNK_BYTES, entry.size - offset);
+          const part = await this.read(principal, spaceId, source.virtual, { offset, length });
+          const bytes = Buffer.from(part.content, part.encoding === "base64" ? "base64" : "utf8");
+          if (bytes.length === 0)
+            throw new ApiError("conflict", `${source.virtual} changed while it was being copied.`);
+          await this.upload(principal, targetSpaceId, {
+            path: target.virtual,
+            content: bytes.toString("base64"),
+            encoding: "base64",
+            makeDirs,
+            ifAbsent: true,
+            upload: { id: uploadId, size: entry.size, offset, action: "chunk" },
+          });
+          offset += bytes.length;
+        }
+        await this.upload(principal, targetSpaceId, {
+          path: target.virtual,
+          encoding: "base64",
+          makeDirs,
+          ifAbsent: true,
+          upload: { id: uploadId, size: entry.size, offset: entry.size, action: "finish" },
+        });
+      } catch (error) {
+        await this.upload(principal, targetSpaceId, {
+          path: target.virtual,
+          encoding: "base64",
+          makeDirs,
+          ifAbsent: true,
+          upload: { id: uploadId, size: entry.size, offset: 0, action: "cancel" },
+        }).catch(() => undefined);
+        throw error;
+      }
     }
-    const content = Buffer.concat(pieces);
-    await this.write(principal, spaceId, {
-      path: target.virtual,
-      content: content.toString("base64"),
-      encoding: "base64",
-      makeDirs: false,
-      ifAbsent: true,
-    });
     if (operation === "move") {
       try {
         await this.write(principal, spaceId, {
@@ -807,7 +889,70 @@ export class SpaceFiles {
         );
       }
     }
-    return { from: source.virtual, to: target.virtual, size: entry.size };
+    return {
+      from: source.virtual,
+      to: target.virtual,
+      size: entry.size,
+      ...(crossSpace ? { toSpace: targetSpaceId } : {}),
+    };
+  }
+
+  /** Compute a streaming SHA-256 digest of a regular file so identical cross-space copies can be reused cleanly. */
+  private async hashEntry(principal: Principal, spaceId: string, target: Target): Promise<string> {
+    const hash = createHash("sha256");
+    if (target.kind === "host") {
+      const held = this.hold(target, { principal, spaceId, mode: "read" });
+      try {
+        const fd = this.openHeld(target, held.dir, held.name);
+        try {
+          this.assertOpened(principal, spaceId, target, fd);
+          const st = fstatSync(fd);
+          if (!st.isFile()) throw new ApiError("conflict", `${target.virtual} is no longer a regular file.`);
+          const buf = Buffer.allocUnsafe(Math.min(Math.max(st.size, 1), 256 * 1024));
+          let offset = 0;
+          while (offset < st.size) {
+            const n = readSync(fd, buf, 0, Math.min(buf.length, st.size - offset), offset);
+            if (n <= 0) break;
+            hash.update(buf.subarray(0, n));
+            offset += n;
+          }
+          return hash.digest("hex");
+        } finally {
+          closeSync(fd);
+        }
+      } finally {
+        held.dir.close();
+      }
+    }
+    let offset = 0;
+    while (true) {
+      const part = await this.read(principal, spaceId, target.virtual, {
+        offset,
+        length: FILE_READ_MAX_BYTES,
+      });
+      const bytes = Buffer.from(part.content, part.encoding === "base64" ? "base64" : "utf8");
+      if (bytes.length > 0) hash.update(bytes);
+      offset += bytes.length;
+      if (!part.more || bytes.length === 0) break;
+    }
+    return hash.digest("hex");
+  }
+
+  /** Ensure missing parent folders exist inside a VM before copying or moving into them. */
+  private async ensureGuestParent(principal: Principal, spaceId: string, abs: string): Promise<void> {
+    const parent = posix.dirname(abs);
+    if (!parent || parent === "/" || parent === ".") return;
+    const parts = parent.split("/").filter(Boolean);
+    let current = "";
+    for (const part of parts) {
+      current = `${current}/${part}`;
+      const existing = await this.entry(principal, spaceId, {
+        kind: "guest",
+        virtual: current,
+        abs: current,
+      });
+      if (!existing) await this.asUser(principal, spaceId, (fs, user) => fs.mkdir(user, current));
+    }
   }
 
   async mkdir(principal: Principal, spaceId: string, path: string): Promise<string> {

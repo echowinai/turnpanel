@@ -237,7 +237,16 @@ export function registerNotificationTools(registry: ToolRegistry, deps: Notifica
       clock().toISOString(),
       input.label !== undefined,
     );
-    const route = p.jobId ? `/spaces/${spaceId}/jobs/${p.jobId}` : `/spaces/${spaceId}`;
+    // A Director job lives in its private home, even when sending in a project space.
+    const privateAudience = !roles.length && recipients.every((id) => id === me);
+    const route =
+      p.caller === "director"
+        ? privateAudience
+          ? "/director"
+          : `/spaces/${spaceId}`
+        : p.jobId
+          ? `/spaces/${spaceId}/jobs/${p.jobId}`
+          : `/spaces/${spaceId}`;
     const created = service.send({
       to: recipients,
       roles,

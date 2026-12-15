@@ -173,6 +173,14 @@ export const TOOL_LABELS: Readonly<Record<string, Copy>> = {
       ];
     }),
   ),
+  "director.overview": copy(
+    "Checking spaces…",
+    "Reviewed spaces and resources",
+    "Workspace review failed",
+    "chat",
+  ),
+  "director.work": copy("Checking active work…", "Checked active work", "Work check failed", "chat"),
+  "terminal.run": copy("Running a command…", "Ran a command", "Command failed", "terminal"),
   "terminal.start": copy(
     "Starting terminal…",
     "Started terminal",
@@ -504,6 +512,76 @@ export function toolPresentation(call: {
       .filter(Boolean)
       .join(" · "),
   };
+}
+
+// Director often reads several jobs before answering a request. Lead with the action and
+// keep command text, request answers and other raw arguments inside the expanded calls.
+const REPEATED_ACTIONS: Record<string, (n: number) => string> = {
+  "jobs.respond": (n) => `Answered ${n} requests`,
+  "jobs.send": (n) => `Sent ${n} messages`,
+  "jobs.archive": (n) => `Archived ${n} jobs`,
+  "jobs.get": (n) => `Checked job status ${n} times`,
+  "terminal.run": (n) => `Ran ${n} commands`,
+  "notify.send": (n) => `Sent ${n} notifications`,
+};
+const DIRECTOR_ACTIONS = new Set([
+  "jobs.respond",
+  "jobs.send",
+  "jobs.start",
+  "jobs.stop",
+  "jobs.archive",
+  "jobs.retry",
+  "terminal.run",
+  "notify.send",
+  "spaces.create",
+  "memory.save",
+]);
+
+export function directorToolSummary(
+  calls: readonly Parameters<typeof toolPresentation>[0][],
+  { highlightsOnly = false } = {},
+): string | undefined {
+  const actions = new Map<string, { rank: number; count: number; repeated?: (n: number) => string }>();
+  for (const call of calls) {
+    const label = toolPresentation(call);
+    if (label.source !== "turnpanel") {
+      if (highlightsOnly) continue;
+      return undefined;
+    }
+    const rank =
+      call.status === "error"
+        ? 0
+        : call.status === "running"
+          ? 1
+          : DIRECTOR_ACTIONS.has(label.id)
+            ? 2
+            : label.id.startsWith("tools.")
+              ? 4
+              : 3;
+    // When a job headline already explains the check, only add outcomes and failures.
+    if (highlightsOnly && rank > 2) continue;
+    let text = label.title;
+    if (label.id === "jobs.start" && label.object && call.status === "ok") {
+      text = `Started ${label.object.length > 42 ? `${label.object.slice(0, 41)}…` : label.object}`;
+    }
+    const entry = actions.get(text);
+    if (entry) entry.count++;
+    else
+      actions.set(text, {
+        rank,
+        count: 1,
+        repeated: call.status === "ok" ? REPEATED_ACTIONS[label.id] : undefined,
+      });
+  }
+  const ranked = [...actions].sort(([, a], [, b]) => a.rank - b.rank);
+  const top = ranked
+    .slice(0, 2)
+    .map(([action, { count, repeated }]) =>
+      count === 1 ? action : (repeated?.(count) ?? `${action} ×${count}`),
+    );
+  const more = ranked.slice(2).reduce((n, [, a]) => n + a.count, 0);
+  if (more) top.push(`+${more} more`);
+  return top.join(" · ") || undefined;
 }
 
 /** A concise summary shares the same wording as individual steps. */

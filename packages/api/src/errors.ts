@@ -12,6 +12,8 @@ export const ERROR_CODES = [
   "vm_restarting",
   "quota_exceeded",
   "unavailable_in_air_gap",
+  /** A Director call waiting for its person to allow it, with `details.requestId` (director.md §4.1). */
+  "confirmation_pending",
   "unavailable",
   "internal",
 ] as const;
@@ -29,6 +31,7 @@ export const HTTP_STATUS: Record<ErrorCode, number> = {
   vm_restarting: 503,
   quota_exceeded: 413,
   unavailable_in_air_gap: 503,
+  confirmation_pending: 409,
   unavailable: 503,
   internal: 500,
 };

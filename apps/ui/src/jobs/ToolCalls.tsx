@@ -1,5 +1,5 @@
 import { ArrowUpRightIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
-import { readableToolNames, toolGroupSummary, toolPresentation } from "@turnpanel/api";
+import { directorToolSummary, readableToolNames, toolGroupSummary, toolPresentation } from "@turnpanel/api";
 import { createContext, useContext, useId, useState } from "react";
 import { Link, useParams } from "react-router";
 import { copyText } from "../design/clipboard";
@@ -39,13 +39,17 @@ const joinNaturally = (items: string[]): string =>
       : `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
 
 /** A folded step's sentence: each kind of work it did, counted, in the order it first came ("Read 4 files and ran a command"). */
-export function stepTitle(calls: readonly ToolCall[]): string {
+export function stepTitle(calls: readonly ToolCall[], director = false): string {
+  if (director) {
+    const actions = directorToolSummary(calls);
+    if (actions) return actions;
+  }
   const summary = toolGroupSummary(calls);
   if (summary) return summary;
   const counts = new Map<ToolCategory, number>();
   for (const c of calls) counts.set(c.category, (counts.get(c.category) ?? 0) + 1);
   const parts = [...counts].map(([category, n], i) => {
-    const phrase = groupTitle(category, n);
+    const phrase = director && category === "turnpanel" ? "Workspace activity" : groupTitle(category, n);
     return i === 0 ? phrase : phrase.charAt(0).toLowerCase() + phrase.slice(1);
   });
   return joinNaturally(parts);
@@ -77,6 +81,11 @@ export function approvalWords(approval: CallApproval, viewer?: string): { short:
       : { short: "Waiting for you", full: "Waiting for your answer" };
   if (r.by === "timeout") return { short: "Timed out", full: "Not answered in time" };
   if (r.by === "cancelled") return { short: "Not answered", full: "Not answered: the turn was stopped" };
+  if (r.director) {
+    const short =
+      r.option?.kind === "reject_once" || r.option?.kind === "reject_always" ? "Rejected" : "Allowed";
+    return { short: `${short} by Director`, full: `${short} by Director: ${r.director.reason}` };
+  }
   if (r.auto) return { short: "Auto-allowed", full: "Auto-allowed by the job's permission mode" };
   const kind = r.option?.kind;
   const short =
@@ -208,6 +217,7 @@ export function progressWords(progress: ToolCall["progress"]): string | undefine
 export function ToolRow({
   call,
   nested = false,
+  director = false,
   child,
   expandEdits = false,
   viewer,
@@ -215,6 +225,7 @@ export function ToolRow({
 }: {
   call: ToolCall;
   nested?: boolean;
+  director?: boolean | undefined;
   /** The person looking, so an approval they gave reads "by you". */
   viewer?: string | undefined;
   pathHost?: SurfaceHost | undefined;
@@ -290,7 +301,13 @@ export function ToolRow({
               running ? "font-medium text-ink" : "text-ink-muted group-hover:text-ink"
             }`}
           >
-            <ToolLabel presentation={presentation} />
+            <ToolLabel
+              presentation={
+                director && presentation.source === "turnpanel" && !running
+                  ? { ...presentation, sentence: presentation.phrase }
+                  : presentation
+              }
+            />
           </span>
           {presentation.meta && presentation.source !== "turnpanel" ? (
             <span className="min-w-0 truncate text-micro text-ink-subtle" title={presentation.meta}>
@@ -487,12 +504,14 @@ function LoadWhole({ seqs }: { seqs: readonly number[] }) {
  */
 export function ToolGroupRow({
   group,
+  director = false,
   live = false,
   expandEdits = false,
   viewer,
   pathHost,
 }: {
   group: ToolGroup;
+  director?: boolean;
   live?: boolean;
   viewer?: string | undefined;
   pathHost?: SurfaceHost | undefined;
@@ -502,6 +521,10 @@ export function ToolGroupRow({
   const [chosen, setChosen] = useState<boolean | null>(null);
   const open = chosen ?? (live || opensByDefault(group.category, expandEdits));
   const id = useId();
+  const actions = director
+    ? (directorToolSummary(group.calls) ??
+      (group.category === "turnpanel" ? "Workspace activity" : undefined))
+    : undefined;
   const running = group.calls.some((c) => c.status === "running");
   const failed = group.calls.filter((c) => c.status === "error").length;
   const total = group.calls.reduce((sum, c) => sum + (between(c.startedAt, c.endedAt) ?? 0), 0);
@@ -516,19 +539,20 @@ export function ToolGroupRow({
       >
         <Glyph category={group.category} status={running ? "running" : failed ? "error" : "group"} />
         <span
-          className={`min-w-0 transition-colors duration-100 ${
+          className={`min-w-0 [overflow-wrap:anywhere] transition-colors duration-100 ${
             open ? "font-medium text-ink" : "text-ink-muted group-hover/trace-group:text-ink"
           }`}
         >
-          {toolGroupSummary(group.calls) ? (
-            <ToolGroupLabel calls={group.calls} />
-          ) : (
-            groupTitle(group.category, group.calls.length)
-          )}
+          {actions ??
+            (toolGroupSummary(group.calls) ? (
+              <ToolGroupLabel calls={group.calls} />
+            ) : (
+              groupTitle(group.category, group.calls.length)
+            ))}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2 font-mono text-micro text-ink-subtle tabular-nums">
           {failed ? <span className="text-error-ink">{failed} failed</span> : null}
-          <span>{group.calls.length} steps</span>
+          {director ? null : <span>{group.calls.length} steps</span>}
           {total > 0 && !running ? <span>{formatDuration(total)}</span> : null}
           <Caret
             open={open}
@@ -543,6 +567,7 @@ export function ToolGroupRow({
               key={c.key}
               call={c}
               nested
+              director={director}
               expandEdits={expandEdits}
               viewer={viewer}
               pathHost={pathHost}
