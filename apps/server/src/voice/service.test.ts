@@ -168,7 +168,7 @@ describe("the voice agent", () => {
     t.jobs.emit("job_1", "turn.ended", { outcome: "done" });
     t.jobs.emit("job_1", "message.assistant", { messageId: "msg_1", text: "Deployed." });
     t.jobs.emit("job_1", "turn.ended", { outcome: "done" });
-    await expect(answer).resolves.toBe("Earlier reply. Deployed.");
+    await expect(answer).resolves.toBe("Deployed.");
 
     const second = gemini.host?.delegate("Something else", () => undefined, abort.signal) as Promise<string>;
     await vi.advanceTimersByTimeAsync(1);

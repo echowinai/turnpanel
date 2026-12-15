@@ -26,6 +26,10 @@ export interface SpaceRecord {
   createdAt: string;
   createdBy: string | null;
   archivedAt: string | null;
+  /** A `director` space's person (director.md §2); null for every other kind. */
+  ownerPersonId: string | null;
+  /** `director` when the person's Director made this space (director.md §7). */
+  createdVia: "director" | null;
 }
 
 interface SpaceRow {
@@ -41,6 +45,8 @@ interface SpaceRow {
   created_at: string;
   created_by: string | null;
   archived_at: string | null;
+  owner_person_id: string | null;
+  created_via: "director" | null;
 }
 
 /**
@@ -90,16 +96,20 @@ export class SpaceStore {
     resources: SpaceResources;
     networkPolicy: NetworkPolicy;
     /** `local` runs on the host with folders of its own; Computer (`super`) is made only by the node's bootstrap. */
-    kind?: "regular" | "local";
+    kind?: "regular" | "local" | "director";
     /** A regular space's sandbox; `vm` when not given. */
     sandbox?: SpaceSandbox;
+    /** A `director` space's person (director.md §2). It has no members: its person reaches it as its owner. */
+    ownerPersonId?: string;
+    /** `director` when the person's Director made it. */
+    createdVia?: "director";
   }): SpaceRecord {
     const id = newId("space");
     const now = this.clock().toISOString();
     this.db.transaction(() => {
       this.db.run(
-        `insert into spaces (id, name, icon, kind, sandbox, home_node_id, resources, network_policy, created_at, created_by)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `insert into spaces (id, name, icon, kind, sandbox, home_node_id, resources, network_policy, created_at, created_by, owner_person_id, created_via)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           input.name,
@@ -111,8 +121,11 @@ export class SpaceStore {
           writeJson(networkPolicy, input.networkPolicy, "network_policy"),
           now,
           input.createdBy,
+          input.kind === "director" ? (input.ownerPersonId ?? input.createdBy) : null,
+          input.createdVia ?? null,
         ],
       );
+      if (input.kind === "director") return;
       this.db.run(
         "insert into space_members (space_id, user_id, role, added_by, added_at) values (?, ?, 'admin', ?, ?)",
         [id, input.createdBy, input.createdBy, now],
@@ -207,5 +220,7 @@ function toRecord(r: SpaceRow): SpaceRecord {
     createdAt: r.created_at,
     createdBy: r.created_by,
     archivedAt: r.archived_at,
+    ownerPersonId: r.owner_person_id ?? null,
+    createdVia: r.created_via ?? null,
   };
 }

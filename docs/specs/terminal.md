@@ -8,6 +8,12 @@ A space holds at most 32 live terminals, a job at most five and a member at most
 
 Personal shells retain their existing owner-only rules and idle timeout. Job terminals are visible to members with Act access in the space. A space-owned automation terminal can be controlled by space admins through the broker. Another member may watch, but cannot type, resize, stop or restart until the owner explicitly hands them control with `terminal.control`. A job token can access only its own sessions. The existing broker checks space membership, caller exposure and access before the service checks session ownership.
 
+## Quick commands
+
+`terminal.run` takes a command and optional cwd in a running VM space with Act access. It uses the caller's personal terminal environment and Linux user, returning bounded output, exit code, truncation and timeout status. It has no interactive input or shared sidebar entry. After 30 seconds the service stops a command still running. Use a job for longer or interactive work.
+
+Director names the target space explicitly. Its job stays in its own space for permission checks and approval requests. Only the person may approve its command, which shows the destination, directory and command. Recheck access after approval. Use the terminal ID for the guest process and secret lifetime so no Director job or credentials from its home space are attached to the target. The registry audits the call as the person via Director.
+
 ## Screen and transport
 
 The existing `terminal:<spaceId>:<terminalId>` realtime channel carries a replay of the current headless xterm state, live base64 output, state changes, notices and the final exit code. Input the service refuses (read-only, too large) comes back as a `notice` event, never an error frame, so the subscription and the screen keep going. If the server does end the subscription, the page lists terminals again and attaches anew with backoff, or shows the end when the terminal is gone. The stream's heartbeat (api.md section 4) replaces a socket that died without closing, and the replay on resubscribe brings the screen back in sync. Unicode 11 width tables match the browser. A new subscriber resets and hydrates from the bounded screen snapshot before applying later output. Attaching and detaching never creates or kills a job process. Resize changes the PTY and screen together. Scrollback is bounded to 5000 rows per screen, with at most 500 columns and 200 viewport rows.

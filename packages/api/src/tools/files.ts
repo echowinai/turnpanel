@@ -92,13 +92,33 @@ export const filesWrite = defineTool({
 
 export const filesTransfer = defineTool({
   name: "files.transfer",
-  description: "Copy or move a file to a new path in this space. Refuses to overwrite an existing path.",
-  input: z.object({ from: path, to: path, operation: z.enum(["copy", "move"]) }),
-  output: z.object({ from: z.string(), to: z.string(), size: z.number().int() }),
+  description:
+    "Copy or move a file or folder to a new path in this space, or into another space when toSpace is given. Refuses to overwrite a different existing file. Set makeDirs to create missing parent folders, and reuseIdentical to reuse an identical file already at the destination without making a duplicate.",
+  input: z.object({
+    from: path,
+    to: path,
+    operation: z.enum(["copy", "move"]),
+    /** Destination space id when copying or moving into another space; omit to stay in this space. */
+    toSpace: z.string().min(1).optional(),
+    /** Create missing parent folders at the destination. */
+    makeDirs: z.boolean().default(false),
+    /** When copying a regular file and the destination already holds identical bytes, reuse it instead of failing with conflict. */
+    reuseIdentical: z.boolean().default(false),
+  }),
+  output: z.object({
+    from: z.string(),
+    to: z.string(),
+    size: z.number().int(),
+    /** Destination space id when transferred into another space. */
+    toSpace: z.string().optional(),
+    /** True when reuseIdentical matched an existing identical file at the destination. */
+    reused: z.boolean().optional(),
+  }),
   access: "manage",
+  accessFor: (input) => (input.toSpace && input.operation === "copy" ? "read" : "manage"),
   exposure: exposedTo("session"),
   scope: "space",
-  auditInput: ["from", "to", "operation"],
+  auditInput: ["from", "to", "operation", "toSpace"],
 });
 
 export const filesMkdir = defineTool({

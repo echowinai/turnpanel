@@ -1185,6 +1185,7 @@ describe("steering, files and ending", () => {
       data?: string;
       mimeType?: string;
     }[];
+    expect(prompt[0]?.text).toContain("/space/.jobs/j/attachments/a.png");
     expect(prompt[0]?.text).toContain("/space/.jobs/j/attachments/b.csv");
     expect(prompt[1]).toEqual({ type: "image", mimeType: "image/png", data: "AQID" });
     await session.close();

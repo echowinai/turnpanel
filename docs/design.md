@@ -203,7 +203,7 @@ Primitives live in `apps/ui/src/design/`. Extend one before inventing one.
 - **Status and vitals.** Node health, model names, memory and token counts are IBM Plex Mono at `text-micro` with a coloured dot per state, visible without opening a menu.
 - **Menus, popovers, dialogs, tooltips.** Radix primitives (`radix-ui`): `sheet` fill, `radius-md` (menus) or `radius-lg` (dialogs, palette), one hairline, 8px inner padding, 36px rows with `wash` highlight and `radius-sm` corners. Tooltips never hold the only copy of important information. On phones a dialog becomes a bottom sheet.
 - **The command palette.** Cmd or Ctrl+P opens fuzzy navigation for spaces, apps, page links and actions. Cmd or Ctrl+K searches only conversations across accessible spaces, including message text. Both filter as you type and open the highlighted result on Enter. Every new page is registered in it.
-- **Icons.** `@heroicons/react`, 24px outline in rows and buttons, 16px solid for small marks. Emoji appear only where a person chose them (a space's icon); never in readouts, errors or button labels.
+- **Icons.** `@heroicons/react`, 24px outline in rows and buttons, 16px solid for small marks. Director has its own circular SVG mark in the rail to distinguish the coordinator from individual spaces. Emoji appear only where a person chose them (a space's icon); never in readouts, errors or button labels.
 - **Skeletons.** Built from the same geometry as the loaded state (`.skeleton` bones in the value slots).
 - **Errors.** Plain words that say what happened and what to do next, in `error-ink` on the sheet, in a reserved line or a `role="alert"` block with a retry.
 

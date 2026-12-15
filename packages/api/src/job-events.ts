@@ -109,6 +109,8 @@ export const jobOrigin = z.discriminatedUnion("kind", [
     supersededBy: z.string().optional(),
   }),
   z.object({ kind: z.literal("app"), appId: z.string() }),
+  /** Started by its person's Director (director.md §7), from the Director job `directorJobId`. */
+  z.object({ kind: z.literal("director"), directorJobId: z.string() }),
 ]);
 export type JobOrigin = z.infer<typeof jobOrigin>;
 
@@ -140,6 +142,10 @@ export type JobCleanupItem = z.infer<typeof jobCleanupItem>;
  * asked, so the transcript reads the same later.
  */
 export const REQUEST_KINDS = ["app_install", "automation_consent", "job_cleanup"] as const;
+/** How a Director answer is marked on `approval.resolved` and `question.answered` (director.md §5). */
+export const directorAnswer = z.object({ jobId: z.string(), reason: z.string().max(500) });
+export type DirectorAnswer = z.infer<typeof directorAnswer>;
+
 export const requestSubject = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("app_install"),
@@ -171,6 +177,19 @@ export const requestSubject = z.discriminatedUnion("kind", [
     /** The job that left them open; one open cleanup request per job. */
     jobId: z.string(),
     items: z.array(jobCleanupItem).min(1).max(64),
+  }),
+  /**
+   * A Director call to a `confirm` tool, waiting for its person (director.md §4.1). The call runs exactly as
+   * recorded (`inputHash` of `input`) once they allow it with `director.confirm`.
+   */
+  z.object({
+    kind: z.literal("director_confirm"),
+    tool: z.string(),
+    spaceId: z.string().optional(),
+    /** What the call does, in plain words. */
+    summary: z.string(),
+    input: z.unknown(),
+    inputHash: z.string(),
   }),
 ]);
 export type RequestSubject = z.infer<typeof requestSubject>;
@@ -423,6 +442,8 @@ export const JOB_EVENT_DATA = {
      * with no native flag for it (harnesses.md §7, ticket #133). `by` is the person whose mode it is.
      */
     auto: z.literal(true).optional(),
+    /** The person's Director answered, with its reason (director.md §5). */
+    director: directorAnswer.optional(),
   }),
   /** A call in this job led to a decision someone must make elsewhere in the app; see `requestSubject`. */
   "request.pending": z.object({
@@ -455,6 +476,8 @@ export const JOB_EVENT_DATA = {
     by: z.union([personRef, z.literal("cancelled")]),
     /** The person replied in the conversation instead of answering; `answer` is empty (jobs.md §4). */
     declined: z.boolean().optional(),
+    /** The person's Director answered, with its reason (director.md §5). */
+    director: directorAnswer.optional(),
   }),
 
   /**

@@ -17,7 +17,8 @@ function targetJob(
   spaceId: string,
   given: string | undefined,
 ): string {
-  if (principal.caller === "job") {
+  // A Director shows surfaces in its own Director job, as a job does in its own (director.md §9).
+  if (principal.caller === "job" || principal.caller === "director") {
     if (given && given !== principal.jobId) {
       throw new ApiError("forbidden", "A job can show surfaces only in its own job. Leave jobId out.");
     }
