@@ -8,15 +8,23 @@ Two kinds of space exist. A **regular space** runs in its own virtual machine an
 
 The image is `ghcr.io/echowinai/turnpanel`, for `linux/amd64` and `linux/arm64`. Everything lives in one volume, `/data`. The first start downloads the base image for regular spaces into that volume, so it happens once, not on every container start.
 
-Make the secret key first. It encrypts stored secrets and backups, so keep a copy somewhere safe. Without it they can't be read.
+Start in the repository root. Keep the configuration directory outside the checkout so the encryption key stays out of Docker builds. Set this variable for either installation type and keep using the same shell:
 
 ```sh
-openssl rand -base64 32 > secret.key
-chmod 600 secret.key
-sudo chown 1000 secret.key        # the container runs as uid 1000
+config="$HOME/.config/turnpanel-docker"
 ```
 
-**With KVM** (regular spaces): run this from the repository root, with `secret.key` in that directory.
+**Existing installation:** Set `config` (for example, `config="/srv/turnpanel"`) to the external directory containing your original `secret.key`. If necessary, move the original file there first, preserving its owner and permissions. Skip key generation. Without the original key, stored secrets and backups cannot be read.
+
+**New installation only:** Generate the key once, make it readable only by the container user (UID 1000), and back it up separately. Stop if any command fails.
+
+```sh
+mkdir -p "$config" &&
+  (umask 077 && set -C && openssl rand -base64 32 > "$config/secret.key") &&
+  sudo chown 1000 "$config/secret.key"
+```
+
+**With KVM** (regular spaces): run this from the repository root in the same shell after key setup succeeds.
 
 ```sh
 docker run -d --name turnpanel --restart unless-stopped \
@@ -24,7 +32,7 @@ docker run -d --name turnpanel --restart unless-stopped \
   --security-opt seccomp=packaging/docker/seccomp.json \
   -p 127.0.0.1:7337:7337 \
   -v turnpanel-data:/data \
-  -v "$PWD/secret.key:/run/turnpanel/secret.key:ro" \
+  -v "$config/secret.key:/run/turnpanel/secret.key:ro" \
   -e TURNPANEL_SECRET_KEY_FILE=/run/turnpanel/secret.key \
   -e TURNPANEL_PUBLIC_URL=https://turnpanel.example.org \
   ghcr.io/echowinai/turnpanel:stable
@@ -34,13 +42,18 @@ docker run -d --name turnpanel --restart unless-stopped \
 
 ### Docker Compose
 
-To use [the Compose example](../packaging/docker/compose.yaml), create the key
-using the commands above from the `packaging/docker` directory. Compose resolves
-the `./secret.key` bind mount relative to the Compose file. Set
+To use [the Compose example](../packaging/docker/compose.yaml), copy its configuration and seccomp profile next to the key. If you already have a configured Compose file, keep it and run only `cd "$config"`. Compose resolves the read-only `./secret.key` bind mount relative to this external copy.
+
+```sh
+cp packaging/docker/compose.yaml packaging/docker/seccomp.json "$config/" &&
+  cd "$config"
+```
+
+In the copied `compose.yaml`, set
 `TURNPANEL_PUBLIC_URL` in the file to the address people will use. For a Super
 Space-only setup, remove the `devices` and `security_opt` sections.
 
-From `packaging/docker`, run:
+From the external configuration directory, run:
 
 ```sh
 docker compose up -d
