@@ -3,23 +3,14 @@ import { ApiError } from "@turnpanel/api";
 import { VOICE_DOWN_SAMPLE_RATE, VOICE_UP_SAMPLE_RATE, type VoiceMode } from "@turnpanel/api/voice-live";
 import { endpoint, type ServerConfig } from "@turnpanel/config";
 import { WebSocket } from "ws";
-import {
-  ASIDE_KINDS,
-  ASIDE_TOOL,
-  ASK_TOOL,
-  type AsideKind,
-  buildInstruction,
-  buildTools,
-} from "./gemini-persona.js";
+import { ASK_TOOL, buildInstruction, buildTools, STOP_TOOL } from "./gemini-persona.js";
 import { floatToInt16, int16ToFloat, resampleLinear } from "./pcm.js";
 import type { EngineHost, EngineInit, EngineSession, VoiceEngine } from "./types.js";
 
 /**
  * Gemini Live as the talker (voice.md section 4), reached over a WebSocket from the server, so the key never
- * reaches the browser. Gemini hears, handles turn-taking and barge-in itself, and speaks. Whatever is work
+ * reaches the browser. Gemini hears the person and speaks. Whatever is work
  * goes to the job through `host.delegate`; what the job answers is handed back as the result of the call.
- *
- * The model id is the one v1 shipped with. Unverified on a live run: whether the id is the GA one the socket accepts.
  */
 export const GEMINI_LIVE_MODEL = "gemini-3.8-live";
 const MIC_MIME = `audio/pcm;rate=${VOICE_UP_SAMPLE_RATE}`;
@@ -28,11 +19,11 @@ const MAX_RECONNECTS = 3;
 const SETUP_TIMEOUT_MS = 15_000;
 /** Speaking state lingers this long after the last audio, so it doesn't flicker between sentences. */
 const SPEAKING_TAIL_MS = 500;
+const ACKNOWLEDGEMENT_DELAY_MS = 1200;
+const SILENCE_MS = 30_000;
+const FINAL_LINE_TIMEOUT_MS = 10_000;
 /** Microphone audio held while the socket is (re)connecting: about two seconds. */
 const MAX_HELD_BYTES = VOICE_UP_SAMPLE_RATE * 2 * 2;
-/** The one line a result-only request gets, said by the talker in its own words. */
-export const QUIET_ACK = "On it. I'll let you know when it's done.";
-
 /** The part of a WebSocket the engine uses; the `ws` package satisfies it and tests fake it. */
 export interface GeminiSocket {
   readonly readyState: number;
@@ -104,8 +95,19 @@ class GeminiSession extends EventEmitter implements EngineSession {
   private held: Buffer[] = [];
   private heldBytes = 0;
   private userText = "";
+  // A result may arrive before the first audio of its acknowledgement. Keep the two turns separate.
+  private acknowledgementPending = false;
+  private canSpeak = false;
+  private outputTurn = false;
+  private discardUntilEnd = false;
+  private freshSpeech = false;
+  private reportsActivity = false;
+  private interrupted = false;
   private modelText = "";
   private readonly calls = new Map<string, AbortController>();
+  private finalLine = false;
+  private userSpeaking = false;
+  private silenceTimer: ReturnType<typeof setTimeout> | undefined;
   private speakingTimer: ReturnType<typeof setTimeout> | undefined;
   private firstOpen: { resolve(): void; reject(err: Error): void } | undefined;
 
@@ -177,27 +179,31 @@ class GeminiSession extends EventEmitter implements EngineSession {
   }
 
   private setupMessage(): object {
+    const audio = {
+      model: `models/${GEMINI_LIVE_MODEL}`,
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: this.init.geminiVoice ?? "Puck" } },
+        },
+      },
+    };
+    if (this.init.preview) return { setup: audio };
     return {
       setup: {
-        model: `models/${GEMINI_LIVE_MODEL}`,
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: { prebuiltVoiceConfig: { voiceName: this.init.geminiVoice ?? "Puck" } },
-          },
-        },
+        ...audio,
         systemInstruction: { parts: [{ text: buildInstruction("TurnPanel", this.init.geminiVoice) }] },
         tools: [{ functionDeclarations: buildTools() }],
         realtimeInputConfig: {
           automaticActivityDetection: {
             disabled: false,
-            // High at both ends: a short "stop" said over the voice must still count as speech.
-            startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
-            endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
-            prefixPaddingMs: 20,
+            // Give the speaker room to pause and ignore short bursts of background noise.
+            startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
+            endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
+            prefixPaddingMs: 180,
             silenceDurationMs: 800,
           },
-          activityHandling: "START_OF_ACTIVITY_INTERRUPTS",
+          activityHandling: "NO_INTERRUPTION",
           turnCoverage: "TURN_INCLUDES_ONLY_ACTIVITY",
         },
         inputAudioTranscription: {},
@@ -218,12 +224,41 @@ class GeminiSession extends EventEmitter implements EngineSession {
     }
     if ("setupComplete" in msg) {
       this.ready = true;
+      this.reportsActivity = false;
+      this.canSpeak = false;
+      this.outputTurn = false;
+      this.discardUntilEnd = false;
+      this.interrupted = false;
+      this.freshSpeech = false;
       this.reconnects = 0;
-      this.flushHeld();
-      this.host.sink.state("listening");
+      if (this.init.preview) {
+        this.sayFinalLine(
+          "Say exactly this in a warm, conversational voice: Hi there! What would you like to work on today?",
+        );
+      } else {
+        this.flushHeld();
+        this.host.sink.state("listening");
+        this.resetSilence();
+      }
       this.firstOpen?.resolve();
       this.firstOpen = undefined;
       return;
+    }
+    if (this.finalLine) {
+      // The closing line is voice-only. Never treat it as a request to the job.
+      const content = obj(msg.serverContent);
+      if (content) this.serverContent(content);
+      return;
+    }
+    // Transcripts can arrive after a function call. Prefer the start of speech when the socket reports it.
+    const activity = obj(msg.voiceActivity)?.type;
+    if (activity === "ACTIVITY_START") {
+      this.userSpeaking = !this.muted;
+      this.reportsActivity = true;
+      if (!this.muted) this.beginUtterance();
+    } else if (activity === "ACTIVITY_END") {
+      this.userSpeaking = false;
+      this.resetSilence();
     }
     const content = obj(msg.serverContent);
     if (content) this.serverContent(content);
@@ -254,32 +289,85 @@ class GeminiSession extends EventEmitter implements EngineSession {
     }
   }
 
+  private resetSilence(): void {
+    if (this.finalLine) return;
+    clearTimeout(this.silenceTimer);
+    if (this.closed || !this.ready || this.userSpeaking || this.outputTurn || this.calls.size) return;
+    this.silenceTimer = setTimeout(() => {
+      this.sayFinalLine(
+        "The voice session is ending. Say only this in the person’s language: “Goodbye! Feel free to call me again if you need anything.” Do not call any tools.",
+      );
+    }, SILENCE_MS);
+  }
+
+  private sayFinalLine(text: string): void {
+    this.finalLine = true;
+    this.canSpeak = true;
+    this.freshSpeech = false;
+    this.silenceTimer = setTimeout(() => this.finishFinalLine(), FINAL_LINE_TIMEOUT_MS);
+    this.send({ realtimeInput: { text } });
+  }
+
+  private finishFinalLine(): void {
+    if (this.closed) return;
+    clearTimeout(this.silenceTimer);
+    this.host.sink.ended("idle");
+    void this.close();
+  }
+
+  private beginUtterance(): void {
+    this.resetSilence();
+    this.acknowledgementPending = false;
+    this.canSpeak = true;
+    this.freshSpeech = true;
+  }
+
   private serverContent(content: Json): void {
-    const turn = obj(content.modelTurn);
-    for (const raw of Array.isArray(turn?.parts) ? (turn.parts as unknown[]) : []) {
-      const inline = obj(obj(raw)?.inlineData);
-      if (inline && typeof inline.data === "string")
-        this.audioOut(inline.data, String(inline.mimeType ?? ""));
-    }
     const input = obj(content.inputTranscription);
-    if (input && typeof input.text === "string") {
+    if (!this.finalLine && input && typeof input.text === "string") {
+      if (!this.reportsActivity && !this.muted && input.text.trim()) this.beginUtterance();
       this.userText += input.text;
       this.host.sink.transcript("user", this.userText.trim(), false);
     }
+    const turn = obj(content.modelTurn);
+    const acceptOutput =
+      !this.discardUntilEnd && (this.acknowledgementPending || this.canSpeak || this.outputTurn);
+    for (const raw of Array.isArray(turn?.parts) ? (turn.parts as unknown[]) : []) {
+      const inline = obj(obj(raw)?.inlineData);
+      if (inline && typeof inline.data === "string" && acceptOutput) {
+        if (!this.outputTurn) {
+          if (this.acknowledgementPending) this.acknowledgementPending = false;
+          else this.canSpeak = false;
+          this.outputTurn = true;
+          this.resetSilence();
+        }
+        this.audioOut(inline.data, String(inline.mimeType ?? ""));
+      }
+    }
     const output = obj(content.outputTranscription);
-    if (output && typeof output.text === "string") {
+    if (acceptOutput && output && typeof output.text === "string") {
       this.modelText += output.text;
       this.host.sink.transcript("assistant", this.modelText.trim(), false);
     }
     if (content.interrupted === true) {
-      // Gemini stopped generating because the person spoke: drop what is queued on the client.
-      this.host.sink.flush();
+      this.interrupted = true;
+      // Only the person's Interrupt action may discard audio already sent to the speaker.
+      this.outputTurn = false;
       this.finishModelText();
       this.backToIdle();
     }
     if (content.turnComplete === true) {
-      this.finishUserText();
+      this.outputTurn = false;
+      this.discardUntilEnd = false;
+      // The interrupted reply can end after the next utterance has already begun.
+      if (!this.interrupted) {
+        this.freshSpeech = false;
+        this.finishUserText();
+      }
+      this.interrupted = false;
       this.finishModelText();
+      if (this.finalLine) this.finishFinalLine();
+      else this.resetSilence();
     }
   }
 
@@ -320,78 +408,82 @@ class GeminiSession extends EventEmitter implements EngineSession {
   // ---- Tool calls -----------------------------------------------------------------------------------
 
   private functionCall(id: string, name: string, args: Json): void {
+    // A tool response can prompt another function call. It cannot authorize another request.
+    if (!this.freshSpeech) {
+      this.respond(id, name, { ignored: true }, "SILENT");
+      return;
+    }
+    this.freshSpeech = false;
+    this.canSpeak = false;
     const text = typeof args.text === "string" ? args.text.trim() : "";
-    if (name === ASIDE_TOOL) {
-      const kind = ASIDE_KINDS.includes(args.kind as AsideKind) ? (args.kind as AsideKind) : "social";
-      this.aside(id, kind);
+    this.finishUserText();
+    if (name === STOP_TOOL) {
+      if (this.calls.size) {
+        for (const other of [...this.calls.keys()]) this.abortCall(other);
+        this.interrupt();
+      }
+      this.respond(id, name, { ok: true }, "SILENT");
       return;
     }
     if (name !== ASK_TOOL || !text) {
-      this.respond(id, name, { handled_locally: true }, "INTERRUPT", false);
+      this.respond(id, name, { ignored: true }, "SILENT");
       return;
     }
-    this.finishUserText();
-    const quiet = args.quiet === true;
     const controller = new AbortController();
     // A new request replaces the one running: the person asked for something different.
     for (const other of [...this.calls.keys()]) this.abortCall(other);
     this.calls.set(id, controller);
+    this.resetSilence();
     this.host.sink.state("thinking");
-    if (quiet) this.respond(id, name, { note: QUIET_ACK }, "WHEN_IDLE", true);
+    // One acknowledgement per slow request. Progress events never schedule speech.
+    const acknowledge = setTimeout(() => {
+      if (this.freshSpeech || this.outputTurn || this.discardUntilEnd || !this.ready) return;
+      this.acknowledgementPending = true;
+      this.respond(id, name, { pending: true }, "WHEN_IDLE", true);
+    }, ACKNOWLEDGEMENT_DELAY_MS);
+    controller.signal.addEventListener("abort", () => clearTimeout(acknowledge), { once: true });
     this.host
-      .delegate(
-        text,
-        (note) => {
-          if (!quiet && !controller.signal.aborted) this.respond(id, name, { note }, "WHEN_IDLE", true);
-        },
-        controller.signal,
-      )
+      .delegate(text, () => {}, controller.signal)
       .then((answer) => {
-        if (!controller.signal.aborted) this.respond(id, name, { result: answer }, "WHEN_IDLE", false);
+        if (!controller.signal.aborted) this.respond(id, name, { result: answer }, "WHEN_IDLE");
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
         const message = err instanceof Error ? err.message : String(err);
-        this.respond(id, name, { error: message }, "WHEN_IDLE", false);
+        this.respond(id, name, { error: message }, "WHEN_IDLE");
       })
       .finally(() => {
+        clearTimeout(acknowledge);
         this.calls.delete(id);
+        this.resetSilence();
         if (!this.speakingTimer) this.backToIdle();
       });
   }
 
-  /** An aside reaches nothing: the host answers it at once and acts on its kind. */
-  private aside(id: string, kind: AsideKind): void {
-    if (kind === "stop") {
-      for (const other of [...this.calls.keys()]) this.abortCall(other);
-      this.host.sink.flush();
-    }
-    // Silent kinds are answered without a spoken reply; the rest let Gemini answer in one short line.
-    const silent = kind === "noise" || kind === "fragment" || kind === "wait" || kind === "stop";
-    this.respond(id, ASIDE_TOOL, { ok: true }, silent ? "SILENT" : "WHEN_IDLE", false);
-    this.finishUserText();
-  }
-
   private abortCall(id: string): void {
+    if (this.calls.has(id)) this.acknowledgementPending = false;
     this.calls.get(id)?.abort();
     this.calls.delete(id);
+    this.resetSilence();
   }
 
   private respond(
     id: string,
     name: string,
     response: Json,
-    scheduling: "SILENT" | "WHEN_IDLE" | "INTERRUPT",
-    willContinue: boolean,
+    scheduling: "SILENT" | "WHEN_IDLE",
+    willContinue = false,
   ): void {
-    // `scheduling` and `willContinue` sit beside `response`: inside it, the model would read them as part of the answer.
-    this.send({ toolResponse: { functionResponses: [{ id, name, response, scheduling, willContinue }] } });
+    if (scheduling === "WHEN_IDLE" && !willContinue) this.canSpeak = true;
+    this.send({
+      toolResponse: { functionResponses: [{ id, name, response, scheduling, willContinue }] },
+    });
   }
 
   // ---- EngineSession -----------------------------------------------------------------------------------
 
   pushAudio(pcm: Int16Array): void {
-    if (this.closed || this.muted || pcm.length === 0) return;
+    if (this.closed || this.finalLine || this.muted || pcm.length === 0) return;
     const bytes = Buffer.alloc(pcm.length * 2);
     for (let i = 0; i < pcm.length; i++) bytes.writeInt16LE(pcm[i] ?? 0, i * 2);
     if (!this.ready) {
@@ -419,7 +511,17 @@ class GeminiSession extends EventEmitter implements EngineSession {
   speak(_text: string): void {}
 
   interrupt(): void {
-    // Gemini hears the person itself and stops on its own; this drops what the client still has queued.
+    if (this.finalLine) {
+      this.finishFinalLine();
+      return;
+    }
+    this.acknowledgementPending = false;
+    // Interrupt only the current audio. A final answer may already be waiting behind it.
+    if (this.outputTurn) this.discardUntilEnd = true;
+    this.outputTurn = false;
+    this.modelText = "";
+    this.backToIdle();
+    this.resetSilence();
     this.host.sink.flush();
   }
 
@@ -429,6 +531,11 @@ class GeminiSession extends EventEmitter implements EngineSession {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted) {
+      this.freshSpeech = false;
+      this.userSpeaking = false;
+      this.resetSilence();
+    }
   }
 
   turnEnded(): void {}
@@ -442,6 +549,12 @@ class GeminiSession extends EventEmitter implements EngineSession {
 
   private reconnectOrEnd(): void {
     if (this.closed) return;
+    if (this.finalLine) {
+      this.finishFinalLine();
+      return;
+    }
+    clearTimeout(this.silenceTimer);
+    this.userSpeaking = false;
     if (this.reconnects >= MAX_RECONNECTS) {
       this.host.sink.error(
         "disconnected",
@@ -467,7 +580,9 @@ class GeminiSession extends EventEmitter implements EngineSession {
   }
 
   async close(): Promise<void> {
+    if (this.closed) return;
     this.closed = true;
+    clearTimeout(this.silenceTimer);
     for (const id of [...this.calls.keys()]) this.abortCall(id);
     if (this.speakingTimer) clearTimeout(this.speakingTimer);
     this.firstOpen?.reject(new ApiError("unavailable", "The voice session was stopped."));

@@ -1,6 +1,9 @@
+import { createHash, randomUUID } from "node:crypto";
+import { posix } from "node:path";
 import {
   type ActorRef,
   ApiError,
+  type Attachment,
   findHarness,
   HARNESS_CATALOGUE,
   type HarnessCommand,
@@ -11,6 +14,7 @@ import {
   type PersonRef,
   type Principal,
   type spaceTools,
+  type UserMessage,
 } from "@turnpanel/api";
 import type { RequestAnswer } from "../harnesses/types.js";
 import { chooseJobModel } from "../models/job-model.js";
@@ -29,6 +33,27 @@ export interface JobsToolsDeps {
   mayChangePermissionMode(personId: string, spaceId: string): boolean;
   /** Space admins may change any job's permission mode, not only their own. */
   isSpaceAdmin?(personId: string, spaceId: string): boolean;
+  /**
+   * Whether a person's Director may answer this request now (director.md §5): on jobs it started at once, on the
+   * person's other jobs after a wait, never `forPerson` ones. Absent: Director may answer as its person may.
+   */
+  directorMayAnswer?(call: {
+    principal: Principal;
+    spaceId: string;
+    job: Job;
+    requestId: string;
+    optionId?: string;
+  }):
+    | { allowed: true; startedByDirector?: boolean }
+    | { allowed: false; code: "forbidden" | "conflict"; message: string };
+  /** A Director answered a request on a job it didn't start: its person is told (director.md section 5). */
+  directorAnswered?(call: {
+    personId: string;
+    spaceId: string;
+    job: Job;
+    requestId: string;
+    reason: string;
+  }): void;
   /** A person's display name, for the transcript line a permission mode change leaves. */
   personName?(personId: string): string;
   /** Large tool outputs (blobs.get). */
@@ -100,6 +125,50 @@ async function checkSubAgentModel(
 
 /** The deepest a search can be paged: each space is asked for offset + limit + 1 hits. */
 const MAX_SEARCH_DEPTH = 1000;
+
+const ATTACHMENT_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
+  ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
+  ".json": "application/json",
+  ".md": "text/markdown",
+  ".txt": "text/plain",
+  ".log": "text/plain",
+  ".html": "text/html",
+  ".xml": "application/xml",
+  ".yaml": "application/yaml",
+  ".yml": "application/yaml",
+  ".zip": "application/zip",
+  ".gz": "application/gzip",
+  ".tar": "application/x-tar",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".mp4": "video/mp4",
+};
+
+function guessAttachmentMime(name: string): string {
+  const ext = posix.extname(name).toLowerCase();
+  return ATTACHMENT_MIME[ext] ?? "application/octet-stream";
+}
+
+function safeAttachmentName(raw: string): string {
+  const base = posix.basename(raw).replace(/[/\\]/g, "_").trim();
+  return !base || base === "." || base === ".." ? "file" : base;
+}
+
+function isUploadBatchPath(path: string): boolean {
+  const normalized = posix.normalize(path);
+  return normalized === path && /^\/space\/\.jobs\/uploads\/[^/]+\/[^/]+$/.test(normalized);
+}
 
 /** Who a job or turn is attributed to (job-events.md, references). */
 export function actorRefOf(p: Principal): ActorRef {
@@ -334,8 +403,137 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     !p.service &&
     Boolean(p.personId && deps.mayChangePermissionMode(p.personId, spaceId as string));
 
+  const dispatch = (req: CallRequest): Promise<unknown> =>
+    deps.route ? deps.route(req) : registry.call(req);
+
+  /**
+   * Resolves and stages any cross-space attachments into the target space through `files.transfer`,
+   * reusing identical staged files and deduplicating attachment paths so no duplicate copies are created.
+   */
+  const stageMessage = async (
+    principal: Principal,
+    targetSpaceId: string,
+    message: jobTools.JobMessageInput,
+  ): Promise<UserMessage> => {
+    if (message.attachments.length === 0) return { text: message.text, attachments: [] };
+    const staged: Attachment[] = [];
+    const seen = new Set<string>();
+    for (const att of message.attachments) {
+      const normalizedPath = posix.normalize(att.path);
+      let fromSpace = att.fromSpace;
+      if (
+        !fromSpace &&
+        principal.caller === "director" &&
+        principal.directorSpaceId &&
+        principal.directorSpaceId !== targetSpaceId &&
+        isUploadBatchPath(att.path)
+      ) {
+        const targetLoc = (await dispatch({
+          principal,
+          tool: "files.resolve",
+          space: targetSpaceId,
+          input: { path: att.path },
+        }).catch(() => undefined)) as { kind?: string } | undefined;
+        if (targetLoc?.kind === "missing") {
+          const dirLoc = (await dispatch({
+            principal,
+            tool: "files.resolve",
+            space: principal.directorSpaceId,
+            input: { path: att.path },
+          }).catch(() => undefined)) as { kind?: string } | undefined;
+          if (dirLoc?.kind === "file") fromSpace = principal.directorSpaceId;
+        }
+      }
+
+      let resolved: Attachment;
+      if (fromSpace && fromSpace !== targetSpaceId) {
+        const fileName = safeAttachmentName(att.name ?? posix.basename(normalizedPath));
+        const slot = createHash("sha256")
+          .update(`${fromSpace}\0${normalizedPath}`)
+          .digest("hex")
+          .slice(0, 12);
+        const preferred = isUploadBatchPath(att.path)
+          ? att.path
+          : `/space/.jobs/uploads/shared-${slot}/${fileName}`;
+        let transferred: { to: string; size: number };
+        try {
+          transferred = (await dispatch({
+            principal,
+            tool: "files.transfer",
+            space: fromSpace,
+            input: {
+              from: att.path,
+              to: preferred,
+              operation: "copy",
+              toSpace: targetSpaceId,
+              makeDirs: true,
+              reuseIdentical: true,
+            },
+          })) as { to: string; size: number };
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.code !== "conflict") throw error;
+          const unique = `/space/.jobs/uploads/${randomUUID().slice(0, 12)}/${fileName}`;
+          transferred = (await dispatch({
+            principal,
+            tool: "files.transfer",
+            space: fromSpace,
+            input: {
+              from: att.path,
+              to: unique,
+              operation: "copy",
+              toSpace: targetSpaceId,
+              makeDirs: true,
+              reuseIdentical: false,
+            },
+          })) as { to: string; size: number };
+        }
+        const name = att.name ?? posix.basename(transferred.to);
+        resolved = {
+          name,
+          mime: att.mime ?? guessAttachmentMime(name),
+          bytes: transferred.size,
+          path: transferred.to,
+        };
+      } else {
+        const name = att.name ?? posix.basename(normalizedPath);
+        let bytes = att.bytes;
+        if (bytes === undefined) {
+          const probe = (await dispatch({
+            principal,
+            tool: "files.read",
+            space: targetSpaceId,
+            input: { path: att.path, offset: 0, length: 1 },
+          }).catch((error) => {
+            // Isolated job-tool unit tests may not register file tools.
+            if (error instanceof ApiError && error.code === "unavailable") return undefined;
+            throw error;
+          })) as { size?: number } | undefined;
+          bytes = probe?.size ?? 0;
+        }
+        resolved = {
+          name,
+          mime: att.mime ?? guessAttachmentMime(name),
+          bytes,
+          path: att.path,
+        };
+      }
+
+      if (!seen.has(resolved.path)) {
+        seen.add(resolved.path);
+        staged.push(resolved);
+      }
+    }
+    return { text: message.text, attachments: staged };
+  };
+
   registry.implement(jobTools.jobsStart, async (input, ctx) => {
     const p = ctx.principal;
+    if (p.caller === "director" && ctx.spaceId === p.directorSpaceId) {
+      throw new ApiError(
+        "invalid_input",
+        "Choose a project space from spaces.list or create one with spaces.create. Pass its id as space to jobs.start.",
+      );
+    }
     const personId = p.personId ?? SPACE_OWNER;
     if (input.permissionMode && !mayChooseMode(p, ctx.spaceId)) {
       throw new ApiError(
@@ -390,11 +588,17 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     // Answered once the message is recorded: the job shows its harness starting, and a failure to start there.
     // The origin is the caller's, never the request's: an app's page or program is an app principal.
     const origin: JobOrigin | undefined =
-      p.caller === "app" && p.appId ? { kind: "app", appId: p.appId } : undefined;
+      p.caller === "app" && p.appId
+        ? { kind: "app", appId: p.appId }
+        : p.caller === "director" && p.jobId
+          ? { kind: "director", directorJobId: p.jobId }
+          : undefined;
+    const message = await stageMessage(p, ctx.spaceId as string, input.message);
     const job = await space(ctx.spaceId).jobs.start(
       {
         ...input,
         ...pick,
+        message,
         parentJobId,
         ...(spawnedBy ? { spawnedBy } : {}),
         owner: personId,
@@ -465,9 +669,10 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
 
   registry.implement(jobTools.jobsSend, async (input, ctx) => {
     requireOwner(ctx.principal, ctx.spaceId, input.jobId, "reply");
+    const message = await stageMessage(ctx.principal, ctx.spaceId as string, input.message);
     const delivered = await space(ctx.spaceId).jobs.send(
       input.jobId,
-      input.message,
+      message,
       actorOf(ctx.principal, ctx.spaceId),
       { background: true },
     );
@@ -556,8 +761,47 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
       : input.optionId
         ? { kind: "approval", optionId: input.optionId, ...(feedback ? { feedback } : {}) }
         : { kind: "question", answer: input.answer as string };
-    requireOwner(ctx.principal, ctx.spaceId, input.jobId, "answer its approvals and questions");
-    await space(ctx.spaceId).jobs.respond(input.jobId, input.requestId, answer, personRefOf(ctx.principal));
+    const job = requireOwner(ctx.principal, ctx.spaceId, input.jobId, "answer its approvals and questions");
+    let director: { jobId: string; reason: string } | undefined;
+    let directorStarted = false;
+    if (ctx.principal.caller === "director") {
+      const reason = input.reason?.trim();
+      if (!reason)
+        throw new ApiError(
+          "invalid_input",
+          "Say why in one sentence (reason): your person sees it with your answer.",
+        );
+      const may = deps.directorMayAnswer?.({
+        principal: ctx.principal,
+        spaceId: ctx.spaceId as string,
+        job,
+        requestId: input.requestId,
+        ...(input.optionId ? { optionId: input.optionId } : {}),
+      }) ?? { allowed: true as const };
+      if (!may.allowed)
+        throw new ApiError(
+          may.code,
+          may.message,
+          may.code === "forbidden" ? { reason: "director_never" } : undefined,
+        );
+      director = { jobId: ctx.principal.jobId ?? "", reason };
+      directorStarted = may.startedByDirector === true;
+    }
+    await space(ctx.spaceId).jobs.respond(
+      input.jobId,
+      input.requestId,
+      answer,
+      personRefOf(ctx.principal),
+      director ? { director } : undefined,
+    );
+    if (director && !directorStarted && ctx.principal.personId)
+      deps.directorAnswered?.({
+        personId: ctx.principal.personId,
+        spaceId: ctx.spaceId as string,
+        job,
+        requestId: input.requestId,
+        reason: director.reason,
+      });
     ctx.audit({
       action: "approval.resolved",
       outcome: "success",
@@ -575,7 +819,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
 
   registry.implement(jobTools.jobsSetTitle, (input, ctx) => {
     const jobId = ctx.principal.jobId;
-    if (ctx.principal.caller !== "job" || !jobId) {
+    if ((ctx.principal.caller !== "job" && ctx.principal.caller !== "director") || !jobId) {
       throw new ApiError(
         "forbidden",
         "Only a running job names itself. People rename jobs with jobs.rename.",
@@ -750,7 +994,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
 
   /** Why the caller can't take this job over, or null. */
   const takeOverBlock = (p: Principal, job: Job): string | null => {
-    if (!p.personId || (p.caller !== "session" && p.caller !== "key"))
+    if (!p.personId || (p.caller !== "session" && p.caller !== "key" && p.caller !== "director"))
       return "Only a person can take over a job.";
     if (isSubagent(job)) return "This sub-agent belongs to its parent job. Take over the parent job instead.";
     if (job.ownerId === p.personId) return "This job is already yours.";

@@ -95,7 +95,13 @@ export function useTool<N extends ToolName>(
   });
 }
 
-type PagedTool = "activity.list" | "audit.query" | "notifications.list" | "jobs.list" | "automations.runs";
+type PagedTool =
+  | "jobs.recent"
+  | "activity.list"
+  | "audit.query"
+  | "notifications.list"
+  | "jobs.list"
+  | "automations.runs";
 type PageOf<N extends PagedTool> = ToolOutput<N>;
 
 /** Cursor paging for the list tools: `pages.fetchNextPage()` follows `next`. */

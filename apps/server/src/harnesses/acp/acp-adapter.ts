@@ -1901,11 +1901,10 @@ class AcpSession implements HarnessSession {
     const blocks: unknown[] = [];
     const named: string[] = [];
     for (const a of message.attachments) {
+      named.push(`- ${a.path} (${a.name}, ${a.mime})`);
       if (a.mime.startsWith("image/") && a.bytes <= fileTools.FILE_READ_MAX_BYTES && this.options.readFile) {
         const bytes = await this.options.readFile(a.path);
         blocks.push({ type: "image", mimeType: a.mime, data: Buffer.from(bytes).toString("base64") });
-      } else {
-        named.push(`- ${a.path} (${a.name}, ${a.mime})`);
       }
     }
     let text = named.length ? `${message.text}\n\nAttached files:\n${named.join("\n")}` : message.text;

@@ -94,6 +94,7 @@ export const webSettingsGet = defineTool({
   input: z.object({}),
   output: settingsView,
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session", "key"),
   scope: "space",
 });
@@ -108,6 +109,7 @@ export const webSettingsSet = defineTool({
   }),
   output: settingsView,
   access: "space_admin",
+  director: (input) => (input.credential !== undefined ? "never" : "allow"),
   exposure: exposedTo("session", "key"),
   scope: "space",
   auditInput: ["provider"],
@@ -128,6 +130,7 @@ export const webDefaultsSet = defineTool({
     allowedSpaces: z.union([z.literal("all"), z.array(z.string())]),
   }),
   access: "workspace_admin",
+  director: (input) => (input.credential !== undefined ? "never" : "allow"),
   exposure: exposedTo("session", "key"),
   scope: "workspace",
   auditInput: ["provider", "allowedSpaces"],

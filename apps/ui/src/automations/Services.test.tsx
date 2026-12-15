@@ -1,8 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { serviceTools } from "@turnpanel/api";
 import { Outlet } from "react-router";
 import { describe, expect, it } from "vitest";
+import { DirectorServiceReviews } from "../director/DirectorServiceReviews";
 import { marketing, sam } from "../testing/fixtures";
 import { renderPage } from "../testing/harness";
 import { AutomationsPage } from "./AutomationsPage";
@@ -132,6 +133,89 @@ describe("services under Automations", () => {
       expect.anything(),
     );
     expect(await screen.findByText("Saved, and restarted so the change takes effect.")).toBeInTheDocument();
+  });
+
+  it.each([true, false])("only offers the exact update inline in Director (current %s)", async (current) => {
+    const prefix = `npm ${"--silent ".repeat(20)}`;
+    const proposalId = "04d51f98-0b5d-4c86-aa87-2ca4de879fc9";
+    const reviews = [{ serviceId: "svc_1", spaceId: marketing.id, proposalId }];
+    const { callTool } = renderPage(<DirectorServiceReviews reviews={reviews} />, {
+      tools: {
+        "services.get": () => ({
+          service: service({ definition: { ...definition, command: `${prefix}start` } }),
+          logs: [],
+          pendingUpdate: {
+            id: current ? proposalId : "04d51f98-0b5d-4c86-aa87-2ca4de879fc8",
+            by: { type: "director", id: "job_director", name: null, personId: sam.id },
+            proposedAt: "2026-11-20T09:00:00.000Z",
+            requiresRestart: true,
+            definition: { ...definition, command: `${prefix}run serve` },
+          },
+        }),
+        "services.reviewUpdate": () => ({ service: service(), restarted: false }),
+      },
+    });
+    if (!current) {
+      await waitFor(() =>
+        expect(screen.getByRole("region", { name: "Service approvals" })).toBeEmptyDOMElement(),
+      );
+      expect(callTool).toHaveBeenCalledWith("services.get", { id: "svc_1", lines: 0 }, expect.anything());
+      return;
+    }
+    expect(await screen.findByText(/Startup command/)).toBeVisible();
+    expect(screen.queryByText("Proposed")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByText(/Full values/).closest("details")).not.toHaveAttribute("open");
+    expect(screen.getAllByText("run serve", { selector: "mark" })[0]).toBeVisible();
+    await userEvent.click(screen.getByText(/Full values/));
+    expect(screen.getByRole("dialog")).toHaveTextContent(`${prefix}run serve`);
+    await userEvent.click(screen.getByRole("button", { name: "Reject update" }));
+    expect(callTool).toHaveBeenCalledWith(
+      "services.reviewUpdate",
+      { id: "svc_1", proposalId, approve: false },
+      expect.anything(),
+    );
+  });
+
+  it("reviews the exact proposed update alongside the active settings", async () => {
+    const proposalId = "04d51f98-0b5d-4c86-aa87-2ca4de879fc9";
+    const { callTool } = renderPage(<ServiceDetail />, {
+      tools: {
+        "services.get": () => ({
+          service: service({
+            authorization: { state: "member", personId: sam.id, revision: "a".repeat(64) },
+          }),
+          logs: [],
+          pendingUpdate: {
+            id: proposalId,
+            by: { type: "director", id: "job_director", name: null, personId: sam.id },
+            proposedAt: "2026-11-20T09:00:00.000Z",
+            requiresRestart: true,
+            definition: { ...definition, command: "npm run serve" },
+          },
+        }),
+        "services.logs": () => ({ lines: [], truncated: false }),
+        "services.reviewUpdate": () => ({ service: service(), restarted: true }),
+      },
+      routes: [
+        {
+          element: <Outlet context={marketing} />,
+          children: [
+            { path: "/spaces/:spaceId/automations/services/:serviceId", element: <ServiceDetail /> },
+          ],
+        },
+      ],
+      path: "/spaces/spc_marketing/automations/services/svc_1",
+    });
+    expect((await screen.findByText("Current")).parentElement).toHaveTextContent('"npm start"');
+    expect(screen.getByText("Proposed").parentElement).toHaveTextContent('"npm run serve"');
+    expect(screen.getByRole("button", { name: "Reject update" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
+    expect(callTool).toHaveBeenCalledWith(
+      "services.reviewUpdate",
+      { id: "svc_1", proposalId, approve: true },
+      expect.anything(),
+    );
   });
 
   it("asks the assigned member to approve the reviewed service before it starts", async () => {
