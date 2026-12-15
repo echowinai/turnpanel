@@ -40,6 +40,24 @@ export const terminalOpen = defineTool({
   auditInput: [],
 });
 
+export const terminalRun = defineTool({
+  name: "terminal.run",
+  description:
+    "Run one short, non-interactive shell command as the person in a named running VM space. Pass the project cwd when needed. Returns bounded output and exit code. Stops after 30 seconds. Delegate longer work to a job.",
+  input: z.object({ command: z.string().min(1).max(16384), cwd: z.string().min(1).optional() }),
+  output: z.object({
+    output: z.string(),
+    exitCode: z.number().nullable(),
+    timedOut: z.boolean(),
+    truncated: z.boolean(),
+  }),
+  access: "act",
+  exposure: exposedTo("session"),
+  scope: "space",
+  sink: true,
+  auditInput: [],
+});
+
 export const terminalClose = defineTool({
   name: "terminal.close",
   description: "Close a terminal you opened.",
@@ -99,6 +117,8 @@ export const terminalEvent = z.discriminatedUnion("type", [
     typing: z.enum(["agent", "person"]).optional(),
   }),
   z.object({ type: z.literal("exit"), code: z.number().int().nullable(), signal: z.string().nullable() }),
+  /** Input the server refused (read-only, too large); the subscription carries on. */
+  z.object({ type: z.literal("notice"), code: z.string(), message: z.string() }),
 ]);
 export type TerminalEvent = z.infer<typeof terminalEvent>;
 
@@ -168,7 +188,7 @@ export const terminalSend = defineTool({
 export const terminalRead = defineTool({
   name: "terminal.read",
   description:
-    "Read cleaned, bounded output. since is the previous cursor; omitted uses the last read. snapshot returns the current TUI screen. waitFor matches literal text, or regex when regex is true; otherwise wait for idle. Use this instead of sleeping. Person-controlled output is hidden from agents.",
+    "Read cleaned, bounded output. since is the previous cursor; omitted uses the last read. snapshot returns the current TUI screen. waitFor matches literal text, or regex when regex is true; otherwise wait for idle. Use this instead of sleeping. Person-controlled output is hidden from agents (hidden is true); while hidden, a read waits up to timeoutMs for the person to give it back.",
   input: sessionInput.extend({
     since: z.number().int().nonnegative().optional(),
     snapshot: z.boolean().optional(),
@@ -184,6 +204,10 @@ export const terminalRead = defineTool({
     truncated: z.boolean(),
     running: z.boolean(),
     exitCode: z.number().nullable(),
+    /** A person controls the terminal, so its output is hidden from the agent. */
+    hidden: z.boolean().optional(),
+    /** A terminal.handToPerson handoff is still waiting for the person. */
+    waitingForPerson: z.boolean().optional(),
   }),
   access: "act",
   exposure: exposedTo("job"),
@@ -204,9 +228,13 @@ export const terminalStop = defineTool({
 export const terminalHandToPerson = defineTool({
   name: "terminal.handToPerson",
   description:
-    "Pause agent input and hide output while a person handles a password, 2FA, payment or another sensitive prompt. Never request secrets in chat. The person opens the terminal and gives control back when done.",
+    "Pause agent input and hide output while a person handles a password, 2FA, payment or another sensitive prompt. Never request secrets in chat. The person opens the terminal and presses I'm done when finished. Waits up to about 45 seconds: finished false means they are still busy, so call it again with the same sessionId to keep waiting (it does not ask twice).",
   input: sessionInput.extend({ reason: z.string().min(1).max(1000) }),
-  output: ok,
+  output: ok.extend({
+    finished: z.boolean(),
+    outcome: z.enum(["finished", "declined", "ended"]).optional(),
+    note: z.string(),
+  }),
   access: "act",
   exposure: exposedTo("job"),
   scope: "space",

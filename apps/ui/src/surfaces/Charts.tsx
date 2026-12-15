@@ -1,5 +1,5 @@
 import type { ChartVariant } from "@turnpanel/ui-schema";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSurface } from "./context";
 
 type Props = Record<string, unknown>;
@@ -112,6 +112,25 @@ function LegendChips({
   );
 }
 
+// Use CSS pixels for plot geometry so text, dots and strokes keep their size as panes resize.
+function usePlotWidth(initialWidth: number, hasPlot = true) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(initialWidth);
+
+  useEffect(() => {
+    const svg = ref.current;
+    if (!hasPlot || !svg || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const nextWidth = entry?.contentRect.width;
+      if (nextWidth && nextWidth > 0) setWidth(nextWidth);
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [hasPlot]);
+
+  return { ref, width };
+}
+
 /** Interactive scrubbable sparkline used inside MetricUnit and WeatherUnit. */
 export function Sparkline({
   values,
@@ -125,9 +144,9 @@ export function Sparkline({
   onHover?: (pt: { value: number; label: string; index: number } | null) => void;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const { ref, width: W } = usePlotWidth(180, values.length >= 2);
   if (values.length < 2) return null;
-  const W = 180;
-  const H = 38;
+  const H = 40;
   const pad = 4;
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -144,8 +163,10 @@ export function Sparkline({
 
   return (
     <svg
+      ref={ref}
+      height={H}
       viewBox={`0 0 ${W} ${H}`}
-      className="block h-10 w-full overflow-visible"
+      className="block w-full overflow-visible"
       aria-hidden="true"
       onMouseLeave={() => {
         setHoverIdx(null);
@@ -372,16 +393,17 @@ function AreaLineChart({
     });
   };
 
-  const W = 580;
+  const { ref, width: W } = usePlotWidth(580);
   const H = 215;
   const pad = { top: 14, right: 16, bottom: 26, left: 46 };
-  const plotW = W - pad.left - pad.right;
+  const plotW = Math.max(1, W - pad.left - pad.right);
   const plotH = H - pad.top - pad.bottom;
   const allVals = visible.flatMap((s) => s.values);
   const maxVal = Math.max(...allVals, 10) * 1.12;
   const xFor = (i: number) => pad.left + (i / Math.max(1, categories.length - 1)) * plotW;
   const yFor = (v: number) => pad.top + plotH - (v / (maxVal || 1)) * plotH;
-  const labelStep = Math.max(1, Math.ceil(categories.length / 6));
+  const labelSlots = Math.max(1, Math.min(6, Math.floor(plotW / 52)));
+  const labelStep = Math.max(1, Math.ceil((categories.length - 1) / labelSlots));
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -410,6 +432,8 @@ function AreaLineChart({
         <svg
           role="img"
           aria-label={str(props.title) || "Area chart"}
+          ref={ref}
+          height={H}
           viewBox={`0 0 ${W} ${H}`}
           className="block w-full overflow-visible"
         >
@@ -438,7 +462,7 @@ function AreaLineChart({
                   x={pad.left - 8}
                   y={y + 4}
                   textAnchor="end"
-                  className="fill-ink-subtle font-mono text-[11px]"
+                  className="fill-ink-subtle font-mono text-[12px]"
                 >
                   {formatCompact(v)}
                 </text>
@@ -446,13 +470,13 @@ function AreaLineChart({
             );
           })}
           {categories.map((lbl, i) =>
-            i % labelStep === 0 || i === categories.length - 1 ? (
+            i === categories.length - 1 || (i % labelStep === 0 && i <= categories.length - 1 - labelStep) ? (
               <text
                 key={`${lbl}-${i}`}
                 x={xFor(i)}
                 y={H - 5}
                 textAnchor="middle"
-                className="fill-ink-subtle font-mono text-[11px]"
+                className="fill-ink-subtle font-mono text-[12px]"
               >
                 {lbl}
               </text>
@@ -590,10 +614,10 @@ function MultiSeriesBarChart({
     });
   };
 
-  const W = 560;
+  const { ref, width: W } = usePlotWidth(560);
   const H = 215;
   const pad = { top: 14, right: 12, bottom: 26, left: 42 };
-  const plotW = W - pad.left - pad.right;
+  const plotW = Math.max(1, W - pad.left - pad.right);
   const plotH = H - pad.top - pad.bottom;
 
   let maxVal = 10;
@@ -608,6 +632,7 @@ function MultiSeriesBarChart({
   maxVal *= 1.15;
   const yFor = (v: number) => pad.top + plotH - (v / maxVal) * plotH;
   const groupW = plotW / Math.max(1, categories.length);
+  const labelStep = Math.max(1, Math.ceil(52 / groupW));
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -637,6 +662,8 @@ function MultiSeriesBarChart({
         <svg
           role="img"
           aria-label={str(props.title) || "Bar chart"}
+          ref={ref}
+          height={H}
           viewBox={`0 0 ${W} ${H}`}
           className="block w-full overflow-visible"
         >
@@ -657,7 +684,7 @@ function MultiSeriesBarChart({
                   x={pad.left - 8}
                   y={y + 4}
                   textAnchor="end"
-                  className="fill-ink-subtle font-mono text-[11px]"
+                  className="fill-ink-subtle font-mono text-[12px]"
                 >
                   {formatCompact(v)}
                 </text>
@@ -668,7 +695,7 @@ function MultiSeriesBarChart({
             const gx = pad.left + ci * groupW;
             let acc = 0;
             const totalBarsW = Math.min(groupW * 0.72, Math.max(1, visible.length) * 22);
-            const innerGap = 4;
+            const innerGap = Math.min(4, totalBarsW / Math.max(1, visible.length * 2));
             const barW =
               mode === "stacked"
                 ? Math.min(34, groupW * 0.52)
@@ -679,9 +706,9 @@ function MultiSeriesBarChart({
               <g key={`${cat}-${ci}`}>
                 {/* biome-ignore lint/a11y/noStaticElementInteractions: hover band over SVG bar group */}
                 <rect
-                  x={gx + 3}
+                  x={gx}
                   y={pad.top}
-                  width={Math.max(4, groupW - 6)}
+                  width={groupW}
                   height={plotH}
                   rx="6"
                   fill="var(--color-wash)"
@@ -718,7 +745,7 @@ function MultiSeriesBarChart({
                       key={s.key}
                       x={startX + si * (barW + innerGap)}
                       y={y}
-                      width={Math.max(3, barW)}
+                      width={barW}
                       height={Math.max(2, pad.top + plotH - y)}
                       rx="4"
                       fill={s.color}
@@ -726,14 +753,16 @@ function MultiSeriesBarChart({
                     />
                   );
                 })}
-                <text
-                  x={gx + groupW / 2}
-                  y={H - 5}
-                  textAnchor="middle"
-                  className="fill-ink-subtle font-mono text-[11px]"
-                >
-                  {cat}
-                </text>
+                {ci % labelStep === 0 ? (
+                  <text
+                    x={gx + groupW / 2}
+                    y={H - 5}
+                    textAnchor="middle"
+                    className="fill-ink-subtle font-mono text-[12px]"
+                  >
+                    {cat}
+                  </text>
+                ) : null}
               </g>
             );
           })}
@@ -911,10 +940,10 @@ function ScatterChart({ props, action }: { props: Props; action: string | undefi
     });
   };
 
-  const W = 520;
+  const { ref, width: W } = usePlotWidth(520);
   const H = 220;
   const pad = { top: 14, right: 16, bottom: 32, left: 44 };
-  const plotW = W - pad.left - pad.right;
+  const plotW = Math.max(1, W - pad.left - pad.right);
   const plotH = H - pad.top - pad.bottom;
   const maxX = Math.max(...points.map((p) => p.x), 1) * 1.15;
   const maxY = Math.max(...points.map((p) => p.y), 1) * 1.15;
@@ -929,6 +958,8 @@ function ScatterChart({ props, action }: { props: Props; action: string | undefi
         <svg
           role="img"
           aria-label={str(props.title) || "Scatter chart"}
+          ref={ref}
+          height={H}
           viewBox={`0 0 ${W} ${H}`}
           className="block w-full overflow-visible"
         >
@@ -957,11 +988,11 @@ function ScatterChart({ props, action }: { props: Props; action: string | undefi
                   x={pad.left - 8}
                   y={y + 4}
                   textAnchor="end"
-                  className="fill-ink-subtle font-mono text-[11px]"
+                  className="fill-ink-subtle font-mono text-[12px]"
                 >
                   {formatCompact((1 - t) * maxY)}
                 </text>
-                <text x={x} y={H - 14} textAnchor="middle" className="fill-ink-subtle font-mono text-[11px]">
+                <text x={x} y={H - 14} textAnchor="middle" className="fill-ink-subtle font-mono text-[12px]">
                   {formatCompact(t * maxX)}
                 </text>
               </g>
@@ -972,7 +1003,7 @@ function ScatterChart({ props, action }: { props: Props; action: string | undefi
               x={pad.left + plotW / 2}
               y={H - 1}
               textAnchor="middle"
-              className="fill-ink-subtle font-mono text-[11px]"
+              className="fill-ink-subtle font-mono text-[12px]"
             >
               {str(props.xLabel)}
             </text>
@@ -1144,11 +1175,12 @@ function HeatmapChart({ props }: { props: Props }) {
   const matrix = (props.matrix as number[][]) ?? [];
   const [hovered, setHovered] = useState<{ day: string; hour: string; value: number } | null>(null);
 
-  const W = 560;
+  const { ref, width: W } = usePlotWidth(560);
   const H = 185;
   const pad = { top: 20, right: 10, bottom: 12, left: 38 };
-  const cellW = (W - pad.left - pad.right) / Math.max(1, hours.length);
+  const cellW = Math.max(1, W - pad.left - pad.right) / Math.max(1, hours.length);
   const cellH = (H - pad.top - pad.bottom) / Math.max(1, days.length);
+  const labelStep = Math.max(2, Math.ceil(32 / cellW));
   const maxVal = Math.max(...matrix.flat(), 1);
 
   return (
@@ -1156,17 +1188,19 @@ function HeatmapChart({ props }: { props: Props }) {
       <svg
         role="img"
         aria-label={str(props.title) || "Heatmap chart"}
+        ref={ref}
+        height={H}
         viewBox={`0 0 ${W} ${H}`}
         className="block w-full overflow-visible"
       >
         {hours.map((h, hi) =>
-          hi % 2 === 0 ? (
+          hi % labelStep === 0 ? (
             <text
               key={`${h}-${hi}`}
               x={pad.left + hi * cellW + cellW / 2}
               y={12}
               textAnchor="middle"
-              className="fill-ink-subtle font-mono text-[11px]"
+              className="fill-ink-subtle font-mono text-[12px]"
             >
               {h}
             </text>
@@ -1178,7 +1212,7 @@ function HeatmapChart({ props }: { props: Props }) {
               x={pad.left - 8}
               y={pad.top + di * cellH + cellH / 2 + 4}
               textAnchor="end"
-              className="fill-ink-subtle font-mono text-[11px]"
+              className="fill-ink-subtle font-mono text-[12px]"
             >
               {d}
             </text>
@@ -1346,14 +1380,15 @@ function GaugeChart({ props }: { props: Props }) {
 function RangeBandChart({ props, unit }: { props: Props; unit: string }) {
   const bands = (props.bands as { label: string; low: number; mid: number; high: number }[]) ?? [];
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const { ref, width: W } = usePlotWidth(560, bands.length >= 2);
   if (bands.length < 2) return null;
 
-  const W = 560;
   const H = 200;
   const pad = { top: 14, right: 16, bottom: 26, left: 46 };
-  const plotW = W - pad.left - pad.right;
+  const plotW = Math.max(1, W - pad.left - pad.right);
   const plotH = H - pad.top - pad.bottom;
   const maxVal = Math.max(...bands.map((b) => b.high), 10) * 1.12;
+  const labelStep = Math.max(2, Math.ceil((52 * (bands.length - 1)) / plotW));
   const xFor = (i: number) => pad.left + (i / (bands.length - 1)) * plotW;
   const yFor = (v: number) => pad.top + plotH - (v / maxVal) * plotH;
 
@@ -1371,6 +1406,8 @@ function RangeBandChart({ props, unit }: { props: Props; unit: string }) {
       <svg
         role="img"
         aria-label={str(props.title) || "Range chart"}
+        ref={ref}
+        height={H}
         viewBox={`0 0 ${W} ${H}`}
         className="block w-full overflow-visible"
       >
@@ -1391,7 +1428,7 @@ function RangeBandChart({ props, unit }: { props: Props; unit: string }) {
                 x={pad.left - 8}
                 y={y + 4}
                 textAnchor="end"
-                className="fill-ink-subtle font-mono text-[11px]"
+                className="fill-ink-subtle font-mono text-[12px]"
               >
                 {formatCompact(v)}
                 {unit}
@@ -1400,13 +1437,13 @@ function RangeBandChart({ props, unit }: { props: Props; unit: string }) {
           );
         })}
         {bands.map((b, i) =>
-          i % 2 === 0 || i === bands.length - 1 ? (
+          i === bands.length - 1 || (i % labelStep === 0 && i <= bands.length - 1 - labelStep) ? (
             <text
               key={b.label}
               x={xFor(i)}
               y={H - 5}
               textAnchor="middle"
-              className="fill-ink-subtle font-mono text-[11px]"
+              className="fill-ink-subtle font-mono text-[12px]"
             >
               {b.label}
             </text>

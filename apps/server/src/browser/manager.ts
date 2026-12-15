@@ -6,6 +6,7 @@ import {
   type BrowserFiles,
   BrowserService,
   type BrowserServiceDeps,
+  type JobTab,
 } from "./service.js";
 
 export interface BrowserManagerDeps {
@@ -77,6 +78,21 @@ export class BrowserManager implements BrowserStreamPort {
 
   input(spaceId: string, viewer: LiveViewer, input: unknown) {
     return this.service(spaceId).handleInput(viewer, input);
+  }
+
+  /** A job's open tabs in a space whose browser is running; none (and no browser started) otherwise. */
+  jobTabs(spaceId: string, jobId: string): JobTab[] {
+    return this.services.get(spaceId)?.jobTabs(jobId) ?? [];
+  }
+
+  /** Closes a job's tabs (browser.md section 4, "When the job is done"); never starts a browser to do it. */
+  closeJobTabs(
+    spaceId: string,
+    jobId: string,
+    reason: "person" | "job-archived",
+    only?: readonly string[],
+  ): Promise<string[]> {
+    return this.services.get(spaceId)?.closeJobTabs(jobId, reason, only) ?? Promise.resolve([]);
   }
 
   async spaceReady(spaceId: string): Promise<void> {

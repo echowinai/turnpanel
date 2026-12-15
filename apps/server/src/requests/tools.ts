@@ -13,3 +13,31 @@ export function registerRequestTools(registry: ToolRegistry, deps: { requests: R
     return { ok: true as const };
   });
 }
+
+/**
+ * requests.cleanup (api.md §7): the person's answer to what a job left open at the end of a turn. Only the job's
+ * owner or a space admin decides, since closing stops the owner's processes.
+ */
+export function registerCleanupTool(
+  registry: ToolRegistry,
+  deps: {
+    mayDecide(personId: string, spaceId: string, jobId: string): boolean;
+    decide(
+      spaceId: string,
+      jobId: string,
+      requestId: string,
+      close: readonly string[],
+      personId: string,
+    ): Promise<{ closed: string[]; kept: string[] }>;
+  },
+): void {
+  registry.implement(requestTools.requestsCleanup, async (input, ctx) => {
+    const personId = ctx.principal.personId;
+    if (!personId) throw new ApiError("unauthenticated", "Sign in first.");
+    const spaceId = ctx.spaceId as string;
+    if (!deps.mayDecide(personId, spaceId, input.jobId))
+      throw new ApiError("forbidden", "Only the job's owner or a space admin can close what it left open.");
+    const done = await deps.decide(spaceId, input.jobId, input.requestId, input.close, personId);
+    return { ok: true as const, ...done };
+  });
+}

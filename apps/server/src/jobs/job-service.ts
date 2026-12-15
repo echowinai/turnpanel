@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type ActorRef,
   ApiError,
+  type DirectorAnswer,
   type ElicitationAction,
   elicitationFields,
   HARNESS_DEFAULT_MODEL,
@@ -40,9 +41,11 @@ import {
 } from "@turnpanel/api";
 import {
   ACTIONS_GUIDANCE,
+  CLEANUP_GUIDANCE,
   FILES_GUIDANCE,
   NAMING_GUIDANCE,
   SKILLS_GUIDANCE,
+  SUBAGENT_GUIDANCE,
   SURFACES_GUIDANCE,
 } from "../agent/guidance.js";
 import type {
@@ -218,6 +221,11 @@ export interface JobServiceDeps {
    */
   endProcesses?(job: Job): Promise<void>;
   /**
+   * The current Director job gets conversational guidance and pre-approved TurnPanel tools
+   * (director.md sections 10 and 12). Absent for ordinary jobs.
+   */
+  isDirectorJob?(job: Job): boolean;
+  /**
    * Whether a job's model is one this space has, for harnesses that take any model (pi), and what stands in
    * when it isn't (jobs.md section 3, "A job's model"). Without it the model goes to the harness as stored.
    */
@@ -269,6 +277,8 @@ interface SubagentRun {
 }
 
 interface Live {
+  /** Re-arm only after the harness reports that it freed context. */
+  directorContext?: "due" | "requested";
   session: HarnessSession;
   /** The harness's own sub-agents in this process, by the adapter's key. */
   subagents: Map<string, SubagentRun>;
@@ -1054,7 +1064,15 @@ export class JobService {
         const messageId = newId("message");
         const continuation = this.turnNotes.get(message);
         this.append(job, [
-          { kind: "steer.user", turnId: live.turn.turnId, data: { messageId, text: message.text } },
+          {
+            kind: "steer.user",
+            turnId: live.turn.turnId,
+            data: {
+              messageId,
+              text: message.text,
+              ...(message.attachments.length ? { attachments: message.attachments } : {}),
+            },
+          },
           ...(continuation
             ? [
                 {
@@ -1290,13 +1308,26 @@ export class JobService {
             messageId: turn.messageId,
           }
         : undefined;
-      if (helperContext)
-        this.append(job, [{ kind: "system.note", turnId: turn.turnId, data: helperContext }]);
-      const text = helperContext
-        ? note
-          ? injectSystemNote({ ...note, agentText: `${note.agentText}\n\n${helperContext.agentText}` })
-          : `${promptText}\n\n${injectSystemNote(helperContext)}`
-        : promptText;
+      const context = helperContext ? [helperContext] : [];
+      // Events queued while the harness was launching (or unable to steer) can go in
+      // the first available prompt. Never overtake a person or a different kind of note.
+      while (live.queue.length) {
+        const next = live.queue[0];
+        const event = next && this.directorEvents.get(next.message);
+        if (!event) break;
+        context.push({ ...event, input: "context", messageId: turn.messageId });
+        live.queue.shift();
+      }
+      let text = promptText;
+      if (context.length) {
+        this.append(
+          job,
+          context.map((data) => ({ kind: "system.note" as const, turnId: turn.turnId, data })),
+        );
+        text = note
+          ? injectSystemNote({ ...note, agentText: [note, ...context].map((n) => n.agentText).join("\n\n") })
+          : [promptText, ...context.map(injectSystemNote)].join("\n\n");
+      }
       await live.session.send({ ...message, text }, turn);
       if (reports.length || carried.length) this.markHelperReports([...carried, ...reports]);
     } catch (err) {
@@ -1341,18 +1372,25 @@ export class JobService {
     // Until a person names the job it is asked to name itself, and to rename itself when its subject changes
     // (jobs.md section 3).
     const named = this.titleSource(job.id) === "manual";
+    const director = this.deps.isDirectorJob?.(job);
     let session: Awaited<ReturnType<HarnessAdapter["start"]>>;
     try {
       session = await adapter.start({
         ...launch,
         guidance: [
           ...(launch.guidance ?? []),
-          ...(named ? [] : [NAMING_GUIDANCE]),
-          SURFACES_GUIDANCE,
+          ...(named || director ? [] : [NAMING_GUIDANCE]),
+          ...(director ? [] : [SURFACES_GUIDANCE]),
           FILES_GUIDANCE,
           ACTIONS_GUIDANCE,
           // Every harness, whether or not it loads skills itself, saves them in the space (memory-and-skills.md §9).
           SKILLS_GUIDANCE,
+          // Sub-agents go through jobs_start on the model asked for (jobs.md section 3). MCP instructions alone don't
+          // carry this: Claude Code cuts a server's instructions short, well before this part.
+          ...(director ? [] : [SUBAGENT_GUIDANCE]),
+          // Stop terminals and close tabs it opened before the final reply (terminal.md, "When the job is done"), for
+          // the same reason.
+          CLEANUP_GUIDANCE,
         ],
         ...(from.forkFrom
           ? { forkFrom: from.forkFrom }
@@ -1497,8 +1535,7 @@ export class JobService {
       if (e.kind === "message.user" && e.data.messageId === leaveOut) continue;
       if (e.kind === "message.user" || e.kind === "steer.user") {
         steps = [];
-        const files =
-          e.kind === "message.user" ? e.data.attachments.map((a) => `- ${a.path} (${a.name})`) : [];
+        const files = (e.data.attachments ?? []).map((a) => `- ${a.path} (${a.name})`);
         const text = [e.data.text.trim(), files.length ? `Attached files:\n${files.join("\n")}` : ""]
           .filter(Boolean)
           .join("\n\n");
@@ -1621,6 +1658,23 @@ export class JobService {
     const tagged = (
       draft.turnId || !live.turn ? draft : { ...draft, turnId: live.turn.turnId }
     ) as JobEventDraft;
+    if (tagged.kind === "context.updated" && this.deps.isDirectorJob?.(job)) {
+      const ratio = tagged.data.usedTokens / tagged.data.windowTokens;
+      if (ratio < 0.65 || (ratio < 0.7 && live.directorContext === "due")) delete live.directorContext;
+      else if (ratio >= 0.7 && !live.directorContext) {
+        live.directorContext = "due";
+        // Some adapters deliver the usage snapshot just after the turn ends.
+        if (!live.turn && this.deps.events.latest(job.id, "turn.ended")?.data.outcome === "done")
+          setImmediate(() => this.compactDirector(job, live));
+      }
+    }
+    if (
+      tagged.kind === "notice" &&
+      live.directorContext === "due" &&
+      (tagged.data.code === "compaction_started" || tagged.data.code === "compacted")
+    ) {
+      live.directorContext = "requested";
+    }
     if (tagged.kind === "turn.ended") {
       this.endTurn(job, live, tagged.data.outcome, tagged.data.error);
       return;
@@ -2208,6 +2262,8 @@ export class JobService {
   private readonly wakeReports = new WeakMap<UserMessage, PendingReport[]>();
   /** Agent-only guidance accompanying a person's turn never becomes part of their recorded words. */
   private readonly turnNotes = new WeakMap<UserMessage, SystemNote>();
+  // Only server-generated Director events can ride with another input.
+  private readonly directorEvents = new WeakMap<UserMessage, SystemNote>();
   /** The id a message queued behind a turn was announced with (`message_queued`), which its turn records it under. */
   private readonly queuedIds = new WeakMap<UserMessage, string>();
   private closingAll = false;
@@ -2713,6 +2769,10 @@ export class JobService {
       void this.closeProcess(job.id);
       return;
     }
+    // The process holds the credential it started with (a token goes into its environment): after a refused sign-in
+    // it would refuse every later message too, even once the person signs in again. The next turn gets a new one.
+    if (outcome === "failed" && error?.code === "auth_required" && this.canResume(job))
+      live.restartAfterTurn = true;
     if (live.restartAfterTurn && this.live.get(job.id) === live) {
       void this.restart(job.id, live);
       return;
@@ -2724,7 +2784,10 @@ export class JobService {
       this.admitWaiting();
       // Reports that came while a harness that can't take messages mid-turn worked wake it now. A turn a person
       // stopped isn't carried on by itself: they go with the next message.
-      if (outcome === "done") this.wakeForHelpers(job.id);
+      if (outcome === "done") {
+        this.wakeForHelpers(job.id);
+        if (live.directorContext === "due") setImmediate(() => this.compactDirector(job, live));
+      }
     }
   }
 
@@ -3503,7 +3566,13 @@ export class JobService {
 
   // People in the loop
 
-  async respond(jobId: string, requestId: string, given: RequestAnswer, by: PersonRef): Promise<void> {
+  async respond(
+    jobId: string,
+    requestId: string,
+    given: RequestAnswer,
+    by: PersonRef,
+    opts: { director?: DirectorAnswer } = {},
+  ): Promise<void> {
     const job = this.get(jobId);
     const pending = this.deps.db.get<{
       kind: "approval" | "question" | "elicitation";
@@ -3560,13 +3629,19 @@ export class JobService {
               optionId: answer.optionId,
               by,
               ...(answer.feedback ? { feedback: answer.feedback } : {}),
+              ...(opts.director ? { director: opts.director } : {}),
             },
           }
         : answer.kind === "question"
           ? {
               kind: "question.answered",
               turnId: live.turn?.turnId,
-              data: { questionId: requestId, answer: answer.answer, by },
+              data: {
+                questionId: requestId,
+                answer: answer.answer,
+                by,
+                ...(opts.director ? { director: opts.director } : {}),
+              },
             }
           : {
               kind: "elicitation.resolved",
@@ -3576,6 +3651,7 @@ export class JobService {
                 action: answer.action,
                 ...(answer.content ? { content: answer.content } : {}),
                 by,
+                ...(opts.director ? { director: opts.director } : {}),
               },
             },
     ]);
@@ -4500,6 +4576,33 @@ export class JobService {
     this.append(job, [{ kind: "notice", ...(turnId ? { turnId } : {}), data }]);
   }
 
+  private compactDirector(job: Job, live: Live): void {
+    if (
+      this.live.get(job.id) !== live ||
+      live.closing ||
+      live.turn ||
+      live.queue.length ||
+      live.directorContext !== "due" ||
+      !live.session.compact ||
+      !this.deps.adapter(job.harness)?.capabilities.compaction
+    )
+      return;
+    live.directorContext = "requested";
+    void this.compact(job.id).catch(() => {
+      if (this.live.get(job.id) === live && !live.closing)
+        this.append(job, [
+          {
+            kind: "notice",
+            data: {
+              level: "warning",
+              code: "compaction_failed",
+              text: "Director could not compact this conversation. Your history is still available.",
+            },
+          },
+        ]);
+    });
+  }
+
   /** Asks the harness to compact its context now (jobs.compact). */
   async compact(jobId: string): Promise<void> {
     const job = this.get(jobId);
@@ -4642,6 +4745,13 @@ export class JobService {
    * other than the owner always wait for a person, and nothing is allowed while an admin has turned Always allow off.
    */
   private autoAllowOption(job: Job, data: JobEventData<"approval.requested">): string | undefined {
+    if (
+      !data.plan &&
+      !data.forPerson &&
+      this.callsTurnpanelTool(job, data.callId) &&
+      this.deps.isDirectorJob?.(job)
+    )
+      return data.options.find((o) => o.kind === "allow_once")?.id;
     const mode = permissionModeOf(job.harness, job.permissionMode);
     if (!mode?.autoApprove || data.plan) return undefined;
     if (data.forPerson && data.forPerson.id !== job.ownerId) return undefined;
@@ -4729,6 +4839,117 @@ export class JobService {
     }
   }
 
+  /** Whether a call in the job is one of TurnPanel's own tools, by the name its `tool.started` gave. */
+  private callsTurnpanelTool(job: Job, callId: string | undefined): boolean {
+    if (!callId) return false;
+    const row = this.deps.db.get<{ name: string | null }>(
+      "select json_extract(data, '$.name') as name from job_events where job_id = ? and kind = 'tool.started' and json_extract(data, '$.callId') = ? order by seq desc limit 1",
+      [job.id, callId],
+    );
+    return !!row?.name && normalizeToolName(row.name).source === "turnpanel";
+  }
+
+  /**
+   * An open approval, question or elicitation, with when it was asked and what the harness asked, for the Director's
+   * answering rules (director.md section 5). Undefined once it is answered or if it never existed.
+   */
+  pendingRequest(
+    jobId: string,
+    requestId: string,
+  ):
+    | {
+        kind: "approval" | "question" | "elicitation";
+        forPerson: string | null;
+        createdAt: string;
+        data: Record<string, unknown> | undefined;
+      }
+    | undefined {
+    const row = this.deps.db.get<{
+      kind: "approval" | "question" | "elicitation";
+      for_person: string | null;
+      created_at: string;
+    }>(
+      "select kind, for_person, created_at from pending_requests where id = ? and job_id = ? and resolved_at is null",
+      [requestId, jobId],
+    );
+    if (!row) return undefined;
+    const field =
+      row.kind === "approval" ? "approvalId" : row.kind === "question" ? "questionId" : "elicitationId";
+    const kind =
+      row.kind === "approval"
+        ? "approval.requested"
+        : row.kind === "question"
+          ? "question.asked"
+          : "elicitation.requested";
+    const event = this.deps.db.get<{ data: string }>(
+      `select data from job_events where job_id = ? and kind = ? and json_extract(data, '$.${field}') = ? order by seq desc limit 1`,
+      [jobId, kind, requestId],
+    );
+    return {
+      kind: row.kind,
+      forPerson: row.for_person,
+      createdAt: row.created_at,
+      data: event ? (JSON.parse(event.data) as Record<string, unknown>) : undefined,
+    };
+  }
+
+  /**
+   * Hands a job a system note (job-events.md, "Agent system notes"): steered into a running turn where the harness
+   * can steer, otherwise sent as its own turn, which wakes an idle job. Used by the Director (director.md section 6).
+   */
+  deliverNote(jobId: string, note: SystemNote, onError?: (err: unknown) => void): void {
+    const job = this.get(jobId);
+    if (job.archivedAt) return;
+    const live = this.live.get(jobId);
+    const message = { text: injectSystemNote(note), attachments: [] };
+    if (note.kind === "director.events") this.directorEvents.set(message, note);
+    if (
+      live?.turn &&
+      !live.closing &&
+      live.session.steer &&
+      this.deps.adapter(job.harness)?.capabilities.steering
+    ) {
+      this.append(job, [{ kind: "system.note", data: note }]);
+      const messageId = newId("message");
+      const turnId = live.turn.turnId;
+      void live.session
+        .steer(message, { turnId, messageId })
+        .then(
+          () => {
+            this.append(job, [{ kind: "system.note", turnId, data: { ...note, input: "steer", messageId } }]);
+          },
+          () => {
+            // A harness can reject steering as its turn winds down. Keep the note for the next turn
+            // of the same session, without waking a session the person stopped or closed.
+            if (live.closing || this.live.get(jobId) !== live || this.closingAll) return;
+            if (live.turn) {
+              if (!this.stoppingTurns.has(live.turn)) live.queue.push({ message, by: job.createdBy });
+            } else {
+              return this.send(jobId, message, job.createdBy, { background: true }).then(() => {});
+            }
+          },
+        )
+        .catch((err) => onError?.(err));
+      return;
+    }
+    void this.send(jobId, message, job.createdBy, { background: true }).catch((err) => onError?.(err));
+  }
+
+  /** Whether a person's message waits for the job's turn to end (a system note doesn't count), director.md section 6. */
+  hasPersonMessageWaiting(jobId: string): boolean {
+    return (
+      Boolean(this.live.get(jobId)?.queue.some((q) => !readSystemNote(q.message.text))) ||
+      Boolean(this.launching.get(jobId)?.some((q) => !readSystemNote(q.message.text))) ||
+      this.waiting.some((w) => w.jobId === jobId && !readSystemNote(w.message.text))
+    );
+  }
+
+  /** Stops the job's turn and ends its harness process (a Director paused or turned off, director.md section 1). */
+  async endProcess(jobId: string): Promise<void> {
+    await this.stop(jobId).catch(() => {});
+    await this.closeProcess(jobId);
+  }
+
   /** Notify the owner’s live agents without changing processes or answering pending questions. */
   githubChanged(ownerId?: string): void {
     for (const [jobId, live] of this.live) {
@@ -4774,6 +4995,25 @@ export class JobService {
       if (live.turn) live.restartAfterTurn = true;
       else void this.restart(jobId, live);
     }
+  }
+
+  /**
+   * A person signed in to `harness` again: a running process keeps the credential it started with, so each live job of
+   * theirs on that harness gets a new process (now when no turn runs, else when the turn ends), and the next turn
+   * resumes the session with the new sign-in.
+   */
+  harnessSignedIn(ownerId: string, harness: string): void {
+    for (const [jobId, live] of this.live) {
+      if (live.closing) continue;
+      const job = this.get(jobId);
+      if (job.ownerId !== ownerId || job.harness !== harness || !this.canResume(job)) continue;
+      if (live.turn) live.restartAfterTurn = true;
+      else void this.restart(jobId, live);
+    }
+  }
+
+  private canResume(job: Job): boolean {
+    return Boolean(this.deps.adapter(job.harness)?.capabilities.resume);
   }
 
   /** Ends a process after its turn so the next turn starts one with the job's new launch settings. */
@@ -4942,7 +5182,7 @@ export class JobService {
     }
   }
 
-  async closeAll(): Promise<void> {
+  async closeAll({ serverShutdown = false } = {}): Promise<void> {
     this.closingAll = true;
     for (const pending of this.helperDeliveries.values()) clearTimeout(pending.timer);
     this.helperDeliveries.clear();
@@ -4954,16 +5194,22 @@ export class JobService {
     this.usagePauseTimers.clear();
     for (const wait of this.usageWaits.values()) clearTimeout(wait.timer);
     this.usageWaits.clear();
-    for (const jobId of [...this.live.keys()]) await this.closeProcess(jobId);
+    for (const jobId of [...this.live.keys()]) await this.closeProcess(jobId, serverShutdown);
   }
 
-  private async closeProcess(jobId: string): Promise<void> {
+  private async closeProcess(jobId: string, serverShutdown = false): Promise<void> {
     const live = this.live.get(jobId);
     if (!live) return;
     live.closing = true;
     this.clearIdle(live);
     this.live.delete(jobId);
-    if (live.turn) this.endTurn(this.get(jobId), live, "stopped");
+    if (live.turn) {
+      const job = this.get(jobId);
+      // Director has already disconnected on shutdown. Leave its delegated turn for recoverAfterRestart,
+      // which records the interruption, cancels stale requests and applies the usual continuation guards.
+      const recover = serverShutdown && job.origin?.kind === "director" && !this.stoppingTurns.has(live.turn);
+      if (!recover) this.endTurn(job, live, "stopped");
+    }
     this.clearIdle(live);
     await live.session.close().catch(() => {});
   }

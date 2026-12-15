@@ -21,11 +21,37 @@ export interface PendingRequest {
 
 type Decider = { type: "person"; id: string } | "system";
 
-/** The id a decision about the subject carries: the app's or the automation's. */
-const subjectKey = (r: RequestSubject): string => (r.kind === "app_install" ? r.appId : r.automationId);
+/**
+ * The id a decision about the subject carries: the app's, the automation's, the job's for a cleanup, or the exact
+ * call's hash for a Director confirmation (director.md §4.1).
+ */
+const subjectKey = (r: RequestSubject): string => {
+  switch (r.kind) {
+    case "app_install":
+      return r.appId;
+    case "automation_consent":
+      return r.automationId;
+    case "job_cleanup":
+      return r.jobId;
+    case "director_confirm":
+      return r.inputHash;
+  }
+};
+
+/** The field of the subject `subjectKey` reads. */
+const SUBJECT_FIELD: Record<RequestSubject["kind"], string> = {
+  app_install: "appId",
+  automation_consent: "automationId",
+  job_cleanup: "jobId",
+  director_confirm: "inputHash",
+};
 
 /** What the job is told, in plain words, as the next message from the person who decided. */
 function wordsFor(outcome: RequestOutcome, r: RequestSubject): string {
+  // Closing or keeping what a job left open is the person's housekeeping, not something to start a turn over.
+  if (r.kind === "job_cleanup") return "";
+  // Director hears the outcome of a confirmation as a system note from the Director module, with the call's result.
+  if (r.kind === "director_confirm") return "";
   if (r.kind === "app_install") {
     if (outcome === "approved") return `Approved: "${r.name}" is installed. You can carry on.`;
     if (outcome === "declined") return `Declined: "${r.name}" was not installed.`;
@@ -67,7 +93,7 @@ export class RequestService {
 
   /** The open requests about one app or automation, in every job of the space. */
   pending(spaceId: string, kind: RequestSubject["kind"], subjectId: string): PendingRequest[] {
-    const field = kind === "app_install" ? "appId" : "automationId";
+    const field = SUBJECT_FIELD[kind];
     return this.deps
       .space(spaceId)
       .db.all<{ job_id: string; data: string }>(
@@ -127,6 +153,30 @@ export class RequestService {
     await this.tell(space, open, "dismissed", by);
   }
 
+  /**
+   * Decides one open request in a job, without telling the job in words: the caller reports the outcome its own way
+   * (a Director confirmation's result goes to Director as a system note, director.md §4.1). Answers the request as
+   * it was, or undefined when it isn't open any more.
+   */
+  decideOne(
+    spaceId: string,
+    jobId: string,
+    requestId: string,
+    outcome: RequestOutcome,
+    by: Decider,
+  ): PendingRequest | undefined {
+    const space = this.deps.space(spaceId);
+    const open = this.openIn(space, jobId, requestId);
+    if (!open) return undefined;
+    this.close(space, open, outcome, by);
+    return open;
+  }
+
+  /** One request in a job while it is still open. */
+  find(spaceId: string, jobId: string, requestId: string): PendingRequest | undefined {
+    return this.openIn(this.deps.space(spaceId), jobId, requestId);
+  }
+
   private openIn(space: RequestSpace, jobId: string, requestId: string): PendingRequest | undefined {
     const row = space.db.get<{ data: string }>(
       `select e.data from job_events e
@@ -180,5 +230,9 @@ function sameAsk(a: RequestSubject, b: RequestSubject): boolean {
   if (a.kind === "automation_consent" && b.kind === "automation_consent") {
     return a.runAs.id === b.runAs.id && a.triggerSummary === b.triggerSummary && a.name === b.name;
   }
+  if (a.kind === "job_cleanup" && b.kind === "job_cleanup")
+    return JSON.stringify(a.items) === JSON.stringify(b.items);
+  if (a.kind === "director_confirm" && b.kind === "director_confirm")
+    return a.tool === b.tool && a.spaceId === b.spaceId && a.inputHash === b.inputHash;
   return false;
 }

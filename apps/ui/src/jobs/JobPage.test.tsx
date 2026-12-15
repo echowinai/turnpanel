@@ -1277,6 +1277,66 @@ describe("permission modes in the request panel", () => {
   });
 });
 
+describe("job options in the top bar (ticket #226)", () => {
+  it("changes the permission mode from the top bar the composer's way, and both show the new mode", async () => {
+    const setMode = vi.fn(() => ({ ok: true, permissionMode: "acceptEdits", applies: "next_turn" }));
+    renderPage(<JobPage />, {
+      route: "/jobs/:jobId",
+      path: "/jobs/job_1",
+      tools: {
+        "jobs.get": () => ({
+          job: makeJob({
+            id: "job_1",
+            title: "Top bar test",
+            harness: "claude-code",
+            permissionMode: "default",
+          }),
+          more: false,
+          events: [],
+        }),
+        "harnesses.list": () => ({
+          items: [
+            {
+              id: "claude-code",
+              label: "Claude Code",
+              loginFlow: "none",
+              permissionMode: "default",
+              capabilities: { permissionSwitch: "next_turn" },
+              permissionModes: [
+                { id: "default", label: "Ask first", description: "Asks before acting." },
+                { id: "acceptEdits", label: "Accept edits", description: "Edits without asking." },
+              ],
+            },
+          ],
+        }),
+        "jobs.list": () => ({ items: [], next: null }),
+        "jobs.setPermissionMode": setMode,
+        "voice.settings.get": () => ({ settings: {}, effective: {} }),
+      },
+    });
+    const bar = within(await screen.findByRole("region", { name: "Job details" }));
+    await userEvent.click(await bar.findByRole("button", { name: "Permission mode: Ask first" }));
+    expect(await screen.findByText("Applies from the next turn.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("option", { name: /Accept edits/ }));
+    await waitFor(() =>
+      expect(setMode).toHaveBeenCalledWith({ jobId: "job_1", mode: "acceptEdits" }, expect.anything()),
+    );
+    act(() =>
+      threadCache.take(owner.id, marketing.id, "job_1").store.apply([
+        ev("job.permission_mode", {
+          from: "default",
+          to: "acceptEdits",
+          label: "Accept edits",
+          by: { type: "person", id: owner.id },
+          applies: "next_turn",
+        }),
+      ]),
+    );
+    expect(await bar.findByRole("button", { name: "Permission mode: Accept edits" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Permissions: Accept edits" })).toBeInTheDocument();
+  });
+});
+
 describe("coming back to a job that finished while away", () => {
   it("doesn't show the turn still running from the copy held, and shows how it ended once caught up", async () => {
     const person = { type: "person", id: "usr_01j0000000000000000000sam" } as const;

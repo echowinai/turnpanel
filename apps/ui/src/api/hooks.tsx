@@ -95,7 +95,13 @@ export function useTool<N extends ToolName>(
   });
 }
 
-type PagedTool = "activity.list" | "audit.query" | "notifications.list" | "jobs.list" | "automations.runs";
+type PagedTool =
+  | "jobs.recent"
+  | "activity.list"
+  | "audit.query"
+  | "notifications.list"
+  | "jobs.list"
+  | "automations.runs";
 type PageOf<N extends PagedTool> = ToolOutput<N>;
 
 /** Cursor paging for the list tools: `pages.fetchNextPage()` follows `next`. */
@@ -161,8 +167,14 @@ export function StreamProvider({ client, children }: { client: StreamClient; chi
       if (hiddenAt !== undefined && Date.now() - hiddenAt >= RECONNECT_AFTER_HIDDEN_MS) client.reconnect();
       hiddenAt = undefined;
     };
+    // The network came back (Wi-Fi rejoined, a VPN reconnected): the old socket is likely gone.
+    const onOnline = () => client.reconnect();
     document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", onOnline);
+    };
   }, [client]);
   return <StreamContext.Provider value={client}>{children}</StreamContext.Provider>;
 }

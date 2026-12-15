@@ -169,4 +169,41 @@ describe("StreamClient", () => {
     last().open();
     expect(last().sent.map((f) => f.op === "sub" && f.topic)).toEqual(["models"]);
   });
+
+  it("pings a quiet socket and replaces one that stopped answering without closing", () => {
+    const stream = new StreamClient({
+      url: "ws://test",
+      socket: (url) => new FakeSocket(url),
+      backoff: { baseMs: 100, maxMs: 1000, jitter: 0 },
+      heartbeat: { intervalMs: 20_000, timeoutMs: 10_000 },
+    });
+    const statuses: string[] = [];
+    stream.onStatusChange((s) => statuses.push(s));
+    stream.subscribe("job:job_one", undefined, vi.fn());
+    last().open();
+    vi.advanceTimersByTime(20_000);
+    expect(last().sent.at(-1)).toEqual({ op: "ping" });
+    // Answered: the socket stays.
+    last().onmessage?.({ data: JSON.stringify({ op: "pong" }) });
+    vi.advanceTimersByTime(20_000);
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(last().sent.filter((f) => f.op === "ping")).toHaveLength(2);
+    // Not answered: a new socket, with the subscription put back on it.
+    vi.advanceTimersByTime(10_000);
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(statuses.at(-1)).toBe("reconnecting");
+    last().open();
+    expect(last().sent[0]).toMatchObject({ op: "sub", topic: "job:job_one" });
+  });
+
+  it("tells a channel when the server ends its subscription", () => {
+    const stream = client();
+    const onError = vi.fn();
+    stream.open("terminal:spc_1:term_1", { onEvent: vi.fn(), onBinary: vi.fn(), onError });
+    last().open();
+    last().onmessage?.({
+      data: JSON.stringify({ op: "error", sub: "s1", code: "not_found", message: "Gone." }),
+    });
+    expect(onError).toHaveBeenCalledWith("not_found", "Gone.");
+  });
 });

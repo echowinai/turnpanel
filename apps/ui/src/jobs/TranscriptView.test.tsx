@@ -57,6 +57,7 @@ function setup(
     /** The job runs as the page reads it (its status), whatever its turn events say. */
     jobActive?: boolean;
     sender?: TranscriptContext["sender"];
+    mergeRuns?: boolean;
   } = {},
 ) {
   n = 0;
@@ -101,12 +102,16 @@ function setup(
       consent: async () => ({}),
       appHref: "/spaces/spc_1/apps",
       automationHref: (id) => `/spaces/spc_1/automations/${id}`,
+      mayCleanup: true,
+      cleanup: async () => ({}),
+      directorConfirm: async () => ({}),
     },
     expandEdits: options.expandEdits,
     answersPinned: options.answersPinned,
     background: options.background,
     turnActive: options.jobActive,
     sender: options.sender,
+    mergeRuns: options.mergeRuns,
   };
   const client = { callTool: vi.fn(), getJson: vi.fn(), postJson: vi.fn() } as unknown as ApiClient;
   const queries = createQueryClient(() => {});
@@ -141,6 +146,71 @@ describe("the transcript view", () => {
     expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
     // The code is coloured once the grammar loads.
     await waitFor(() => expect(document.querySelector(".hljs .hljs-keyword")).not.toBeNull());
+  });
+
+  it("shows the files of a message sent while it was working, as on any message", async () => {
+    // The picture loads at once here, as a browser's would once fetched.
+    vi.stubGlobal(
+      "Image",
+      class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    try {
+      setup(
+        {},
+        {
+          turnActive: true,
+          events: () => [
+            ev(
+              "steer.user",
+              {
+                messageId: "s1",
+                text: "Attached: shot.png, notes.pdf",
+                attachments: [
+                  {
+                    name: "shot.png",
+                    mime: "image/png",
+                    bytes: 2048,
+                    path: "/space/.jobs/uploads/u1/shot.png",
+                  },
+                  {
+                    name: "notes.pdf",
+                    mime: "application/pdf",
+                    bytes: 4096,
+                    path: "/space/.jobs/uploads/u1/notes.pdf",
+                  },
+                ],
+              },
+              "t1",
+            ),
+          ],
+        },
+      );
+      expect(screen.getByText("Sent while it was working")).toBeInTheDocument();
+      const files = screen.getByRole("list", { name: "Attachments" });
+      expect(files).toBeInTheDocument();
+      expect(screen.getByTitle("Preview /space/.jobs/uploads/u1/notes.pdf")).toBeInTheDocument();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Open full-size preview of shot.png" }),
+      );
+      expect(await screen.findByRole("dialog", { name: "Preview shot.png" })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows a message sent while it was working without files as its text only", () => {
+    setup(
+      {},
+      { turnActive: true, events: () => [ev("steer.user", { messageId: "s1", text: "Also this" }, "t1")] },
+    );
+    expect(screen.getByText("Also this")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
   });
 
   it("offers copy, edit, fork and delete on the person's message, and runs edit and delete", async () => {
@@ -1171,6 +1241,338 @@ it("renders an accessible system status with time, built-in icon and folded agen
   expect(screen.getByText("Check github_status; continue pending work.")).not.toBeVisible();
   await userEvent.click(screen.getByText("Details"));
   expect(screen.getByText("Check github_status; continue pending work.")).toBeVisible();
+});
+
+describe("quiet turns (director.md section 6)", () => {
+  const system = { type: "system" } as const;
+  // `extra` is made after the note, so its events come after it in the job.
+  const woken = (t: string, note: string, reply: string, extra: () => JobEvent[] = () => []) => [
+    ev("turn.started", { by: system as never, messageId: `m_${t}` }, t),
+    ev(
+      "system.note",
+      {
+        noteId: note,
+        kind: "director.events",
+        summary: "1 update for Director",
+        agentText: `Events ${note}`,
+      },
+      t,
+    ),
+    ...extra(),
+    ev("message.assistant", { messageId: `a_${t}`, text: reply }, t),
+    ev("turn.ended", { outcome: "done" }, t),
+  ];
+
+  it("shows each note with its own turn, and quiet turns as one line without a header", async () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        events: () => [
+          ev("message.assistant", { messageId: "a1", text: "On it." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+          ...woken("t2", "n2", "[quiet]"),
+          ...woken("t3", "n3", "[quiet]"),
+          ...woken("t4", "n4", "Your README job finished."),
+        ],
+      },
+    );
+    // The person's turn and the turn that replied have the agent's header; the two quiet turns don't.
+    expect(screen.getAllByRole("article", { name: "pi says" })).toHaveLength(2);
+    const line = screen.getByText("2 updates, handled without a reply");
+    expect(line).toBeVisible();
+    // The quiet notes open to each one.
+    expect(screen.queryByText("Events n2")).not.toBeVisible();
+    await userEvent.click(line);
+    expect(screen.getAllByText("1 update for Director").length).toBeGreaterThanOrEqual(2);
+    // The note that woke the replying turn sits in that turn, above its reply.
+    const replying = screen.getAllByRole("article", { name: "pi says" })[1];
+    expect(replying).toHaveTextContent("1 update for Director");
+    expect(replying).toHaveTextContent("Your README job finished.");
+  });
+
+  it("merges replies with nothing from the person between them into one, with the time each part began", () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        mergeRuns: true,
+        events: () => [
+          ev("message.assistant", { messageId: "a1", text: "Started the README job." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+          ...woken("t2", "n2", "[quiet]"),
+          ...woken("t3", "n3", "The README job is done."),
+        ],
+      },
+    );
+    const parts = screen.getAllByRole("article", { name: "pi says" });
+    expect(parts).toHaveLength(2);
+    // One header (the name), the later part marked with its time instead, and one footer at the end.
+    expect(screen.getAllByText("pi")).toHaveLength(1);
+    expect(parts[1]?.querySelector("[data-continued-at] time")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Good response" })).toHaveLength(1);
+    expect(parts[1]).toHaveTextContent("The README job is done.");
+  });
+
+  it("shows the job and action on a folded Director turn, including older count-only events", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.started", { by: system as never, messageId: "m_activity" }, "t1"),
+          ev(
+            "system.note",
+            {
+              noteId: "n_activity",
+              kind: "director.events",
+              summary: "1 update for Director",
+              agentText:
+                '- 2026-12-12T10:00:00.000Z Your job "Release notes" asks for approval (job job_2 in Website (spc_web), link /spaces/spc_web/jobs/job_2). Request details stay folded.',
+            },
+            "t1",
+          ),
+          ...["director_work", "jobs_get", "jobs_respond"].flatMap((name, i) => [
+            ev(
+              "tool.started",
+              { callId: `call_${i}`, name, title: name, category: "turnpanel", input: {} },
+              "t1",
+            ),
+            ev("tool.ended", { callId: `call_${i}`, status: "ok" }, "t1"),
+          ]),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    const activity = screen.getByRole("button", {
+      name: /Release notes requested approval in Website · Answered the request/,
+    });
+    expect(activity).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByText(/Request details stay folded|Checked active work|Used 3 TurnPanel tools/),
+    ).not.toBeInTheDocument();
+    await userEvent.click(activity);
+    expect(activity).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/Checked active work/)).toBeVisible();
+  });
+
+  it("names a single Director action without repeating the app name", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev(
+            "tool.started",
+            {
+              callId: "read",
+              name: "files_read",
+              category: "turnpanel",
+              title: "Read",
+              input: { path: "/work/notes.md" },
+            },
+            "t1",
+          ),
+          ev("tool.ended", { callId: "read", status: "ok" }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    const row = screen.getByRole("button", { name: /Read notes.md/ });
+    expect(row).not.toHaveTextContent("using TurnPanel");
+  });
+
+  const update = (id: string, summary: string, turn?: string) =>
+    ev("system.note", { noteId: id, kind: "director.events", summary, agentText: `Details for ${id}` }, turn);
+  const check = (id: string, turn?: string) => [
+    ev(
+      "tool.started",
+      { callId: id, name: "director_work", category: "turnpanel", title: "Work", input: {} },
+      turn,
+    ),
+    ev("tool.ended", { callId: id, status: "ok" }, turn),
+  ];
+
+  it("folds the activity after a stop and starts a new chain after the reply", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.ended", { outcome: "stopped" }, "t1"),
+          update("audit", "Audit log chain"),
+          ...check("a"),
+          update("bench", "Benchmark requested approval in Computer"),
+          ...check("b"),
+          ev("message.assistant", { messageId: "a1", text: "The benchmark resumed." }, "t1"),
+          update("release", "Release notes finished in Website"),
+          update("build", "Build failed in Development"),
+          ...check("c"),
+        ],
+      },
+    );
+    expect(screen.getByText("Stopped. Send a message to continue.")).toBeVisible();
+    expect(screen.getByText("The benchmark resumed.")).toBeVisible();
+    const first = screen.getByRole("button", {
+      name: /Benchmark requested approval in Computer · Audit log chain/,
+    });
+    const second = screen.getByRole("button", {
+      name: /Build failed in Development · Release notes finished in Website/,
+    });
+    expect(screen.queryByText(/Checked active work/)).not.toBeInTheDocument();
+    await userEvent.click(first);
+    expect(screen.getAllByText(/Checked active work/)).toHaveLength(2);
+    expect(screen.getByText("Audit log chain")).toBeVisible();
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(first);
+    expect(screen.queryByText("Audit log chain")).not.toBeInTheDocument();
+  });
+
+  it("summarizes consecutive background turns once and preserves all notes and pending decisions", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ...["Report ready", "Report ready", "Deploy failed", "Review requested approval"].flatMap(
+            (headline, index) => {
+              const id = `turn${index}`;
+              return [
+                ev("turn.started", { by: system as never, messageId: id }, id),
+                update(id, headline, id),
+                ...check(id, id),
+                ev("turn.ended", { outcome: "done" }, id),
+              ];
+            },
+          ),
+          ev("turn.started", { by: system as never, messageId: "next" }, "next"),
+          update("next", "Check the launch", "next"),
+          ev("question.asked", { questionId: "q1", text: "Which version?", allowFreeText: true }, "next"),
+        ],
+      },
+    );
+    const summary = screen.getByRole("button", {
+      name: /Deploy failed · Review requested approval · \+2 more/,
+    });
+    expect(screen.getByRole("region", { name: /Which version/ })).toBeVisible();
+    await userEvent.click(summary);
+    expect(screen.getAllByText("Report ready")).toHaveLength(2);
+    expect(screen.getByText("Check the launch")).toBeVisible();
+  });
+
+  it("keeps a failure visible when another job checks in without a reply", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () =>
+          ["Release checks failed in Website", "Draft completed in Docs"].flatMap((summary, index) => {
+            const turn = `t${index}`;
+            return [
+              ev("turn.started", { by: system as never, messageId: `m_${turn}` }, turn),
+              ev(
+                "system.note",
+                { noteId: turn, kind: "director.events", summary, agentText: "private context" },
+                turn,
+              ),
+              ev("turn.ended", { outcome: "done" }, turn),
+            ];
+          }),
+      },
+    );
+    expect(
+      screen.getByRole("button", { name: /Release checks failed in Website · Draft completed in Docs/ }),
+    ).toBeVisible();
+  });
+
+  it("keeps failures visible even when the original note only gave a count", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () =>
+          woken("t1", "n1", "[quiet]", () => [
+            ev(
+              "tool.started",
+              {
+                callId: "c1",
+                name: "terminal_run",
+                title: "Run",
+                category: "turnpanel",
+                input: { command: "private command" },
+              },
+              "t1",
+            ),
+            ev("tool.ended", { callId: "c1", status: "error" }, "t1"),
+          ]),
+      },
+    );
+    expect(screen.getByRole("button", { name: /Command failed/ })).toBeVisible();
+    expect(screen.queryByText(/private command|update for Director/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a written reply visible and hides routine checks behind the job headline", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.started", { by: system as never, messageId: "m1" }, "t1"),
+          ev(
+            "system.note",
+            {
+              noteId: "note",
+              kind: "director.events",
+              summary: "Launch checklist completed in Website",
+              agentText: "private context",
+            },
+            "t1",
+          ),
+          ev(
+            "tool.started",
+            { callId: "c1", name: "director_work", title: "Work", category: "turnpanel", input: {} },
+            "t1",
+          ),
+          ev("tool.ended", { callId: "c1", status: "ok" }, "t1"),
+          ev("message.assistant", { messageId: "a1", text: "The launch is ready." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    expect(screen.getByRole("button", { name: /Launch checklist completed in Website/ })).toBeVisible();
+    expect(screen.getByText("The launch is ready.")).toBeVisible();
+    expect(screen.queryByText(/Checked active work|private context/)).not.toBeInTheDocument();
+  });
+
+  it("keeps what a quiet turn did under its line", () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        events: () => [
+          ev("turn.ended", { outcome: "done" }, "t1"),
+          ...woken("t2", "n2", "[quiet]", () => [
+            ev(
+              "tool.started",
+              {
+                callId: "c1",
+                name: "jobs_archive",
+                title: "Archive the README job",
+                category: "turnpanel",
+                input: {},
+              },
+              "t2",
+            ),
+            ev("tool.ended", { callId: "c1", status: "ok" }, "t2"),
+          ]),
+        ],
+      },
+    );
+    expect(screen.getByText("1 update for Director, handled without a reply")).toBeVisible();
+    expect(document.querySelector("[data-quiet-run]")?.textContent).toContain("Archived the job");
+    // The quiet turn has no agent header of its own.
+    expect(screen.queryAllByRole("article", { name: "pi says" })).toHaveLength(0);
+  });
 });
 
 it.each([

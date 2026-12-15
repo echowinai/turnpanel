@@ -42,6 +42,8 @@ function setup() {
     url: "ws://test/api/v1/stream",
     socket: () => new FakeSocket(),
     backoff: { baseMs: 100, maxMs: 1000, jitter: 0 },
+    // The fake socket never answers a ping; this test is about the page coming back.
+    heartbeat: false,
   });
   const queries = createQueryClient(() => {});
   const invalidate = vi.spyOn(queries, "invalidateQueries");

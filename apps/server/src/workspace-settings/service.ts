@@ -37,6 +37,7 @@ type SetInput = {
   signInWithTurnpanel?: boolean | undefined;
   emailSecondFactor?: boolean | undefined;
   alwaysAllow?: boolean | undefined;
+  director?: boolean | undefined;
   lanSharing?: boolean | undefined;
   variant?: "personal" | "server" | undefined;
   variantOverride?: "personal" | "server" | null | undefined;
@@ -70,6 +71,7 @@ export const DB_SETTINGS: readonly SettingName[] = [
   "signInWithTurnpanel",
   "emailSecondFactor",
   "alwaysAllow",
+  "director",
   "lanSharing",
   "telemetry",
   "updateChecks",
@@ -98,6 +100,8 @@ export interface SettingsHooks {
   };
   /** Air-gapped mode changed: stop what reaches outside (the tunnel), drop open outside connections. */
   airGapChanged(enabled: boolean): void | Promise<void>;
+  /** The organization setting `director` changed: Directors stop or may carry on (director.md section 1). */
+  directorChanged?(enabled: boolean): void | Promise<void>;
 }
 
 export interface WorkspaceSettingsDeps {
@@ -336,6 +340,7 @@ export class WorkspaceSettingsService {
             ? undefined
             : "Email isn't set up, so sign-in codes can't be emailed.") ?? null,
       alwaysAllow: v.alwaysAllow !== false,
+      director: v.director !== false,
       lanSharing: v.lanSharing !== false,
       internalAllow: asList(v.internalAllow),
       allowedAddresses: asList(v.allowedAddresses),
@@ -528,6 +533,7 @@ export class WorkspaceSettingsService {
     }
     if (input.emailSecondFactor !== undefined) changes.emailSecondFactor = input.emailSecondFactor;
     if (input.alwaysAllow !== undefined) changes.alwaysAllow = input.alwaysAllow;
+    if (input.director !== undefined) changes.director = input.director;
     if (input.lanSharing !== undefined) changes.lanSharing = input.lanSharing;
     if (input.variant) changes.variant = input.variant;
     if (input.variantOverride !== undefined) this.setVariantOverride(input.variantOverride, principal);
@@ -560,6 +566,8 @@ export class WorkspaceSettingsService {
       changes.allowedAddresses = input.allowedAddresses.map((s) => s.trim()).filter(Boolean);
 
     const touched = this.apply(changes, principal);
+    if (touched.includes("director"))
+      await this.d.hooks.directorChanged?.(this.d.config.values.director !== false);
     if (tlsTouched && touched.length > 0) {
       try {
         await this.d.hooks.restartTls();

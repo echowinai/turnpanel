@@ -24,6 +24,7 @@ export const keysList = defineTool({
   input: z.object({}),
   output: z.object({ items: z.array(apiKey) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -46,6 +47,7 @@ export const peoplePasskeys = defineTool({
     ),
   }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -62,6 +64,7 @@ export const keysCreate = defineTool({
   }),
   output: z.object({ key: apiKey, value: z.string() }),
   access: "self",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["name", "scope", "spaceIds", "expiresInDays"],
@@ -73,6 +76,7 @@ export const keysRevoke = defineTool({
   input: z.object({ keyId: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "self",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["keyId"],
@@ -83,8 +87,9 @@ export const peopleMe = defineTool({
   annotations: { readOnlyHint: true },
   description: "Who you are: your person, your organization role, and what kind of credential you are using.",
   input: z.object({}),
-  output: z.object({ person, caller: z.enum(["session", "key", "job", "run", "app"]) }),
+  output: z.object({ person, caller: z.enum(["session", "key", "job", "run", "app", "director"]) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "key", "job", "run"),
   scope: "workspace",
 });
@@ -109,6 +114,7 @@ export const peopleMyProfile = defineTool({
   input: z.object({}),
   output: myProfile,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "key", "job", "run", "app"),
   scope: "space",
 });
@@ -132,6 +138,7 @@ export const peopleList = defineTool({
   input: z.object({ includeRemoved: z.boolean().default(false) }),
   output: z.object({ items: z.array(person) }),
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -152,6 +159,7 @@ export const peopleInvite = defineTool({
     expiresAt: z.string(),
   }),
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["role"],
@@ -189,6 +197,7 @@ export const peopleGet = defineTool({
   input: z.object({ personId: z.string() }),
   output: personProfile,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -210,6 +219,7 @@ export const peopleUpdateProfile = defineTool({
     .refine((v) => v.name !== undefined || v.image !== undefined, "Give a name or a photo to change."),
   output: person,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["name"],
@@ -233,6 +243,7 @@ export const peopleInvites = defineTool({
   input: z.object({}),
   output: z.object({ items: z.array(pendingInvite) }),
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -249,6 +260,7 @@ export const peopleResendInvite = defineTool({
     expiresAt: z.string(),
   }),
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["inviteId"],
@@ -260,6 +272,7 @@ export const peopleRevokeInvite = defineTool({
   input: z.object({ inviteId: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["inviteId"],
@@ -272,6 +285,7 @@ export const peopleSetRole = defineTool({
   input: z.object({ personId: z.string(), role: workspaceRole.exclude(["owner"]) }),
   output: person,
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["personId", "role"],
@@ -284,6 +298,7 @@ export const peopleRemove = defineTool({
   input: z.object({ personId: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["personId"],
@@ -312,6 +327,7 @@ export const peopleTurnpanelLink = defineTool({
   input: z.object({ personId: z.string().optional() }),
   output: turnpanelLink,
   access: "self",
+  director: "never",
   accessFor: (input) => (input.personId ? "workspace_admin" : "self"),
   exposure: exposedTo("session"),
   scope: "workspace",
@@ -325,6 +341,7 @@ export const peopleTurnpanelUnlink = defineTool({
   input: z.object({ personId: z.string().optional() }),
   output: z.object({ ok: z.literal(true) }),
   access: "self",
+  director: "allow",
   accessFor: (input) => (input.personId ? "workspace_admin" : "self"),
   exposure: exposedTo("session"),
   scope: "workspace",
@@ -367,6 +384,7 @@ export const peopleTransferOwnership = defineTool({
   input: z.object({ personId: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "workspace_admin",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["personId"],
@@ -387,7 +405,15 @@ export const activityList = defineTool({
   name: "activity.list",
   description:
     "Read the space's Activity: what people, jobs and automations did in it, newest first. Members don't see network or authorization detail.",
-  input: z.object({ personal: z.boolean().default(false), ...pageInput }),
+  input: z.object({
+    personal: z.boolean().default(false),
+    /**
+     * Only what the caller's Director did for them, in every space (director.md section 13), its tool calls included.
+     * Implies `personal`.
+     */
+    via: z.literal("director").optional(),
+    ...pageInput,
+  }),
   // `summary` is the plain-words sentence the Activity view shows (audit.md §9).
   output: page(auditEvent.extend({ summary: z.string() })),
   access: "read",

@@ -1017,6 +1017,51 @@ describe.skipIf(!chrome)(
         detach();
       });
 
+      it("closes a job's tabs when it is done, never a tab opened by hand or one a person controls (ticket #228)", async () => {
+        const svc = manager.service("spc_alpha");
+        // Nothing to close, and no browser started, in a space whose browser never ran.
+        expect(await manager.closeJobTabs("spc_gamma", "job_a", "job-archived")).toEqual([]);
+        expect(manager.jobTabs("spc_gamma", "job_a")).toEqual([]);
+        for (const t of svc.tabsOf({ owner: "job_a" })) await svc.closeTab({ owner: "job_a" }, t.tabId);
+        await call(jobA, "browser.open", { url: `${base}/`, newTab: true });
+        await call(jobA, "browser.open", { url: `${base}/about`, newTab: true });
+        await call(jobB, "browser.open", { url: `${base}/about` });
+        const viewer = new FakeViewer("usr_sam");
+        const detach = svc.addViewer(viewer, { canControl: true });
+        await svc.handleInput(viewer, { type: "take" });
+        expect(await svc.handleInput(viewer, { type: "new_tab", url: `${base}/about` })).toBeUndefined();
+        await svc.handleInput(viewer, { type: "give_back" });
+        const byHand = svc.tabsOf({ owner: "person:usr_sam" });
+        expect(byHand).toHaveLength(1);
+
+        const mine = manager.jobTabs("spc_alpha", "job_a");
+        expect(mine).toHaveLength(2);
+        expect(mine.every((t) => !t.personHas)).toBe(true);
+        // A person in control of the browser, watching one of the job's tabs: that one stays.
+        const [first, second] = mine;
+        await svc.selectTab({ owner: "job_a" }, first?.tabId as string);
+        await svc.handleInput(viewer, { type: "take" });
+        await expect
+          .poll(() => manager.jobTabs("spc_alpha", "job_a").find((t) => t.personHas)?.tabId)
+          .toBe(first?.tabId);
+        audit.events.length = 0;
+        expect(await manager.closeJobTabs("spc_alpha", "job_a", "person")).toEqual([second?.tabId]);
+        await svc.handleInput(viewer, { type: "give_back" });
+        expect(await manager.closeJobTabs("spc_alpha", "job_a", "job-archived")).toEqual([first?.tabId]);
+        expect(manager.jobTabs("spc_alpha", "job_a")).toEqual([]);
+        expect(audit.events.filter((e) => e.action === "browser.tab_closed").map((e) => e.details)).toEqual([
+          { tabId: second?.tabId, reason: "person" },
+          { tabId: first?.tabId, reason: "job-archived" },
+        ]);
+        // Another job's tab and the tab opened by hand are untouched.
+        expect(svc.tabsOf({ owner: "job_b" })).toHaveLength(1);
+        expect(svc.tabsOf({ owner: "person:usr_sam" }).map((t) => t.tabId)).toEqual(
+          byHand.map((t) => t.tabId),
+        );
+        for (const t of byHand) await svc.handleInput(viewer, { type: "close_tab", tabId: t.tabId });
+        detach();
+      });
+
       it("starts a stopped browser when the person opens a tab", async () => {
         const svc = manager.service("spc_alpha");
         await svc.stop("requested");

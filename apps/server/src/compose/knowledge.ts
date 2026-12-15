@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Job, JobEvent, Principal } from "@turnpanel/api";
-import { harnessSyncTools, skillTools, spaceTools } from "@turnpanel/api";
+import { fileTools, harnessSyncTools, skillTools, spaceTools } from "@turnpanel/api";
 import { instructionsGuidance } from "../agent/guidance.js";
 import type { Broker } from "../broker/broker.js";
+import { directorBrief, tidyDirectorMemory } from "../director/memory.js";
 import { openOnThisComputer } from "../files/open-local.js";
 import { SpaceFiles } from "../files/space-files.js";
 import { registerFileTools } from "../files/tools.js";
@@ -18,9 +19,9 @@ import type { Embedder } from "../memory/embedder.js";
 import { HashingEmbedder } from "../memory/embedder.js";
 import { learningEvidence } from "../memory/learning-evidence.js";
 import { applySkillCorrections, repairSkillLinks } from "../memory/skill-upkeep.js";
-import { registerMemoryTools } from "../memory/tools.js";
+import { readMemorySettings, registerMemoryTools } from "../memory/tools.js";
 import type { Models } from "../models/index.js";
-import type { ToolRegistry } from "../registry/registry.js";
+import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import type { GuestUsers } from "../runtime/guest-users.js";
 import type { GuestAgentClient } from "../runtime/types.js";
 import type { SpaceSecrets } from "../secrets/store.js";
@@ -73,6 +74,21 @@ export function composeKnowledge(o: {
   /** Computer's folders on the host: its /work, and TurnPanel's data folder that stays closed (files/space-files.ts). */
   computer?: { work(spaceId: string): string | undefined; closed(spaceId: string): string | undefined };
   appMayAccess?(principal: Principal, spaceId: string, path: string, mode: "read" | "write"): boolean;
+  /** Why a destination space cannot accept a file transfer (archived or missing), or undefined when writable. */
+  fileTransferTargetProblem?(
+    spaceId: string,
+  ): { code: "not_found" | "conflict"; message: string } | undefined;
+  /** Whether a space lives on another cluster node rather than this node. */
+  isRemoteSpace?(spaceId: string): boolean;
+  /** Routed tool dispatch for cross-node file transfers. */
+  route?(req: CallRequest): Promise<unknown>;
+  director?: {
+    owner(spaceId: string): string | undefined;
+    active(personId: string): string | null | undefined;
+    archivedDelegation(personId: string, jobId: string): boolean;
+    isDirector(job: Job): boolean;
+    request(job: Job): string;
+  };
   learningDebounceMs?: number;
   onError(message: string, error: unknown): void;
 }): KnowledgeParts {
@@ -135,7 +151,15 @@ export function composeKnowledge(o: {
     db: knowledge.db,
     jobWorkdir: (spaceId, jobId) => o.job(spaceId, jobId)?.workdir,
   });
-  registerFileTools(o.registry, { files, openLocally: (path) => openOnThisComputer(path) });
+  registerFileTools(o.registry, {
+    files,
+    mayWriteSpace: (principal, spaceId, path) =>
+      o.broker.decide(principal, fileTools.filesWrite, spaceId, { path, encoding: "utf8", makeDirs: false }),
+    ...(o.fileTransferTargetProblem ? { targetProblem: o.fileTransferTargetProblem } : {}),
+    ...(o.isRemoteSpace ? { isRemoteSpace: o.isRemoteSpace } : {}),
+    ...(o.route ? { route: o.route } : {}),
+    openLocally: (path) => openOnThisComputer(path),
+  });
 
   const harnessSync = new HarnessSync({
     db: (id) => o.space(id).db,
@@ -206,8 +230,10 @@ export function composeKnowledge(o: {
   }
   const dayMs = 24 * 60 * 60_000;
   const debounce = o.learningDebounceMs ?? 10 * 60_000;
+  const directorDelay = o.learningDebounceMs ?? 15 * 60_000;
   type MaintenanceRow = {
     runId: number;
+    schedule?: string | null;
     job_id: string | null;
     seq: number;
     attempts: number;
@@ -243,15 +269,44 @@ export function composeKnowledge(o: {
         );
         lastLogCleanup.set(spaceId, now);
       }
-      if (!backgroundModel(spaceId) || setting(spaceId, "curator_enabled") === false) return;
+      if (setting(spaceId, "curator_enabled") === false) return;
+      const owner = o.director?.owner(spaceId);
+      if (owner && o.director?.active(owner) !== spaceId) return;
+      const model = !!backgroundModel(spaceId);
+      if (!owner && !model) return;
+      if (owner) {
+        const enqueue = (schedule: string, seq: number) =>
+          db.run(
+            "insert or ignore into memory_maintenance (schedule, reason, seq, created_at, next_attempt_at) values (?, ?, ?, ?, ?)",
+            [schedule, `director_${schedule}`, seq, now, now],
+          );
+        enqueue("daily", Math.floor(now / dayMs));
+        enqueue("weekly", Math.floor(now / reviewInterval));
+        // The index and job clocks survive a restart. One review per burst of edits.
+        const change = db.get<{ at: string | null }>(
+          "select max(updated_at) as at from memory_index where managed = 1",
+        )?.at;
+        if (change) {
+          const last = db.get<{ updated_at: string; status: string }>(
+            "select updated_at, status from jobs where archived_at is null and parent_job_id is null order by updated_at desc limit 1",
+          );
+          const edited = Date.parse(change);
+          if (
+            (!last || last.status === "idle") &&
+            Math.max(edited, last ? Date.parse(last.updated_at) : 0) + directorDelay <= now
+          )
+            enqueue("idle", edited);
+        }
+      }
       const week = Math.floor(now / reviewInterval);
-      db.run(
-        "insert or ignore into memory_maintenance (job_id, seq, created_at, next_attempt_at) values (null, ?, ?, ?)",
-        [week, now, now],
-      );
+      if (model)
+        db.run(
+          "insert or ignore into memory_maintenance (job_id, seq, created_at, next_attempt_at) values (null, ?, ?, ?)",
+          [week, now, now],
+        );
       const row = db.get<MaintenanceRow>(
-        "select rowid as runId, job_id, seq, attempts, prompt, reply, changes from memory_maintenance where status = 'pending' and next_attempt_at <= ? order by next_attempt_at, rowid limit 1",
-        [now],
+        "select rowid as runId, job_id, seq, attempts, prompt, reply, changes, schedule from memory_maintenance where status = 'pending' and next_attempt_at <= ? and ((schedule is null and ?) or (schedule is not null and ?)) order by next_attempt_at, rowid limit 1",
+        [now, Number(model), Number(!!owner)],
       );
       if (!row) return;
       worked = true;
@@ -271,6 +326,31 @@ export function composeKnowledge(o: {
           : [row];
       const batch: MaintenanceRow[] = [];
       try {
+        if (row.schedule && owner) {
+          const archived: string[] = [];
+          await tidyDirectorMemory(
+            knowledge.memory(spaceId),
+            row.schedule,
+            now,
+            (id) => o.director?.archivedDelegation(owner, id) ?? false,
+            (name) => {
+              archived.push(name);
+              o.audit.record({
+                actor: { type: "system", id: "curator" },
+                action: "memory.forgotten",
+                outcome: "success",
+                target: { type: "memory", name, space: spaceId },
+                context: { space: spaceId },
+                details: { archived: true, via: "curator" },
+              });
+            },
+          );
+          db.run("update memory_maintenance set status = 'done', changes = ? where rowid = ?", [
+            archived.length ? JSON.stringify({ archived }) : null,
+            row.runId,
+          ]);
+          return;
+        }
         const seen = new Set<string>();
         const sourceLines: string[] = [];
         let sourceChars = 0;
@@ -403,9 +483,21 @@ export function composeKnowledge(o: {
       getPrompt: (id, name) => getPrompt(knowledge, id, name),
     },
     async syncBeforeLaunch(job) {
-      if (!harnessSync.enabled(job.spaceId)) return [];
+      const director = o.director?.isDirector(job);
+      const brief = async () =>
+        director && readMemorySettings(o.space(job.spaceId).db).inject
+          ? directorBrief(knowledge.memory(job.spaceId), o.director?.request(job) ?? "")
+          : [];
+      if (!harnessSync.enabled(job.spaceId)) return brief();
       const target = syncTarget(job.spaceId, job.ownerId, [job.workdir]);
-      if (!target) return [];
+      if (!target) return brief();
+      if (director) {
+        await harnessSync.run(job.spaceId, target, {
+          trigger: "auto",
+          actor: { type: "person", id: job.ownerId },
+        });
+        return brief();
+      }
       const exportTo = harnessSyncTools.SYNC_HARNESSES.find((h) => h === job.harness);
       const request = effectiveEvents(o.transcript(job.spaceId, job.id)).findLast(
         (e) => e.kind === "message.user",
@@ -455,14 +547,21 @@ export function composeKnowledge(o: {
         )
           return;
         const db = o.space(spaceId).db;
+        const isDirector = !!o.director?.owner(spaceId);
+        const delay = isDirector ? directorDelay : debounce;
+        const now = Date.now();
+        if (isDirector)
+          db.run(
+            "update memory_maintenance set next_attempt_at = ? where job_id = ? and status = 'pending' and reason = 'candidate' and attempts = 0",
+            [now + delay, jobId],
+          );
         const relevant = evidenceFor(spaceId, { job_id: jobId, seq, runId: 0, attempts: 0 });
         if (!relevant.length) return;
-        const now = Date.now();
         const added = db.run(
           "insert or ignore into memory_maintenance (job_id, seq, created_at, next_attempt_at, reason) values (?, ?, ?, ?, 'candidate')",
-          [jobId, seq, now, now + debounce],
+          [jobId, seq, now, now + delay],
         );
-        if (added.changes && debounce > 0)
+        if (added.changes && !isDirector && debounce > 0)
           db.run(
             `update memory_maintenance set next_attempt_at = min(created_at + ?, ?)
            where status = 'pending' and reason = 'candidate' and attempts = 0

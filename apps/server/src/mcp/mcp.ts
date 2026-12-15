@@ -63,12 +63,34 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   "browser.back",
 ]);
 
+/** What a Director's `?tools=core` adds (director.md §3): the tools it uses on most turns. */
+export const DIRECTOR_CORE_TOOLS: ReadonlySet<string> = new Set([
+  "spaces.list",
+  "jobs.recent",
+  "jobs.search",
+  "jobs.subAgentOptions",
+  "skills.use",
+  "jobs.start",
+  "jobs.send",
+  "jobs.get",
+  "jobs.respond",
+  "terminal.run",
+  "director.overview",
+  "director.work",
+  "canvas.get",
+  "canvas.set",
+  "canvas.patch",
+  "ui.describe",
+  "notify.send",
+  "actions.run",
+]);
+
 /** Which tools `tools/list` names: all of them, or only the core ones (`?tools=core`). */
 export type McpListing = "all" | "core";
 
 type JsonSchema = Record<string, unknown> & { properties?: Record<string, unknown>; required?: string[] };
 
-function inputSchema(tool: AnyTool, withSpace: boolean): JsonSchema {
+function inputSchema(tool: AnyTool, withSpace: boolean, spaceOptional = false): JsonSchema {
   // Integration tools bring their own JSON Schema, which a zod round trip would only degrade.
   const given = (tool as DynamicTool).inputJsonSchema;
   const schema = (
@@ -80,10 +102,15 @@ function inputSchema(tool: AnyTool, withSpace: boolean): JsonSchema {
     ...schema,
     type: "object",
     properties: {
-      space: { type: "string", description: "The space id (spc_...) to work in." },
+      space: {
+        type: "string",
+        description: spaceOptional
+          ? "The space id (spc_...) to work in. Leave it out for your own Director space."
+          : "The space id (spc_...) to work in.",
+      },
       ...(schema.properties ?? {}),
     },
-    required: ["space", ...(schema.required ?? [])],
+    required: spaceOptional ? (schema.required ?? []) : ["space", ...(schema.required ?? [])],
   };
 }
 
@@ -115,13 +142,18 @@ function buildServer(
     for (const alias of (t as DynamicTool).aliases ?? []) byMcpName.set(mcpToolName(alias), t);
   for (const t of tools) byMcpName.set(mcpToolName(t.name), t);
 
-  const listed = listing === "core" ? tools.filter((t) => CORE_TOOLS.has(t.name)) : tools;
+  // A Director names the space on each call, or leaves it out for its own Director space (director.md §3).
+  const director = principal.caller === "director";
+  const listed =
+    listing === "core"
+      ? tools.filter((t) => CORE_TOOLS.has(t.name) || (director && DIRECTOR_CORE_TOOLS.has(t.name)))
+      : tools;
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: listed.map((t: DynamicTool) => ({
       name: mcpToolName(t.name),
       title: t.name,
       description: t.description,
-      inputSchema: inputSchema(t, !spaceId && t.scope === "space") as { type: "object" },
+      inputSchema: inputSchema(t, !spaceId && t.scope === "space", director) as { type: "object" },
       annotations: toolAnnotations(t),
       ...(t.linkedSpaces && { _meta: { [LINKED_TOOL_SPACES]: t.linkedSpaces } }),
     })),

@@ -13,6 +13,17 @@ const reset = (value: unknown): string | null => {
   return Number.isFinite(time) && Math.abs(time) <= 8.64e15 ? new Date(time).toISOString() : null;
 };
 
+/** A window's length in words: "Weekly", "Daily", "5 hours", "30 days", never "43200 min". */
+export function windowName(minutes: number): string {
+  if (minutes === 10_080) return "Weekly";
+  if (minutes === 1_440) return "Daily";
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  if (minutes % 10_080 === 0) return plural(minutes / 10_080, "week");
+  if (minutes % 1_440 === 0) return plural(minutes / 1_440, "day");
+  if (minutes % 60 === 0) return plural(minutes / 60, "hour");
+  return `${minutes} min`;
+}
+
 /** Codex can report several independent buckets; retain their names instead of combining percentages. */
 export function codexUsage(raw: Json): Window[] {
   const buckets = obj(raw, "rateLimitsByLimitId");
@@ -27,12 +38,8 @@ export function codexUsage(raw: Json): Window[] {
       if (!window) continue;
       const minutes = window.windowDurationMins;
       const duration =
-        typeof minutes === "number"
-          ? minutes === 10080
-            ? "Weekly"
-            : minutes === 300
-              ? "5 hours"
-              : `${minutes} min`
+        typeof minutes === "number" && minutes > 0
+          ? windowName(minutes)
           : key === "primary"
             ? "Session"
             : "Weekly";

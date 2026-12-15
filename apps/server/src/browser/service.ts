@@ -30,7 +30,19 @@ export type BrowserAuditAction =
   | "browser.control_returned"
   | "browser.handoff_requested"
   | "browser.handoff_resolved"
-  | "browser.data_cleared";
+  | "browser.data_cleared"
+  | "browser.tab_closed";
+
+/** A job's open tab as the end-of-turn cleanup sees it (browser.md section 4, "When the job is done"). */
+export interface JobTab {
+  tabId: string;
+  title: string;
+  url: string;
+  /** Someone watches the live view on this tab now. */
+  watched: boolean;
+  /** A person controls the browser on this tab, or the job's handoff waits on them: never closed, never asked about. */
+  personHas: boolean;
+}
 
 /** Who is acting, for tab ownership and for the audit log. A job or run owns tabs; a person acts for themselves. */
 export interface BrowserActor {
@@ -920,6 +932,51 @@ export class BrowserService {
     if (next) this.current.set(actor.owner, next.tabId);
     this.saveSession();
     return { closed: tab.id, tabs: rest };
+  }
+
+  /** A job's open tabs, for the end-of-turn cleanup. Never starts the browser. */
+  jobTabs(owner: string): JobTab[] {
+    if (!this.session) return [];
+    return [...this.tabs.values()]
+      .filter((t) => t.owner === owner)
+      .map((t) => ({
+        tabId: t.id,
+        title: t.title,
+        url: t.url,
+        watched: this.watched && this.watching === t.id,
+        personHas: (this.controller !== null && this.watching === t.id) || this.handoff?.owner === owner,
+      }));
+  }
+
+  /**
+   * Closes a job's tabs (all of them, or the ones in `only`) for the end-of-turn cleanup, the person's answer to it,
+   * or the job being archived or deleted. Tabs opened by hand belong to a person, never to the job, so they stay;
+   * so does the tab a person controls right now, and the browser itself. Never starts the browser. Answers the ids
+   * it closed.
+   */
+  async closeJobTabs(
+    owner: string,
+    reason: "person" | "job-archived",
+    only?: readonly string[],
+  ): Promise<string[]> {
+    const session = this.session;
+    if (!session) return [];
+    const closed: string[] = [];
+    for (const tab of [...this.tabs.values()]) {
+      if (tab.owner !== owner || (only && !only.includes(tab.id))) continue;
+      if (this.controller !== null && this.watching === tab.id) continue;
+      if (reason !== "job-archived" && this.handoff?.owner === owner) continue;
+      try {
+        await session.cdp.send("Target.closeTarget", { targetId: tab.targetId });
+      } catch {
+        // It went away by itself; forgetting it below is all that is left.
+      }
+      this.forget(tab);
+      closed.push(tab.id);
+      this.deps.audit("browser.tab_closed", { jobId: owner }, { tabId: tab.id, reason });
+    }
+    if (closed.length) this.saveSession();
+    return closed;
   }
 
   back(actor: BrowserActor): Promise<PageState> {

@@ -4,6 +4,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClipboardDocumentListIcon,
+  CommandLineIcon,
   PuzzlePieceIcon,
   QuestionMarkCircleIcon,
   ShieldExclamationIcon,
@@ -30,7 +31,17 @@ import { DiffView } from "./DiffView";
 import { ElicitationActions, ElicitationBody, elicitationLabel, useElicitationAnswer } from "./Elicitation";
 import { MessageMarkdown } from "./markdown";
 import { cleanApprovalTitle, QuietLine } from "./QuietLine";
-import { AppAsks, AutomationFacts, type RequestHost } from "./RequestCard";
+import {
+  AppAsks,
+  AutomationFacts,
+  CleanupItems,
+  type CleanupRequest,
+  cleanupCount,
+  cleanupTitle,
+  DirectorAsks,
+  type DirectorRequest,
+  type RequestHost,
+} from "./RequestCard";
 import { ToolLabel } from "./ToolLabel";
 import type { Item, ToolCall } from "./transcript";
 
@@ -56,6 +67,8 @@ export function isPendingForYou(item: Item, responder: Responder, host: RequestH
   if (item.type === "question" || item.type === "elicitation") return !item.resolved && responder.mayAnswer();
   if (item.type === "request") {
     if (item.resolved) return false;
+    if (item.request.kind === "job_cleanup") return host.mayCleanup;
+    if (item.request.kind === "director_confirm") return responder.mayAnswer();
     return item.request.kind === "app_install" ? host.mayInstall : item.request.runAs.id === host.personId;
   }
   return false;
@@ -143,6 +156,9 @@ function kindOf(prompt: Prompt): { label: string; icon: typeof ShieldExclamation
       label: `${elicitationLabel(prompt.item)}: ${prompt.item.server}`,
       icon: ChatBubbleBottomCenterTextIcon,
     };
+  if (prompt.item.request.kind === "job_cleanup") return { label: "Left open", icon: CommandLineIcon };
+  if (prompt.item.request.kind === "director_confirm")
+    return { label: "Director request", icon: ShieldExclamationIcon };
   if (prompt.item.request.kind === "app_install")
     return {
       label: prompt.item.request.updated ? "Update request" : "Install request",
@@ -165,9 +181,11 @@ export function PendingLine({ item }: { item: Pending }) {
         ? QuestionMarkCircleIcon
         : item.type === "elicitation"
           ? ChatBubbleBottomCenterTextIcon
-          : item.request.kind === "app_install"
-            ? PuzzlePieceIcon
-            : ShieldExclamationIcon;
+          : item.request.kind === "job_cleanup"
+            ? CommandLineIcon
+            : item.request.kind === "app_install"
+              ? PuzzlePieceIcon
+              : ShieldExclamationIcon;
   const text =
     item.type === "approval"
       ? `${cleanApprovalTitle(item.title)}: waiting for your answer below.`
@@ -175,9 +193,13 @@ export function PendingLine({ item }: { item: Pending }) {
         ? `${item.text} Waiting for your answer below.`
         : item.type === "elicitation"
           ? `${item.server}: ${item.message} Waiting for your answer below.`
-          : item.request.kind === "app_install"
-            ? `"${item.request.name}" ${item.request.updated ? "update" : "install"}: waiting for your decision below.`
-            : `"${item.request.name}" to run as you: waiting for your decision below.`;
+          : item.request.kind === "job_cleanup"
+            ? `This job left ${cleanupCount(item.request.items)} open: close or keep ${item.request.items.length === 1 ? "it" : "them"} below.`
+            : item.request.kind === "director_confirm"
+              ? `${item.request.summary} Waiting for your decision below.`
+              : item.request.kind === "app_install"
+                ? `"${item.request.name}" ${item.request.updated ? "update" : "install"}: waiting for your decision below.`
+                : `"${item.request.name}" to run as you: waiting for your decision below.`;
   return (
     <QuietLine icon={icon} tone="warning">
       {text}
@@ -1064,7 +1086,147 @@ function ElicitationPrompt({
   );
 }
 
-function RequestPrompt({ item, host, onDone, ...frame }: PromptProps & { item: Request; host: RequestHost }) {
+function RequestPrompt(props: PromptProps & { item: Request; host: RequestHost }) {
+  const r = props.item.request;
+  if (r.kind === "job_cleanup") return <CleanupPrompt {...props} cleanup={r} />;
+  if (r.kind === "director_confirm") return <DirectorPrompt {...props} confirm={r} />;
+  return <DecisionPrompt {...props} />;
+}
+
+/**
+ * What a job left open when its turn ended (terminal.md, "When the job is done"): every item checked to close, with
+ * Keep open and Close all. It never blocks the job: the person can reply instead, and a new turn withdraws it.
+ */
+function CleanupPrompt({
+  item,
+  cleanup,
+  host,
+  onDone,
+  ...frame
+}: PromptProps & { item: Request; cleanup: CleanupRequest; host: RequestHost }) {
+  const [closing, setClosing] = useState<Set<string>>(() => new Set(cleanup.items.map((i) => i.id)));
+  const [pending, setPending] = useState<"keep" | "close" | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const all = closing.size === cleanup.items.length;
+  const run = async (which: "keep" | "close") => {
+    setPending(which);
+    setError(null);
+    try {
+      await host.cleanup({ requestId: item.requestId, close: which === "keep" ? [] : [...closing] });
+      onDone();
+    } catch (e) {
+      setError(errorOf(e));
+    } finally {
+      setPending(null);
+    }
+  };
+  return (
+    <PromptFrame
+      {...frame}
+      title={cleanupTitle(cleanup)}
+      error={error}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          keepRef.current?.focus();
+        }
+      }}
+      actions={
+        <div className={ACTIONS}>
+          <Button
+            ref={keepRef}
+            variant="neutral"
+            disabled={pending !== null}
+            onClick={() => void run("keep")}
+          >
+            Keep open
+          </Button>
+          <Button
+            variant="primary"
+            disabled={pending !== null || closing.size === 0}
+            onClick={() => void run("close")}
+          >
+            {pending === "close" ? "Closing" : all ? "Close all" : `Close ${closing.size}`}
+          </Button>
+        </div>
+      }
+    >
+      <CleanupItems cleanup={cleanup} closing={closing} onChange={setClosing} disabled={pending !== null} />
+    </PromptFrame>
+  );
+}
+
+/** Director's call waiting for its person: Allow runs what was recorded, Deny tells Director; a note goes with either. */
+function DirectorPrompt({
+  item,
+  confirm,
+  host,
+  onDone,
+  ...frame
+}: PromptProps & { item: Request; confirm: DirectorRequest; host: RequestHost }) {
+  const [pending, setPending] = useState<"yes" | "no" | null>(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<Error | null>(null);
+  const denyRef = useRef<HTMLButtonElement>(null);
+  const run = async (which: "yes" | "no") => {
+    setPending(which);
+    setError(null);
+    try {
+      const text = note.trim();
+      await host.directorConfirm({
+        requestId: item.requestId,
+        allow: which === "yes",
+        ...(text ? { note: text } : {}),
+      });
+      onDone();
+    } catch (e) {
+      setError(errorOf(e));
+    } finally {
+      setPending(null);
+    }
+  };
+  return (
+    <PromptFrame
+      {...frame}
+      title="Allow Director to do this?"
+      error={error}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          denyRef.current?.focus();
+        }
+      }}
+      actions={
+        <div className={ACTIONS}>
+          <Button ref={denyRef} variant="neutral" disabled={pending !== null} onClick={() => void run("no")}>
+            Deny
+          </Button>
+          <Button variant="primary" disabled={pending !== null} onClick={() => void run("yes")}>
+            Allow
+          </Button>
+        </div>
+      }
+    >
+      <DirectorAsks confirm={confirm} />
+      <input
+        aria-label="Note for Director"
+        placeholder="Add a note (optional)"
+        className={field}
+        value={note}
+        disabled={pending !== null}
+        onChange={(e) => setNote(e.target.value)}
+      />
+    </PromptFrame>
+  );
+}
+
+function DecisionPrompt({
+  item,
+  host,
+  onDone,
+  ...frame
+}: PromptProps & { item: Request; host: RequestHost }) {
   const [pending, setPending] = useState<"yes" | "no" | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const declineRef = useRef<HTMLButtonElement>(null);
@@ -1076,7 +1238,8 @@ function RequestPrompt({ item, host, onDone, ...frame }: PromptProps & { item: R
       if (r.kind === "app_install") {
         if (which === "yes") await host.approveApp({ appId: r.appId, manifestHash: r.manifestHash });
         else await host.dismissApp({ requestId: item.requestId });
-      } else await host.consent({ automationId: r.automationId, grant: which === "yes" });
+      } else if (r.kind === "automation_consent")
+        await host.consent({ automationId: r.automationId, grant: which === "yes" });
       onDone();
     } catch (e) {
       setError(errorOf(e));
@@ -1084,6 +1247,7 @@ function RequestPrompt({ item, host, onDone, ...frame }: PromptProps & { item: R
       setPending(null);
     }
   };
+  if (r.kind === "job_cleanup" || r.kind === "director_confirm") return null;
   const app = r.kind === "app_install";
   return (
     <PromptFrame
@@ -1160,8 +1324,9 @@ export function RequestStrip({
           <KindIcon className="size-4" />
         </span>
         <span className="min-w-0 flex-1 truncate text-ui text-warning-ink">
-          {harnessLabel} is waiting on{" "}
-          {prompts.length > 1 ? `${prompts.length} requests` : `your ${kindOf(first).label.toLowerCase()}`}
+          {prompts.length === 1 && first.kind === "request" && first.item.request.kind === "job_cleanup"
+            ? `${harnessLabel} left ${cleanupCount(first.item.request.items)} open`
+            : `${harnessLabel} is waiting on ${prompts.length > 1 ? `${prompts.length} requests` : `your ${kindOf(first).label.toLowerCase()}`}`}
         </span>
         <Button size="sm" variant="ghost" onClick={onShow}>
           Show

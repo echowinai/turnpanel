@@ -1,6 +1,8 @@
 # Image-first app releases
 
-Ticket #149 replaces a manual image release with an ordered dependency of every app release, nightly, beta and stable. `release.yml` calls `base-image.yml` before either app build can start. A failed image build, smoke, signing, public availability check stops that dependency and blocks app publication. App channel manifests are still written last, after artifact availability checks.
+Official Server and Personal builds select a base image through the release pipeline before publishing their channel manifests. A failed image build, smoke test, signing step or availability check blocks publication of a build that depends on that image.
+
+Beta promotion uses artifacts from a verified nightly and carries over that nightly's base-image pin. See [published releases](specs/distribution.md#41-published-releases) for the Server and Personal promotion procedures.
 
 ## Inputs and paths
 
@@ -45,4 +47,4 @@ Live release evidence should include: one run with changed image inputs and one 
 
 ## Personal releases on demand
 
-`release.yml` continues to ship Server Edition for release tags. `personal-release.yml` has only `workflow_dispatch`; there are no tag, push, PR, schedule or workflow-run triggers for Personal packaging. Dispatch on a branch for a nightly, or on a tag containing the workflow for beta/stable. It uses the shared base-image selection, stages the shared server/UI into the restored Tauri shell, signs Mac/Windows artifacts and publishes only desktop feeds. Normal Server Edition releases never move those feeds. Nightlies use the global run ID to avoid collisions with the former workflow's run numbers. Do not dispatch a billable runner without the operator's authorization.
+See [Shipping on demand](../apps/desktop/README.md#shipping-on-demand) for the current Personal release procedure, including the inputs for promoting a tested nightly to beta. Personal and Server Edition publish separate channel manifests.

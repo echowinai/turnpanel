@@ -26,6 +26,11 @@ export interface StreamOptions {
   /** A subscription the server ended or refused (a lost right, a bad topic). */
   onSubscriptionError?: (topic: Topic, code: string, message: string) => void;
   onStatus?: (status: StreamStatus) => void;
+  /**
+   * While open, a ping goes out every `intervalMs`; a socket with no answer `timeoutMs` after one is taken for dead
+   * and replaced (it can die without closing: a sleeping laptop, a proxy's idle timeout). `false` turns it off.
+   */
+  heartbeat?: { intervalMs: number; timeoutMs: number } | false;
 }
 
 interface Subscription {
@@ -36,6 +41,8 @@ interface Subscription {
   onEvent: (event: unknown) => void;
   /** Set for topics that carry binary frames. Gets every binary message; the handler picks out its own by the id inside. */
   onBinary?: (data: Uint8Array, subId: string) => void;
+  /** The server ended or refused this subscription. */
+  onError?: (code: string, message: string) => void;
 }
 
 /** A subscription that can also send: JSON `input` frames and binary messages up the same socket (api.md section 4). */
@@ -49,6 +56,7 @@ export interface Channel {
 
 const OPEN = 1;
 const DEFAULT_BACKOFF = { baseMs: 500, maxMs: 15_000, jitter: 0.3 };
+const DEFAULT_HEARTBEAT = { intervalMs: 20_000, timeoutMs: 10_000 };
 
 function defaultUrl(): string {
   const { protocol, host } = window.location;
@@ -79,6 +87,10 @@ export class StreamClient {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private status: StreamStatus = "idle";
   private readonly options: StreamOptions;
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
+  /** When the last ping went out still unanswered, or undefined when every ping has its answer. */
+  private pingSentAt: number | undefined;
+  private lastPingAt = 0;
 
   constructor(options: StreamOptions = {}) {
     this.options = options;
@@ -99,7 +111,12 @@ export class StreamClient {
    */
   open(
     topic: Topic,
-    handlers: { onEvent: (event: unknown) => void; onBinary: (data: Uint8Array, subId: string) => void },
+    handlers: {
+      onEvent: (event: unknown) => void;
+      onBinary: (data: Uint8Array, subId: string) => void;
+      /** The server ended or refused the subscription; nothing more arrives on it. */
+      onError?: (code: string, message: string) => void;
+    },
   ): Channel {
     const sub: Subscription = {
       id: `s${this.nextId++}`,
@@ -107,6 +124,7 @@ export class StreamClient {
       lastSeq: undefined,
       onEvent: handlers.onEvent,
       onBinary: handlers.onBinary,
+      ...(handlers.onError ? { onError: handlers.onError } : {}),
     };
     this.subs.set(sub.id, sub);
     if (!this.socket && this.timer === undefined) this.connect();
@@ -132,6 +150,7 @@ export class StreamClient {
    */
   reconnect(): void {
     if (this.subs.size === 0) return;
+    this.stopHeartbeat();
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     const socket = this.socket;
@@ -158,6 +177,7 @@ export class StreamClient {
   }
 
   private teardown(): void {
+    this.stopHeartbeat();
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     this.attempt = 0;
@@ -181,15 +201,51 @@ export class StreamClient {
       this.attempt = 0;
       this.setStatus("open");
       for (const sub of this.subs.values()) this.sendSub(sub);
+      this.startHeartbeat();
     };
-    socket.onmessage = (ev) => this.receive(ev.data);
+    socket.onmessage = (ev) => {
+      // Anything from the server shows the socket is alive.
+      this.pingSentAt = undefined;
+      this.receive(ev.data);
+    };
     socket.onclose = () => {
       if (this.socket !== socket) return;
       this.socket = null;
+      this.stopHeartbeat();
       this.scheduleReconnect();
     };
     // A failed socket always closes next; reconnecting is handled there.
     socket.onerror = () => {};
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    const beat = this.options.heartbeat ?? DEFAULT_HEARTBEAT;
+    if (!beat) return;
+    this.lastPingAt = Date.now();
+    // A background tab's timers may run late; the check is against the ping's own send time, so a late tick never
+    // mistakes a live socket for a dead one.
+    this.heartbeat = setInterval(
+      () => {
+        if (this.socket?.readyState !== OPEN) return;
+        const now = Date.now();
+        if (this.pingSentAt !== undefined) {
+          if (now - this.pingSentAt >= beat.timeoutMs) this.reconnect();
+          return;
+        }
+        if (now - this.lastPingAt < beat.intervalMs) return;
+        this.pingSentAt = now;
+        this.lastPingAt = now;
+        this.send({ op: "ping" });
+      },
+      Math.min(beat.intervalMs, beat.timeoutMs),
+    );
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeat !== undefined) clearInterval(this.heartbeat);
+    this.heartbeat = undefined;
+    this.pingSentAt = undefined;
   }
 
   private scheduleReconnect(): void {
@@ -228,6 +284,7 @@ export class StreamClient {
     } catch {
       return;
     }
+    if (frame.op === "pong") return;
     const sub = this.subs.get(frame.sub);
     if (!sub) return;
     if (frame.op === "event") {
@@ -237,6 +294,7 @@ export class StreamClient {
     } else if (frame.op === "error") {
       // The server ended this subscription; don't bring it back on reconnect.
       this.subs.delete(sub.id);
+      sub.onError?.(frame.code, frame.message);
       this.options.onSubscriptionError?.(sub.topic, frame.code, frame.message);
       if (this.subs.size === 0) this.teardown();
     }

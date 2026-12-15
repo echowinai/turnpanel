@@ -1,4 +1,4 @@
-import type { JobEvent } from "@turnpanel/api";
+import { ApiError, type JobEvent } from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import { Broker } from "../broker/broker.js";
 import { FakeFacts, session } from "../testing/fakes.js";
@@ -43,6 +43,42 @@ describe("the stream", () => {
     hub.publish("job:job_a", ev(3));
     hub.publish("job:job_a", ev(4));
     expect(sent.map((f) => f.event?.seq)).toEqual([2, 3, 4]);
+  });
+
+  it("answers a heartbeat ping with pong", () => {
+    const { server, sent, socket } = setup();
+    const conn = server.connect(socket, session("usr_sam"));
+    conn.handle(JSON.stringify({ op: "ping" }));
+    expect(sent).toEqual([{ op: "pong" }]);
+  });
+
+  it("keeps a terminal subscription when the terminal refuses a keystroke", () => {
+    const hub = new Hub();
+    const server = new StreamServer({
+      hub,
+      broker: new Broker(facts),
+      locateJob: () => undefined,
+      replayJob: () => [],
+      terminal: {
+        attach: () => () => {},
+        input: () => {
+          throw new ApiError("forbidden", "This terminal is read-only until its owner hands you control.");
+        },
+      },
+    });
+    const sent: { op: string; sub: string; event?: unknown }[] = [];
+    const conn = server.connect(
+      { send: (d) => sent.push(JSON.parse(d)), close: () => {} },
+      session("usr_sam"),
+    );
+    conn.handle(JSON.stringify({ op: "sub", id: "s1", topic: "terminal:spc_alpha:term_1" }));
+    conn.handle(JSON.stringify({ op: "input", sub: "s1", input: { data: "x" } }));
+    expect(sent.at(-1)).toMatchObject({
+      op: "event",
+      sub: "s1",
+      event: { type: "notice", code: "forbidden" },
+    });
+    expect(conn.subscriptionCount).toBe(1);
   });
 
   it("refuses topics the person can't read", () => {
@@ -121,6 +157,17 @@ describe("the stream", () => {
         event: { type: "account.changed", personId: "usr_sam", service: "claude-code" },
       },
     ]);
+  });
+
+  it("lets a person follow only their own Director", () => {
+    const { hub, server, sent, socket } = setup();
+    const conn = server.connect(socket, session("usr_sam"));
+    conn.handle(JSON.stringify({ op: "sub", id: "d1", topic: "director:usr_priya" }));
+    expect(sent[0]).toMatchObject({ op: "error", sub: "d1", code: "forbidden" });
+    conn.handle(JSON.stringify({ op: "sub", id: "d2", topic: "director:usr_sam" }));
+    hub.publish("director:usr_priya", { type: "director.changed" });
+    hub.publish("director:usr_sam", { type: "director.changed" });
+    expect(sent.slice(1)).toEqual([{ op: "event", sub: "d2", event: { type: "director.changed" } }]);
   });
 
   it("answers malformed frames with an error", () => {

@@ -148,6 +148,7 @@ export const extensionsInstall = defineTool({
     automationsOff: z.array(z.string()),
   }),
   access: "space_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "space",
 });
@@ -173,6 +174,7 @@ export const extensionsUpdate = defineTool({
     kept: z.array(z.object({ id: z.string(), proposedAt: z.string().nullable() })),
   }),
   access: "space_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "space",
 });
@@ -187,6 +189,7 @@ export const extensionsRemove = defineTool({
     kept: z.array(z.object({ id: z.string(), path: z.string() })),
   }),
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
 });
@@ -237,6 +240,7 @@ export const extensionsPublish = defineTool({
   input: z.object({ source: extensionSource }),
   output: z.object({ extensionId: z.string(), version: z.string(), replaced: z.boolean() }),
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
 });

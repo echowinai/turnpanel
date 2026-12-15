@@ -1,7 +1,59 @@
 import { describe, expect, it } from "vitest";
-import { agentGuidance, instructionsGuidance } from "./guidance.js";
+import { agentGuidance, directorGuidance, instructionsGuidance } from "./guidance.js";
 
 describe("agent guidance", () => {
+  it("keeps Director oriented without giving it a worker’s fallback or title instructions", () => {
+    const tools = [
+      "tools.search",
+      "jobs.start",
+      "jobs.subAgentOptions",
+      "jobs.setTitle",
+      "browser.open",
+      "skills.use",
+    ];
+    const instructions = agentGuidance(tools, true).join(" ");
+    expect(instructions).toContain("inline review in chat");
+    expect(instructions).toContain('skills_use({"skill":"turnpanel-director"})');
+    expect(instructions).toContain('tools_call({"space":"spc_example","name":"services.list","input":{}})');
+    expect(instructions).not.toMatch(/Use a built-in sub-agent tool|call jobs_setTitle/);
+    expect(agentGuidance(tools).join(" ")).toContain("Use a built-in sub-agent tool");
+  });
+
+  it("teaches Director quick checks and delegates longer work", () => {
+    const instructions = agentGuidance(["terminal.run", "terminal.start"], true).join(" ");
+    expect(instructions).toMatch(/terminal_run.*target VM.*exitCode.*Delegate execution/);
+    expect(instructions).not.toContain("terminal_handToPerson");
+  });
+
+  it("teaches Director when to notify privately without repeating progress", () => {
+    const instructions = agentGuidance(["notify.send"], true).join(" ");
+    expect(instructions).toMatch(/notify_send.*omit space, to and roles.*important.*urgent.*chat echoes/);
+  });
+
+  it("keeps Director conversational even with rich replies available", () => {
+    const instructions = agentGuidance(["ui.show"], true).join(" ");
+    expect(instructions).toContain("one or two short sentences");
+    expect(instructions).not.toContain("generative UI first");
+  });
+
+  it("teaches Director divide-and-conquer parallelization and token discipline", () => {
+    for (const instructions of [
+      agentGuidance(["jobs.start", "jobs.subAgentOptions"], true).join(" "),
+      directorGuidance("Sam Rivera").join(" "),
+    ]) {
+      expect(instructions).toContain("Divide and conquer in parallel");
+      expect(instructions).toContain("disjoint file, branch or artifact ownership");
+      expect(instructions).toContain("Stage dependent work in waves");
+      expect(instructions).toContain("Avoid over-splitting small or tightly coupled tasks");
+      expect(instructions).toContain("Protect your own context window");
+      expect(instructions).toContain("Match model tier from jobs_subAgentOptions");
+      expect(instructions).toContain("Check harnesses.usage before fanning out");
+      expect(instructions).toContain("Generative UI Canvas in the right sidebar");
+      expect(instructions).toContain("Keep it updated automatically without waiting to be asked");
+      expect(instructions).toContain("$live.work.*");
+    }
+  });
+
   it("teaches jobs when to use surfaces, how to avoid duplicating them in prose, and how to reach them through the proxy", () => {
     const [line] = agentGuidance(["ui.show"]);
     expect(line).toContain("Answer normally in text or Markdown");
@@ -184,4 +236,14 @@ it("teaches shared terminals in both context and MCP guidance", () => {
   expect(guidance).toContain("Never ask for secrets in chat");
   expect(guidance).toContain("ports_list");
   expect(guidance).toContain("sidebar");
+});
+
+it("gives the cleanup rule to any credential that can open a terminal or a tab, and to no other", () => {
+  for (const tools of [["terminal.start"], ["browser.open"]]) {
+    const guidance = agentGuidance(tools).join(" ");
+    expect(guidance).toContain("Cleanup rule: before your final reply");
+    expect(guidance).toContain("browser_closeTab");
+    expect(guidance).toContain("say what you kept open and why");
+  }
+  expect(agentGuidance(["context.get"]).join(" ")).not.toContain("Cleanup rule");
 });

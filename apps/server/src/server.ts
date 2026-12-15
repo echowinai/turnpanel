@@ -17,6 +17,7 @@ import {
   settingsTools,
   spaceTools,
   TOOLS,
+  terminalTools,
 } from "@turnpanel/api";
 import {
   BASE_IMAGE_VERSION,
@@ -47,6 +48,7 @@ import { composeAutomations } from "./compose/automations.js";
 import { composeBackupRestore, composeBackups, resticSpawner } from "./compose/backups.js";
 import { composeBrowser, createHostChromium } from "./compose/browser.js";
 import { type ClusterParts, composeCluster, createReplication, routedRegistry } from "./compose/cluster.js";
+import { composeDirector, type DirectorParts } from "./compose/director.js";
 import { composeEgress, type EgressParts } from "./compose/egress.js";
 import { composeEnterprise } from "./compose/enterprise.js";
 import { composeExtensions } from "./compose/extensions.js";
@@ -87,6 +89,7 @@ import { completeWithAgent } from "./harnesses/background-completion.js";
 import { listProjectCommands } from "./harnesses/claude-code/project-commands.js";
 import { ClaudeUsageApi } from "./harnesses/claude-usage-api.js";
 import { HostLauncher } from "./harnesses/host-launcher.js";
+import { LatestReleases, npmLatestLookup } from "./harnesses/latest-releases.js";
 import { installedHarnesses } from "./harnesses/tools.js";
 import type { HarnessAdapter, ProcessLauncher } from "./harnesses/types.js";
 import { UsageSnapshots } from "./harnesses/usage-snapshots.js";
@@ -118,6 +121,7 @@ import { registerJobMoves } from "./jobs/move.js";
 import { JobMoveFolders } from "./jobs/move-folders.js";
 import { SPACE_OWNER, SPACE_RUNNER_USER } from "./jobs/space-owner.js";
 import { registerJobTools } from "./jobs/tools.js";
+import { TurnCleanup } from "./jobs/turn-cleanup.js";
 import { withHostCpuCount } from "./machine/vitals.js";
 import { mountMcp } from "./mcp/mcp.js";
 import { readMemorySettings } from "./memory/tools.js";
@@ -140,7 +144,7 @@ import { ServerForwards } from "./ports/server-forwards.js";
 import { PortTunnels } from "./ports/tunnel.js";
 import { PublicAddress } from "./reaching/public-address.js";
 import { ToolRegistry } from "./registry/registry.js";
-import { RequestService, registerRequestTools } from "./requests/index.js";
+import { RequestService, registerCleanupTool, registerRequestTools } from "./requests/index.js";
 import { GuestLauncher } from "./runtime/guest-launcher.js";
 import { GuestUsers } from "./runtime/guest-users.js";
 import type { RuntimeCapabilities, SpaceRuntime } from "./runtime/types.js";
@@ -471,8 +475,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   // Workspace settings the server's configuration doesn't manage come from the directory, so they are applied
   // before anything reads them. Its hooks that need parts built later are filled in by composeSettings.
+  // Each organization admin's Director (director.md), made once the spaces and notifications exist.
+  let directorParts: DirectorParts | undefined;
+  // The stream server is made later; the Director reads presence from it once it exists.
+  let streamRef: StreamServer | undefined;
   const settingsHooks = {
     airGapChanged: (_enabled: boolean): void | Promise<void> => undefined,
+    directorChanged: (enabled: boolean): void | Promise<void> =>
+      directorParts?.service.organizationChanged(enabled),
   };
   const settingsService = new WorkspaceSettingsService({
     config: opts.config,
@@ -484,6 +494,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       restartTls: () => tlsController.restart(),
       tlsStatus: () => tlsController.status(),
       airGapChanged: (enabled) => settingsHooks.airGapChanged(enabled),
+      directorChanged: (enabled) => settingsHooks.directorChanged(enabled),
     },
   });
   settingsService.init();
@@ -729,6 +740,23 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   registerRequestTools(registry, {
     requests,
   });
+  // A Director's call to a `confirm` tool waits as a card on its Director job (director.md §4.1).
+  registry.onDirectorConfirm({
+    confirm: ({ principal, tool, spaceId, input, inputHash, summary }) => {
+      if (!principal.directorSpaceId || !principal.jobId)
+        throw new ApiError("unavailable", "This Director has no conversation to ask its person in.");
+      const requestId = requests.open(principal.directorSpaceId, principal.jobId, {
+        kind: "director_confirm",
+        tool: tool.name,
+        ...(spaceId ? { spaceId } : {}),
+        summary,
+        input,
+        inputHash,
+      });
+      if (principal.personId) directorParts?.confirmOpened(principal.personId, summary);
+      return requestId;
+    },
+  });
   // Computer's and local spaces' Chromium (browser.md section 1): their browsers and app tests share it.
   const hostChromium = createHostChromium({ config: opts.config, dataDir, log });
   const apps = composeApps({
@@ -798,6 +826,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     workspaceSecrets: secrets.workspaceSecrets,
     publicUrl,
     mail: () => mail.sender(),
+    onDirectorTaskResolved: (personId, task) => director?.service.inboxTaskResolved(personId, task),
     job: (spaceId, jobId) => {
       try {
         const job = spaceCtx(spaceId).jobs.get(jobId);
@@ -806,12 +835,52 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           title: job.title,
           subagent: job.origin?.kind === "harness_subagent",
           autoAllowing: (approvalId: string) => spaceCtx(spaceId).jobs.autoAllowing(jobId, approvalId),
+          director: directorParts?.service.isDirectorJob(spaceId, jobId) ?? false,
         };
       } catch {
         return undefined;
       }
     },
   });
+  const mayManageServices = (spaceId: string, personId: string) => {
+    const role = broker.effectiveSpaceRole(personId, spaceId);
+    return role === "member" || role === "admin";
+  };
+  directorParts = composeDirector({
+    mayManageServices,
+    wakeError: (error) => unexpected("Director wake-up", error),
+    cluster,
+    registry,
+    route: (req) => routed.call(req),
+    store,
+    nodeId: node.id,
+    bringUp: (space) => manager.bringUp(space),
+    destroySpace: (space) => manager.destroy(space),
+    space: (id) => spaceCtx(id),
+    requests,
+    workspaceRole: (id) => facts.workspaceRole(id),
+    hostAccess: () => cfg.hostAccess !== false,
+    organizationOn: () => opts.config.values.director !== false,
+    personName,
+    installed: (id, harness) => harness === "pi" || installedHarnesses(spaceCtx(id).db).has(harness),
+    notifications: notifications.service,
+    audit,
+    hub,
+    localSpaces: () =>
+      store
+        .all({ includeArchived: false })
+        .filter((s) => s.homeNodeId === node.id)
+        .map((s) => ({
+          id: s.id,
+          kind: s.kind,
+          ownerPersonId: s.ownerPersonId ?? null,
+          db: spaceCtx(s.id).db,
+        })),
+    viewing: (personId, spaceId, jobId) =>
+      streamRef?.presence.people(spaceId).some((p) => p.personId === personId && p.jobId === jobId) ?? false,
+    spaceName: (id) => store.get(id)?.name,
+  });
+  const director = directorParts;
   const { models } = composeModels({
     registry,
     broker,
@@ -1193,6 +1262,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     claudeUsage: new ClaudeUsageApi({
       config: opts.config,
     }),
+    latestReleases: new LatestReleases(npmLatestLookup({ config: opts.config })),
     antigravityUsage: (file) => {
       const answer = endpoint("antigravityQuota", opts.config);
       return "off" in answer
@@ -1309,10 +1379,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         "select user_id from people where short_id = ? and removed_at is null",
         [shortId],
       )?.user_id,
-    mayActAs: (spaceId, personId) => {
-      const role = broker.effectiveSpaceRole(personId, spaceId);
-      return role === "member" || role === "admin";
-    },
+    mayActAs: mayManageServices,
+    director: director.service,
     registry,
     hub,
     layout,
@@ -1455,6 +1523,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     ...(opts.learningDebounceMs !== undefined ? { learningDebounceMs: opts.learningDebounceMs } : {}),
     space: (id) => spaceCtx(id),
     transcript: (spaceId, jobId) => spaceCtx(spaceId).events.read(jobId, 0, 100_000).events,
+    director: {
+      owner: (id) => director.service.ownerOf(id),
+      active: (person) => director.service.active(person)?.spaceId,
+      archivedDelegation: director.archivedDelegation,
+      isDirector: (job) => director.service.isDirectorJob(job.spaceId, job.id),
+      request: (job) => spaceCtx(job.spaceId).events.latest(job.id, "message.user")?.data.text ?? "",
+    },
     learningTurn: (spaceId, jobId, seq) => spaceCtx(spaceId).events.learningTurn(jobId, seq),
     linuxUser: (principal, _spaceId) =>
       principal.personId ? linuxUserOf(principal.personId) : SPACE_RUNNER_USER,
@@ -1471,6 +1546,21 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     guest: (spaceId) =>
       !onHost(spaceId) && runtime?.status(spaceId) === "running" ? runtime.agent(spaceId) : undefined,
     appMayAccess: apps.mayAccessFiles,
+    fileTransferTargetProblem: (spaceId) => {
+      const target = store.get(spaceId);
+      if (!target) return { code: "not_found", message: "That space doesn't exist." };
+      if (target.archivedAt)
+        return {
+          code: "conflict",
+          message: "That space is archived. Restore it before copying files into it.",
+        };
+      return undefined;
+    },
+    isRemoteSpace: (spaceId) => {
+      const target = store.get(spaceId);
+      return Boolean(target && target.homeNodeId !== node.id);
+    },
+    route: (req) => routed.call(req),
     computer: {
       work: (spaceId) => (onHost(spaceId) ? layout.workdir(spaceId, "/work") : undefined),
       closed: (spaceId) => (onHost(spaceId) ? dataDir : undefined),
@@ -1504,7 +1594,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
     call: (request) => routed.call(request),
   });
+  director.waker.listen();
   spaces = new SpaceContexts({
+    director: director.launch,
     usageEnvironment: {
       org: boot.workspaceId,
       account: (user, harness) =>
@@ -1723,6 +1815,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     mayControl: (principal, spaceId) =>
       Boolean(principal.personId && broker.effectiveSpaceRole(principal.personId, spaceId) === "admin"),
     handoff: async (spaceId, jobId, terminalSessionId, reason, signal) => {
+      // No form to fill in: the request panel shows Open terminal and one I'm done button (terminal.md).
       const answer = await spaceCtx(spaceId).jobs.ask(
         jobId,
         {
@@ -1730,21 +1823,22 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           mode: "form",
           terminalSessionId,
           title: "Terminal needs you",
-          message: `${reason}. Enter sensitive information only in the terminal, then confirm you are finished.`,
-          requestedSchema: {
-            type: "object",
-            properties: { finished: { type: "boolean", title: "I finished in the terminal" } },
-            required: ["finished"],
-          },
+          message: `${reason}. Enter sensitive information only in the terminal, then press I'm done.`,
+          requestedSchema: { type: "object", properties: {} },
         },
         signal,
       );
-      if (answer.action !== "accept" || answer.content?.finished !== true)
-        throw new ApiError(
-          "conflict",
-          "The terminal is still waiting for the person. Do not type until they give it back.",
-        );
+      return answer.action === "accept" ? "finished" : answer.action === "decline" ? "declined" : "cancelled";
     },
+    mayRun: (principal, target) =>
+      Boolean(
+        principal.personId &&
+          principal.jobId &&
+          principal.directorSpaceId &&
+          director.credentials.current(principal.personId, principal.jobId)?.spaceId ===
+            principal.directorSpaceId &&
+          broker.decide(principal, terminalTools.terminalRun, target, {}).allowed,
+      ),
     approve: async (spaceId, jobId, action) => {
       const jobs = spaceCtx(spaceId).jobs;
       const job = jobs.get(jobId);
@@ -1765,14 +1859,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (answer.action !== "accept" || answer.content?.allow !== true)
         throw new ApiError("forbidden", "The person did not approve this terminal action.");
     },
-    activity: (spaceId, jobId, action, terminalId) =>
+    activity: (spaceId, jobId, action, terminalId, reason) =>
       audit.record({
         actor: jobId ? { type: "job", id: jobId } : { type: "system", id: "system" },
         action,
         outcome: "success",
         target: { type: "space", id: spaceId },
         context: { space: spaceId, ...(jobId ? { job: jobId } : {}) },
-        details: { terminalId },
+        details: { terminalId, ...(reason ? { reason } : {}) },
       }),
     // Open sidebars list a job's terminals again as soon as one starts, changes or ends.
     changed: (spaceId) => hub.publish(`space:${spaceId}:jobs`, { type: "terminals.changed" }),
@@ -1828,6 +1922,55 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     spaceAdmins: notifications.spaceAdmins,
     audit,
   });
+  // What a job left open when a turn ended (terminal.md and browser.md, "When the job is done"): idle terminals stop,
+  // the rest is asked about once on the job, through the request panel.
+  const turnCleanup = new TurnCleanup({
+    settled: (spaceId, jobId) => {
+      try {
+        const job = spaceCtx(spaceId).jobs.get(jobId);
+        return !job.archivedAt && !["queued", "starting", "running", "waiting"].includes(job.status);
+      } catch {
+        return false;
+      }
+    },
+    terminals: (spaceId, jobId) => terminals.jobTerminals(spaceId, jobId),
+    stopTerminal: (spaceId, jobId, terminalId, reason) =>
+      terminals.stopForJob(spaceId, jobId, terminalId, reason),
+    tabs: (spaceId, jobId) => browser.jobTabs(spaceId, jobId),
+    closeTabs: (spaceId, jobId, tabIds) => browser.closeJobTabs(spaceId, jobId, "person", tabIds),
+    // Archiving or deleting a job closes its tabs, as it stops its terminals (above).
+    closeAllTabs: (spaceId, jobId) => browser.closeJobTabs(spaceId, jobId, "job-archived"),
+    listens: async (spaceId, jobId) =>
+      runtime && !onHost(spaceId) && runtime.status(spaceId) === "running"
+        ? (await runtime.agent(spaceId).listPorts()).some((p) => p.jobId === jobId)
+        : false,
+    ask: (spaceId, jobId, items) => requests.open(spaceId, jobId, { kind: "job_cleanup", jobId, items }),
+    withdraw: (spaceId, jobId) => {
+      try {
+        if (requests.pending(spaceId, "job_cleanup", jobId).length)
+          void requests.resolve(spaceId, "job_cleanup", jobId, "superseded", "system").catch(() => {});
+      } catch {
+        // A deleted job has no prompt left to withdraw.
+      }
+    },
+    asked: (spaceId, jobId, requestId) => {
+      const open = requests.find(spaceId, jobId, requestId);
+      return open?.request.kind === "job_cleanup" ? open.request.items : undefined;
+    },
+    answered: (spaceId, jobId, closedAny, personId) =>
+      requests.resolve(spaceId, "job_cleanup", jobId, closedAny ? "approved" : "dismissed", {
+        type: "person",
+        id: personId,
+      }),
+  });
+  registerCleanupTool(registry, {
+    mayDecide: (personId, spaceId, jobId) =>
+      spaceCtx(spaceId).jobs.get(jobId).ownerId === personId ||
+      broker.effectiveSpaceRole(personId, spaceId) === "admin",
+    decide: (spaceId, jobId, requestId, close, personId) =>
+      turnCleanup.decide(spaceId, jobId, requestId, close, personId),
+  });
+  hub.tap((topic, raw) => turnCleanup.tap(topic, raw));
   // Port forwarding (vm-networking.md section 5a): the list each person's devices work from, and the tunnels they open.
   const portForwarding = new PortForwarding({
     db: (id) => spaceCtx(id).db,
@@ -2020,7 +2163,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         }
       : {}),
   });
-  const stream = new StreamServer({
+  const stream: StreamServer = new StreamServer({
     hub,
     broker,
     locateJob: (jobId) => contexts().locateJob(jobId, reachable()),
@@ -2046,6 +2189,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     terminal: terminals,
     browser,
   });
+  streamRef = stream;
   clusterParts = composeCluster({
     config: opts.config,
     dataDir,
@@ -2085,6 +2229,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     );
   const accessChanged = (personId: string, spaceId?: string) => {
     stream.accessChanged(personId);
+    // A person who stops being an organization admin loses their Director at once (director.md section 1).
+    if (!spaceId) void director.service.accessChanged(personId).catch((e) => unexpected("the Director", e));
     notifications.removeForLostSpaces(
       personId,
       spaceId
@@ -2102,6 +2248,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     tokens,
     ownOrigins: () => [...directOrigins(), ...signInOrigins()],
     serviceIdentity: services.apiLaunchIdentity,
+    director: director.credentials,
     // A job token is the job's owner's: one made for whoever owned it before a takeover is refused (jobs.md section 9).
     isLive: (jobId, personId) => {
       const spaceId = contexts().locateJob(jobId, reachable());
@@ -2426,6 +2573,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       mayChangePermissionMode: (personId, spaceId) =>
         broker.effectiveSpaceRole(personId, spaceId) !== "viewer",
       isSpaceAdmin: (personId, spaceId) => broker.effectiveSpaceRole(personId, spaceId) === "admin",
+      // A Director answers its person's jobs' requests by the rules of director.md section 5.
+      directorMayAnswer: (call) => director.answers.mayAnswer(call),
+      directorAnswered: (call) => director.answers.answered(call),
       personName,
       // Only the taker's own accounts are looked at (jobs.md section 9, "Taking over a job").
       takeOverAccounts: (personId, _spaceId, job) => {
@@ -2517,8 +2667,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           }));
         },
       },
+      // A person, or their Director acting as them (director.md §3), always searches what they can read.
       mayBeSearchedBy: (spaceId, principal) =>
-        principal.caller === "session" || readMemorySettings(spaceCtx(spaceId).db).pastJobSearch,
+        principal.caller === "session" ||
+        principal.caller === "director" ||
+        readMemorySettings(spaceCtx(spaceId).db).pastJobSearch,
     });
     registerAgentTools(registry, {
       machine: async (spaceId) => {
@@ -3136,7 +3289,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           spaceId
             ? [
                 `TurnPanel space "${store.get(spaceId)?.name ?? spaceId}". Call context_get first for orientation. This credential is a ${principal.caller}${principal.scope ? ` with ${principal.scope} scope` : ""}.`,
-                ...agentGuidance(routed.visibleTo(principal, spaceId).map((t) => t.name)),
+                ...agentGuidance(
+                  routed.visibleTo(principal, spaceId).map((t) => t.name),
+                  principal.caller === "director",
+                ),
               ].join("\n\n")
             : "TurnPanel organization. Space tools take a space argument; spaces_list shows the spaces this credential reaches.",
       });
@@ -3230,6 +3386,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const detachHarnessSync = knowledge.attachHarnessSync();
   rail.start();
   notifications.start();
+  director.waker.start();
   account.start();
   health.start();
   serverUpdates.start();
@@ -3414,9 +3571,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           ["curator", () => detachCurator()],
           ["harness sync", () => detachHarnessSync()],
           ["notifications", () => notifications.stop()],
+          ["director", () => director.waker.stop()],
           ["TLS", () => tlsController.stop()],
           ["event streams", () => stream.closeAll()],
-          ["terminals", () => terminals.stopAll()],
+          [
+            "terminals",
+            () => {
+              turnCleanup.stopAll();
+              return terminals.stopAll();
+            },
+          ],
           ["browser", () => browser.disconnectAll()],
           ["tunnel", () => settingsParts?.tunnel.stop()],
           // Last delivery attempt while the add-on is still up.

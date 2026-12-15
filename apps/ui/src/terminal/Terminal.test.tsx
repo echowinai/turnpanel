@@ -833,3 +833,74 @@ it("attaches shared observers without sending typing or resizing, and closing on
   tabs.close(tabs.active?.key ?? "");
   expect(callTool).not.toHaveBeenCalled();
 });
+
+it("never restarts a job's terminal from Enter once its program has ended", async () => {
+  const { SpaceTerminals } = await import("./tabs");
+  const stream = fakeStream();
+  const callTool = vi.fn();
+  const tabs = new SpaceTerminals("spc_marketing", { callTool } as unknown as ApiClient, stream.client);
+  const summary = {
+    terminalId: "term_job",
+    topic: "terminal:spc_marketing:term_job",
+    jobId: "job_build",
+    cwd: "/work/demo",
+    openedAt: "2026-01-01T00:00:00Z",
+    running: true,
+    title: "npm run migrate",
+    cols: 80,
+    rows: 24,
+  };
+  tabs.attach(summary);
+  stream.emit(summary.topic, { type: "replay", data: "" });
+  stream.emit(summary.topic, { type: "state", session: summary, writable: true });
+  stream.emit(summary.topic, { type: "exit", code: 0, signal: null });
+  const term = terms()[0] as InstanceType<typeof xterm.FakeTerminal>;
+  expect(term.text()).toContain("Use Restart to run it again");
+  expect(term.text()).not.toContain("Press Enter to restart");
+  await act(async () => term.dataCb?.("\r"));
+  expect(callTool).not.toHaveBeenCalled();
+  tabs.dispose();
+});
+
+it("attaches again when the server ends a terminal's subscription, or shows the end once it is gone", async () => {
+  vi.useFakeTimers();
+  try {
+    const { SpaceTerminals } = await import("./tabs");
+    const stream = fakeStream();
+    const errors = new Map<string, () => void>();
+    const open = stream.client.open.bind(stream.client);
+    (stream.client as { open: unknown }).open = (
+      topic: string,
+      h: { onEvent: (e: unknown) => void; onError?: () => void },
+    ) => {
+      if (h.onError) errors.set(topic, h.onError);
+      return open(topic as never, h as never);
+    };
+    let running = true;
+    const callTool = vi.fn(async () => ({
+      items: [{ terminalId: "term_job", topic: "terminal:spc_marketing:term_job", running }],
+    }));
+    const tabs = new SpaceTerminals("spc_marketing", { callTool } as unknown as ApiClient, stream.client);
+    const topic = "terminal:spc_marketing:term_job";
+    tabs.attach({
+      terminalId: "term_job",
+      topic,
+      jobId: "job_build",
+      cwd: "/work/demo",
+      openedAt: "2026-01-01T00:00:00Z",
+      running: true,
+    });
+    expect(stream.opened).toEqual([topic]);
+    act(() => errors.get(topic)?.());
+    await act(async () => vi.advanceTimersByTimeAsync(600));
+    expect(stream.opened).toEqual([topic, topic]);
+    running = false;
+    act(() => errors.get(topic)?.());
+    await act(async () => vi.advanceTimersByTimeAsync(600));
+    expect(stream.opened).toHaveLength(2);
+    expect(tabs.active?.status).toBe("exited");
+    tabs.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
+});

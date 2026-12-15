@@ -23,7 +23,7 @@ it("shows harnesses with reported usage and hides ones without an allowance quer
             status: "reported",
             checkedAt: "2026-10-28T10:00:00Z",
             stale: true,
-            note: "Refresh failed. Showing the last reported limits.",
+            note: "Usage request timed out. Showing the last reported limits.",
             windows: [
               { id: "session", label: "5 hours", usedPercent: 40, resetsAt: "2026-10-28T12:00:00Z" },
               { id: "weekly", label: "Weekly", usedPercent: null, resetsAt: null },
@@ -55,7 +55,7 @@ it("shows harnesses with reported usage and hides ones without an allowance quer
   expect(retry).toHaveTextContent("Retry");
   expect(retry).toHaveAttribute(
     "title",
-    "Couldn't refresh: Refresh failed. Showing the last reported limits.",
+    "Couldn't refresh: Usage request timed out. Showing the last reported limits.",
   );
   expect(age()).toHaveAttribute("datetime", "2026-10-28T10:00:00.000Z");
   // The exact numbers, reset and fetch time are in the expanded view.
@@ -72,6 +72,33 @@ it("shows harnesses with reported usage and hides ones without an allowance quer
       expect.objectContaining({ space: "spc_demo" }),
     ),
   );
+});
+
+it("offers no retry for limits that only the harness's next job can bring", async () => {
+  renderPage(<HarnessUsageCard spaceId="spc_demo" />, {
+    tools: {
+      "harnesses.usage": () => ({
+        items: [
+          {
+            harness: "antigravity",
+            label: "Antigravity",
+            status: "reported",
+            checkedAt: "2026-10-28T11:00:00Z",
+            stale: true,
+            untilNextJob: true,
+            note: "Antigravity renews its sign-in while a job runs. Its limits update during your next Antigravity job.",
+            windows: [{ id: "gemini-5h", label: "Gemini · 5 hours", usedPercent: 25, resetsAt: null }],
+          },
+        ],
+      }),
+    },
+  });
+  const antigravity = await screen.findByRole("group", { name: "Antigravity" });
+  // The note is on hover, as for Claude Code's "as of your last job", not a Retry that can't help.
+  expect(within(antigravity).queryByRole("button", { name: /Retry/ })).not.toBeInTheDocument();
+  expect(
+    within(antigravity).getByRole("img", { name: /Its limits update during your next Antigravity job/ }),
+  ).toBeInTheDocument();
 });
 
 describe("outside a space", () => {

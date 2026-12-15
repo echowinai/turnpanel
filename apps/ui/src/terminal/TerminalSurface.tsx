@@ -575,14 +575,26 @@ function SharedControls({ session }: { session: TerminalSession }) {
         {s.waiting ? `Waiting for input: ${s.waiting}` : session.status} · {s.cols} × {s.rows}
         {session.typing ? ` · ${session.typing === "agent" ? "Agent" : "Person"} is typing` : ""}
       </span>
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={!session.writable}
-        onClick={() => run(() => session.control(!s.controller))}
-      >
-        {s.controller ? "Give back" : "Take control"}
-      </Button>
+      {s.waiting && s.controller ? (
+        // A handoff: one clear way to say the sensitive part is finished, which also gives the agent control back.
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={!session.writable}
+          onClick={() => run(() => session.control(false))}
+        >
+          I'm done
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!session.writable}
+          onClick={() => run(() => session.control(!s.controller))}
+        >
+          {s.controller ? "Give back" : "Take control"}
+        </Button>
+      )}
       <Button size="sm" variant="ghost" disabled={!session.writable} onClick={() => session.type("\x03")}>
         Ctrl-C
       </Button>

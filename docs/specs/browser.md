@@ -156,7 +156,7 @@ Registry tools (api.md §5), category `browser` in job events. Exposure: job and
 | `browser.click`, `browser.type`, `browser.pressKey`, `browser.scroll` | Act on a ref from the newest snapshot; each returns a fresh snapshot |
 | `browser.selectOption`, `browser.setDate` | Native selects and date fields; custom menus are opened and searched in bounded steps |
 | `browser.screenshot { ref?, fullPage? }` | A PNG, stored as an output reference (job-events.md §2) when the server keeps outputs (`blobId`), otherwise returned inline as base64 |
-| `browser.tabs`, `browser.selectTab`, `browser.closeTab`, `browser.back` | Tab management, the job's own tabs only |
+| `browser.tabs`, `browser.selectTab`, `browser.closeTab`, `browser.back` | Tab management, the job's own tabs only. The cleanup rule every job gets asks it to close the tabs it opened before its final reply unless the person still needs them (below) |
 | `browser.openFrame { ref }` | Opens a cross-origin frame as its own tab in the same profile |
 | `browser.requests`, `browser.handleDialog`, `browser.chooseFiles { paths }`, `browser.download { action: "list" \| "cancel" \| "save", id?, saveTo? }` | Pending file choosers, dialogs and downloads. A script's `alert` or `confirm` holds the page's input, so the action that caused it returns at once with a note and the dialog waits for `handleDialog` |
 | `browser.handToPerson { reason }` | §3. Returns `{ status: "resumed" \| "signin_unavailable", note, page }` |
@@ -171,6 +171,10 @@ Files: uploads (`chooseFiles`) read only paths the job can read (checked as the 
 Errors are the registry's (api.md §8), with the reason in `details` where the code alone is not enough: a person in control is `conflict` with `details.reason: "person_in_control"`; a page still busy after 60 seconds is not an error, it is `status: "timeout"` with the current snapshot.
 
 `browser.cdp` and `browser.cdpEvents` answer `forbidden` unless the space's admin turned them on. The refusals are a name check, not a wall: `Storage`, `IndexedDB`, `DOMStorage`, `Browser`, `Target` and `Fetch` are refused whole, as are cookie and response-body commands, and a script naming cookies, storage or credentials is refused; scripts the page itself runs can still reach what the page can.
+
+### When the job is done (ticket #228)
+
+Tabs belong to the job that opened them (§2), so a job's tabs are known without guessing. Archiving or deleting a job closes its tabs, as it stops its terminals (terminal.md), except the one a person controls in the live view at that moment. At the end of each turn, the job's open tabs are part of the end-of-turn cleanup (terminal.md, "When the job is done"): they are never closed without asking, and are listed in the one `job_cleanup` prompt with Keep open and Close all. Tabs opened by hand belong to a person and are never touched, nor is a tab a person controls or the job's handoff waits on, nor the Chromium process itself, which stays warm. Closing never starts the browser: a space whose browser isn't running has no tabs to close. Each close is recorded as `browser.tab_closed` with `details.reason` (`person` or `job-archived`).
 
 ### Tools a page offers (WebMCP)
 
@@ -194,7 +198,7 @@ Claude Code, Codex and others may bring their own browser tools. They run inside
 
 ## 7. Audit
 
-`browser.started`, `browser.stopped`, `browser.stream_failed`, `browser.control_taken`, `browser.control_returned`, `browser.handoff_requested`, `browser.handoff_resolved`, `browser.data_cleared`; every tool call as `tool.called`. Page contents and screenshots are never in the audit log; network connections are recorded by the egress proxy (audit.md §4).
+`browser.started`, `browser.stopped`, `browser.stream_failed`, `browser.control_taken`, `browser.control_returned`, `browser.handoff_requested`, `browser.handoff_resolved`, `browser.data_cleared`, `browser.tab_closed`; every tool call as `tool.called`. Page contents and screenshots are never in the audit log; network connections are recorded by the egress proxy (audit.md §4).
 
 ## 8. From v1
 

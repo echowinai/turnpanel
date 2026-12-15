@@ -54,6 +54,9 @@ function host(overrides: Partial<RequestHost> = {}): RequestHost {
     consent: vi.fn(async () => ({})),
     appHref: "/spaces/spc_1/apps",
     automationHref: (id) => `/spaces/spc_1/automations/${id}`,
+    mayCleanup: true,
+    cleanup: vi.fn(async () => ({})),
+    directorConfirm: vi.fn(async () => ({})),
     ...overrides,
   };
 }
@@ -161,5 +164,87 @@ describe("an automation consent request in the chat", () => {
   it("settles into one quiet line", () => {
     show({ ...automation, resolved: { outcome: "declined", by: { type: "person", id: "usr_sam" } } }, host());
     expect(screen.getByText(/not allowed to run as Sam Rivera by you/)).toBeInTheDocument();
+  });
+});
+
+describe("what a job left open, in the chat (ticket #228)", () => {
+  const left: Request = {
+    type: "request",
+    key: "r:req_clean",
+    requestId: "req_clean",
+    request: {
+      kind: "job_cleanup",
+      jobId: "job_report",
+      items: [
+        { id: "terminal:term_dev", kind: "terminal", title: "npm run dev", why: "port" },
+        { id: "tab:t1", kind: "tab", title: "Garden Shop", why: "open" },
+      ],
+    },
+  };
+
+  it("tells someone who can't decide that the owner can", () => {
+    show(left, host({ mayCleanup: false }));
+    expect(
+      screen.getByText(/This job left 1 terminal and 1 browser tab open\. Its owner can close them/),
+    ).toBeInTheDocument();
+  });
+
+  it("settles into one line saying what was decided, and into nothing once withdrawn", () => {
+    const { unmount } = show(
+      { ...left, resolved: { outcome: "approved", by: { type: "person", id: "usr_sam" } } },
+      host(),
+    );
+    expect(screen.getByText(/Closed what this job left open/)).toBeInTheDocument();
+    unmount();
+    const kept = show(
+      { ...left, resolved: { outcome: "dismissed", by: { type: "person", id: "usr_sam" } } },
+      host(),
+    );
+    expect(screen.getByText(/Kept 1 terminal and 1 browser tab open/)).toBeInTheDocument();
+    kept.unmount();
+    const gone = show({ ...left, resolved: { outcome: "superseded", by: "system" } }, host());
+    expect(gone.container.textContent).toBe("");
+  });
+});
+
+describe("a Director confirm request in the chat", () => {
+  const confirm: Request = {
+    type: "request",
+    key: "r:apr_9",
+    requestId: "apr_9",
+    request: {
+      kind: "director_confirm",
+      tool: "people.invite",
+      summary: "Invite lee@example.test as a member",
+      input: { email: "lee@example.test" },
+      inputHash: "h1",
+    },
+  };
+
+  it("shows the summary and tool, and Allow calls director.confirm", async () => {
+    const h = host();
+    show(confirm, h);
+    expect(screen.getByText("Invite lee@example.test as a member")).toBeInTheDocument();
+    expect(screen.getByText("people.invite")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(h.directorConfirm).toHaveBeenCalledWith({ requestId: "apr_9", allow: true });
+  });
+
+  it("Deny sends the note", async () => {
+    const h = host();
+    show(confirm, h);
+    await userEvent.type(screen.getByLabelText("Note for Director"), "Ask Lee first");
+    await userEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(h.directorConfirm).toHaveBeenCalledWith({
+      requestId: "apr_9",
+      allow: false,
+      note: "Ask Lee first",
+    });
+  });
+
+  it("is a quiet line once decided", () => {
+    show({ ...confirm, resolved: { outcome: "approved", by: { type: "person", id: "usr_sam" } } }, host());
+    expect(screen.getByText(/Allowed: Invite lee@example.test as a member/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument();
   });
 });

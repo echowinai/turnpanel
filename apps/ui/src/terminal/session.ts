@@ -128,6 +128,7 @@ export class TerminalSession {
   private stopStatus: () => void;
   private observer: ResizeObserver | null = null;
   private disposed = false;
+  private noticeAt = 0;
   private webglTried = false;
   private webgl: WebglAddon | null = null;
   private readonly scrollback: number;
@@ -271,11 +272,14 @@ export class TerminalSession {
     });
   }
 
-  /** Typing from xterm or the phone keys. While the shell has ended, Enter starts a new one. */
+  /**
+   * Typing from xterm or the phone keys. While a personal shell has ended, Enter starts a new one. A job's terminal
+   * never restarts from a key: running its command again can have side effects, so only Restart does that.
+   */
   type(data: string): void {
     if (this.shared && !this.writable) return;
     if (this.status === "exited" || this.status === "failed") {
-      if (data === "\r") void this.restart();
+      if (data === "\r" && !this.shared) void this.restart();
       return;
     }
     let out = data;
@@ -392,16 +396,53 @@ export class TerminalSession {
     this.hydrated = false;
     this.echo.reset();
     this.dropGuess();
-    this.channel = this.d.stream.open(topic as Topic, {
+    const channel = this.d.stream.open(topic as Topic, {
       onEvent: (raw) => this.onEvent(raw),
       onBinary: () => undefined,
+      onError: () => {
+        // The server ended the subscription: nothing more would arrive. Attach again, or show the end if the
+        // terminal is gone, rather than leave a screen that silently stops updating.
+        if (this.channel !== channel) return;
+        this.channel = null;
+        this.hydrated = false;
+        this.d.onChange();
+        void this.resubscribe(topic);
+      },
     });
+    this.channel = channel;
     if (this.d.stream.currentStatus() === "open") this.sendSize();
+  }
+
+  /** Attaches again after the server ended the subscription, unless the terminal has ended meanwhile. */
+  private async resubscribe(topic: string, attempt = 0): Promise<void> {
+    const id = this.terminalId;
+    if (this.disposed || !id || this.status !== "running") return;
+    await new Promise((r) => setTimeout(r, Math.min(10_000, 500 * 2 ** attempt)));
+    if (this.disposed || this.terminalId !== id || this.status !== "running" || this.channel) return;
+    try {
+      const listed = await this.d.api.callTool("terminal.list", {}, { space: this.d.spaceId });
+      if (this.disposed || this.terminalId !== id || this.channel) return;
+      if (!listed.items.find((t) => t.terminalId === id)?.running) {
+        this.awaitingReplay = false;
+        this.ended(null);
+        return;
+      }
+      this.subscribe(topic);
+    } catch {
+      void this.resubscribe(topic, attempt + 1);
+    }
   }
 
   private onEvent(raw: unknown): void {
     const parsed = terminalTools.terminalEvent.safeParse(raw);
     if (!parsed.success) return;
+    if (parsed.data.type === "notice") {
+      // Once per burst: every refused keystroke would otherwise bring its own toast.
+      if (Date.now() - this.noticeAt > 5000)
+        toast({ title: "The terminal didn't take that", body: parsed.data.message, tone: "error" });
+      this.noticeAt = Date.now();
+      return;
+    }
     if (parsed.data.type === "state") {
       this.shared = parsed.data.session.jobId ? parsed.data.session : null;
       this.typing = parsed.data.typing ?? null;
@@ -456,7 +497,8 @@ export class TerminalSession {
         : exit?.signal
           ? `[Process exited with signal ${exit.signal}]`
           : "[The terminal ended]";
-    this.term.write(`\r\n${DIM}${how}${PLAIN}\r\n${DIM}Press Enter to restart${PLAIN}\r\n`);
+    const next = this.shared ? "Use Restart to run it again" : "Press Enter to restart";
+    this.term.write(`\r\n${DIM}${how}${PLAIN}\r\n${DIM}${next}${PLAIN}\r\n`);
     this.d.onChange();
   }
 

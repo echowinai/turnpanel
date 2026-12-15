@@ -1,4 +1,4 @@
-/** The real job page with fictional data, for reviewing the header's Job actions menu. */
+/** The real job page with fictional data, for checking job controls and the composer. */
 import "../src/index.css";
 import "@fontsource/bricolage-grotesque/600.css";
 import "@fontsource/instrument-sans/400.css";
@@ -66,6 +66,7 @@ const client = {
     if (name === "preferences.get")
       return { expandEdits: false, prefillSuggestions: true, walkthroughVersion: 999 };
     if (name === "jobs.get") return { job, events, more: false };
+    if (name === "jobs.send") return { delivered: "turn" };
     if (name === "jobs.list") return { items: [job], next: null };
     if (name === "spaces.list") return { items: [space] };
     if (name === "harnesses.list") return { items: [] };

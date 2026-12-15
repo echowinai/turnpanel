@@ -5,4 +5,4 @@ export {
   RequestService,
   type RequestSpace,
 } from "./request-service.js";
-export { registerRequestTools } from "./tools.js";
+export { registerCleanupTool, registerRequestTools } from "./tools.js";

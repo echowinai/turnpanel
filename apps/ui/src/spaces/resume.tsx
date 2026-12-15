@@ -163,13 +163,17 @@ const WRITE_DEBOUNCE_MS = 200;
 /**
  * Remembers where the person is in this space (placed inside the space's sheet): the space itself, the page's
  * address on every change, and the sheet's scroll as it moves. Arriving at the remembered address (opening the
- * space, a reload, coming back from elsewhere) scrolls the sheet back to where it was.
+ * space, a reload, coming back from elsewhere) scrolls the sheet back to where it was. Arriving at any other page
+ * starts the sheet at its top, since every page shares the one sheet and would otherwise open wherever the last
+ * one left it (a job's transcript leaves it at its end, which put the new job page's message box out of sight).
+ * A job's view is left alone: it follows its own end.
  */
 export function PlaceKeeper({ personId, spaceId }: { personId: string; spaceId: string }) {
   const location = useLocation();
   const path = placePath(spaceId, location.pathname, location.search);
   const fresh = hasOneShot(location.search);
   const anchor = useRef<HTMLSpanElement>(null);
+  const shownPathname = useRef<string | null>(null);
 
   useEffect(() => writeLastSpace(personId, spaceId), [personId, spaceId]);
 
@@ -183,11 +187,16 @@ export function PlaceKeeper({ personId, spaceId }: { personId: string; spaceId: 
 
     let restoring = false;
     let stopRestore = () => {};
+    // Only a move to another page starts at the top: a page changing its own query (a tab, a folder) stays put.
+    const arrived = shownPathname.current !== location.pathname;
+    shownPathname.current = location.pathname;
     if (resumed && resumed.top > 0) {
       restoring = true;
       stopRestore = restoreScroll(sheet, resumed.top, () => {
         restoring = false;
       });
+    } else if (arrived && placeTarget(path)?.kind !== "job") {
+      sheet.scrollTop = 0;
     }
 
     let pending: Place | null = null;
@@ -213,7 +222,7 @@ export function PlaceKeeper({ personId, spaceId }: { personId: string; spaceId: 
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, [personId, spaceId, path, fresh]);
+  }, [personId, spaceId, path, fresh, location.pathname]);
 
   return <span ref={anchor} hidden />;
 }

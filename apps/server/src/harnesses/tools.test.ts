@@ -17,6 +17,8 @@ import type { AntigravityUsageReading } from "./antigravity-usage.js";
 import { ClaudeUsageApi } from "./claude-usage-api.js";
 import { readHarnessPins, withHarnessPin, withoutHarnessPin } from "./env-harnesses.js";
 import { FakeLauncher, type FakeProcess, type FakeStart } from "./fake-process.js";
+import { LatestReleases } from "./latest-releases.js";
+import { HarnessModelReports } from "./models.js";
 import { type HarnessUpdates, plain, registerHarnessTools, tokenOf, VENDOR_INSTALL_SCRIPT } from "./tools.js";
 import { HarnessUsageReports } from "./usage.js";
 import { UsageSnapshots } from "./usage-snapshots.js";
@@ -89,6 +91,10 @@ let usageReports: HarnessUsageReports;
 let warningReadings: { person: string; harness: string; windows: harnessTools.HarnessUsageWindow[] }[];
 let logged: string[];
 let runningJobs: number;
+/** The npm registry's newest release of each package, as the tests answer it; and what was asked. */
+let newest: Record<string, string | undefined>;
+let lookedUp: string[];
+let modelReports: HarnessModelReports;
 /** Who was told a newer usage reading is in the cache (`usage.changed`). */
 let fetched: string[];
 let restart: (installDir?: (spaceId: string, harness: string) => string) => void;
@@ -126,6 +132,9 @@ beforeEach(() => {
   usageReports = new HarnessUsageReports(() => clockAt.getTime());
   logged = [];
   runningJobs = 0;
+  newest = {};
+  lookedUp = [];
+  modelReports = new HarnessModelReports(() => clockAt.getTime());
   fetched = [];
   warningReadings = [];
   // A server start: the tools again, over the same databases, with nothing in memory.
@@ -184,6 +193,15 @@ beforeEach(() => {
         warningReadings.push({ person, harness, windows }),
       runningSubagents: () => 3,
       runningProcesses: () => runningJobs,
+      modelReports,
+      latestReleases: new LatestReleases(
+        async (pkg) => {
+          lookedUp.push(pkg);
+          return newest[pkg];
+        },
+        10 * 60_000,
+        () => clockAt.getTime(),
+      ),
       usageSnapshots: new UsageSnapshots(cluster, () => clockAt),
       usageFetched: (personId, harness) => fetched.push(`${personId}/${harness}`),
       log: (line) => logged.push(line),
@@ -589,6 +607,243 @@ describe("updating and removing", () => {
     await expect(call("usr_priya", "harnesses.remove", { harness: "codex" })).rejects.toMatchObject({
       code: "forbidden",
     });
+  });
+});
+
+describe("models after an install changes", () => {
+  type ModelsOut = { source: string; items: { id: string }[] };
+  /** Codex's app server answers model/list with `listed`, after `answer` resolves; everything else installs `version`. */
+  let listed: string[];
+  let answer: Promise<void>;
+  const prepareCodex = (version: string) => {
+    launcher.prepare = (process, start) => {
+      if (start.argv[1] === "app-server") {
+        process.onWrite = (record, proc) => {
+          if (record.method === "initialize") proc.emit({ id: record.id, result: {} });
+          if (record.method === "model/list") {
+            const ids = [...listed];
+            void answer.then(() =>
+              proc.emit({
+                id: record.id,
+                result: { data: ids.map((id) => ({ id, displayName: id })), nextCursor: null },
+              }),
+            );
+          }
+        };
+        return;
+      }
+      const result = installScript(version)(start, process);
+      queueMicrotask(() => {
+        if (result?.out) process.print(result.out);
+        process.exit(result?.code ?? 0);
+      });
+    };
+  };
+  const codexModels = async () =>
+    (await call("usr_priya", "harnesses.models", { harness: "codex" })) as ModelsOut;
+  beforeEach(() => {
+    listed = ["gpt-6.2-astra"];
+    answer = Promise.resolve();
+    db.run(
+      "insert into harness_installs (harness, version, installed_at, installed_by, acp_version) values ('codex', '0.150.0', 'x', 'usr_sam', '2.12.1')",
+    );
+  });
+
+  it("asks the updated harness for its models instead of reusing the list from the version before", async () => {
+    prepareCodex("0.172.0");
+    expect((await codexModels()).items.map((m) => m.id)).toEqual(["gpt-6.2-astra"]);
+    expect((await codexModels()).source).toBe("reported");
+
+    listed = ["gpt-6.3-astra", "gpt-6.2-astra"];
+    await call("usr_sam", "harnesses.update", { harness: "codex" });
+    const after = await codexModels();
+    expect(after).toMatchObject({ source: "harness" });
+    expect(after.items.map((m) => m.id)).toEqual(["gpt-6.3-astra", "gpt-6.2-astra"]);
+  });
+
+  it("forgets the list when the harness is updated by itself, reinstalled or removed", async () => {
+    prepareCodex("0.172.0");
+    modelReports.report(SPACE, "codex", {
+      items: [{ id: "old", label: "Old", options: [] }],
+      defaultModel: null,
+    });
+    await updates.bringCurrent(SPACE, "codex");
+    expect(modelReports.get(SPACE, "codex")).toBeUndefined();
+    modelReports.report(SPACE, "codex", {
+      items: [{ id: "old", label: "Old", options: [] }],
+      defaultModel: null,
+    });
+    await call("usr_sam", "harnesses.reinstall", { harness: "codex" });
+    expect(modelReports.get(SPACE, "codex")).toBeUndefined();
+    modelReports.report(SPACE, "codex", {
+      items: [{ id: "old", label: "Old", options: [] }],
+      defaultModel: null,
+    });
+    await call("usr_sam", "harnesses.remove", { harness: "codex" });
+    expect(modelReports.get(SPACE, "codex")).toBeUndefined();
+  });
+
+  it("doesn't keep a list a probe of the version before finished after the update", async () => {
+    prepareCodex("0.172.0");
+    let release = () => {};
+    answer = new Promise((r) => {
+      release = r;
+    });
+    const before = codexModels();
+    await vi.waitFor(() => expect(launcher.starts.some((s) => s.argv[1] === "app-server")).toBe(true));
+    await call("usr_sam", "harnesses.update", { harness: "codex" });
+    release();
+    // The caller who asked still gets the answer; the space doesn't keep it.
+    expect((await before).items.map((m) => m.id)).toEqual(["gpt-6.2-astra"]);
+    expect(modelReports.get(SPACE, "codex")).toBeUndefined();
+  });
+});
+
+describe("the latest channel", () => {
+  const CODEX = "@openai/codex";
+  const CODEX_ACP = "@agentclientprotocol/codex-acp";
+  const codexInfo = async () =>
+    ((await call("usr_sam", "harnesses.list", {})) as { items: harnessTools.HarnessInfo[] }).items.find(
+      (i) => i.id === "codex",
+    );
+  const installCodexAtPin = () =>
+    db.run(
+      "insert into harness_installs (harness, version, installed_at, installed_by, acp_version) values ('codex', '0.172.0', 'x', 'usr_sam', '2.12.1')",
+    );
+  const npmTargets = () => launcher.starts.filter((s) => s.argv[0] === "npm").map((s) => s.argv.at(-1));
+
+  it("starts on the pinned channel, offered only to harnesses installed with npm", async () => {
+    const list = (await call("usr_sam", "harnesses.list", {})) as { items: harnessTools.HarnessInfo[] };
+    expect(Object.fromEntries(list.items.map((i) => [i.id, [i.channel, i.offersLatest]]))).toEqual({
+      pi: ["pinned", false],
+      "claude-code": ["pinned", true],
+      codex: ["pinned", true],
+      opencode: ["pinned", true],
+      cursor: ["pinned", false],
+      grok: ["pinned", false],
+      antigravity: ["pinned", false],
+    });
+    // Nobody is on the latest channel, so nothing is looked up.
+    expect(lookedUp).toEqual([]);
+    await expect(
+      call("usr_sam", "harnesses.setChannel", { harness: "cursor", channel: "latest" }),
+    ).rejects.toThrow(/vendor's script/);
+    await expect(
+      call("usr_sam", "harnesses.setChannel", { harness: "pi", channel: "latest" }),
+    ).rejects.toThrow(/comes with TurnPanel/);
+    await expect(
+      call("usr_priya", "harnesses.setChannel", { harness: "codex", channel: "latest" }),
+    ).rejects.toThrow();
+  });
+
+  it("moves the harness and its ACP package to their newest releases together", async () => {
+    installCodexAtPin();
+    newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
+    const chosen = (await call("usr_sam", "harnesses.setChannel", {
+      harness: "codex",
+      channel: "latest",
+    })) as harnessTools.HarnessInfo;
+    expect(chosen).toMatchObject({
+      channel: "latest",
+      version: "0.172.0",
+      pinnedVersion: "0.172.0",
+      latestVersion: "0.180.0",
+      latestAcpVersion: "2.13.0",
+      updateAvailable: true,
+    });
+    script = installScript("0.180.0");
+    await updates.bringCurrent(SPACE, "codex");
+    expect(npmTargets()).toEqual([`${CODEX}@0.180.0`, `${CODEX_ACP}@2.13.0`]);
+    expect(
+      db.get<{ version: string; acp_version: string }>(
+        "select version, acp_version from harness_installs where harness = 'codex'",
+      ),
+    ).toEqual({ version: "0.180.0", acp_version: "2.13.0" });
+    expect(readHarnessPins(envFile()).get("codex")).toBe("0.180.0");
+    expect(logged).toContain(`Updated Codex in space ${SPACE} to 0.180.0.`);
+    expect(await codexInfo()).toMatchObject({ version: "0.180.0", updateAvailable: false });
+  });
+
+  it("updates when only the ACP package has a newer release", async () => {
+    db.run(
+      "insert into harness_installs (harness, version, installed_at, installed_by, acp_version) values ('codex', '0.180.0', 'x', 'usr_sam', '2.12.1')",
+    );
+    newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
+    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
+    expect(await codexInfo()).toMatchObject({ updateAvailable: true });
+  });
+
+  it("keeps what the space has when the newest releases can't be looked up", async () => {
+    installCodexAtPin();
+    // The harness answers but its ACP package doesn't: never paired with one that wasn't looked up with it.
+    newest = { [CODEX]: "0.180.0" };
+    const chosen = (await call("usr_sam", "harnesses.setChannel", {
+      harness: "codex",
+      channel: "latest",
+    })) as harnessTools.HarnessInfo;
+    expect(chosen).toMatchObject({ channel: "latest", latestVersion: null, updateAvailable: false });
+    await updates.bringCurrent(SPACE, "codex");
+    expect(launcher.starts).toEqual([]);
+    await expect(call("usr_sam", "harnesses.update", { harness: "codex" })).rejects.toThrow(
+      /couldn't look up Codex's newest release/,
+    );
+    expect(db.get<{ version: string }>("select version from harness_installs")?.version).toBe("0.172.0");
+  });
+
+  it("installs the newest releases on the latest channel, and the pins when they can't be looked up", async () => {
+    newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
+    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
+    script = installScript("0.180.0");
+    await call("usr_sam", "harnesses.install", { harness: "codex" });
+    expect(npmTargets()).toEqual([`${CODEX}@0.180.0`, `${CODEX_ACP}@2.13.0`]);
+
+    await call("usr_sam", "harnesses.remove", { harness: "codex" });
+    launcher.starts.length = 0;
+    newest = {};
+    // The last answers are kept for ten minutes; past them the registry is asked again and doesn't answer.
+    clockAt = new Date(clockAt.getTime() + 11 * 60_000);
+    script = installScript("0.172.0");
+    await call("usr_sam", "harnesses.install", { harness: "codex" });
+    expect(npmTargets()).toEqual([`${CODEX}@0.172.0`, `${CODEX_ACP}@2.12.1`]);
+  });
+
+  it("asks the registry at most once per package every ten minutes", async () => {
+    newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
+    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
+    await Promise.all([codexInfo(), codexInfo(), updates.bringCurrent(SPACE)]);
+    expect(lookedUp.sort()).toEqual([CODEX_ACP, CODEX]);
+    clockAt = new Date(clockAt.getTime() + 11 * 60_000);
+    await codexInfo();
+    expect(lookedUp).toHaveLength(4);
+  });
+
+  it("says an update failed when the installed version isn't the newest release", async () => {
+    installCodexAtPin();
+    newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
+    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
+    script = installScript("0.172.0");
+    await expect(call("usr_sam", "harnesses.update", { harness: "codex" })).rejects.toThrow(
+      /reports version 0\.172\.0, not the newest release, 0\.180\.0/,
+    );
+    expect(db.get<{ version: string }>("select version from harness_installs")?.version).toBe("0.172.0");
+  });
+
+  it("goes back to the tested version when switched back to pinned", async () => {
+    db.run(
+      "insert into harness_installs (harness, version, installed_at, installed_by, acp_version) values ('codex', '0.180.0', 'x', 'usr_sam', '2.13.0')",
+    );
+    newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
+    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
+    expect(await codexInfo()).toMatchObject({ updateAvailable: false });
+    const back = (await call("usr_sam", "harnesses.setChannel", {
+      harness: "codex",
+      channel: "pinned",
+    })) as harnessTools.HarnessInfo;
+    expect(back).toMatchObject({ channel: "pinned", latestVersion: null, updateAvailable: true });
+    script = installScript("0.172.0");
+    await updates.bringCurrent(SPACE, "codex");
+    expect(npmTargets()).toEqual([`${CODEX}@0.172.0`, `${CODEX_ACP}@2.12.1`]);
+    expect(await codexInfo()).toMatchObject({ version: "0.172.0", updateAvailable: false });
   });
 });
 
@@ -1796,11 +2051,16 @@ describe("account allowances", () => {
     expect(launcher.starts.filter((start) => start.argv.includes("app-server"))).toHaveLength(3);
     clockAt = new Date(clockAt.getTime() + 60_000 + 1);
     script = () => ({ code: 1 });
-    expect(await read("usr_priya")).toMatchObject({
+    const failed = await read("usr_priya");
+    expect(failed).toMatchObject({
       stale: true,
       windows: first?.windows,
       checkedAt: refreshed?.checkedAt,
     });
+    // Why it failed, not only that it did: the same reason a harness with nothing kept shows.
+    expect(failed?.note).toMatch(/^\S.*\. Showing the last reported limits\.$/);
+    expect(failed?.note).not.toMatch(/^Refresh failed/);
+    expect(failed?.untilNextJob).toBeFalsy();
     const starts = launcher.starts.length;
     clockAt = new Date(clockAt.getTime() + 60_000);
     await read("usr_priya");
@@ -2484,6 +2744,8 @@ describe("account allowances", () => {
     const kept = await read(true);
     expect(kept).toMatchObject({ stale: true, windows: [{ id: "gemini-5h", usedPercent: 25 }] });
     expect(kept?.note).toContain("next Antigravity job");
+    // Only the next job brings newer numbers, so the widget doesn't offer a retry that can't help.
+    expect(kept?.untilNextJob).toBe(true);
     expect(JSON.stringify(kept)).not.toContain("ya29");
   });
 

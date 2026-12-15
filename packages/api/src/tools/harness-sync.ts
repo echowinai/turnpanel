@@ -93,6 +93,7 @@ export const harnessSyncSet = defineTool({
   input: harnessSyncSettings.partial(),
   output: harnessSyncSettings,
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["skills", "memory", "harnesses", "projectInstructions"],
