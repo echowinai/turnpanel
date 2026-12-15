@@ -229,8 +229,8 @@ export class SpaceManager implements SpaceLifecycle {
   }
 
   private async bringUpNow(space: SpaceRecord): Promise<void> {
-    // A local space has no VM: its /space and /work are folders of its own on the host, there from the start.
-    if (space.kind === "local") {
+    // A local or Director space has no VM: its /space and /work are folders of its own on the host, there from the start.
+    if (space.kind === "local" || space.kind === "director") {
       for (const sub of ["folder", "work"]) {
         mkdirShared(join(this.dirOf(space), sub), this.dirOf(space));
       }

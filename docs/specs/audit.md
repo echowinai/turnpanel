@@ -25,7 +25,8 @@ interface AuditEvent {
     type: "person" | "key" | "job" | "run" | "app" | "node" | "system";
     id: string;               // usr_, key_, job_, … ; "system" for the server itself
     person?: string;          // the person behind a key, job, run or app session
-    via?: "session" | "key" | "job" | "run" | "app" | "cli" | "node_link";
+    via?: "session" | "key" | "job" | "run" | "app" | "cli" | "node_link" | "director"; // "director": the person's Director acted (director.md §13)
+    job?: string;             // the Director job, when via is "director"
     ip?: string;              // the client address, as determined by the listener (api.md §2)
     userAgent?: string;
     harness?: string;         // for job actors

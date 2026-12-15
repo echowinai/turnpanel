@@ -80,6 +80,20 @@ describe("transcript", () => {
     expect(items[0]).toMatchObject({ type: "assistant", complete: true });
   });
 
+  it("shows nothing for a reply that is only Director's quiet marker, even while it streams", () => {
+    n = 0;
+    const store = new TranscriptStore();
+    store.apply([ev("message.delta", { messageId: "q1", text: "[qui" })]);
+    expect(store.getText("a:q1")).toBe("");
+    store.apply([ev("message.assistant", { messageId: "q1", text: "[quiet]" })]);
+    expect(store.getText("a:q1")).toBe("");
+    // A reply that says something keeps its words without the marker.
+    store.apply([ev("message.assistant", { messageId: "q2", text: "Archived the finished job.\n[quiet]" })]);
+    expect(store.getText("a:q2")).toBe("Archived the finished job.");
+    store.apply([ev("message.assistant", { messageId: "q3", text: "A list [1] of things" })]);
+    expect(store.getText("a:q3")).toBe("A list [1] of things");
+  });
+
   it("changes only the streaming message's text for a delta, not the item list", () => {
     n = 0;
     const store = new TranscriptStore();
@@ -1082,4 +1096,26 @@ it("gives native account and permission events grouped system rows with timestam
       note: { kind: "account.switched", summary: "Switched to account C" },
     },
   ]);
+});
+
+describe("answers from the person's Director", () => {
+  it("keeps the mark and reason on the approval and the question", () => {
+    const director = { jobId: "job_director", reason: "It only reads the build folder." };
+    const by = { type: "person", id: "usr_1" } as const;
+    const store = new TranscriptStore();
+    store.apply([
+      ev("approval.requested", {
+        approvalId: "ap1",
+        title: "Run rm",
+        detail: "rm -rf build",
+        options: [{ id: "o1", label: "Allow once", kind: "allow_once" }],
+      }),
+      ev("approval.resolved", { approvalId: "ap1", optionId: "o1", by, director }),
+      ev("question.asked", { questionId: "q1", text: "Which folder?", allowFreeText: true }),
+      ev("question.answered", { questionId: "q1", answer: "drafts", by, director }),
+    ]);
+    const items = store.getSnapshot().items;
+    expect(items.find((i) => i.type === "approval")).toMatchObject({ resolved: { director } });
+    expect(items.find((i) => i.type === "question")).toMatchObject({ resolved: { director } });
+  });
 });

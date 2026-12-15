@@ -6,6 +6,7 @@ import {
   isWorkspaceAdmin,
   type KeyScope,
   type Principal,
+  reachableByDirector,
   runsOnHost,
   type SpaceKind,
   type SpaceRole,
@@ -100,6 +101,10 @@ export class Broker {
     if (!kind) return undefined;
     const wsRole = this.facts.workspaceRole(personId);
     if (!wsRole) return undefined;
+    // A Director space is its person's alone (director.md §3), other organization admins included, and only while they
+    // administer the organization: their Director runs on the host.
+    if (kind === "director")
+      return isWorkspaceAdmin(wsRole) && this.facts.spaceOwner?.(spaceId) === personId ? "admin" : undefined;
     if (isWorkspaceAdmin(wsRole)) return "admin";
     // Computer and local spaces have no VM boundary: their jobs run as the computer's user account, so only
     // workspace admins reach them, whatever membership rows say (architecture.md §4, identity.md).
@@ -152,7 +157,9 @@ export class Broker {
     ) {
       return deny("forbidden", "space_grant", "This space grant does not cover that tool.");
     }
-    if (!tool.exposure[principal.caller]) {
+    const exposed =
+      principal.caller === "director" ? reachableByDirector(tool) : tool.exposure[principal.caller];
+    if (!exposed) {
       return deny(
         "forbidden",
         "not_exposed",
@@ -176,6 +183,8 @@ export class Broker {
     const wsRole = this.facts.workspaceRole(personId);
     if (!wsRole)
       return deny("forbidden", "person_removed", "This account is no longer part of the organization.");
+    if (principal.caller === "director" && !isWorkspaceAdmin(wsRole))
+      return deny("forbidden", "director_unavailable", "Director is for organization admins only.");
 
     const access = tool.accessFor ? tool.accessFor(input) : tool.access;
 
@@ -265,6 +274,8 @@ function callerLabel(caller: Principal["caller"]): string {
       return "programs and automation runs";
     case "app":
       return "apps";
+    case "director":
+      return "a Director";
     default:
       return caller;
   }

@@ -33,13 +33,14 @@ Tool JSON responses may be compressed for direct clients. On the proxy listener,
 | Run token (`tp_run_...`) | A `bin` program, an automation run, or an app's tool program (it also names the app and acts as it, apps.md §5) | The run | Internal listener, CLI inside the VM |
 | Service token (`tp_service_...`) | A service process acting as its space or authorizing member | Its supervised launch | Internal listener, CLI inside the space |
 | App session token | An open app (through the host bridge) | The app's open session | Through the UI only |
+| Director token (`tp_job_...` with `director: true`) | An organization admin's Director job (director.md §3) | While it is the person's current Director job and they are an organization admin | Internal listener (on the host), MCP |
 | Node certificate | Another node | Until removed | Node links only |
 
 A session cookie counts only for a request from one of the organization's own pages (identity.md §4): a browser request whose `Origin` is anything else is answered as signed out, on HTTPS and on the stream alike.
 
 Every call, allowed or denied, is recorded in the audit log by the broker (audit.md §4).
 
-Every credential resolves to a **principal**: `{ person, caller: "session" | "key" | "job" | "run" | "app" | "node", spaces, scope, jobId?, appId? }`. The broker decides every call from the principal and the tool's access class (§5), never from the network address.
+Every credential resolves to a **principal**: `{ person, caller: "session" | "key" | "job" | "run" | "app" | "director" | "node", spaces, scope, jobId?, appId? }`. A `director` principal is its person with `spaces: "all"`: the broker decides its calls as for that person's session, after the tool's `director` rule (director.md §4). The broker decides every call from the principal and the tool's access class (§5), never from the network address.
 
 **API key scopes**, each including the one before:
 
@@ -89,6 +90,7 @@ The client puts every subscription back after the socket drops, a job topic afte
 | `browser:<spaceId>` | The space's live browser view: binary frames (H.264 from a VM, JPEG from a space on the host), JSON state events, and input up the same subscription (browser.md §3, below) |
 | `voice:<sessionId>` | One voice session (voice.md §3): microphone audio goes up as binary frames, speech comes down as binary frames, and state, transcripts and errors are JSON events. Only the person who started the session may subscribe |
 | `actions:<personId>` | Actions a job, program or app asked this person's open windows to do (actions.md §4). Only that person may subscribe |
+| `director:<personId>` | This person's Director changed: its state, settings, budget or open requests (director.md §10). Only that person may subscribe |
 | `models` | Model load states and download progress across the cluster |
 | `workspace:image` | Base image download progress: `{ state, version, receivedBytes, totalBytes, error }` (organization admins; base-image.md §5) |
 | `terminal:<spaceId>:<terminalId>` | A terminal in a space's VM (screens.md §5): `{ type: "replay", data }` first, `{ type: "output", data }` after it, and a final `{ type: "exit", code, signal }` (all `data` is base64 bytes). The server keeps each terminal's screen in a headless emulator (5000 lines of scrollback, Unicode 11 widths, resized with the pty) and puts every chunk on it before telling subscribers, so the `replay` a new subscriber gets (escape sequences that redraw the screen and scrollback exactly, sent even when empty, as the first event of every subscription) holds exactly the chunks before the `output` events that follow it: nothing is sent twice or skipped, however the attach falls between two chunks. Input goes up as `{ data }` (typed text) or `{ resize: { cols, rows } }`; a size outside 10 to 500 columns and 2 to 200 rows, or not whole, is brought inside the limits (`clampTerminalSize` in `packages/api`) rather than refused. Needs Act in the space (viewers are refused) and personal shells allow only their owner to subscribe. Intentional job terminals additionally support member viewers, controlled input and the agent APIs described in [Interactive terminals](terminal.md). `terminal.list` gives the caller's terminals in the space (id, topic, starting folder, opened, still running) so a reloaded page can subscribe again |
@@ -130,6 +132,7 @@ Event bodies (zod schemas in `packages/api/src/stream.ts`):
 | `workspace:rail` | `{ spaceId, attention, running, offline, offlineSince? }`, one per space when it changes. Events carry the `personId` they are for and the stream delivers each person only their own (as for notifications). A new subscriber first receives the markers of the spaces that are not idle |
 | `workspace:import` | `{ state, step: { id, label, status, done, total, message }, error }` for the step that changed |
 | `actions:<personId>` | `{ type: "action.run", requestId, id, params, from: { caller, spaceId?, jobId?, appId? } }` (actions.md §4); a window that is showing does the action, a hidden one ignores it |
+| `director:<personId>` | `{ type: "director.changed" }`; the page reads `director.get` again |
 | `voice:<sessionId>` | `{ type: "state", state: "starting" \| "listening" \| "thinking" \| "speaking" \| "ended" }`, `{ type: "transcript", role: "user" \| "assistant", text, final }`, `{ type: "flush" }` (drop queued speech: the person talked over it), `{ type: "error", code, message }`, `{ type: "ended", reason }` (schemas in `voice-live.ts`). A new subscriber is sent the current state first |
 
 ## 5. The tool registry
@@ -151,6 +154,7 @@ interface ToolDefinition<I, O> {
   spaceFrom?: (input: I) => string | undefined; // a workspace tool that may target one space (health.checks with `space`)
   needsOutside?: boolean;             // answers unavailable_in_air_gap in air-gapped mode
   auditInput?: (keyof I)[];           // input fields allowed into the audit log (audit.md §6)
+  director?: DirectorRule | ((input: I) => DirectorRule); // "allow" (default), "confirm" or "never" for the Director caller (director.md §4)
 }
 ```
 
@@ -159,7 +163,7 @@ interface ToolDefinition<I, O> {
 - An organization tool that fans out over spaces (`jobs.recent`, `jobs.search`) asks `spaces.list` which spaces the caller can read, then calls a hidden per-space tool (`jobs.activity`, `jobs.find`) in each through the same routing as any call, so the broker decides access to every space and a space homed on another node is reached there. A space that can't answer is left out of the result. Handlers never check roles.
 - The space a space tool acts on is not part of its input: it comes from the call (`POST /api/v1/spaces/<spaceId>/tools/<name>`, the `space` argument on `/mcp`) or is implied by the credential (`/mcp/spaces/<spaceId>`, a job or run token).
 
-- A test fails on any tool without an explicit `exposure` entry for every caller kind.
+- A test fails on any tool without an explicit `exposure` entry for every caller kind. The Director caller has no exposure entry of its own: it reaches a tool exposed to sessions or jobs, as the tool's `director` rule says, and a test fails on any `self`, `workspace_admin` or `space_admin` tool without an explicit rule (director.md §4).
 - A conformance suite runs the same scenarios through each surface (in-process, HTTP, MCP, CLI, app bridge) and requires identical results.
 
 ## 6. MCP
@@ -197,7 +201,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `space.folders.list`, `space.settings.get` | read | ✔ | ✔ (`space.settings.get`) | ✔ (`space.settings.get`) | ✔ (`space.settings.get`) | |
 | `space.settings.set` (including `subagentHarnesses`, the sub-agent allow list; null for any installed harness and model), `space.image.update`, `spaces.delete` (a confirmation token from a first call, scoped to the person and space; replaying the confirmed request succeeds until the token expires) | space_admin | ✔ | | | | |
 | `spaces.retryCleanup` (the signed receipt from a successful delete with clean-up warnings, on the deleted space's home node) | self, organization scope | ✔ | | | | |
-| `terminal.open`, `terminal.close`, `terminal.list` (job terminals: [terminal.md](terminal.md)) | act | ✔ | | | | |
+| `terminal.run`, `terminal.open`, `terminal.close`, `terminal.list` (job terminals: [terminal.md](terminal.md)) | act | ✔ | | | | |
 | `ports.list` (vm-networking.md §5a: what listens in the space with the job that started it, and the caller's own forwards and settings) | read | ✔ | ✔ | ✔ | | |
 | `ports.forward` (a job's request waits for the person's answer the first time; a job's `allowLan` is a request the person approves, answered with `lan`), `ports.stop` | act | ✔ | ✔ | ✔ | | |
 | `ports.confirm` (with `share`, answers a request to share on the local network), `ports.settings` | act | ✔ | | | | |
@@ -207,13 +211,13 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `jobs.list`, `jobs.get` (paged events, forward after a seq or back from the latest, plain or in the job view's light form: job-events.md section 4, "Reading a thread") | read | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.recent` (the most recently active jobs across the spaces you can read, paged), `jobs.search` (titles and message text across those spaces, or one with `spaceId`, paged) | read, organization scope | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.subAgentOptions` (answers `{ unrestricted, default: { harness, model } \| null, harnesses: [{ harness, label, allModels, models: [{ id, name }] }], notInstalled: [{ harness, label, ownModels? }] }`: the installed harnesses and models a job may start a sub-agent on with `jobs.start`, after the space's `subagent_harnesses` list, and the catalogue's harnesses not installed in the space, for the job to recommend, jobs.md §3) | read | ✔ | ✔ | ✔ | ✔ | |
-| `jobs.start`, `jobs.send`, `jobs.resume`, `jobs.stop`, `jobs.stopTask`, `jobs.archive` (`jobs.start` takes `notifyParent` and `wakeParent` for a sub-job, jobs.md "Helpers report back"; `jobs.send` and `jobs.resume` are the job's owner's alone and `jobs.stop`/`jobs.stopTask`/`jobs.archive` the owner's or a space admin's, jobs.md section 9) | act | ✔ | ✔ | ✔ | ✔ | ✔ (manifest-declared) |
+| `jobs.start`, `jobs.send`, `jobs.resume`, `jobs.stop`, `jobs.stopTask`, `jobs.archive` (`jobs.start` takes `notifyParent` and `wakeParent` for a sub-job, jobs.md "Helpers report back"; `jobs.start` and `jobs.send` attachments accept optional `fromSpace` to stage a file from another space via `files.transfer` without duplicating identical files; `jobs.send` and `jobs.resume` are the job's owner's alone and `jobs.stop`/`jobs.stopTask`/`jobs.archive` the owner's or a space admin's, jobs.md section 9) | act | ✔ | ✔ | ✔ | ✔ | ✔ (manifest-declared) |
 | `jobs.compact`, `jobs.setModel` | act | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.commands` (the slash commands the job's harness last reported, harnesses.md section 10) | read | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.switchHarness` (`{ jobId, harness }`; the owner moves the job to another installed harness between turns, keeping its conversation, jobs.md §5c) | act | ✔ | ✔ | | | |
 | `jobs.setPermissionMode` (`{ jobId, mode }`, one of the harness's own modes; refused unless the person may choose another mode, as for `jobs.start`, harnesses.md §7; answers `{ ok, permissionMode, applies: "now" \| "next_turn" }`) | act | ✔ | ✔ | | | |
 | `blobs.get` (a range of a job's stored tool output, by its `OutputRef`) | read | ✔ | ✔ | ✔ | ✔ | |
-| `jobs.respond` (approvals, questions, elicitations) | act | ✔ | ✔ | | | |
+| `jobs.respond` (approvals, questions, elicitations; from Director with a required `reason`, director.md §5) | act | ✔ | ✔ | | | |
 | `jobs.rename` | act | ✔ | ✔ | | | |
 | `jobs.setTitle` (a job names itself, jobs.md §3) | act | | | ✔ | | |
 | `jobs.edit`, `jobs.retry`, `jobs.deleteMessage`, `jobs.fork`, `jobs.feedback` (jobs.md §5b; all but `jobs.fork` are the job's owner's alone, jobs.md section 9) | act | ✔ | ✔ | | | |
@@ -242,12 +246,13 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `files.resolve` (follows allowed links and identifies a file, folder or missing path, including the nearest accessible parent folder when missing) | read | ✔ | | | | |
 | `files.open` (returns a Files link for a folder, or opens the file with the host's own app when the person's browser is on that computer, origin `local`; anyone else gets `{ opened: false, reason: "remote" }` and the page downloads it; a file in a VM is copied out first) | read | ✔ | | | | |
 | `files.write` (optional `ifMatch` for version-checked edits, `ifAbsent` for new files) | manage | ✔ | ✔ | ✔ | ✔ | ✔ (granted paths) |
-| `files.transfer` (copy or move, no replacement), `files.mkdir` | manage | ✔ | | | | |
+| `files.transfer` (copy or move within this space, or into `toSpace` where the broker also decides `files.write`; optional `makeDirs` and `reuseIdentical`; no overwriting of different files), `files.mkdir` | manage (`read` on source for cross-space copy) | ✔ | | | | |
 | `automations.list` | read | ✔ | ✔ | ✔ | ✔ | |
 | `automations.create`, `automations.update`, `automations.delete` (write `/space/automations/` files), `automations.run` | manage | ✔ | ✔ | ✔ | | ✔ (`automations.run` only, declared) |
 | `automations.enable` (edits `enabled` in the file) | manage | ✔ | ✔ | ✔ | | |
 | `services.list`, `services.get`, `services.logs` (services.md §6) | read | ✔ | ✔ | ✔ | ✔ | |
 | `services.create`, `services.update`, `services.start`, `services.stop`, `services.restart`, `services.delete` (long-lived processes the space keeps running, services.md) | manage | ✔ | ✔ | ✔ | | |
+| `services.reviewUpdate` (decide a proposed service change) | manage | ✔ | | | | |
 | `services.consent` (grant or withdraw the signed-in member’s service authorization) | manage | ✔ | | | | |
 | `automations.rotateSecret` (a webhook's secret, shown once) | manage | ✔ | ✔ | | | |
 | `automations.setWebhookSecret` (stores a secret the sender made, for `[trigger.verify]`; never returned) | manage | ✔ | ✔ | | | |
@@ -280,7 +285,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `notify.send` (named `notify.send` because every tool is `<namespace>.<verb>`) | act | | | ✔ | ✔ | ✔ |
 | `agent.ask` (one turn on the space's background model) | act | | | ✔ | ✔ | ✔ |
 | `models.list` | read | ✔ | ✔ | ✔ | ✔ | |
-| `voice.start` (voice.md), `voice.stop`, `voice.settings.get`, `voice.settings.set` | act (start), self | ✔ | | | | |
+| `voice.start` (voice.md), `voice.preview`, `voice.stop`, `voice.settings.get`, `voice.settings.set` | act (start, preview), self | ✔ | | | | |
 | `voice.defaults.set` (Gemini Live voice and language defaults) | workspace_admin | ✔ | | | | |
 | `providers.list`, `providers.set`, `providers.remove` (keys and secret headers are write-only), `providers.discover` (`GET /models` of a saved or draft provider), `providers.test` (a tiny chat and tool call, models.md §1.1) | workspace_admin | ✔ | | | | |
 | `providers.usage` (tokens and estimated cost on providers' models; a space's for its members, every space's for organization admins) | read | ✔ | | | | |
@@ -307,6 +312,11 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `health.checks`, `health.logs`, `health.report` | space_admin (own spaces) / workspace_admin | ✔ | | | | |
 | `import.detect`, `import.start`, `import.status`, `import.report` | workspace_admin | ✔ | | | | |
 | `reaching.setAddress` (choose a primary URL from `reaching.address`), `settings.get`, `settings.set`, `settings.airGap`, `settings.setLogo` (the organization's logo as a data URL, or null to remove it; audited as `workspace.setting_changed` with key `logo`, never carrying the picture), `settings.testEmail`, `settings.telemetryPreview`, `tunnel.status`, `tunnel.enable`, `tunnel.disable`, `machine.get`, `baseImage.download`, `models.hostedAccessGet`, `models.hostedAccessSet` | workspace_admin | ✔ | | | | |
+| `director.overview` (read-only organization inventory through the caller’s existing space tools) | workspace_admin | ✔ | | | | |
+| `director.get`, `director.work`, `director.prepare`, `director.setup.restart`, `director.enable`, `director.disable`, `director.pause`, `director.resume`, `director.reset`, `director.settings.set`, `director.confirm` (the caller's own Director, organization admins only, director.md §10) | self | ✔ | | | | |
+| `outcomes.list`, `outcomes.get`, `outcomes.create`, `outcomes.update`, `outcomes.cycle.create`, `outcomes.cycle.update`, `outcomes.checkNow` (Director outcome goals and experiment cycles, director.md §10) | self | ✔ | | | | |
+| `outcomes.measure` (record a verified metric reading from a person, Director, delegated job or automation run, director.md §10) | self | ✔ | ✔ | ✔ | ✔ | |
+| `inbox.tasks.list`, `inbox.tasks.create`, `inbox.tasks.update`, `inbox.tasks.delete` (person-scoped Inbox Kanban backlog for decisions, feedback, input and reviews; resolving a Director-created item wakes Director; `delete` is session/Director only; notifications.md §3a) | self | ✔ | ✔ | ✔ | ✔ | |
 | `context.get` (orientation for a harness) | read | | ✔ | ✔ | | |
 | `tools.search`, `tools.describe`, `tools.call` | read for the proxies, plus the target tool’s checks on dispatch | | ✔ | ✔ | | |
 | `resources.get` (host and space usage) | read | ✔ | ✔ | | | |
@@ -320,7 +330,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 
 ## 8. Errors
 
-Every error is `{ code, message, details? }`: `code` is stable and machine-readable (`not_found`, `forbidden`, `invalid_input`, `conflict`, `rate_limited`, `space_offline`, `vm_restarting`, `quota_exceeded`, `unavailable_in_air_gap`), and `message` says what happened and what to do, in plain words. HTTP status codes follow the code. Harnesses get the same object as the tool result's error.
+Every error is `{ code, message, details? }`: `code` is stable and machine-readable (`not_found`, `forbidden`, `invalid_input`, `conflict`, `rate_limited`, `space_offline`, `vm_restarting`, `quota_exceeded`, `unavailable_in_air_gap`, `confirmation_pending` (a Director call waiting for its person to allow it, with `details.requestId`, director.md §4.1)), and `message` says what happened and what to do, in plain words. HTTP status codes follow the code. Harnesses get the same object as the tool result's error.
 
 ## 9. Rate limits
 

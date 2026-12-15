@@ -9,6 +9,7 @@ import { spaceOpenPath } from "../apps/home";
 import { isAdminRole, type Me } from "../auth/session";
 import { usePersonalAccess } from "../auth/turnpanel";
 import { useDeveloperMode } from "../developer/mode";
+import { useDirector } from "../director/useDirector";
 import { statusLook } from "../jobs/status";
 import { useRecentJobs } from "../jobs/useAllJobs";
 import { CommandPalette } from "../palette/CommandPalette";
@@ -75,6 +76,7 @@ function usePaletteItems({
 }): PaletteItem[] {
   const developer = useDeveloperMode();
   const { personal } = usePersonalAccess();
+  const hasDirector = useDirector().data?.available === true;
   const [shortcutVersion, setShortcutVersion] = useState(0);
   useEffect(() => {
     const changed = () => setShortcutVersion((version) => version + 1);
@@ -137,7 +139,7 @@ function usePaletteItems({
     out.push(
       ...actionPaletteItems(actions, {
         selected,
-        settingsPages: settingsSectionList(me.role, developer, personal),
+        settingsPages: settingsSectionList(me.role, developer, personal, hasDirector),
         // Migrate is for organization admins only (space-migration.md section 2).
         spaceSettingsPages: selected
           ? sectionsFor(selected).filter((s) => s.id !== "migrate" || isAdminRole(me.role))
@@ -158,6 +160,7 @@ function usePaletteItems({
     actions,
     developer,
     personal,
+    hasDirector,
     shortcutVersion,
   ]);
 }

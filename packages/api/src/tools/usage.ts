@@ -11,6 +11,7 @@ export const query = defineTool({
   output: usageQueryOutput,
   scope: "workspace",
   access: "self",
+  director: "allow",
   exposure,
   annotations: { readOnlyHint: true },
   spaceFrom: (input) => input.filters.space,
@@ -34,5 +35,6 @@ export const setPrice = defineTool({
   output: z.object({ saved: z.literal(true) }),
   scope: "workspace",
   access: "workspace_admin",
+  director: "allow",
   exposure,
 });
