@@ -32,6 +32,10 @@ Docker uses `/opt/turnpanel`, the Linux system install `/opt/turnpanel`, the use
 
 The server finds `turnpanel-vmm`, `gvproxy`, `llama-server` and `tp-guest-linux-<cpu>` in `<prefix>/bin` by itself (packages/config, `binaries.ts`); a setting or environment variable overrides each.
 
-## Updating (`turnpanel update`)
+## Updating a Linux server
 
-Linux tarball installs: `turnpanel update` (cli.md) downloads the next tarball for the channel, checks its SHA-256 sums and signature, unpacks it beside the current one and runs `install.sh` again with the same mode, which replaces the program and keeps `/var/lib/turnpanel` and `/etc/turnpanel`. It is not implemented in the CLI yet. Until then: download the tarball, `sha256sum -c SHA256SUMS`, verify the signature, back up the data folder, run `sudo ./install.sh --system`. Data migrations run at the next start and are forward only.
+For Server Edition installed from a Linux tarball with `install.sh --system` or `install.sh --user`, open **Settings > Updates**. TurnPanel checks the configured release channel and verifies the download before applying it. The system install uses its systemd update helper. The user install runs the installer as the service owner.
+
+For a manual update, download the Linux tarball that matches your CPU and verify it against the release checksum. Back up your data and secret key, extract the tarball, and check the included files with `sha256sum -c SHA256SUMS` from the extracted directory. Run `sudo ./install.sh --system` for a system install or `./install.sh --user` as the service owner for a user install. The installer preserves data and configuration. Database migrations run on startup and are forward only.
+
+Docker and system-extension deployments use external updates. See the [server update packaging details](../docs/specs/distribution.md#42-updating-a-server).
