@@ -71,6 +71,7 @@ function shellCheck(check: HealthCheck, seconds: number): string {
 
 /** Services (services.md): supervisors per space, the space starting and stopping, and the `services.*` tools. */
 export function composeServices(o: {
+  director?: Pick<import("../director/service.js").DirectorService, "active" | "serviceReviewed">;
   registry: ToolRegistry;
   hub: Hub;
   layout: Layout;
@@ -234,7 +235,31 @@ export function composeServices(o: {
     } else if (sup && e.previous === "running") sup.spaceStopped();
   });
 
-  registerServiceTools(o.registry, { space: (id) => forSpace(id), shortIdOf: o.shortIdOf });
+  registerServiceTools(o.registry, {
+    space: (id) => forSpace(id),
+    shortIdOf: o.shortIdOf,
+    reviewed(personId, spaceId, id, approved) {
+      // The decision is committed. A missing chat must never interrupt the restart.
+      try {
+        o.director?.serviceReviewed(personId, spaceId, id, approved);
+      } catch (error) {
+        o.log?.(`Could not deliver service decision to Director: ${String(error)}`);
+      }
+    },
+    requestReview(spaceId, personId, service) {
+      const inline = o.director?.active(personId);
+      if (inline) o.hub.publish(`director:${personId}`, { type: "director.changed" });
+      o.notifications.send({
+        to: [personId],
+        kind: "service.update_requested",
+        spaceId,
+        title: "Review a service update",
+        body: `${service.name} has proposed settings. Review the changes before they take effect.`,
+        link: { route: inline ? "/director" : `/spaces/${spaceId}/automations/services/${service.id}` },
+        source: { kind: "system", id: service.id },
+      });
+    },
+  });
 
   const close = async (spaceId: string) => {
     const sup = supervisors.get(spaceId);

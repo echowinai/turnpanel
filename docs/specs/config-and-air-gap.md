@@ -38,6 +38,7 @@ A value from 1 or 2 is shown in the UI as **managed by the server's configuratio
 | The ways people sign in (identity.md §3): a list of `password`, `code`, `passkey`, `turnpanel` (a comma list in the variable, an array in the config file). Configuration only; a list that names only `turnpanel` while the same configuration turns air-gapped mode on or Sign in with TurnPanel off doesn't load | `TURNPANEL_SIGN_IN_METHODS` | All four |
 | How email is sent (notifications.md §3): `smtp`, or `turnpanel` for the TurnPanel add-on's mail bridge (addon.md §9a). Configuration only | `TURNPANEL_MAIL_TRANSPORT` | `smtp` |
 | Whether people work on the host itself: Computer and local spaces, and host folders shared into spaces (space-runtime.md §8, "Closing the host"). Off, none of them is reachable and every new space runs in a sandbox. Configuration only; TurnPanel Cloud turns it off | `TURNPANEL_HOST_ACCESS` | On |
+| Whether organization admins may have a Director (director.md §1). Off stops every Director and keeps their data; it has no effect while the host is closed | `TURNPANEL_DIRECTOR` | On |
 | Hosts spaces may reach in air-gapped mode; private addresses spaces may reach | `TURNPANEL_INTERNAL_ALLOW`, `TURNPANEL_ALLOWED_ADDRESSES` | None |
 | Air-gapped mode | `TURNPANEL_AIR_GAP` | Off |
 | A local TurnPanel add-on binary, for development (addon.md §2) | `TURNPANEL_ADDON_PATH` | None: the signed add-on is downloaded in official builds, and a build from source has none |

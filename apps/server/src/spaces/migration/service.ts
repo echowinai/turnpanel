@@ -295,6 +295,11 @@ export class MigrationService {
         "unavailable",
         `${source.name} lives on ${this.d.nodeName(source.homeNodeId)}. Migrate it from there.`,
       );
+    if (source.kind === "director")
+      throw new ApiError(
+        "conflict",
+        "A Director space can't be migrated: it is its person's alone (director.md section 2).",
+      );
     if (input.options.archiveSource && source.kind === "super")
       throw new ApiError(
         "conflict",

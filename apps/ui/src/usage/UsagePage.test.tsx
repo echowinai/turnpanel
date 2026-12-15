@@ -42,6 +42,29 @@ const result: UsageResult = {
   backfillPending: false,
 };
 describe("usage dashboard", () => {
+  it("filters the dashboard to the private Director space without changing its lifetime count", async () => {
+    const { callTool } = renderPage(<UsagePage />, {
+      path: "/usage",
+      route: "/usage",
+      tools: {
+        "director.get": () => ({
+          available: true,
+          name: "Director",
+          spaceId: "spc_private",
+          usage: { totalTokens: 876, monthTokens: 123, partial: true },
+        }),
+        "usage.query": () => result,
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Filter to Director" }));
+    await screen.findByRole("button", { name: "Show all spaces" });
+    expect(screen.getByText("876 tokens total")).toBeInTheDocument();
+    expect(callTool).toHaveBeenCalledWith(
+      "usage.query",
+      expect.objectContaining({ filters: { space: "spc_private" } }),
+      expect.anything(),
+    );
+  });
   it("shows headline, harness split, costs, comparisons, gaps and accessible daily values", async () => {
     renderPage(<UsagePage />, { tools: { "usage.query": () => result } });
     expect(await screen.findByText("Total estimated cost")).toBeInTheDocument();

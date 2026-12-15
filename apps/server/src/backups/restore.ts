@@ -16,7 +16,7 @@ import type { BackupSnapshotRef, ResticOps, SnapshotSpace } from "./store.js";
 export interface RestoreSpaceInfo {
   id: string;
   name: string;
-  kind: "regular" | "super" | "local";
+  kind: "regular" | "super" | "local" | "director";
   sandbox?: "vm" | "container";
   running: boolean;
 }

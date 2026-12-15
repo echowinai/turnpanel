@@ -122,6 +122,8 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
   registry.implement(spaceTools.spacesList, (input, ctx) => ({
     items: store
       .all({ includeArchived: input.includeArchived })
+      // A Director space is reached as Director (/director), never as a space in lists (director.md §2).
+      .filter((s) => s.kind !== "director")
       .map((s) => view(s, ctx.principal))
       .filter((s): s is Space => Boolean(s)),
   }));
@@ -307,6 +309,11 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
   registry.implement(spaceTools.spacesArchive, async (input, ctx) => {
     const { record } = mustView(ctx.spaceId, ctx.principal);
     if (record.kind === "super") throw new ApiError("conflict", "Computer can't be archived.");
+    if (record.kind === "director")
+      throw new ApiError(
+        "conflict",
+        "A Director space can't be archived. Turn Director off in Settings, Director instead.",
+      );
     if (input.restore) {
       const restored = store.setArchived(record.id, false);
       await lifecycle.bringUp(restored);
@@ -332,6 +339,8 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
     const { record } = mustView(ctx.spaceId, ctx.principal);
     if (record.kind === "super")
       throw new ApiError("conflict", "Computer spaces have no members: organization admins reach them.");
+    if (record.kind === "director")
+      throw new ApiError("conflict", "A Director space has no members: it is its person's alone.");
     const wsRole = deps.workspaceRole(input.personId);
     // A local space's jobs run as the computer's user account, so only workspace admins may be in one.
     if (record.kind === "local" && input.role !== null && !(wsRole && isWorkspaceAdmin(wsRole))) {

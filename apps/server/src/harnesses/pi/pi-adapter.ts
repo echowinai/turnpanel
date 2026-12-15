@@ -378,11 +378,10 @@ class PiSession implements HarnessSession {
     const images: unknown[] = [];
     const named: string[] = [];
     for (const a of message.attachments) {
+      named.push(`- ${a.path} (${a.name}, ${a.mime})`);
       if (a.mime.startsWith("image/") && a.bytes <= fileTools.FILE_READ_MAX_BYTES && this.options.readFile) {
         const bytes = await this.options.readFile(a.path);
         images.push({ type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: a.mime });
-      } else {
-        named.push(`- ${a.path} (${a.name}, ${a.mime})`);
       }
     }
     if (named.length) text += `\n\nAttached files:\n${named.join("\n")}`;
