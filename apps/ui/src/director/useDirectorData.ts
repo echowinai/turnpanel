@@ -103,6 +103,15 @@ export function useDirectorOutcomes(enabled = true) {
   );
 }
 
+/** Director's persistent generative UI Canvas + live `$live.*` bindings, kept current by `director:<personId>`. */
+export function useDirectorCanvas(enabled = true) {
+  return useTool(
+    "canvas.get",
+    { includeLive: true, includeBindings: false },
+    { staleTime: 10_000, refetchInterval: 30_000, retry: false, enabled },
+  );
+}
+
 /** The jobs Director started and hasn't archived (director.md section 11), kept current by `director:<personId>`. */
 export function useDirectorWork(enabled = true) {
   return useTool("director.work", {}, { staleTime: 10_000, refetchInterval: 30_000, retry: false, enabled });

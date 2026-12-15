@@ -80,6 +80,7 @@ function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = 
     },
     "director.work": () => ({ items: [] }),
     "director.overview": () => ({ spaces: [] }),
+    "canvas.get": () => ({ canvas: null }),
     "files.read": () => ({
       encoding: "utf8",
       content: "# To do\n\n# Responsibilities\n\n# Scratchpad\n",

@@ -1,7 +1,16 @@
-import type { AuditRecordInput, Job, Principal, WorkspaceRole } from "@turnpanel/api";
+import {
+  type AuditRecordInput,
+  DIRECTOR_PLAN_PATH,
+  type Job,
+  type Principal,
+  type WorkspaceRole,
+} from "@turnpanel/api";
 import { directorGuidance } from "../agent/guidance.js";
 import { type AnswerDecision, directorMayAnswer, startedByDirector } from "../director/answers.js";
 import { type BudgetSpace, directorSpentUsd } from "../director/budget.js";
+import { CanvasStore } from "../director/canvas.js";
+import { buildCanvasLiveBindings } from "../director/canvas-live.js";
+import { registerCanvasTools } from "../director/canvas-tools.js";
 import { OutcomeStore } from "../director/outcomes.js";
 import { outcomeCheckNote, registerOutcomeTools } from "../director/outcomes-tools.js";
 import { overview } from "../director/overview.js";
@@ -11,6 +20,7 @@ import { registerDirectorTools } from "../director/tools.js";
 import { DirectorWaker } from "../director/waker.js";
 import { directorWork, lastMessage } from "../director/work.js";
 import type { JobService } from "../jobs/job-service.js";
+import { InboxTaskStore } from "../notifications/inbox-tasks.js";
 import type { NotificationService } from "../notifications/service.js";
 import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import type { RequestService } from "../requests/request-service.js";
@@ -194,6 +204,75 @@ export function composeDirector(o: {
       return undefined;
     }
   };
+  const inboxTaskStore = new InboxTaskStore(o.cluster);
+  const canvasStoreFor = (personId: string): CanvasStore | null => {
+    const s = store.get(personId);
+    if (!s?.spaceId) return null;
+    try {
+      return new CanvasStore(o.space(s.spaceId).db);
+    } catch {
+      return null;
+    }
+  };
+  registerCanvasTools(o.registry, {
+    store: canvasStoreFor,
+    live: async (personId, principal) => {
+      const workItems = directorWork(
+        (o.localSpaces?.() ?? []).map((s) => ({ ...s, name: o.spaceName?.(s.id) ?? null })),
+        personId,
+        50,
+      );
+      const call = (tool: string, input: Record<string, unknown>, space?: string) =>
+        o.route
+          ? o.route({ tool, input, ...(space ? { space } : {}), principal })
+          : o.registry.call({ tool, input, ...(space ? { space } : {}), principal });
+      let overviewSpaces: Awaited<ReturnType<typeof overview>>["spaces"] = [];
+      try {
+        overviewSpaces = (await overview({ call }, 20)).spaces;
+      } catch {
+        /* non-admin or unavailable spaces degrade to empty overview */
+      }
+      const outcomes = outcomeStoreFor(personId)?.list(false) ?? [];
+      let inboxTasks: ReturnType<InboxTaskStore["list"]> = [];
+      try {
+        inboxTasks = inboxTaskStore.list(personId, { includeDone: true, limit: 40 });
+      } catch {
+        /* cluster table unavailable in minimal test setups */
+      }
+      let planMarkdown: string | undefined;
+      const directorSpaceId = store.get(personId)?.spaceId;
+      if (directorSpaceId) {
+        try {
+          const read = (await call("files.read", { path: DIRECTOR_PLAN_PATH }, directorSpaceId)) as {
+            content?: string;
+          };
+          if (typeof read?.content === "string") planMarkdown = read.content;
+        } catch {
+          /* Plan.md may not exist yet */
+        }
+      }
+      return buildCanvasLiveBindings({
+        status: service.status(personId),
+        workItems,
+        overviewSpaces,
+        outcomes,
+        inboxTasks,
+        planMarkdown,
+      });
+    },
+    changed: (personId) =>
+      o.hub?.publish(`director:${personId}`, { type: "director.changed", scope: "canvas" }),
+    interacted: (personId, event) => service.canvasInteracted(personId, event),
+    audit: (personId, action, details) => {
+      o.audit.record({
+        actor: { type: "person", id: personId, via: "session" },
+        action,
+        outcome: "success",
+        target: { type: "person", id: personId },
+        ...(details ? { details } : {}),
+      });
+    },
+  });
   registerOutcomeTools(o.registry, {
     storeFor: outcomeStoreFor,
     changed: (personId) => o.hub?.publish(`director:${personId}`, { type: "director.changed" }),
