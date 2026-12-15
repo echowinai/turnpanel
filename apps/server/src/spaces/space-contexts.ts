@@ -108,6 +108,14 @@ export interface SpaceContextsDeps {
   opened?(ctx: SpaceContext): void;
   /** Where startup repairs report their progress and failures. */
   log?(line: string, level?: "info" | "error"): void;
+  /**
+   * A person's Director job (director.md section 3): its token acts as the person in every space, its harness reaches
+   * TurnPanel at `/mcp` with the short tool list, and it gets the Director's guidance. Absent: no job is one.
+   */
+  director?: {
+    isDirectorJob(spaceId: string, jobId: string): boolean;
+    guidance(personId: string): string[];
+  };
 }
 
 const JOB_TOKEN_TTL_MS = 24 * 3600 * 1000;
@@ -195,10 +203,12 @@ export class SpaceContexts {
         // A job that runs as the space has no person: `space-runner`, and a token without one (automations.md §4).
         const asSpace = job.ownerId === SPACE_OWNER;
         const user = asSpace ? SPACE_RUNNER_USER : this.deps.linuxUser(job.ownerId);
+        const director = !asSpace && this.deps.director?.isDirectorJob(spaceId, job.id) === true;
         const token = this.deps.tokens.issueJobToken(job.id, {
           spaceId,
           ...(asSpace ? {} : { personId: job.ownerId }),
           ttlMs: JOB_TOKEN_TTL_MS,
+          ...(director ? { director: true as const } : {}),
         });
         const apiUrl = this.deps.apiUrl(spaceId);
         const home = this.deps.home(spaceId, user);
@@ -230,10 +240,12 @@ export class SpaceContexts {
           files: [],
           // Every harness gets the space's instruction files at the start, whether or not it calls context_get.
           guidance: [
+            ...(director ? (this.deps.director?.guidance(job.ownerId) ?? []) : []),
             ...spaceGuidance(this.deps.instructions?.(spaceId) ?? []),
             ...(prepared?.guidance ?? []),
           ],
-          mcp: { url: `${apiUrl}/mcp/spaces/${spaceId}`, token },
+          // A Director works across spaces: the organization endpoint, naming a space on each call, with the short list.
+          mcp: { url: director ? `${apiUrl}/mcp?tools=core` : `${apiUrl}/mcp/spaces/${spaceId}`, token },
           launcher,
           home,
           // The space's apps and skills are where jobs build them; made here so a harness can be pointed at them.
@@ -253,6 +265,7 @@ export class SpaceContexts {
         },
       },
       // A takeover ends whatever of the job still runs as its previous owner (jobs.md section 9).
+      isDirectorJob: (job) => this.deps.director?.isDirectorJob(spaceId, job.id) === true,
       endProcesses: async (job) => {
         await this.deps.launcher(spaceId).endJobProcesses?.(job.id);
       },
@@ -317,7 +330,7 @@ export class SpaceContexts {
 
   async closeAll(): Promise<void> {
     for (const ctx of this.open.values()) {
-      await ctx.jobs.closeAll();
+      await ctx.jobs.closeAll({ serverShutdown: true });
       ctx.db.close();
     }
     this.open.clear();

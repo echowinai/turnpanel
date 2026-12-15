@@ -4,6 +4,7 @@ import {
   AUDIT_CATEGORIES,
   type AuditCategory,
   type AuditEvent,
+  findTool,
   type Principal,
   type SpaceRole,
   workspaceTools,
@@ -157,7 +158,17 @@ export function registerAuditTools(registry: ToolRegistry, deps: AuditToolsDeps)
       return s === undefined || allowedSpaces.includes(s);
     };
 
+    // What the caller's Director did for them, everywhere (director.md section 13): its calls are the record, so its
+    // tool calls stay, except reads and refusals.
+    const director = input.via === "director";
     const visible = (e: AuditEvent): boolean => {
+      if (director) {
+        if (e.actor.via !== "director" || !ownAction(e, me) || !inScope(e)) return false;
+        if (e.action !== "tool.called") return true;
+        if (e.outcome !== "success") return false;
+        const name = e.target?.name;
+        return !!name && findTool(name)?.access !== "read" && !name.startsWith("director.");
+      }
       // Every tool call is its own noise; the specific events beside it carry the meaning.
       if (e.action === "tool.called") return false;
       if (input.personal) return ownAction(e, me) && inScope(e);
@@ -175,7 +186,7 @@ export function registerAuditTools(registry: ToolRegistry, deps: AuditToolsDeps)
       return { ...e, actor };
     };
 
-    const filter: AuditFilter = input.personal ? { actor: me } : { space: spaceId };
+    const filter: AuditFilter = input.personal || director ? { actor: me } : { space: spaceId };
     const items: (AuditEvent & { summary: string })[] = [];
     let cursor = input.cursor;
     let next: string | null = null;

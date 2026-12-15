@@ -1,7 +1,9 @@
-import type { SpaceRole } from "@turnpanel/api";
+import type { InboxTask, SpaceRole } from "@turnpanel/api";
 import type { ServerConfig } from "@turnpanel/config";
 import type { Broker } from "../broker/broker.js";
-import { attachNotificationHooks } from "../notifications/hooks.js";
+import { attachNotificationHooks, type JobFacts } from "../notifications/hooks.js";
+import { InboxTaskStore } from "../notifications/inbox-tasks.js";
+import { registerInboxTaskTools } from "../notifications/inbox-tasks-tools.js";
 import { createWebPushSender, loadOrCreateVapid, type PushSender } from "../notifications/push.js";
 import { NotificationService } from "../notifications/service.js";
 import { createSmtp, type Smtp } from "../notifications/smtp.js";
@@ -31,12 +33,15 @@ export function composeNotifications(o: {
   config: ServerConfig;
   workspaceSecrets: WorkspaceSecrets;
   publicUrl(): string;
-  job(spaceId: string, jobId: string): { ownerId: string; title: string | null } | undefined;
+  job(spaceId: string, jobId: string): JobFacts | undefined;
   /** The sender the mail transport has in force (notifications/mail.ts), or undefined while email is off. */
   mail?: () => Smtp | undefined;
+  /** Wakes Director when a person answers or resolves a Director-created Inbox Kanban task. */
+  onDirectorTaskResolved?: (personId: string, task: InboxTask) => void;
 }): NotificationParts {
   const cfg = o.config.values;
   const store = new NotificationStore(o.cluster);
+  const inboxTasks = new InboxTaskStore(o.cluster);
   const vapid = loadOrCreateVapid(o.workspaceSecrets);
 
   const ownerEmail = () =>
@@ -113,6 +118,14 @@ export function composeNotifications(o: {
         .all<{ id: string }>("select id from spaces")
         .map((r) => r.id)
         .filter((id) => canAccessSpace(personId, id)),
+  });
+
+  registerInboxTaskTools(o.registry, {
+    store: inboxTasks,
+    canAccessSpace,
+    changed: (personId) =>
+      o.hub.publish("workspace:notifications", { type: "inbox.tasks.changed", personId }),
+    onDirectorTaskResolved: (personId, task) => o.onDirectorTaskResolved?.(personId, task),
   });
 
   const spaceAdmins = (spaceId: string): string[] =>

@@ -1,6 +1,6 @@
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import type { VoiceState } from "@turnpanel/api/voice-live";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTool } from "../api/hooks";
 import { Button, IconButton } from "../design/button";
 import { ConsentSheet } from "./ConsentSheet";
@@ -35,10 +35,9 @@ function Orb({ state }: { state: VoiceState }) {
 
 /**
  * A voice conversation with one job. The hook holds the single client; the page puts `start` where it likes
- * (a header button) and `live` above the composer while a session runs. `provider` is the person's choice in
- * their voice settings: local models or the Gemini voice agent.
+ * (a header button) and `live` beside the conversation while a session runs.
  */
-export function useVoiceSession(spaceId: string, jobId: string) {
+export function useVoiceSession(spaceId: string, jobId: string, paused = false) {
   const { client, snapshot } = useVoiceClient();
   const settings = useTool("voice.settings.get", { spaceId }, { staleTime: 30_000 });
   const [asking, setAsking] = useState(false);
@@ -48,7 +47,15 @@ export function useVoiceSession(spaceId: string, jobId: string) {
   const blocked = gate && !gate.available ? gate.reason : null;
   const active = snapshot.phase === "live" || snapshot.phase === "starting";
 
-  const begin = () => void client.start({ mode, spaceId, jobId });
+  useEffect(() => {
+    if (paused) {
+      setAsking(false);
+      void client.stop();
+    }
+  }, [client, paused]);
+  const begin = () => {
+    if (!paused) void client.start({ mode, spaceId, jobId });
+  };
   const press = () => {
     if (!hasConsent(mode)) setAsking(true);
     else begin();
@@ -56,6 +63,7 @@ export function useVoiceSession(spaceId: string, jobId: string) {
 
   return {
     active,
+    gate,
     blocked,
     label: "Talk to the voice agent",
     start: press,
@@ -78,12 +86,18 @@ export function useVoiceSession(spaceId: string, jobId: string) {
 
 function VoiceLive({ client, snapshot }: { client: VoiceClient; snapshot: VoiceSnapshot }) {
   const shown = snapshot.lines.slice(-4);
+  const state = snapshot.playing ? "speaking" : snapshot.state;
+  const transcript = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const el = transcript.current;
+    if (el && (snapshot.partial || snapshot.lines.length)) el.scrollTop = el.scrollHeight;
+  }, [snapshot.partial, snapshot.lines]);
   return (
     <section aria-label="Voice session" className="flex flex-col gap-2 rounded-lg bg-well px-4 py-3">
-      <div className="flex items-center gap-3">
-        <Orb state={snapshot.state} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Orb state={state} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-ui font-medium text-ink">{STATE_LABEL[snapshot.state]}</span>
+          <span className="text-ui font-medium text-ink">{STATE_LABEL[state]}</span>
           <span className="flex items-center gap-1.5 text-micro text-ink-muted">
             {snapshot.recording ? (
               <>
@@ -92,13 +106,18 @@ function VoiceLive({ client, snapshot }: { client: VoiceClient; snapshot: VoiceS
                   aria-label="Recording"
                   className="size-2 rounded-full bg-error thinking-dot"
                 />
-                {snapshot.muted ? "Microphone muted" : "Microphone on"}
+                {snapshot.muted ? "Microphone muted" : snapshot.playing ? "Mic paused" : "Microphone on"}
               </>
             ) : (
               "Microphone off"
             )}
           </span>
         </div>
+        {snapshot.playing ? (
+          <Button variant="tonal" size="sm" onClick={() => client.interrupt()}>
+            Interrupt
+          </Button>
+        ) : null}
         <Button
           variant="neutral"
           size="sm"
@@ -111,7 +130,11 @@ function VoiceLive({ client, snapshot }: { client: VoiceClient; snapshot: VoiceS
           <XMarkIcon className="size-5" />
         </IconButton>
       </div>
-      <ol className="flex flex-col gap-1 text-body" aria-live="polite">
+      <ol
+        ref={transcript}
+        className="flex max-h-[15vh] flex-col gap-1 overflow-y-auto text-body [overflow-wrap:anywhere]"
+        aria-live="polite"
+      >
         {shown.map((line, i) => (
           <li
             key={`${i}-${line.text.slice(0, 12)}`}
