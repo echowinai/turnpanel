@@ -73,6 +73,9 @@ const CATALOGUE = {
     "inbox_task.created",
     "inbox_task.updated",
     "inbox_task.deleted",
+    "canvas.updated",
+    "canvas.cleared",
+    "canvas.interacted",
   ],
   authorization: [
     "access.denied",

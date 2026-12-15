@@ -13,16 +13,22 @@ export function useDirector(enabled = true) {
   const me = useSession().data?.id;
   useStreamTopic(enabled && me ? `director:${me}` : null, undefined, (raw) => {
     const scope = (raw as { scope?: string } | null)?.scope;
+    if (scope === "canvas") {
+      void client.invalidateQueries({ queryKey: ["tool", "canvas.get"] });
+      return;
+    }
     if (scope === "overview") {
       void client.invalidateQueries({ queryKey: ["tool", "director.overview"] });
       void client.invalidateQueries({ queryKey: ["tool", "jobs.recent"] });
+      void client.invalidateQueries({ queryKey: ["tool", "canvas.get"] });
       return;
     }
     void client.invalidateQueries({ queryKey: toolKey("director.get", null, {}) });
-    // Director's work list, outcomes, systems overview, and all-spaces jobs follow the same live topic.
+    // Director's work list, outcomes, canvas, systems overview, and all-spaces jobs follow the same live topic.
     void client.invalidateQueries({ queryKey: ["tool", "director.work"] });
     void client.invalidateQueries({ queryKey: ["tool", "outcomes.list"] });
     void client.invalidateQueries({ queryKey: ["tool", "outcomes.get"] });
+    void client.invalidateQueries({ queryKey: ["tool", "canvas.get"] });
     void client.invalidateQueries({ queryKey: ["tool", "director.overview"] });
     void client.invalidateQueries({ queryKey: ["tool", "jobs.recent"] });
   });

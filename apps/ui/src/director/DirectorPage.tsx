@@ -10,6 +10,7 @@ import {
   PauseIcon,
   PlayIcon,
   QueueListIcon,
+  SparklesIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import type { DirectorStatus, Space } from "@turnpanel/api";
@@ -23,6 +24,7 @@ import { buttonLinkClass } from "../design/link-button";
 import { Sheet } from "../shell/Sheet";
 import { useVoiceSession } from "../voice/VoicePanel";
 import { DirectorCanvas } from "./DirectorCanvas";
+import { DirectorCanvasApp } from "./DirectorCanvasApp";
 import { DirectorHarnessSelect, DirectorModelPicker } from "./DirectorControls";
 import { DirectorInspector } from "./DirectorInspector";
 import { usePlan } from "./DirectorPlan";
@@ -42,19 +44,22 @@ import {
 import {
   computeDirectorPulse,
   type InspectTarget,
+  useDirectorCanvas,
   useDirectorOutcomes,
   useDirectorOverview,
   useDirectorWork,
 } from "./useDirectorData";
 
-type PanelTab = "work" | "systems";
+type PanelTab = "work" | "canvas" | "systems";
 
 function tabFromLocation(pathname: string, search: string): { tab: PanelTab | null; board?: boolean } {
+  if (pathname.startsWith("/director/canvas")) return { tab: "canvas" };
   if (pathname.startsWith("/director/map") || pathname.startsWith("/director/systems"))
     return { tab: "systems" };
   if (pathname.startsWith("/director/board")) return { tab: "work", board: true };
   if (pathname.startsWith("/director/work")) return { tab: "work" };
   const view = new URLSearchParams(search).get("view");
+  if (view === "canvas") return { tab: "canvas" };
   if (view === "systems" || view === "map") return { tab: "systems" };
   if (view === "board") return { tab: "work", board: true };
   if (view === "work") return { tab: "work" };
@@ -70,7 +75,9 @@ function readStoredPanel(): { open?: boolean; tab?: PanelTab } {
     const parsed = JSON.parse(raw) as { open?: unknown; tab?: unknown };
     return {
       ...(typeof parsed.open === "boolean" ? { open: parsed.open } : {}),
-      ...(parsed.tab === "work" || parsed.tab === "systems" ? { tab: parsed.tab } : {}),
+      ...(parsed.tab === "work" || parsed.tab === "canvas" || parsed.tab === "systems"
+        ? { tab: parsed.tab }
+        : {}),
     };
   } catch {
     return {};
@@ -87,6 +94,7 @@ function writeStoredPanel(state: { open: boolean; tab: PanelTab }) {
 
 const PANEL_TABS: readonly { id: PanelTab; label: string; icon: typeof QueueListIcon }[] = [
   { id: "work", label: "Work", icon: QueueListIcon },
+  { id: "canvas", label: "Canvas", icon: SparklesIcon },
   { id: "systems", label: "Systems", icon: GlobeAltIcon },
 ];
 
@@ -217,9 +225,28 @@ function DirectorStudio({ status }: { status: Located }) {
   const setPanelOpen = sideBySide ? setDockedPanelOpen : setNarrowPanelOpen;
 
   const work = useDirectorWork(true);
+  const canvasQuery = useDirectorCanvas(true);
   const outcomesQuery = useDirectorOutcomes(true);
   const overview = useDirectorOverview(true);
   const plan = usePlan(status.spaceId, true);
+
+  const activeCanvas = canvasQuery.data?.canvas ?? null;
+  const seenCanvasRev = useRef<number | null>(null);
+  useEffect(() => {
+    if (!canvasQuery.isSuccess) return;
+    if (!activeCanvas) {
+      seenCanvasRev.current = 0;
+      return;
+    }
+    const prev = seenCanvasRev.current;
+    seenCanvasRev.current = activeCanvas.revision;
+    if (prev !== null && activeCanvas.revision > prev && activeCanvas.focus) {
+      setInspectStack([]);
+      setPanelTab("canvas");
+      if (sideBySideRef.current) setDockedPanelOpen(true);
+      else setNarrowPanelOpen(true);
+    }
+  }, [canvasQuery.isSuccess, activeCanvas]);
 
   const workItems = work.data?.items ?? [];
   const overviewSpaces = overview.data?.spaces ?? [];
@@ -600,7 +627,9 @@ function DirectorStudio({ status }: { status: Located }) {
                     ? "Back"
                     : panelTab === "systems"
                       ? "Back to Systems"
-                      : "Back to Work"
+                      : panelTab === "canvas"
+                        ? "Back to Canvas"
+                        : "Back to Work"
                 }
                 onSelect={pushInspect}
                 onAskDirector={askDirector}
@@ -631,6 +660,9 @@ function DirectorStudio({ status }: { status: Located }) {
                           <span>{t.label}</span>
                           {t.id === "work" && activeWorkCount > 0 ? (
                             <span className="font-mono text-micro text-ink-subtle">{activeWorkCount}</span>
+                          ) : null}
+                          {t.id === "canvas" && activeCanvas ? (
+                            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" />
                           ) : null}
                         </button>
                       );
@@ -671,7 +703,26 @@ function DirectorStudio({ status }: { status: Located }) {
                 ) : null}
 
                 {/* Panel Content */}
-                {panelTab === "systems" ? (
+                {panelTab === "canvas" ? (
+                  <DirectorCanvasApp
+                    spaceId={status.spaceId}
+                    canvas={activeCanvas}
+                    live={canvasQuery.data?.live}
+                    spaces={spaces}
+                    loading={canvasQuery.isPending}
+                    fetching={canvasQuery.isFetching}
+                    error={canvasQuery.error}
+                    paused={paused}
+                    asking={askSend.isPending}
+                    onRefresh={() => {
+                      void canvasQuery.refetch();
+                      void work.refetch();
+                      void overview.refetch();
+                    }}
+                    onInspect={openInspect}
+                    onAskDirector={askDirector}
+                  />
+                ) : panelTab === "systems" ? (
                   <DirectorCanvas
                     status={status}
                     spaces={spaces}

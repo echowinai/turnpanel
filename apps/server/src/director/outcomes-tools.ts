@@ -56,6 +56,7 @@ export function outcomeCheckNote(outcomes: readonly OutcomeSummary[], nowMs = Da
     "2. Evaluate against the target, deadline and latest cycle hypothesis. Close completed cycles with learnings using outcomes.cycle.update (status kept or dropped).",
     "3. If the target is achieved, stalled (auto-paused), past deadline or needs a manual reading, tell your person clearly in chat.",
     "4. Otherwise, ideate the next concrete experiment with outcomes.cycle.create and follow the outcome's autonomy mode and boundaries. Never bypass approvals, confirm rules or boundaries.",
+    "5. If your live Canvas tracks this outcome, refresh its phase, cycle learnings or next actions with a small canvas_patch (focus: false; skip if $live.outcomes.* already reflects everything).",
     `Reply in words whenever your person should see results, supply a manual reading, or approve a proposed experiment. If everything ran quietly inside bounded_auto with nothing needing your person yet, end with only ${DIRECTOR_QUIET_MARKER}.`,
     "",
     ...blocks,

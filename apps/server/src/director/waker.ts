@@ -546,7 +546,7 @@ function eventsNote(queue: Queue): SystemNote {
     noteId: newId("message"),
     kind: "director.events",
     summary: headlines.join(" · ") + (n > headlines.length ? ` · +${n - headlines.length} more` : ""),
-    agentText: `Things that happened for your person since you last heard. Decide what needs doing: act on work you started, and tell your person about the rest in a short reply only when it matters to them. When nothing here needs them, end with only ${DIRECTOR_QUIET_MARKER}.\n\n${lines.join("\n")}`,
+    agentText: `Things that happened for your person since you last heard. Decide what needs doing: act on work you started, keep your live Canvas phase, blockers and actions current with a small canvas_patch (focus: false) if custom Canvas state changed (skip if $live.* bindings already reflect it), and tell your person about the rest in a short reply only when it matters to them. When nothing here needs them, end with only ${DIRECTOR_QUIET_MARKER}.\n\n${lines.join("\n")}`,
   };
 }
 
@@ -555,7 +555,7 @@ function heartbeatNote(): SystemNote {
     noteId: newId("message"),
     kind: "director.heartbeat",
     summary: "Checking active jobs",
-    agentText: `Heartbeat. Read director_work for the jobs you started, answer what waits on you, carry on anything stuck, archive what is done and reported, and tell your person only what they need to know (when nothing needs them, end with only ${DIRECTOR_QUIET_MARKER}). Spaces on other computers in the organization don't wake you yet: read jobs.recent and notifications.list for them.`,
+    agentText: `Heartbeat. Read director_work for the jobs you started, answer what waits on you, carry on anything stuck, archive what is done and reported, keep your live Canvas current with a small canvas_patch (focus: false) if its narrative or phase is stale, and tell your person only what they need to know (when nothing needs them, end with only ${DIRECTOR_QUIET_MARKER}). Spaces on other computers in the organization don't wake you yet: read jobs.recent and notifications.list for them.`,
   };
 }
 

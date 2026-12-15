@@ -5,7 +5,7 @@ Start with the smallest read that answers the question. Choose one path below. S
 ## Which model can I use, and how much did it cost?
 
 - `jobs.subAgentOptions` shows valid choices for dispatch in a specific space. `models.list` helps explain local availability and which models fit. A model in the catalogue may still need a harness, account or space configuration.
-- `harnesses.usage` reports current allowances and reset times where available. Use `usage.query` for historical consumption. Set filters.space to narrow the result to one project space. Filter by the requested time range and group only by the relevant job, space or model. Distinguish estimated costs from subscriptions. Mention missing usage coverage instead of treating it as zero.
+- `harnesses.usage` reports current allowances and reset times where available; check it before fanning out parallel jobs so concurrency and model tiers stay within remaining quota. Use `usage.query` for historical consumption. Set filters.space to narrow the result to one project space. Filter by the requested time range and group only by the relevant job, space or model. Distinguish estimated costs from subscriptions. Mention missing usage coverage instead of treating it as zero.
 
 ## Why did something stop?
 

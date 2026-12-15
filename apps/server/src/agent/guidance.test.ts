@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentGuidance, instructionsGuidance } from "./guidance.js";
+import { agentGuidance, directorGuidance, instructionsGuidance } from "./guidance.js";
 
 describe("agent guidance", () => {
   it("keeps Director oriented without giving it a worker’s fallback or title instructions", () => {
@@ -34,6 +34,24 @@ describe("agent guidance", () => {
     const instructions = agentGuidance(["ui.show"], true).join(" ");
     expect(instructions).toContain("one or two short sentences");
     expect(instructions).not.toContain("generative UI first");
+  });
+
+  it("teaches Director divide-and-conquer parallelization and token discipline", () => {
+    for (const instructions of [
+      agentGuidance(["jobs.start", "jobs.subAgentOptions"], true).join(" "),
+      directorGuidance("Sam Rivera").join(" "),
+    ]) {
+      expect(instructions).toContain("Divide and conquer in parallel");
+      expect(instructions).toContain("disjoint file, branch or artifact ownership");
+      expect(instructions).toContain("Stage dependent work in waves");
+      expect(instructions).toContain("Avoid over-splitting small or tightly coupled tasks");
+      expect(instructions).toContain("Protect your own context window");
+      expect(instructions).toContain("Match model tier from jobs_subAgentOptions");
+      expect(instructions).toContain("Check harnesses.usage before fanning out");
+      expect(instructions).toContain("Generative UI Canvas in the right sidebar");
+      expect(instructions).toContain("Keep it updated automatically without waiting to be asked");
+      expect(instructions).toContain("$live.work.*");
+    }
   });
 
   it("teaches jobs when to use surfaces, how to avoid duplicating them in prose, and how to reach them through the proxy", () => {

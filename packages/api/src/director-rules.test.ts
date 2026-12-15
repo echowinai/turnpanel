@@ -26,6 +26,7 @@ const NEVER = [
   "automations.consent",
   "automations.setWebhookSecret",
   "backups.targets.add",
+  "canvas.interact",
   "github.cancelConnect",
   "github.useToken",
   "harnesses.login",
