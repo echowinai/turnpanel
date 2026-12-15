@@ -38,6 +38,7 @@ A value from 1 or 2 is shown in the UI as **managed by the server's configuratio
 | The ways people sign in (identity.md §3): a list of `password`, `code`, `passkey`, `turnpanel` (a comma list in the variable, an array in the config file). Configuration only; a list that names only `turnpanel` while the same configuration turns air-gapped mode on or Sign in with TurnPanel off doesn't load | `TURNPANEL_SIGN_IN_METHODS` | All four |
 | How email is sent (notifications.md §3): `smtp`, or `turnpanel` for the TurnPanel add-on's mail bridge (addon.md §9a). Configuration only | `TURNPANEL_MAIL_TRANSPORT` | `smtp` |
 | Whether people work on the host itself: Computer and local spaces, and host folders shared into spaces (space-runtime.md §8, "Closing the host"). Off, none of them is reachable and every new space runs in a sandbox. Configuration only; TurnPanel Cloud turns it off | `TURNPANEL_HOST_ACCESS` | On |
+| Whether organization admins may have a Director (director.md §1). Off stops every Director and keeps their data; it has no effect while the host is closed | `TURNPANEL_DIRECTOR` | On |
 | Hosts spaces may reach in air-gapped mode; private addresses spaces may reach | `TURNPANEL_INTERNAL_ALLOW`, `TURNPANEL_ALLOWED_ADDRESSES` | None |
 | Air-gapped mode | `TURNPANEL_AIR_GAP` | Off |
 | A local TurnPanel add-on binary, for development (addon.md §2) | `TURNPANEL_ADDON_PATH` | None: the signed add-on is downloaded in official builds, and a build from source has none |
@@ -62,6 +63,7 @@ Every call core makes to anything outside the organization's own nodes goes thro
 | Space base image (first run and updates) | The release bucket (`baseImage`: `<releases base>/base-images`, set by official builds only); a build from source takes the image from a file | None while regular spaces are used; air-gapped installs import the file instead | No |
 | Model catalogue and downloads | Hugging Face | Per download | No |
 | Harness installs (Claude Code, Codex…) | npm, vendors' installers | Per space (environment file) | No |
+| The newest release of a harness and its ACP package, for spaces on a harness's latest channel (harnesses.md §6, "Release channel") | `registry.npmjs.org/<package>/latest` (`npmRegistry`), at most once per package every 10 minutes | Air-gapped mode; such spaces keep what they have, and new installs take the pins | No |
 | Extension marketplace | The default one through the add-on (addon.md §8); a custom URL directly | `TURNPANEL_MARKETPLACE=off`, or a custom URL | To publish |
 | Problem reports sent to support | Through the add-on in official builds (addon.md §9); none in a build from source unless `TURNPANEL_SUPPORT_REPORTS` is a URL | Off by default; `TURNPANEL_SUPPORT_REPORTS=off`; always off in air-gapped mode | No |
 | Telemetry | Through the add-on in official builds (§5, addon.md §9), or `TURNPANEL_TELEMETRY_COLLECTOR` | Off by default | No |

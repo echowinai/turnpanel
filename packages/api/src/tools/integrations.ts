@@ -259,6 +259,12 @@ export const integrationsConnect = defineTool({
   }),
   output: integrationInfo,
   access: "space_admin",
+  director: (input) =>
+    input.credential !== undefined ||
+    input.secretHeaders !== undefined ||
+    input.oauthClientSecret !== undefined
+      ? "never"
+      : "allow",
   accessFor: (input) => (input.owner === "person" ? "self" : "space_admin"),
   sink: true,
   exposure: exposedTo("session", "key", "job"),
@@ -280,6 +286,7 @@ export const integrationsAuthorize = defineTool({
     z.object({ status: z.literal("authorized"), connection: integrationInfo }),
   ]),
   access: "space_admin",
+  director: "allow",
   accessFor: (input) => (input.owner === "person" ? "self" : "space_admin"),
   sink: true,
   exposure: exposedTo("session", "key", "job"),
@@ -311,6 +318,12 @@ export const integrationsUpdate = defineTool({
   }),
   output: integrationInfo,
   access: "space_admin",
+  director: (input) =>
+    input.credential !== undefined ||
+    input.secretHeaders !== undefined ||
+    input.oauthClientSecret !== undefined
+      ? "never"
+      : "allow",
   accessFor: (input) => (input.owner === "person" ? "self" : "space_admin"),
   sink: true,
   exposure: exposedTo("session", "key", "job"),
@@ -338,6 +351,7 @@ export const integrationsCopy = defineTool({
   }),
   output: z.object({ results: z.array(copyOutcome.extend({ connectionId: z.string() })) }),
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["connectionIds", "toSpaces"],
@@ -349,6 +363,7 @@ export const integrationsDisconnect = defineTool({
   input: z.object({ connectionId, owner: integrationOwner.default("space") }),
   output: z.object({ ok: z.literal(true) }),
   access: "space_admin",
+  director: "confirm",
   accessFor: (input) => (input.owner === "person" ? "self" : "space_admin"),
   exposure: exposedTo("session", "key"),
   scope: "space",
@@ -374,6 +389,7 @@ export const integrationsLinkSpace = defineTool({
   input: z.strictObject({ spaceId: z.string().min(1), policy: spaceToolPolicy.optional() }),
   output: spaceToolGrant,
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["spaceId", "policy"],
@@ -388,6 +404,7 @@ export const integrationsSpaceGrants = defineTool({
     tools: z.array(z.object({ name: z.string(), description: z.string() })),
   }),
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
 });
@@ -398,6 +415,7 @@ export const integrationsSetSpaceGrant = defineTool({
   input: z.object({ id: z.string(), policy: spaceToolPolicy.nullable() }),
   output: z.object({ ok: z.literal(true) }),
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["id", "policy"],
@@ -597,6 +615,7 @@ export const integrationsTemplatesSet = defineTool({
   }),
   output: z.object({ id: z.string(), deleted: z.boolean() }),
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session", "key"),
   scope: "workspace",
   auditInput: ["id", "target", "route", "delete"],

@@ -40,6 +40,10 @@ export const ID_PREFIXES = {
   restorePoint: "rsp",
   restore: "rst",
   move: "mov",
+  outcome: "out",
+  outcomeCycle: "cyc",
+  outcomeMeasurement: "msr",
+  inboxTask: "tsk",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

@@ -205,6 +205,12 @@ export class SpaceMover {
         "A Computer space runs on the host of its own node and can't be moved.",
       );
     }
+    if (space.kind === "director") {
+      throw new ApiError(
+        "invalid_input",
+        "A Director space stays on the node it was made on and can't be moved.",
+      );
+    }
     if (space.kind === "local") {
       throw new ApiError(
         "invalid_input",

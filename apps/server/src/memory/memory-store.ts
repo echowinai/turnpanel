@@ -111,6 +111,17 @@ export class MemoryStore {
     return { ...summary, body: parsed.body, text };
   }
 
+  /** Only inject content already checked by the indexer, even during external edits. */
+  indexedBody(name: string): string | undefined {
+    const path = `memory/${name}.md`;
+    const row = this.deps.db.get<IndexRow>("select * from memory_index where path = ?", [path]);
+    if (!row) return undefined;
+    const file = join(this.deps.folder, path);
+    if (!existsSync(file)) return undefined;
+    const text = readFileSync(file, "utf8");
+    return row.content_hash === sha(text) ? parseFrontmatter(text).body : undefined;
+  }
+
   pinned(): { path: string; name: string; text: string }[] {
     return this.deps.db
       .all<IndexRow>("select * from memory_index where pinned = 1 order by name")
@@ -129,7 +140,7 @@ export class MemoryStore {
    * Keyword matches (FTS5, bm25) and vector neighbours (sqlite-vec KNN) merged by reciprocal
    * rank fusion; pinned memories come first among the matches.
    */
-  async search(query: string, limit = 8, workdir?: string): Promise<MemorySummary[]> {
+  async search(query: string, limit = 8, workdir?: string, semantic = true): Promise<MemorySummary[]> {
     await this.idle();
     const q = query.trim();
     const db = this.deps.db;
@@ -158,10 +169,12 @@ export class MemoryStore {
       for (const [i, r] of rows.entries()) bump(r.path, i);
     }
 
-    const [vector] = await this.deps
-      .embedder()
-      .embed([q])
-      .catch(() => []);
+    const [vector] = !semantic
+      ? []
+      : await this.deps
+          .embedder()
+          .embed([q])
+          .catch(() => []);
     if (vector) {
       const rows = db.all<{ path: string; distance: number }>(
         `select path, distance from memory_vectors where embedding match ? and k = ?${
@@ -190,6 +203,7 @@ export class MemoryStore {
     body?: string | undefined;
     edit?: TextEdit | undefined;
     expectedContent?: string | null;
+    automatic?: boolean;
     workdir?: string;
     /** Where a memory brought in from a harness came from (memory-and-skills.md section 10). */
     source?: string | undefined;
@@ -198,6 +212,9 @@ export class MemoryStore {
     const existing = existsSync(file) ? readFileSync(file, "utf8") : undefined;
     if (input.expectedContent !== undefined && (existing ?? null) !== input.expectedContent)
       throw new ApiError("conflict", "The memory changed during review.");
+    if (input.automatic && this.blocksAutomaticSave(input.name))
+      throw new ApiError("conflict", "This memory was archived or forgotten.");
+    const managed = input.automatic && (existing === undefined || this.managed(input.name, existing));
     let text: string;
     if (input.body !== undefined) {
       const was = existing ? parseFrontmatter(existing).data : {};
@@ -251,7 +268,20 @@ export class MemoryStore {
     shareInSpace(tmp);
     renameSync(tmp, file);
     await this.sync({ silent: true });
+    if (managed)
+      this.deps.db.run("update memory_index set managed = 1 where path = ? and content_hash = ?", [
+        `memory/${input.name}.md`,
+        sha(text),
+      ]);
     return { memory: this.read(input.name), created: existing === undefined };
+  }
+
+  /** A maintenance decision must still match the file on disk, even ahead of the watcher. */
+  managed(name: string, text: string): boolean {
+    return !!this.deps.db.get(
+      "select 1 from memory_index where path = ? and managed = 1 and content_hash = ? and pinned = 0",
+      [`memory/${name}.md`, sha(text)],
+    );
   }
 
   async forget(name: string, opts: { archived?: boolean | undefined } = {}): Promise<void> {
@@ -462,6 +492,7 @@ export class MemoryStore {
            values (?, ?, ?, ?, ?, ?, ?, ?)
            on conflict (path) do update set name = excluded.name, description = excluded.description,
              kind = excluded.kind, pinned = excluded.pinned, updated_at = excluded.updated_at,
+             managed = case when content_hash = excluded.content_hash then managed else 0 end,
              content_hash = excluded.content_hash, workdir = excluded.workdir`,
           [
             path,

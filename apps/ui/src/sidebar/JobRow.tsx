@@ -65,7 +65,7 @@ export function jobDotWord(
   return null;
 }
 
-function dotClass(
+export function jobDotClass(
   job: Pick<Job, "status" | "archivedAt">,
   error?: string | null,
   waitingOn?: string,
@@ -175,15 +175,47 @@ function HoverStatRow({ label, value, mono = true }: { label: string; value: str
   );
 }
 
+export function useJobHover<T extends HTMLElement>() {
+  const [hoverAnchor, setHoverAnchor] = useState<DOMRect | null>(null);
+  const rowRef = useRef<T>(null);
+  const hoverTimer = useRef<number | null>(null);
+  const clearHover = useCallback(() => {
+    if (hoverTimer.current != null) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+    setHoverAnchor(null);
+  }, []);
+
+  const startHover = useCallback(() => {
+    if (!canHover()) return;
+    if (hoverTimer.current != null) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = null;
+      const rect = rowRef.current?.getBoundingClientRect();
+      if (rect) setHoverAnchor(rect);
+    }, HOVER_STATS_DELAY_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (hoverTimer.current != null) window.clearTimeout(hoverTimer.current);
+    },
+    [],
+  );
+  return { rowRef, hoverAnchor, clearHover, startHover };
+}
+
 /** A portaled readout for a job row. Pointer-events none, so it never steals hover from the row. */
-function JobHoverStats({
+export function JobHoverStats({
   job,
   spaceName,
   anchor,
   waitingOn,
   waiting,
 }: {
-  job: Job;
+  job: { title: string | null } & Pick<
+    Job,
+    "spaceId" | "status" | "createdAt" | "updatedAt" | "harness" | "model"
+  > &
+    Partial<Pick<Job, "archivedAt" | "resumesAt">>;
   spaceName: string;
   anchor: DOMRect;
   waitingOn?: string | undefined;
@@ -307,10 +339,8 @@ export const JobRow = memo(function JobRow({
   const [menu, setMenu] = useState<{ anchor: ContextMenuAnchor; touch: boolean } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<"copied" | "failed" | null>(null);
-  const [hoverAnchor, setHoverAnchor] = useState<DOMRect | null>(null);
+  const { rowRef, hoverAnchor, clearHover, startHover } = useJobHover<HTMLDivElement>();
   const inputRef = useRef<HTMLInputElement>(null);
-  const rowRef = useRef<HTMLDivElement>(null);
-  const hoverTimer = useRef<number | null>(null);
   const copyTimer = useRef<number | null>(null);
   const { emoji, label } = splitTitleEmoji(job.title || "");
   const inactive = stale && !waitingOn && !terminalsLoading && terminalSessions.length === 0;
@@ -318,15 +348,8 @@ export const JobRow = memo(function JobRow({
   const word = jobDotWord(job, error, waitingOn, waiting);
   const busy = statusLook(job, waiting).rank <= 1;
 
-  const clearHover = useCallback(() => {
-    if (hoverTimer.current != null) window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = null;
-    setHoverAnchor(null);
-  }, []);
-
   useEffect(
     () => () => {
-      if (hoverTimer.current != null) window.clearTimeout(hoverTimer.current);
       if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
     },
     [],
@@ -384,13 +407,8 @@ export const JobRow = memo(function JobRow({
   const onEnter = useCallback(() => {
     if (canHover() && !editing) prefetchSoon();
     if (editing || menu || !canHover()) return;
-    if (hoverTimer.current != null) window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => {
-      hoverTimer.current = null;
-      const rect = rowRef.current?.getBoundingClientRect();
-      if (rect) setHoverAnchor(rect);
-    }, HOVER_STATS_DELAY_MS);
-  }, [editing, menu]);
+    startHover();
+  }, [editing, menu, startHover]);
 
   const commit = () => {
     setEditing(false);
@@ -545,7 +563,7 @@ export const JobRow = memo(function JobRow({
       >
         {/* The dot shares the right gutter with the hover action, so it clears for hover and keyboard focus. */}
         <span
-          className={`sidebar-status-dot pointer-events-none absolute right-2 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full transition-opacity duration-100 group-hover:opacity-0 group-has-[:focus-visible]:opacity-0 ${dotClass(job, error, waitingOn, waiting)} ${archiveSuggested ? "invisible" : ""}`}
+          className={`sidebar-status-dot pointer-events-none absolute right-2 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full transition-opacity duration-100 group-hover:opacity-0 group-has-[:focus-visible]:opacity-0 ${jobDotClass(job, error, waitingOn, waiting)} ${archiveSuggested ? "invisible" : ""}`}
           {...(word ? { role: "status", "aria-label": word } : {})}
           title={word ?? undefined}
         />

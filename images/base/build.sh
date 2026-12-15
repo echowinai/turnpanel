@@ -56,6 +56,11 @@ SUDO=""
 [ "$BUILD_MODE" = chroot ] && [ "$(id -u)" != 0 ] && SUDO=sudo
 BUILD_DNS="${BUILD_DNS:-1.1.1.1}"
 NAME="$IMAGE_VERSION-$ARCH"
+REFRESH=false
+if [ "${1:-}" = --refresh-dev ]; then
+  [ -z "${RELEASE_IMAGE_VERSION:-}" ] || { echo "Cannot refresh a release image" >&2; exit 1; }
+  REFRESH=true
+fi
 
 for tool in curl tar shasum node go; do
   command -v "$tool" >/dev/null 2>&1 || { echo "build.sh: $tool is required." >&2; exit 1; }
@@ -82,6 +87,27 @@ fi
 echo "$ALPINE_SHA256  $CACHE/$TARBALL" | shasum -a 256 -c - >/dev/null \
   || { echo "build.sh: $TARBALL does not match the pinned SHA-256. Delete it from $CACHE and try again, or update recipe.env if Alpine re-issued it." >&2; exit 1; }
 
+echo "==> preparing the build VM"
+$SUDO rm -rf "$WORK"
+mkdir -p "$WORK/bootstrap" "$WORK/share/out"
+tar -xzf "$CACHE/$TARBALL" -C "$WORK/bootstrap" 2>/dev/null
+printf 'nameserver %s\n' "$BUILD_DNS" > "$WORK/bootstrap/etc/resolv.conf"
+cp "$HERE/recipe.env" "$HERE/packages.txt" "$WORK/share/"
+printf '\nIMAGE_VERSION=%s\n' "$IMAGE_VERSION" >> "$WORK/share/recipe.env"
+cp "$CLI" "$WORK/share/turnpanel.mjs"
+cp "$GUEST" "$WORK/share/tp-guest"
+if [ -d "$REPO/packages/pi-extension/src" ]; then
+  mkdir -p "$WORK/share/pi-extension"
+  cp "$REPO/packages/pi-extension/package.json" "$WORK/share/pi-extension/"
+  (cd "$REPO/packages/pi-extension" && tar -cf - --exclude='*.test.*' src) | tar -xf - -C "$WORK/share/pi-extension"
+fi
+cp "$HERE/guest/build-inside.sh" "$HERE/guest/glibc-programs" "$HERE/guest/venus-16k-align.patch" \
+  "$HERE/guest/voxl-turnpanel.patch" "$WORK/share/"
+if $REFRESH; then
+  echo "==> updating TurnPanel files on a private copy of the dev template"
+  mv "$CACHE/dev-$ARCH/refresh.img" "$WORK/base.img"
+  touch "$WORK/share/refresh-dev"
+else
 echo "==> Mesa $MESA_VERSION source, for the Venus driver"
 MESA_TARBALL="mesa-$MESA_VERSION.tar.xz"
 if [ ! -f "$CACHE/$MESA_TARBALL" ]; then
@@ -100,15 +126,6 @@ fi
 echo "$VOXL_SHA256  $CACHE/$VOXL_TARBALL" | shasum -a 256 -c - >/dev/null \
   || { echo "build.sh: $VOXL_TARBALL does not match the pinned SHA-256. Delete it from $CACHE and try again." >&2; exit 1; }
 
-echo "==> preparing the build VM"
-$SUDO rm -rf "$WORK"
-mkdir -p "$WORK/bootstrap" "$WORK/share/out"
-tar -xzf "$CACHE/$TARBALL" -C "$WORK/bootstrap" 2>/dev/null
-printf 'nameserver %s\n' "$BUILD_DNS" > "$WORK/bootstrap/etc/resolv.conf"
-cp "$HERE/recipe.env" "$HERE/packages.txt" "$WORK/share/"
-printf '\nIMAGE_VERSION=%s\n' "$IMAGE_VERSION" >> "$WORK/share/recipe.env"
-cp "$CLI" "$WORK/share/turnpanel.mjs"
-cp "$GUEST" "$WORK/share/tp-guest"
 # Use the same upstream release and checksum pins as packaged servers, for both image architectures.
 case "$ARCH" in
   aarch64) GH_PLATFORM=linux-arm64 ;;
@@ -116,13 +133,6 @@ case "$ARCH" in
 esac
 node "$REPO/scripts/bundle-github-cli.mjs" --platform "$GH_PLATFORM" --out "$WORK/share/github-cli"
 
-if [ -d "$REPO/packages/pi-extension/src" ]; then
-  mkdir -p "$WORK/share/pi-extension"
-  cp "$REPO/packages/pi-extension/package.json" "$WORK/share/pi-extension/"
-  (cd "$REPO/packages/pi-extension" && tar -cf - --exclude='*.test.*' src) | tar -xf - -C "$WORK/share/pi-extension"
-fi
-cp "$HERE/guest/build-inside.sh" "$HERE/guest/glibc-programs" "$HERE/guest/venus-16k-align.patch" \
-  "$HERE/guest/voxl-turnpanel.patch" "$WORK/share/"
 cp "$CACHE/$MESA_TARBALL" "$WORK/share/mesa.tar.xz"
 cp "$CACHE/$VOXL_TARBALL" "$WORK/share/voxl.tar.gz"
 
@@ -157,6 +167,7 @@ for (let i = 8; i < data.length; ) {
   rm -f "$WORK/data.tar"
 done
 truncate -s "${BUILD_DISK_MIB}M" "$WORK/base.img"
+fi
 
 CONFIG="$WORK/vm.json"
 HERE_JSON="$WORK" node -e '
@@ -206,7 +217,7 @@ if [ "$BUILD_MODE" = chroot ]; then
     exit 1
   fi
 else
-echo "==> building inside the VM (this downloads from Alpine and npm; a few minutes)"
+echo "==> building inside the VM"
 : > "$WORK/console.log"
 tail -n +1 -f "$WORK/console.log" 2>/dev/null &
 TAIL=$!
@@ -239,14 +250,18 @@ fi
 fi
 
 echo "==> finishing"
-# The build writes the image at its exact size beside its other output; the work disk is only scratch.
+# A refresh updates the private work disk directly. A full build packs a new filesystem.
+if $REFRESH; then
+  mv "$WORK/base.img" "$WORK/share/out/base.img"
+fi
 SIZE=$(cat "$WORK/share/out/size-bytes")
 [ "$(wc -c < "$WORK/share/out/base.img" | tr -d ' ')" = "$SIZE" ] || { echo "build.sh: the image isn't the size the build reported" >&2; exit 1; }
-mv "$WORK/share/out/base.img" "$OUT/$NAME.img"
-rm -f "$WORK/base.img"
-cp "$WORK/share/out/packages.lock" "$OUT/$NAME.packages"
-SHA=$(shasum -a 256 "$OUT/$NAME.img" | cut -d' ' -f1)
-NAME="$NAME" SHA="$SHA" SIZE="$SIZE" OUT="$OUT" VERSIONS="$WORK/share/out/versions.txt" \
+SHA=$(node -e '
+const hash = require("node:crypto").createHash("sha256");
+require("node:fs").createReadStream(process.argv[1]).on("data", chunk => hash.update(chunk))
+  .on("end", () => console.log(hash.digest("hex")));
+' "$WORK/share/out/base.img")
+NAME="$NAME" SHA="$SHA" SIZE="$SIZE" OUT="$WORK/share/out" VERSIONS="$WORK/share/out/versions.txt" \
   IMAGE_VERSION="$IMAGE_VERSION" ARCH="$ARCH" node -e '
 const fs = require("fs");
 const e = process.env;
@@ -257,6 +272,12 @@ fs.writeFileSync(`${e.OUT}/${e.NAME}.json`, JSON.stringify({
   builtAt: new Date().toISOString(),
 }, null, 2) + "\n");
 '
+# Publish only after validation and manifest generation. Never overwrite a mounted inode.
+rm -f "$OUT/$NAME.inputs"
+mv "$WORK/share/out/packages.lock" "$OUT/$NAME.packages"
+mv "$WORK/share/out/$NAME.json" "$OUT/$NAME.json"
+mv "$WORK/share/out/base.img" "$OUT/$NAME.img"
+rm -f "$WORK/base.img"
 $SUDO rm -rf "$WORK/bootstrap"
 echo "built $OUT/$NAME.img ($((SIZE / 1048576)) MiB)"
 cat "$OUT/$NAME.json"

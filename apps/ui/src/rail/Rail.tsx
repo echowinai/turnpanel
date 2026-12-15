@@ -10,7 +10,7 @@ import {
   WindowIcon,
 } from "@heroicons/react/24/outline";
 import type { Space } from "@turnpanel/api";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { usePublicAddress } from "../api/public-address";
 import type { RailMarkers } from "../api/stream-events";
@@ -19,6 +19,7 @@ import { isAdminRole, type Me } from "../auth/session";
 import type { ContextMenuNodes } from "../context-menu/ContextMenu";
 import { Tip } from "../design/tip";
 import { toast } from "../design/toast";
+import { directorStateWords, useDirector } from "../director/useDirector";
 import { InboxBadge, inboxLabel, useInboxCounts } from "../inbox/counts";
 import { inDesktopShell } from "../shell/desktop";
 import { bindingAvailable, isMac, shortcut } from "../shell/shortcuts";
@@ -30,7 +31,7 @@ import { spacePath } from "../spaces/sections";
 import { mcpAddress } from "../workspace/mcp-address";
 import { DragIndicatorIcon } from "./DragIndicatorIcon";
 import { arrange, moveSpace, type RailLayout, toLayout } from "./layout";
-import { markerFor } from "./markers";
+import { Marker, markerFor } from "./markers";
 import { NAV_TILE, SpaceTile } from "./SpaceTile";
 import { useRailScroll } from "./useRailScroll";
 import { WorkspaceMenu } from "./WorkspaceMenu";
@@ -275,8 +276,12 @@ export function Rail({
           </Tip>
         </div>
       ) : null}
-      <div className={`flex shrink-0 justify-center ${!expanded && !onTogglePanel ? "pt-2" : ""}`} {...muted}>
+      <div
+        className={`flex shrink-0 flex-col ${expanded ? "gap-1" : "items-center"} ${!expanded && !onTogglePanel ? "pt-2" : ""}`}
+        {...muted}
+      >
         <InboxTile expanded={expanded} onNavigate={onNavigate} />
+        <DirectorTile expanded={expanded} onNavigate={onNavigate} markers={markers} />
       </div>
       {editing ? (
         <p className="rail-arrange-hint" aria-hidden="true">
@@ -504,6 +509,136 @@ function InboxTile({ expanded, onNavigate }: { expanded: boolean; onNavigate?: (
           Inbox
         </span>
         <InboxBadge counts={counts} className="absolute right-0.5 top-0.5 sm:right-1" />
+      </Link>
+    </Tip>
+  );
+}
+
+function DirectorIcon() {
+  const id = useId();
+  return (
+    <svg aria-hidden="true" viewBox="0 0 64 64" className="size-8 shrink-0">
+      <defs>
+        <radialGradient id={`${id}-face`} cx=".4" cy=".32" r=".69">
+          <stop stopColor="#fff59c" />
+          <stop offset=".6" stopColor="#ffcf40" />
+          <stop offset=".9" stopColor="#ff9f23" />
+          <stop offset="1" stopColor="#ec701c" />
+        </radialGradient>
+        <linearGradient id={`${id}-hat`} x2=".35" y2="1">
+          <stop stopColor="#c2b6ff" />
+          <stop offset=".45" stopColor="#8065ee" />
+          <stop offset="1" stopColor="#47309e" />
+        </linearGradient>
+      </defs>
+      <circle cx="32" cy="35" r="27" fill={`url(#${id}-face)`} />
+      <path d="M10 23Q29 12 55 21" fill="none" stroke="#b15a25" strokeWidth="5" opacity=".4" />
+      <path d="M9 23Q6 17 23 13Q44 9 55 16L55 22Q35 16 9 26Z" fill="#30215c" />
+      <path
+        d="M9 22C-2 21 3 9 22 5L27 4L26 2Q30-1 33 4C52 2 65 12 56 19Q36 11 9 22Z"
+        fill={`url(#${id}-hat)`}
+      />
+      <path
+        d="M13 13Q19 8 30 7"
+        stroke="#eee8ff"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        fill="none"
+        opacity=".65"
+      />
+      <g fill="#211936">
+        <path d="M6 29Q17 25 30 29V35Q29 43 19 43Q10 43 9 33L6 32ZM58 29Q47 25 34 29V35Q35 43 45 43Q54 43 55 33L58 32Z" />
+        <path d="M28 30Q32 28 36 30V34Q32 32 28 34Z" />
+      </g>
+      <path
+        d="M13 36L18 31M38 36L43 31"
+        fill="none"
+        stroke="#9994cd"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+      />
+      <path d="M24 49Q33 55 42 47" fill="none" stroke="#77331b" strokeWidth="3.8" strokeLinecap="round" />
+      <path d="M51 21Q52 28 59 29Q52 30 51 37Q50 30 43 29Q50 28 51 21Z" fill="white" />
+    </svg>
+  );
+}
+
+/**
+ * Director, the organization admin's own agent (director.md section 11): under Inbox, pinned like it, and there only
+ * where `director.get` says it is available. A solid dot (with a count past one) for what waits on the person in its
+ * chat, the breathing glow while its turn runs. With Director off it opens the page's off state.
+ */
+function DirectorTile({
+  expanded,
+  onNavigate,
+  markers,
+}: {
+  expanded: boolean;
+  onNavigate?: (() => void) | undefined;
+  markers: RailMarkers;
+}) {
+  const director = useDirector();
+  const status = director.data;
+  const refetch = director.refetch;
+  const pathname = useLocation().pathname;
+  const selected = pathname === "/director" || pathname.startsWith("/director/");
+  // The stream tells the rail when the Director space needs someone or is working; the status follows.
+  const streamed = status?.spaceId ? markers[status.spaceId] : undefined;
+  const streamedAttention = streamed?.attention;
+  const streamedRunning = streamed?.running;
+  useEffect(() => {
+    if (streamedAttention !== undefined || streamedRunning !== undefined) void refetch();
+  }, [streamedAttention, streamedRunning, refetch]);
+  if (!status?.available) return null;
+  const marker = {
+    attention: status.attention,
+    running: status.state === "running",
+    offline: false,
+  };
+  const label =
+    marker.attention > 0
+      ? `Director, ${marker.attention} waiting for you`
+      : status.state === "running"
+        ? "Director, working"
+        : status.enabled
+          ? `Director, ${directorStateWords(status).toLowerCase()}`
+          : "Director";
+  if (expanded)
+    return (
+      <Link
+        to="/director"
+        aria-label={label}
+        aria-current={selected ? "page" : undefined}
+        data-rail-director=""
+        onClick={() => onNavigate?.()}
+        className={`flex h-12 w-full items-center gap-3 rounded-sm px-3 text-ink-muted hover:bg-wash hover:text-ink ${
+          selected ? "bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))] text-ink" : ""
+        }`}
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center">
+          <DirectorIcon />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-ui">Director</span>
+        <Marker marker={marker} />
+      </Link>
+    );
+  return (
+    <Tip label={label}>
+      <Link
+        to="/director"
+        aria-label={label}
+        aria-current={selected ? "page" : undefined}
+        data-rail-tile=""
+        data-rail-director=""
+        data-rail-selected={selected ? "" : undefined}
+        onClick={() => onNavigate?.()}
+        className={`${NAV_TILE} group relative h-13 outline-none sm:h-14 ${selected ? "is-active" : ""}`}
+      >
+        <DirectorIcon />
+        <span className="sidebar-nav-label hidden w-full text-center text-micro leading-none sm:block">
+          Director
+        </span>
+        <Marker marker={marker} className="absolute right-0.5 top-0.5 sm:right-1" />
       </Link>
     </Tip>
   );
