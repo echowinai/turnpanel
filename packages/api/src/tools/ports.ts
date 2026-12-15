@@ -297,6 +297,7 @@ export const portsConfirm = defineTool({
   }),
   output: z.object({ forward: portForwardOut.nullable() }),
   access: "act",
+  director: (input) => (input.share ? "never" : "allow"),
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["port", "allow", "share"],
@@ -333,6 +334,7 @@ export const portsMine = defineTool({
   input: z.object({ device: deviceId.optional() }),
   output: z.object({ forwards: z.array(portForwardOut.extend({ spaceName: z.string() })) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "key"),
   scope: "workspace",
 });

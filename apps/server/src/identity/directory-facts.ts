@@ -32,6 +32,13 @@ export class DirectoryFacts implements AccessFacts {
     return this.db.get<{ kind: SpaceKind }>("select kind from spaces where id = ?", [spaceId])?.kind;
   }
 
+  spaceOwner(spaceId: string): string | null | undefined {
+    return this.db.get<{ owner_person_id: string | null }>(
+      "select owner_person_id from spaces where id = ? and kind = 'director'",
+      [spaceId],
+    )?.owner_person_id;
+  }
+
   airGapped(): boolean {
     return this.airGap();
   }

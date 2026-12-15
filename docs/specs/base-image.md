@@ -99,6 +99,8 @@ script = ".env/setup.sh"
 
 For local development, `pnpm dev` keeps the existing image when the SHA-256 fingerprint in its adjacent `.inputs` file matches. The fingerprint covers the built guest agent, bundled TurnPanel CLI, pi extension package and non-test source, image recipe and guest files, and the GitHub CLI pins and bundler. Touching an input or switching branches with identical inputs keeps the image. An existing image without a stamp uses the previous timestamp check once and records the fingerprint when it is available. After a successful rebuild, the development script fingerprints the inputs again because the build can regenerate the CLI and guest agent.
 
+Dev guest builds omit Go's VCS stamp so an unrelated commit cannot change the guest binary. To avoid recompiling Mesa and voxl for a TurnPanel-only edit, dev caches one pristine full image per architecture under `out/cache/dev-<arch>/`. Its key covers the same inputs except the guest binary, bundled CLI and pi extension. On a matching key, dev copies the template, checks the copy against the full build's SHA-256, and replaces those three components, removing deleted extension files. The guest verifies the installed files, regenerates the inventory and checks filesystem integrity and free space before the host publishes the image and new manifest. A missing, incompatible or damaged template or failed refresh triggers a full build. Release builds always start with a blank disk.
+
 ### 6.1 Signing and publishing
 
 - **Where:** Cloudflare R2, under `v2/base-images/` in the releases bucket. The official build's base-image address is `<releases base>/base-images`, so core fetches `<address>/<version|latest>/manifest-<arm64|amd64>.json`. Layout:

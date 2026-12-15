@@ -177,6 +177,7 @@ export const importDetect = defineTool({
   input: v1Folders,
   output: importDetection,
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -191,6 +192,7 @@ export const importStart = defineTool({
   }),
   output: importStatusView,
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: [],
@@ -203,6 +205,7 @@ export const importStatus = defineTool({
   input: z.object({}),
   output: importStatusView,
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -214,6 +217,7 @@ export const importReport = defineTool({
   input: z.object({}),
   output: importReportView,
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });

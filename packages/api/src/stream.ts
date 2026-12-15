@@ -23,6 +23,7 @@ export const topic = z.union([
   z.templateLiteral(["browser:", z.string()]),
   z.templateLiteral(["voice:", z.string()]),
   z.templateLiteral(["actions:", z.string()]),
+  z.templateLiteral(["director:", z.string()]),
   z.literal("models"),
 ]);
 export type Topic = z.infer<typeof topic>;
@@ -62,6 +63,7 @@ export type TopicKind =
   | "browser"
   | "voice"
   | "actions"
+  | "director"
   | "models";
 
 export function parseTopic(t: Topic): { kind: TopicKind; id?: string } {
@@ -78,6 +80,7 @@ export function parseTopic(t: Topic): { kind: TopicKind; id?: string } {
   if (t.startsWith("browser:")) return { kind: "browser", id: t.slice(8) };
   if (t.startsWith("voice:")) return { kind: "voice", id: t.slice(6) };
   if (t.startsWith("actions:")) return { kind: "actions", id: t.slice(8) };
+  if (t.startsWith("director:")) return { kind: "director", id: t.slice(9) };
   // `space:<id>:runtime`, `:apps`, `:automations` and `:services` share a kind on purpose: all are visible to space members.
   const [, id, sub] = t.split(":");
   return {
@@ -273,13 +276,20 @@ export const actionRunEvent = z.object({
   params: z.record(z.string(), z.string()),
   /** Who asked, for the line the window shows. */
   from: z.object({
-    caller: z.enum(["session", "key", "job", "run", "app"]),
+    caller: z.enum(["session", "key", "job", "run", "app", "director"]),
     spaceId: z.string().optional(),
     jobId: z.string().optional(),
     appId: z.string().optional(),
   }),
 });
 export type ActionRunEvent = z.infer<typeof actionRunEvent>;
+
+/**
+ * `director:<personId>`: the person's Director status may have changed (state, attention, budget, settings), so
+ * `director.get` should be read again (director.md section 11). Only that person may subscribe.
+ */
+export const directorChangedEvent = z.object({ type: z.literal("director.changed") });
+export type DirectorChangedEvent = z.infer<typeof directorChangedEvent>;
 
 /** Public appearance only, delivered initially and after a settled directory change. */
 export const workspaceAppearance = z.object({ titleBarColour });

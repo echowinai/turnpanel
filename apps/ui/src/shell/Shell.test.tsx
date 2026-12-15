@@ -56,6 +56,7 @@ function setup(
   spaces: Space[] = [marketing, fieldNotes],
   methods?: Record<string, unknown>,
   role: Me["role"] = owner.role,
+  sessionCheck?: () => void,
 ) {
   const person = { ...owner, role, shortId: "sam", createdAt: "2026-10-01T09:00:00.000Z", removedAt: null };
   let history: object[] = [];
@@ -91,7 +92,10 @@ function setup(
             { name: "launch-notes.md", path: "/work/launch-notes.md", kind: "file", size: 5, modifiedAt: "" },
           ],
         };
-      if (name === "people.me") return { person, caller: "session" };
+      if (name === "people.me") {
+        sessionCheck?.();
+        return { person, caller: "session" };
+      }
       if (name === "spaces.list") return { items: spaces };
       if (name === "jobs.list") return { next: null, items: JOBS[ctx.space ?? ""] ?? [] };
       if (name === "jobs.recent")
@@ -195,6 +199,20 @@ describe("the frame", () => {
     // The setup tour opens for anyone who hasn't seen it; these tests are about the frame.
     wide(true);
     drawerControl.reset();
+  });
+
+  it("waits through a dev proxy failure and opens the original route without signing in again", async () => {
+    const path = `/spaces/${marketing.id}/jobs`;
+    const check = vi.fn().mockImplementationOnce(() => {
+      throw new ApiError("internal", "Proxy error");
+    });
+    const { router, client } = setup(path, undefined, undefined, owner.role, check);
+    expect(await screen.findByText("Reconnecting to TurnPanel")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(path);
+    await screen.findByRole("navigation", { name: "Marketing panel" }, { timeout: 5000 });
+    expect(router.state.location.pathname).toBe(path);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(client.postJson).not.toHaveBeenCalled();
   });
 
   describe("the space panel", () => {
@@ -303,13 +321,17 @@ describe("the frame", () => {
       await router.navigate("/settings");
       await screen.findByRole("navigation", { name: "Settings sections" });
       await userEvent.click(screen.getByRole("button", { name: "Open navigation" }));
-      const panel = await within(
-        document.getElementById("mobile-nav-drawer-panel") as HTMLElement,
-      ).findByRole("navigation", { name: "Marketing panel" });
+      const activePanel = () =>
+        within(document.getElementById("mobile-nav-drawer-panel") as HTMLElement).findByRole("navigation", {
+          name: "Marketing panel",
+        });
+      await activePanel();
       expect(router.state.location.pathname).toBe("/settings");
       await userEvent.click(screen.getByRole("button", { name: "Close navigation" }));
       expect(router.state.location.pathname).toBe("/settings");
       await userEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+      // Closing can unmount the drawer. Find the panel again after opening it.
+      const panel = await activePanel();
       await userEvent.click(await within(panel).findByRole("link", { name: "Draft the post, running" }));
       expect(router.state.location.pathname).toBe(`/spaces/${marketing.id}/jobs/job_run`);
     });
