@@ -86,6 +86,7 @@ function host(overrides: Partial<RequestHost> = {}): RequestHost {
     automationHref: (id) => `/spaces/spc_1/automations/${id}`,
     mayCleanup: true,
     cleanup: vi.fn(async () => ({})),
+    directorConfirm: vi.fn(async () => ({})),
     ...overrides,
   };
 }

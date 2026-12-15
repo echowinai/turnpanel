@@ -1,24 +1,27 @@
 import {
   AtSymbolIcon,
+  BellIcon,
   ChatBubbleLeftEllipsisIcon,
   CheckCircleIcon,
   CheckIcon,
   Cog6ToothIcon,
   ExclamationTriangleIcon,
   HandRaisedIcon,
+  InboxIcon,
   KeyIcon,
   PauseCircleIcon,
   PuzzlePieceIcon,
   ServerStackIcon,
   ShieldExclamationIcon,
   SparklesIcon,
+  ViewColumnsIcon,
   XCircleIcon,
 } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ApprovalOption, Space } from "@turnpanel/api";
 import { type ComponentType, type ReactNode, type SVGProps, useCallback, useState } from "react";
 import { Link } from "react-router";
-import { toolKey, useToolMutation, useToolPages } from "../api/hooks";
+import { toolKey, useTool, useToolMutation, useToolPages } from "../api/hooks";
 import { Button, field } from "../design/button";
 import {
   Chip,
@@ -34,6 +37,7 @@ import {
 import { Time } from "../design/time";
 import { Tip } from "../design/tip";
 import { useInboxCounts } from "./counts";
+import { InboxKanbanBoard } from "./InboxKanbanBoard";
 import {
   dayGroup,
   type Notification,
@@ -43,12 +47,13 @@ import {
   safeRoute,
 } from "./notify";
 
-/** Refetches every inbox list and the badges after a change. */
+/** Refetches every inbox list, Kanban backlog and badge count after a change. */
 export function useRefreshInbox() {
   const client = useQueryClient();
   return useCallback(() => {
     void client.invalidateQueries({ queryKey: toolKey("notifications.list", null) });
     void client.invalidateQueries({ queryKey: toolKey("notifications.counts", null) });
+    void client.invalidateQueries({ queryKey: toolKey("inbox.tasks.list", null) });
   }, [client]);
 }
 
@@ -104,13 +109,13 @@ function KindTile({ n, unread }: { n: Notification; unread: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className={`relative mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-sm ${unread ? TONES[tone] : "bg-well text-ink-subtle"}`}
+      className={`relative mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-sm ${unread ? TONES[tone] : "bg-wash text-ink-subtle"}`}
     >
-      <Glyph className="size-5" />
+      <Glyph className="size-4.5" />
       {unread ? (
         <span
           data-unread=""
-          className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-sky ring-2 ring-sheet"
+          className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-sky ring-2 ring-well"
         />
       ) : null}
     </span>
@@ -156,7 +161,7 @@ function Row({ n, spaceName }: { n: Notification; spaceName?: string | undefined
   const content: ReactNode = (
     <span className="flex items-start gap-3">
       <KindTile n={n} unread={unread} />
-      <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-start gap-2 sm:items-center">
           <span
             className={`min-w-0 flex-1 text-ui max-sm:line-clamp-2 sm:truncate ${unread ? "font-semibold text-ink" : "text-ink-muted"}`}
@@ -178,14 +183,18 @@ function Row({ n, spaceName }: { n: Notification; spaceName?: string | undefined
     </span>
   );
   const rowClass =
-    "block min-h-12 min-w-0 flex-1 rounded-sm px-3 py-2 text-left hover:bg-wash coarse:min-h-14";
+    "block min-h-12 min-w-0 flex-1 px-3.5 py-2.5 text-left transition-colors duration-[140ms] hover:bg-wash coarse:min-h-14";
   // A waiting request is the loudest thing in the list: the approval card's warm tint (design.md, Approval card).
   const waiting = request !== null;
 
   return (
     <li
       data-notification={n.id}
-      className={`group flex flex-col ${waiting ? "my-1 rounded-md bg-[color-mix(in_oklab,var(--color-warning)_9%,var(--color-sheet))]" : ""}`}
+      className={`group flex flex-col ${
+        waiting
+          ? "rounded-md border border-[color-mix(in_oklab,var(--color-warning)_32%,var(--color-line))] bg-[color-mix(in_oklab,var(--color-warning)_9%,var(--color-sheet))]"
+          : ""
+      }`}
     >
       <div className="flex items-start">
         {route ? (
@@ -198,7 +207,7 @@ function Row({ n, spaceName }: { n: Notification; spaceName?: string | undefined
           </button>
         )}
         {/* Always reserved, so times line up whether or not a row can still be marked read. */}
-        <span className="flex w-10 shrink-0 justify-center pt-2 max-sm:hidden coarse:hidden">
+        <span className="flex w-10 shrink-0 justify-center pt-2.5 max-sm:hidden coarse:hidden">
           {unread && !waiting ? (
             <Tip label="Mark read">
               <button
@@ -208,18 +217,18 @@ function Row({ n, spaceName }: { n: Notification; spaceName?: string | undefined
                 onClick={markRead}
                 className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted opacity-0 transition-opacity duration-100 hover:bg-wash hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
               >
-                <CheckIcon aria-hidden="true" className="size-5" />
+                <CheckIcon aria-hidden="true" className="size-4.5" />
               </button>
             </Tip>
           ) : null}
         </span>
       </div>
       {approval ? (
-        <div className="flex flex-col gap-2 pb-3 pl-14 pr-3">
+        <div className="flex flex-col gap-2 pb-3 pl-[58px] pr-3.5">
           {approval.summary ? (
             <code
               title={approval.summary}
-              className="block truncate rounded-xs bg-sheet px-2 py-1 font-mono text-micro text-ink"
+              className="block truncate rounded-xs border border-line bg-sheet px-2.5 py-1.5 font-mono text-micro text-ink"
             >
               {approval.summary}
             </code>
@@ -298,7 +307,7 @@ function Row({ n, spaceName }: { n: Notification; spaceName?: string | undefined
           {respond.error ? <Outcome error={respond.error} /> : null}
         </div>
       ) : request && jobRoute ? (
-        <div className="pb-3 pl-14 pr-3">
+        <div className="pb-3 pl-[58px] pr-3.5">
           <Link
             to={jobRoute}
             onClick={markRead}
@@ -313,6 +322,8 @@ function Row({ n, spaceName }: { n: Notification; spaceName?: string | undefined
 }
 
 type Show = "all" | "unread";
+type InboxView = "overview" | "board" | "feed";
+type PriorityFilter = "all" | Priority;
 
 /** The list cut into days, newest first, keeping the server's order inside each. */
 function byDay(items: readonly Notification[]): [string, Notification[]][] {
@@ -323,18 +334,34 @@ function byDay(items: readonly Notification[]): [string, Notification[]][] {
   }
   return [...groups];
 }
-type PriorityFilter = "all" | Priority;
+
+const VIEW_TABS: readonly { id: InboxView; label: string; Icon: typeof InboxIcon }[] = [
+  { id: "overview", label: "Overview", Icon: InboxIcon },
+  { id: "board", label: "Action board", Icon: ViewColumnsIcon },
+  { id: "feed", label: "Notifications", Icon: BellIcon },
+];
 
 /**
- * An inbox: the person's notifications, newest first, across spaces (`spaces` names each row's space) or in one
- * space (`spaceId`). Approvals still waiting are answered on the row; questions open the job.
+ * Redesigned Inbox: combines a Director/user Kanban Action Board for decisions, feedback and input
+ * with a structured Notifications triage feed (pinning waiting approvals and questions on top).
  */
 export function InboxList({ spaceId, spaces }: { spaceId?: string; spaces?: readonly Space[] }) {
+  const [view, setView] = useState<InboxView>("overview");
   const [show, setShow] = useState<Show>("all");
   const [priority, setPriority] = useState<PriorityFilter>("all");
   const refresh = useRefreshInbox();
   const counts = useInboxCounts();
   const markAll = useToolMutation("notifications.markRead", { onSuccess: refresh });
+
+  const tasksQuery = useTool(
+    "inbox.tasks.list",
+    { includeDone: true, ...(spaceId ? { spaceId } : {}) },
+    { staleTime: 10_000, retry: false },
+  );
+  const tasks = tasksQuery.data?.items ?? [];
+  const needsActionTasks = tasks.filter((t) => t.status === "needs_action").length;
+  const openTasks = tasks.filter((t) => t.status !== "done").length;
+
   const pages = useToolPages("notifications.list", {
     limit: 30,
     unreadOnly: show === "unread",
@@ -350,41 +377,128 @@ export function InboxList({ spaceId, spaces }: { spaceId?: string; spaces?: read
     : listUnread;
   const names = new Map((spaces ?? []).map((s) => [s.id, s.name]));
 
+  const waitingItems = items.filter((n) => n.readAt === null && n.request !== null);
+  const regularItems = items.filter((n) => !(n.readAt === null && n.request !== null));
+  const waitingTotal = waitingItems.length + needsActionTasks;
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <RadioGroup<Show>
-          variant="segmented"
-          label="Show"
-          value={show}
-          onValueChange={setShow}
-          options={[
-            { value: "all", label: "All" },
-            { value: "unread", label: "Unread" },
-          ]}
-        />
-        <Select<PriorityFilter>
-          size="sm"
-          width="w-40"
-          label="Priority"
-          value={priority}
-          onValueChange={setPriority}
-          options={[
-            { value: "all", label: "Any priority" },
-            { value: "urgent", label: PRIORITY_WORDS.urgent },
-            { value: "important", label: PRIORITY_WORDS.important },
-            { value: "info", label: PRIORITY_WORDS.info },
-          ]}
-        />
-        <span className="flex-1" />
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={unread === 0 || markAll.isPending}
-          onClick={() => markAll.mutate({ all: true, ...(spaceId ? { spaceId } : {}) })}
+    <div className="flex flex-col gap-5">
+      {/* Top Pulse Summary Strip */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => setView("overview")}
+          className={`flex items-center justify-between rounded-md border px-3.5 py-2.5 text-left transition-colors duration-[140ms] ${
+            waitingTotal > 0
+              ? "border-[color-mix(in_oklab,var(--color-warning)_36%,var(--color-line))] bg-[color-mix(in_oklab,var(--color-warning)_8%,var(--color-well))] hover:bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-well))]"
+              : "border-line bg-well hover:bg-wash"
+          }`}
         >
-          Mark all read
-        </Button>
+          <div>
+            <p className="text-micro font-medium text-ink-muted">Waiting on you</p>
+            <p className="mt-0.5 text-micro text-ink-subtle">Approvals, decisions & input</p>
+          </div>
+          <span
+            className={`font-display text-xl font-semibold tabular-nums ${
+              waitingTotal > 0 ? "text-warning-ink" : "text-ink"
+            }`}
+          >
+            {waitingTotal}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setView("board")}
+          className="flex items-center justify-between rounded-md border border-line bg-well px-3.5 py-2.5 text-left transition-colors duration-[140ms] hover:bg-wash"
+        >
+          <div>
+            <p className="text-micro font-medium text-ink-muted">Action board</p>
+            <p className="mt-0.5 text-micro text-ink-subtle">Director & personal backlog</p>
+          </div>
+          <span className="font-display text-xl font-semibold text-ink tabular-nums">{openTasks}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setView("feed");
+            setShow("unread");
+          }}
+          className="flex items-center justify-between rounded-md border border-line bg-well px-3.5 py-2.5 text-left transition-colors duration-[140ms] hover:bg-wash"
+        >
+          <div>
+            <p className="text-micro font-medium text-ink-muted">Unread updates</p>
+            <p className="mt-0.5 text-micro text-ink-subtle">Alerts & space activity</p>
+          </div>
+          <span className="font-display text-xl font-semibold text-ink tabular-nums">{unread}</span>
+        </button>
+      </div>
+
+      {/* Primary Toolbar: View switcher + Filters + Mark all read + Settings */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-line pb-3">
+        <nav aria-label="Inbox views" className="inline-flex items-center gap-1">
+          {VIEW_TABS.map(({ id, label, Icon }) => {
+            const active = view === id;
+            const badge = id === "board" ? openTasks : id === "feed" ? unread : 0;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setView(id)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-ui transition-colors duration-[140ms] coarse:h-10 ${
+                  active ? "bg-well font-medium text-ink" : "text-ink-muted hover:bg-wash hover:text-ink"
+                }`}
+              >
+                <Icon aria-hidden="true" className="size-4 shrink-0" />
+                <span>{label}</span>
+                {badge > 0 ? (
+                  <span className="font-mono text-micro text-ink-subtle tabular-nums">{badge}</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+
+        <span className="flex-1" />
+
+        {view !== "board" ? (
+          <>
+            <RadioGroup<Show>
+              variant="segmented"
+              label="Show"
+              value={show}
+              onValueChange={setShow}
+              options={[
+                { value: "all", label: "All" },
+                { value: "unread", label: "Unread" },
+              ]}
+            />
+            <Select<PriorityFilter>
+              size="sm"
+              width="w-36"
+              label="Priority"
+              value={priority}
+              onValueChange={setPriority}
+              options={[
+                { value: "all", label: "Any priority" },
+                { value: "urgent", label: PRIORITY_WORDS.urgent },
+                { value: "important", label: PRIORITY_WORDS.important },
+                { value: "info", label: PRIORITY_WORDS.info },
+              ]}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={unread === 0 || markAll.isPending}
+              onClick={() => markAll.mutate({ all: true, ...(spaceId ? { spaceId } : {}) })}
+            >
+              Mark all read
+            </Button>
+          </>
+        ) : null}
+
         <Tip label="Notification settings">
           <Link
             to="/settings/notifications"
@@ -395,38 +509,76 @@ export function InboxList({ spaceId, spaces }: { spaceId?: string; spaces?: read
           </Link>
         </Tip>
       </div>
+
       {markAll.error ? <Outcome error={markAll.error} /> : null}
-      {pages.isPending ? (
-        <RowsSkeleton label="Loading notifications" rows={6} />
-      ) : pages.isError ? (
-        <ErrorBlock error={pages.error} onRetry={() => void pages.refetch()} />
-      ) : items.length === 0 ? (
-        <EmptyState title="You're all caught up">
-          {show === "unread" || priority !== "all"
-            ? "Nothing matches these filters."
-            : spaceId
-              ? "What needs you or finishes in this space shows up here."
-              : "What needs you or finishes in your spaces shows up here."}
-        </EmptyState>
-      ) : (
-        <section aria-label="Notifications" className="flex flex-col gap-6">
-          {byDay(items).map(([day, group]) => (
-            <section key={day} aria-label={day} className="flex flex-col gap-1">
-              <h2 className="px-3 text-micro font-medium text-ink-subtle">{day}</h2>
-              <ul className="flex flex-col">
-                {group.map((n) => (
-                  <Row
-                    key={n.id}
-                    n={n}
-                    spaceName={!spaceId && n.spaceId ? (names.get(n.spaceId) ?? undefined) : undefined}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </section>
-      )}
-      {pages.hasNextPage ? (
+
+      {/* Action Board (Kanban) */}
+      {view === "board" || (view === "overview" && tasks.length > 0) ? (
+        <InboxKanbanBoard
+          tasks={tasks}
+          spaces={spaces}
+          spaceId={spaceId}
+          compact={view === "overview"}
+          onExpandBoard={view === "overview" ? () => setView("board") : undefined}
+        />
+      ) : null}
+
+      {/* Notifications Triage Feed */}
+      {view !== "board" ? (
+        pages.isPending ? (
+          <RowsSkeleton label="Loading notifications" rows={6} />
+        ) : pages.isError ? (
+          <ErrorBlock error={pages.error} onRetry={() => void pages.refetch()} />
+        ) : items.length === 0 ? (
+          <EmptyState title="You're all caught up">
+            {show === "unread" || priority !== "all"
+              ? "Nothing matches these filters."
+              : spaceId
+                ? "What needs you or finishes in this space shows up here."
+                : "What needs you or finishes in your spaces shows up here."}
+          </EmptyState>
+        ) : (
+          <section aria-label="Notifications" className="flex flex-col gap-5">
+            {waitingItems.length > 0 ? (
+              <section aria-label="Needs your response" className="flex flex-col gap-2">
+                <div className="flex items-center justify-between px-0.5">
+                  <h2 className="flex items-center gap-2 text-micro font-semibold text-warning-ink">
+                    <span aria-hidden="true" className="size-2 rounded-full bg-warning" />
+                    Needs your response
+                    <span className="font-mono font-normal tabular-nums">{waitingItems.length}</span>
+                  </h2>
+                </div>
+                <ul className="flex flex-col gap-2">
+                  {waitingItems.map((n) => (
+                    <Row
+                      key={n.id}
+                      n={n}
+                      spaceName={!spaceId && n.spaceId ? (names.get(n.spaceId) ?? undefined) : undefined}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            {byDay(regularItems).map(([day, group]) => (
+              <section key={day} aria-label={day} className="flex flex-col gap-1.5">
+                <h2 className="px-0.5 text-micro font-semibold text-ink-subtle">{day}</h2>
+                <ul className="divide-y divide-line overflow-hidden rounded-md border border-line bg-well">
+                  {group.map((n) => (
+                    <Row
+                      key={n.id}
+                      n={n}
+                      spaceName={!spaceId && n.spaceId ? (names.get(n.spaceId) ?? undefined) : undefined}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </section>
+        )
+      ) : null}
+
+      {view !== "board" && pages.hasNextPage ? (
         <Button
           variant="neutral"
           className="self-start"

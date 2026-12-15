@@ -199,6 +199,7 @@ export const appsUninstall = defineTool({
   input: z.object({ appId: APP_ID, removeFiles: z.boolean().default(false) }),
   output: z.object({ ok: z.literal(true) }),
   access: "manage",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["appId", "removeFiles"],

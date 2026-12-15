@@ -179,6 +179,7 @@ export class Curator {
       const origin = evidenceSource(clean, p.evidence) ?? source;
       try {
         await memory.save({
+          automatic: true,
           name: p.name,
           description: p.description,
           kind: p.kind,

@@ -31,10 +31,25 @@ export const useSpace = () => useOutletContext<Space>();
 export function SpaceLayout() {
   const { spaces } = useShellSpaces();
   const { spaceId } = useParams();
-  const space = spaces.find((s) => s.id === spaceId);
+  const listed = spaces.find((s) => s.id === spaceId);
+  // Lists leave a Director space out (director.md section 2), yet its owner reaches its jobs and tools by link:
+  // a space missing from the list is asked for by id, and only then said to be unavailable.
+  const direct = useTool(
+    "spaces.get",
+    {},
+    { space: spaceId, enabled: Boolean(spaceId) && !listed, retry: false },
+  );
+  const space = listed ?? direct.data;
   const me = useSession().data;
   useSpaceStream(space?.id);
 
+  if (!space && direct.isPending && direct.fetchStatus !== "idle") {
+    return (
+      <Sheet label="Space">
+        <PageSkeleton label="Loading space" />
+      </Sheet>
+    );
+  }
   if (!space) {
     const first = spaces[0];
     return (

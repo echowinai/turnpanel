@@ -525,6 +525,7 @@ export class AutomationService {
       webhookPath: parsed?.triggerKind === "webhook" ? this.webhookPath(row.id) : null,
       hasWebhookSecret: row.webhook_secret_hash !== null,
       definition: def ?? null,
+      createdVia: row.created_via ?? null,
     };
   }
 

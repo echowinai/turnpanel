@@ -8,15 +8,23 @@ Two kinds of space exist. A **regular space** runs in its own virtual machine an
 
 The image is `ghcr.io/echowinai/turnpanel`, for `linux/amd64` and `linux/arm64`. Everything lives in one volume, `/data`. The first start downloads the base image for regular spaces into that volume, so it happens once, not on every container start.
 
-Make the secret key first. It encrypts stored secrets and backups, so keep a copy somewhere safe. Without it they can't be read.
+Start in the repository root. Keep the configuration directory outside the checkout so the encryption key stays out of Docker builds. Set this variable for either installation type and keep using the same shell:
 
 ```sh
-openssl rand -base64 32 > secret.key
-chmod 600 secret.key
-sudo chown 1000 secret.key        # the container runs as uid 1000
+config="$HOME/.config/turnpanel-docker"
 ```
 
-**With KVM** (regular spaces):
+**Existing installation:** Set `config` (for example, `config="/srv/turnpanel"`) to the external directory containing your original `secret.key`. If necessary, move the original file there first, preserving its owner and permissions. Skip key generation. Without the original key, stored secrets and backups cannot be read.
+
+**New installation only:** Generate the key once, make it readable only by the container user (UID 1000), and back it up separately. Stop if any command fails.
+
+```sh
+mkdir -p "$config" &&
+  (umask 077 && set -C && openssl rand -base64 32 > "$config/secret.key") &&
+  sudo chown 1000 "$config/secret.key"
+```
+
+**With KVM** (regular spaces): run this from the repository root in the same shell after key setup succeeds.
 
 ```sh
 docker run -d --name turnpanel --restart unless-stopped \
@@ -24,7 +32,7 @@ docker run -d --name turnpanel --restart unless-stopped \
   --security-opt seccomp=packaging/docker/seccomp.json \
   -p 127.0.0.1:7337:7337 \
   -v turnpanel-data:/data \
-  -v "$PWD/secret.key:/run/turnpanel/secret.key:ro" \
+  -v "$config/secret.key:/run/turnpanel/secret.key:ro" \
   -e TURNPANEL_SECRET_KEY_FILE=/run/turnpanel/secret.key \
   -e TURNPANEL_PUBLIC_URL=https://turnpanel.example.org \
   ghcr.io/echowinai/turnpanel:stable
@@ -32,9 +40,31 @@ docker run -d --name turnpanel --restart unless-stopped \
 
 **Without KVM** (Super Space only): the same command without `--device /dev/kvm` and the `--security-opt` line. Settings shows that regular spaces are unavailable and why.
 
-`packaging/docker/compose.yaml` is the same thing as a compose file. The seccomp profile is a deny list: it allows what libkrun and Chromium need (KVM ioctls and user namespaces) and blocks things nothing here needs, such as loading kernel modules.
+### Docker Compose
 
-First start: the server prints a setup link in the logs (`docker logs turnpanel`). Open it to create the owner account.
+To use [the Compose example](../packaging/docker/compose.yaml), copy its configuration and seccomp profile next to the key. If you already have a configured Compose file, keep it and run only `cd "$config"`. Compose resolves the read-only `./secret.key` bind mount relative to this external copy.
+
+```sh
+cp packaging/docker/compose.yaml packaging/docker/seccomp.json "$config/" &&
+  cd "$config"
+```
+
+In the copied `compose.yaml`, set
+`TURNPANEL_PUBLIC_URL` in the file to the address people will use. For a Super
+Space-only setup, remove the `devices` and `security_opt` sections.
+
+From the external configuration directory, run:
+
+```sh
+docker compose up -d
+docker compose logs turnpanel
+```
+
+The [seccomp profile](../packaging/docker/seccomp.json) sits alongside the
+Compose file. It allows the operations libkrun and Chromium need and blocks
+operations such as loading kernel modules.
+
+First start: the server prints a setup link in the logs (`docker logs turnpanel` for `docker run` or `docker compose logs turnpanel` for Compose). Open it to create the owner account.
 
 Updates: `docker pull ghcr.io/echowinai/turnpanel:stable`, then recreate the container. Back up `/data` first, because database changes are forward only. The in-app updater is off inside a container. Images are signed with cosign; verify with `cosign verify ghcr.io/echowinai/turnpanel:<version>` (use the signer identity named in the release notes).
 
@@ -42,12 +72,16 @@ Cloud VMs: regular spaces need nested virtualisation or bare metal. Most small V
 
 ## Linux service (no Docker)
 
-Download the tarball for your CPU from the release page, check it, and install:
+Download the Server Edition tarball for your CPU and verify its SHA-256 against the published release manifest. Set `version` and `arch` to match the downloaded file (`x64` or `arm64` for Linux). The archive contains its own `SHA256SUMS`, so extract it before checking the bundled files.
 
 ```sh
-sha256sum -c SHA256SUMS
-tar xzf turnpanel-<version>-linux-x64.tar.gz && cd turnpanel-<version>-linux-x64
-sudo ./install.sh --system
+version=1.2.3 # replace with the downloaded version
+arch=x64     # use arm64 for an ARM64 download
+release="turnpanel-${version}-linux-${arch}"
+tar -xzf "$release.tar.gz" &&
+  cd "$release" &&
+  sha256sum -c SHA256SUMS &&
+  sudo ./install.sh --system
 ```
 
 `--system` creates a `turnpanel` user in the `kvm` group, installs to `/opt/turnpanel`, creates `/etc/turnpanel/secret.key` (back it up) and starts a systemd service. The key is passed to the server as a systemd credential, never stored in the data folder. Data is in `/var/lib/turnpanel`, settings in `/etc/turnpanel/turnpanel.toml`. Logs: `journalctl -u turnpanel`.
