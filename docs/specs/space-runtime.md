@@ -149,6 +149,8 @@ What they share:
 - **No terminal, no shared folders, no network policy:** there is no guest to open a terminal in, the host's folders are already reachable (`space.folders.add` is refused), and there is no egress proxy or connection log (vm-networking.md §3).
 - **Access:** organization admins only (identity.md §2), marked everywhere (screens.md §6).
 
+**Director spaces** (`kind: "director"`, decided 2026-12-11) are a third kind on the host: one per organization admin who turns Director on, reachable only by that admin, never on the rail as a space, never moved or migrated. They share everything above. Director's own spec is director.md §2.
+
 How a local space differs from Computer:
 
 | | Computer (`super`) | Local space (`local`) |

@@ -20,8 +20,9 @@ export interface Arranged {
  * end of the rail, in the server's order; ids that no longer exist are ignored.
  */
 export function arrange(spaces: readonly Space[], layout: RailLayout): Arranged {
-  // Regular and local spaces share the rail; Computer has its own place at the top (screens.md section 1).
-  const regular = spaces.filter((s) => s.kind !== "super");
+  // Regular and local spaces share the rail; Computer has its own place at the top (screens.md section 1), and the
+  // Director space has the Director tile (director.md section 11).
+  const regular = spaces.filter((s) => s.kind !== "super" && s.kind !== "director");
   const byId = new Map(regular.map((s) => [s.id, s]));
   const moreIds = new Set(layout.more);
   const seen = new Set<string>();

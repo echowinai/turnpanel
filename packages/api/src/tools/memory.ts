@@ -151,6 +151,7 @@ export const memorySettingsSet = defineTool({
   input: memorySettingsView.partial(),
   output: memorySettingsView,
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["inject", "pastJobSearch", "curator"],
@@ -192,6 +193,7 @@ export const memoryMaintenanceHistory = defineTool({
     ),
   }),
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
 });

@@ -1,6 +1,8 @@
 # Image-first app releases
 
-Ticket #149 replaces a manual image release with an ordered dependency of every app release, nightly, beta and stable. `release.yml` calls `base-image.yml` before either app build can start. A failed image build, smoke, signing, public availability check stops that dependency and blocks app publication. App channel manifests are still written last, after artifact availability checks.
+Official Server and Personal builds select a base image through the release pipeline before publishing their channel manifests. A failed image build, smoke test, signing step or availability check blocks publication of a build that depends on that image.
+
+Beta promotion uses artifacts from a verified nightly and carries over that nightly's base-image pin. See [published releases](specs/distribution.md#41-published-releases) for the Server and Personal promotion procedures.
 
 ## Inputs and paths
 

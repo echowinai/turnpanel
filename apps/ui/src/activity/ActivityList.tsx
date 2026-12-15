@@ -95,6 +95,38 @@ export function SpaceActivity({ spaceId }: { spaceId: string }) {
   );
 }
 
+/**
+ * What the person's Director did for them, in every space (director.md section 13), newest first. Asked through the
+ * Director's own space, which the person always has.
+ */
+export function DirectorActivity({ spaceId, limit = 20 }: { spaceId: string; limit?: number }) {
+  const pages = useToolPages("activity.list", { personal: true, via: "director", limit }, { space: spaceId });
+  const items = pages.data?.pages.flatMap((p) => p.items) ?? [];
+  return (
+    <div className="flex flex-col gap-4">
+      {pages.isPending ? (
+        <RowsSkeleton label="Loading what Director did" rows={4} />
+      ) : pages.isError ? (
+        <ErrorBlock error={pages.error} onRetry={() => void pages.refetch()} />
+      ) : items.length === 0 ? (
+        <EmptyState title="Director hasn't done anything yet" />
+      ) : (
+        <Days label="What Director did" entries={items.map((e) => ({ e }))} />
+      )}
+      {pages.hasNextPage ? (
+        <Button
+          variant="neutral"
+          className="self-start"
+          disabled={pages.isFetchingNextPage}
+          onClick={() => void pages.fetchNextPage()}
+        >
+          {pages.isFetchingNextPage ? "Loading" : "Show more"}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** Activity across the spaces the person can see: each space's latest, merged by time. */
 export function AllSpacesActivity({ spaces }: { spaces: Space[] }) {
   const api = useApi();
