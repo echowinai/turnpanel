@@ -59,6 +59,28 @@ describe("Codex sandbox startup", () => {
     },
   );
 
+  it.each(["untrusted", "on-request"])(
+    "checks the installed host sandbox anew for %s",
+    async (permissionMode) => {
+      const launch = job("host", { code: 0 }, { code: 1, stderr: REFUSED("Operation not permitted") });
+      launch.permissionMode = permissionMode;
+      launch.env = { TURNPANEL_TOKEN: "fictional" };
+      const executable = "/test install/node_modules/.bin/codex";
+      await requireCodexSandbox(launch, { ...quick, executable });
+      await expect(requireCodexSandbox(launch, { ...quick, executable })).rejects.toMatchObject({
+        details: { reason: "host_sandbox_unavailable", errno: "EPERM" },
+      });
+      const starts = (launch.launcher as FakeLauncher).starts;
+      expect(starts).toHaveLength(2);
+      expect(starts[0]?.argv.slice(-2)).toEqual([
+        executable,
+        permissionMode === "untrusted" ? "read-only" : "workspace-write",
+      ]);
+      expect(starts[0]?.env).toEqual({ HOME: launch.home });
+      expect(starts[0]?.jobId).toBeUndefined();
+    },
+  );
+
   it("doesn't run the probe as one of the job's processes", async () => {
     // The job's last process ending removes its file secrets and egress bindings, before the harness starts.
     const launch = job("vm", { code: 0 });
