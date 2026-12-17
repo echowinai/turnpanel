@@ -206,7 +206,8 @@ export class AcpAdapter implements HarnessAdapter {
         .replaceAll("{mcpUrl}", job.mcp.url);
     // A harness whose own sandbox the mode needs is checked for it first (Codex's, harnesses.md section 7).
     const level = entry.permissionModes.find((m) => m.id === job.permissionMode);
-    if (this.profile.innerSandbox && level?.risk !== "high") await requireCodexSandbox(job);
+    if (this.profile.innerSandbox && level?.risk !== "high")
+      await requireCodexSandbox(job, { executable: this.options.harnessExecutable });
     for (const file of mode.files ?? []) {
       await job.launcher.writeFile({
         user: job.user,
@@ -1020,6 +1021,14 @@ class AcpSession implements HarnessSession {
       if (!(err instanceof RequestError) || err.code !== -32000) throw err;
       const wanted = this.profile.authMethodId;
       if (!wanted || !methodsOffered.some((m) => str(m, "id") === wanted)) throw this.authError();
+      // Codex already checked its account. Its advertised API-key method still needs a delivered key.
+      if (
+        this.options.entry.id === "codex" &&
+        wanted === "api-key" &&
+        !this.job.env.CODEX_API_KEY?.trim() &&
+        !this.job.env.OPENAI_API_KEY?.trim()
+      )
+        throw this.authError();
       await this.request("authenticate", { methodId: wanted });
       return run();
     }
