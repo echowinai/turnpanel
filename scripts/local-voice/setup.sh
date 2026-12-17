@@ -3,10 +3,20 @@
 set -eu
 cd "$(dirname "$0")"
 umask 077
-python=3.12
-if [ "$(uname -s)" = Linux ]; then python="cpython-3.12-linux-$(uname -m)-gnu"; fi
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64)
+    python=3.12
+    # Apple Silicon wheels come from PyPI, not the Linux CPU index.
+    set -- 'torch==2.15.0'
+    ;;
+  Linux-*)
+    python="cpython-3.12-linux-$(uname -m)-gnu"
+    set -- --torch-backend cpu 'torch==2.16.0'
+    ;;
+  *) echo "Local voice setup supports Linux and Apple Silicon Macs (macOS 14+)." >&2; exit 1 ;;
+esac
 uv venv --allow-existing --python "$python" .venv
-uv pip install --python .venv/bin/python --torch-backend cpu 'torch==2.16.0' 'numpy==2.5.5' 'onnxruntime==1.32.0' 'scipy==1.18.1' 'safetensors==0.8.0' 'tokenizers==0.23.3'
+uv pip install --python .venv/bin/python "$@" 'numpy==2.5.5' 'onnxruntime==1.32.0' 'scipy==1.18.1' 'safetensors==0.8.0' 'tokenizers==0.23.3'
 mkdir -p weights
 cd weights
 verify() {
