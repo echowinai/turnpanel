@@ -1147,7 +1147,7 @@ export function Composer({
                 ) : null}
                 {slots.permission?.("icon")}
                 {slots.folder?.("chip")}
-                {slots.model ? <div className="flex shrink-0">{slots.model("chip")}</div> : null}
+                {slots.model ? <div className="flex min-w-0">{slots.model("chip")}</div> : null}
                 {hostNode !== undefined ? <HostMarker nodeName={hostNode} /> : null}
                 <span
                   className={`min-w-0 flex-1 truncate px-1 font-mono text-micro ${error ? "text-error-ink" : "text-ink-subtle"}`}
@@ -1206,7 +1206,7 @@ export function Composer({
                   >
                     {status}
                   </span>
-                  <div className="flex shrink-0">{slots.model?.("chip")}</div>
+                  <div className="flex min-w-0">{slots.model?.("chip")}</div>
                 </div>
               </div>
             </div>
