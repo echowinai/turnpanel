@@ -221,8 +221,16 @@ export class TerminalSession {
   private wire(): void {
     const mac = isMac();
     // Catch the native event before xterm stops it from bubbling. xterm still handles the paste itself.
-    this.el.addEventListener("paste", () => this.cancelPasteFallback(), true);
-    this.el.addEventListener("focusout", () => this.cancelPasteFallback());
+    this.el.addEventListener(
+      "paste",
+      (event) => {
+        this.cancelPendingPaste();
+        // xterm reads clipboardData synchronously. Don't also leave a copy in its hidden textarea.
+        if (event.clipboardData) event.preventDefault();
+      },
+      true,
+    );
+    this.el.addEventListener("focusout", () => this.cancelPendingPaste());
     this.term.attachCustomKeyEventHandler((e) => {
       // Option+Backspace and the Cmd chords edit the shell's line; they are sent whole and never guessed at.
       const editing = macShellEditing(e, mac);
@@ -289,7 +297,7 @@ export class TerminalSession {
       this.ctrlLatched = false;
       this.d.onChange();
     }
-    this.guess(out);
+    if (!(this.shared?.waiting && this.shared.controller)) this.guess(out);
     this.channel?.input({ data: out });
   }
 
@@ -444,6 +452,12 @@ export class TerminalSession {
       return;
     }
     if (parsed.data.type === "state") {
+      if (
+        parsed.data.writable === false ||
+        this.shared?.controller !== parsed.data.session.controller ||
+        (this.shared?.waiting && !parsed.data.session.waiting)
+      )
+        this.cancelPendingPaste();
       this.shared = parsed.data.session.jobId ? parsed.data.session : null;
       this.typing = parsed.data.typing ?? null;
       this.writable = parsed.data.writable ?? this.writable;
@@ -503,6 +517,7 @@ export class TerminalSession {
   }
 
   private onStream(status: string): void {
+    if (status !== "open") this.cancelPendingPaste();
     if (status === "reconnecting") {
       // The stream puts the subscription back by itself and the server answers it with a fresh replay.
       this.awaitingReplay = true;
@@ -633,7 +648,7 @@ export class TerminalSession {
       this.observer?.disconnect();
       this.observer = null;
       this.shown = false;
-      this.cancelPasteFallback();
+      this.cancelPendingPaste();
       this.releaseWebgl();
       if (this.el.parentElement === container) parking().append(this.el);
     };
@@ -648,13 +663,13 @@ export class TerminalSession {
     this.term.options.theme = terminalTheme();
   }
 
-  private cancelPasteFallback(): void {
+  cancelPendingPaste(): void {
     this.pasteFallback?.abort();
     this.pasteFallback = null;
   }
 
   private schedulePasteFallback(): void {
-    this.cancelPasteFallback();
+    this.cancelPendingPaste();
     const fallback = new AbortController();
     this.pasteFallback = fallback;
     // Some webviews and Ctrl+Shift+V bindings never dispatch a native paste event.
@@ -666,21 +681,45 @@ export class TerminalSession {
       if (!pasted)
         toast({
           title: "Couldn't paste",
-          body: "The browser didn't provide clipboard text. Use your browser or system's Paste command.",
+          body: this.privatePasteAvailable
+            ? "Choose Paste privately in the terminal menu."
+            : "The browser didn't provide clipboard text. Use your browser or system's Paste command.",
           tone: "error",
         });
     }, 150);
   }
 
+  get privatePasteAvailable(): boolean {
+    return Boolean(
+      this.shown &&
+        !this.disposed &&
+        this.writable &&
+        this.shared?.waiting &&
+        this.shared.controller &&
+        this.channel &&
+        this.sync === "synced",
+    );
+  }
+
   async paste(signal?: AbortSignal): Promise<boolean> {
     if (this.disposed || !this.writable) return true;
     if (!navigator.clipboard?.readText) return false;
+    // Menu reads can also resolve after a tab switch or the end of a handoff.
+    if (!signal) {
+      this.cancelPendingPaste();
+      this.pasteFallback = new AbortController();
+      signal = this.pasteFallback.signal;
+    }
     try {
       const text = await navigator.clipboard.readText();
-      if (text && !signal?.aborted && !this.disposed && this.writable) this.term.paste(text);
+      if (signal.aborted || this.disposed || !this.writable) return true;
+      if (!text) return false;
+      this.term.paste(text);
       return true;
     } catch {
-      return false;
+      return signal.aborted;
+    } finally {
+      if (this.pasteFallback?.signal === signal) this.pasteFallback = null;
     }
   }
 
@@ -688,7 +727,7 @@ export class TerminalSession {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.cancelPasteFallback();
+    this.cancelPendingPaste();
     this.stopStatus();
     this.dropGuess();
     this.channel?.close();

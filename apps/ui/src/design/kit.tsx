@@ -503,6 +503,7 @@ export function Meter({
 export function ConfirmDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   title,
   children,
   confirmLabel,
@@ -515,6 +516,7 @@ export function ConfirmDialog({
   secondary,
 }: {
   open: boolean;
+  onCloseAutoFocus?: (event: Event) => void;
   onOpenChange: (open: boolean) => void;
   title: string;
   children: ReactNode;
@@ -534,6 +536,7 @@ export function ConfirmDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fade-in fixed inset-0 z-40 bg-scrim" />
         <Dialog.Content
+          onCloseAutoFocus={onCloseAutoFocus}
           aria-describedby={undefined}
           className={`${floatLayer} pop-in fixed left-1/2 top-[10dvh] z-50 flex max-h-[80dvh] overflow-y-auto overscroll-contain w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-4 rounded-lg p-6 max-sm:bottom-[var(--keyboard-inset,0px)] max-sm:max-h-[calc(100dvh-var(--keyboard-inset,0px)-var(--safe-top)-1rem)] max-sm:pb-[calc(1.5rem+var(--safe-bottom))] max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:translate-x-0 max-sm:rounded-b-none`}
         >
