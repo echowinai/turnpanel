@@ -4,6 +4,7 @@ import type { ToolRegistry } from "../registry/registry.js";
 import type { Hub } from "../stream/hub.js";
 import { GeminiVoiceEngine, type SocketFactory } from "./gemini-engine.js";
 import { type JobPort, registryJobPort } from "./job-port.js";
+import { LocalEngine } from "./local-engine.js";
 import { VoiceServiceImpl } from "./service.js";
 import { VoiceSessions } from "./sessions.js";
 import { type VoiceCredentials, VoiceSettingsStore } from "./settings.js";
@@ -38,14 +39,17 @@ export interface CreateVoiceOptions {
 export function createVoice(o: CreateVoiceOptions) {
   const gemini = new GeminiVoiceEngine({ config: o.config, socket: o.socket });
   const settings = new VoiceSettingsStore(o.cluster);
+  const worker = o.config().values.localVoiceWorker;
+  const local = worker ? new LocalEngine(worker) : undefined;
   const service = new VoiceServiceImpl({
+    local,
     gemini,
     settings,
     credentials: o.credentials,
     jobs: o.jobs ?? registryJobPort(o.registry, o.hub),
   });
   const sessions = new VoiceSessions({ service, hub: o.hub, audit: o.audit });
-  const tools: VoiceToolsDeps = { sessions, settings, credentials: o.credentials, gemini };
+  const tools: VoiceToolsDeps = { sessions, settings, credentials: o.credentials, gemini, local };
   return {
     settings,
     service,
@@ -54,6 +58,7 @@ export function createVoice(o: CreateVoiceOptions) {
     stream: createVoiceTopicHooks(sessions),
     stop: async () => {
       await sessions.stopAll();
+      local?.shutdown();
     },
   };
 }

@@ -29,6 +29,7 @@ const availability = z.union([
 ]);
 
 export const voiceSettingsView = z.object({
+  localAvailable: z.boolean().optional(),
   settings: voiceSettings,
   /** The workspace's switch for each mode (an admin sets them). */
   modes: voiceModes,
@@ -52,8 +53,9 @@ export const voicePreview = defineTool({
 export const voiceStart = defineTool({
   name: "voice.start",
   description:
-    "Start a spoken conversation through Gemini Live. Returns the stream topic to subscribe to: microphone audio goes up as binary frames and speech and transcripts come back on it.",
+    "Start a spoken conversation through Gemini Live or local speech. Returns the stream topic to subscribe to: microphone audio goes up as binary frames and speech and transcripts come back on it.",
   input: z.object({
+    engine: z.enum(["local", "gemini"]).optional(),
     mode: voiceMode,
     /** Optional job for the voice agent; it can start one. */
     jobId: z.string().optional(),
@@ -63,7 +65,7 @@ export const voiceStart = defineTool({
     sessionId: z.string(),
     topic: z.string(),
     mode: voiceMode,
-    engine: z.literal("gemini"),
+    engine: z.enum(["local", "gemini"]),
     uplink: z.object({ sampleRate: z.number().int(), codec: z.literal("pcm16") }),
     downlink: z.object({ sampleRate: z.number().int(), codec: z.literal("pcm16") }),
   }),

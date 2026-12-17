@@ -82,6 +82,13 @@ export const SETTINGS = {
     default: () => "server" as const,
     fromEnvironment: true,
   }),
+  localVoiceWorker: define({
+    key: "local_voice_worker",
+    description: "Absolute path to a trusted executable for local Director speech on this host.",
+    schema: z.string().min(1),
+    default: () => undefined,
+    fromEnvironment: true,
+  }),
   memoryEmbeddingFile: define({
     key: "memory_embedding_file",
     description:

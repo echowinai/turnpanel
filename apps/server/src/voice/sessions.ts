@@ -72,7 +72,7 @@ export class VoiceSessions {
   async start(
     principal: Principal,
     spaceId: string,
-    input: { mode: VoiceMode; jobId?: string; language?: string },
+    input: { engine?: EngineId; mode: VoiceMode; jobId?: string; language?: string },
   ): Promise<StartedVoice> {
     const personId = principal.personId;
     if (!personId) throw new ApiError("unauthenticated", "Sign in first.");
@@ -85,7 +85,15 @@ export class VoiceSessions {
     let current: Live | undefined;
     const sink = this.sinkFor(() => current);
     const session = await this.o.service.start(
-      { principal, personId, spaceId, mode: input.mode, jobId: input.jobId, language: input.language },
+      {
+        principal,
+        personId,
+        spaceId,
+        engine: input.engine,
+        mode: input.mode,
+        jobId: input.jobId,
+        language: input.language,
+      },
       sink,
     );
     const now = this.now();

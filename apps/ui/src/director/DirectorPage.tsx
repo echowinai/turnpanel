@@ -11,13 +11,14 @@ import {
   PlayIcon,
   QueueListIcon,
   SparklesIcon,
+  SpeakerWaveIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import type { DirectorStatus, Space } from "@turnpanel/api";
 import { DropdownMenu, Popover } from "radix-ui";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useOutletContext } from "react-router";
-import { useTool, useToolMutation } from "../api/hooks";
+import { useApi, useTool, useToolMutation } from "../api/hooks";
 import { Button, floatLayer, IconButton, menuItem } from "../design/button";
 import { Callout, ConfirmDialog, ErrorBlock, Outcome, Page, PageSkeleton } from "../design/kit";
 import { buttonLinkClass } from "../design/link-button";
@@ -33,7 +34,9 @@ import { DirectorSetup } from "./DirectorSetup";
 import { DirectorUsageCompact } from "./DirectorUsage";
 import { VoiceKeyDialog } from "./DirectorVoice";
 import { DirectorWorkView } from "./DirectorWorkView";
+import { LocalVoice } from "./LocalVoice";
 import { lazyJobView as JobView } from "./lazy-job-view";
+import { localTurn } from "./local-turn";
 import {
   directorStateWords,
   pausedWords,
@@ -253,9 +256,12 @@ function DirectorStudio({ status }: { status: Located }) {
   const pulse = computeDirectorPulse(status, workItems, overviewSpaces);
 
   const paused = status.state === "paused";
+  const api = useApi();
+  const [localOpen, setLocalOpen] = useState(false);
   const session = useVoiceSession(status.spaceId, status.jobId, paused);
   const [editingKey, setEditingKey] = useState(false);
   const missingKey = session.gate?.available === false && session.gate.missingKey;
+  const showLocalVoice = session.localAvailable && localOpen && !paused && !session.active;
   const voice = {
     ...session,
     label: missingKey ? "Set up Gemini Live" : `Talk to ${status.name}`,
@@ -401,12 +407,26 @@ function DirectorStudio({ status }: { status: Located }) {
 
             {/* Right: Voice, Toggleable Work/Systems Panel button, Actions overflow */}
             <div className="inline-flex shrink-0 items-center gap-1">
+              {session.localAvailable && (
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center rounded-sm px-2 text-ui font-medium text-ink-muted hover:bg-wash aria-pressed:bg-well disabled:opacity-40 coarse:h-10"
+                  aria-pressed={!!showLocalVoice}
+                  title="Local voice"
+                  aria-label="Local voice"
+                  disabled={paused || session.active}
+                  onClick={() => setLocalOpen((v) => !v)}
+                >
+                  <SpeakerWaveIcon aria-hidden="true" className="size-4 sm:hidden" />
+                  <span className="hidden sm:inline">Local voice</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40 coarse:size-10"
                 title={voice.blocked ?? voice.label}
                 aria-label={voice.label}
-                disabled={voice.active || !!voice.blocked || !voice.gate}
+                disabled={showLocalVoice || voice.active || !!voice.blocked || !voice.gate}
                 onClick={voice.start}
               >
                 <MicrophoneIcon aria-hidden="true" className="size-4" />
@@ -513,6 +533,17 @@ function DirectorStudio({ status }: { status: Located }) {
           </header>
 
           {/* Live voice panel, voice errors, paused & action callouts */}
+          {showLocalVoice ? (
+            <div className="flex max-h-[75%] shrink-0 justify-center overflow-auto p-3">
+              <LocalVoice
+                key={status.jobId}
+                space={status.spaceId}
+                jobId={status.jobId}
+                close={() => setLocalOpen(false)}
+                send={(text, signal) => localTurn(api, status.spaceId, status.jobId, text, signal)}
+              />
+            </div>
+          ) : null}
           {voice.live ? (
             <div className="shrink-0 px-4 pt-2 sm:px-8">
               <div className="mx-auto w-full max-w-[1120px]">{voice.live}</div>

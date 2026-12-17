@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as voiceTools from "@turnpanel/api/tools/voice";
@@ -125,4 +125,57 @@ describe("the voice tools", () => {
     expect(view.modes).toEqual({ agent: true });
     expect(view).not.toHaveProperty("models");
   });
+});
+
+it("keeps local speech behind the session gate and separate from job delivery", async () => {
+  vi.useRealTimers();
+  const worker = join(dir, "worker");
+  await writeFile(
+    worker,
+    `#!/bin/sh
+while read -r line; do
+  case "$line" in
+    *pcm*) echo '{"done":true,"text":"Do not deploy."}' ;;
+    *) echo '{"audio":"AQACAA=="}'; echo '{"done":true}' ;;
+  esac
+done
+`,
+    { mode: 0o700 },
+  );
+  const t = build({ TURNPANEL_LOCAL_VOICE_WORKER: worker });
+  vi.mocked(t.voice.service.start).mockRestore();
+  const start = () => call(t, sam, "voice.start", { mode: "agent", engine: "local" }, "spc_alpha");
+  try {
+    expect(await call(t, sam, "voice.settings.get")).toMatchObject({ localAvailable: true });
+    const started = (await start()) as { sessionId: string; topic: `voice:${string}`; engine: string };
+    expect(started.engine).toBe("local");
+    const events: unknown[] = [];
+    t.hub.subscribe(started.topic, (event) => events.push(event));
+    const id = started.sessionId;
+    expect(() => t.voice.stream.authorise(_priya, id)).toThrow();
+    t.voice.stream.authorise(sam, id);
+    t.voice.stream.audio(sam, id, { pcm: new Int16Array(4000), seq: 1, sampleRate: 16000, sub: "s" });
+    t.voice.stream.input(sam, id, { type: "commit" });
+    await vi.waitFor(() =>
+      expect(events).toContainEqual({
+        type: "transcript",
+        role: "user",
+        text: "Do not deploy.",
+        final: true,
+      }),
+    );
+    t.voice.stream.input(sam, id, { type: "local_speak", text: "Ready", voice: "male" });
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ voiceAudio: true, pcm: new Int16Array([1, 2]), sampleRate: 24000 }),
+      ),
+    );
+    expect(t.sentToJobs).toEqual([]);
+    t.voice.settings.setModes({ agent: false });
+    await expect(start()).rejects.toMatchObject({ code: "forbidden" });
+    expect(await call(t, sam, "voice.settings.get")).not.toHaveProperty("localAvailable");
+  } finally {
+    await t.voice.stop();
+    t.cluster.close();
+  }
 });

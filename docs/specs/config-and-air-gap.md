@@ -19,6 +19,7 @@ A value from 1 or 2 is shown in the UI as **managed by the server's configuratio
 | Data folder | `TURNPANEL_DATA_DIR` | Per OS (`/data` in Docker) |
 | Node secret key file | `TURNPANEL_SECRET_KEY_FILE` | OS keychain or `$CREDENTIALS_DIRECTORY` (secrets.md §4) |
 | Distribution variant | `TURNPANEL_VARIANT` | `server`; the Personal desktop shell sets `personal` |
+| Local Director speech worker | `TURNPANEL_LOCAL_VOICE_WORKER` | None. Only configure a trusted server executable (voice.md). |
 | Memory embedding file | `TURNPANEL_MEMORY_EMBEDDING_FILE` | None; optional 384-dimensional GGUF for memory, not chat |
 | Public URL | `TURNPANEL_PUBLIC_URL` | None |
 | Direct listener | `TURNPANEL_LISTEN` | `127.0.0.1:7337` desktop; `0.0.0.0:7337` Linux and Docker |

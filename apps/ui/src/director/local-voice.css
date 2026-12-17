@@ -1,0 +1,211 @@
+.lv {
+  width: min(100%, 680px);
+  border-radius: 22px;
+  border: 1px solid var(--color-line);
+  background: var(--color-sheet);
+  font-size: var(--text-body);
+  color: var(--color-ink);
+  overflow: auto;
+  max-height: 90dvh;
+}
+.lv,
+.lv * {
+  box-sizing: border-box;
+}
+.lv header,
+.lv-label,
+.lv-foot,
+.lv-controls,
+.lv button,
+.lv select {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lv header,
+.lv-label {
+  justify-content: space-between;
+}
+.lv header {
+  border-bottom: 1px solid var(--color-line);
+  padding: 18px 26px;
+  font-size: 17px;
+}
+.lv header strong span {
+  color: var(--color-ink-muted);
+  margin: 0 6px;
+  font-weight: 400;
+}
+.lv-body {
+  padding: 24px 28px;
+}
+.lv-meter {
+  --amp: 0;
+  height: 90px;
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  align-items: center;
+  max-width: 100%;
+  overflow: hidden;
+}
+.lv-meter i {
+  background: linear-gradient(var(--color-primary), var(--color-indigo));
+  width: 5px;
+  border-radius: 8px;
+  opacity: 0.9;
+  transition: transform 0.08s;
+}
+.lv-meter[data-state="Recording"] i {
+  transform: scaleY(calc(0.22 + var(--amp) * 1.15));
+}
+.lv-meter[data-state="Speaking"] i,
+.lv-meter[data-state="Transcribing"] i {
+  animation: lv-wave 0.65s infinite alternate ease-in-out;
+}
+@keyframes lv-wave {
+  from {
+    transform: scaleY(0.3);
+  }
+  to {
+    transform: scaleY(1.24);
+  }
+}
+.lv-status {
+  text-align: center;
+  font-weight: 600;
+  margin: 3px 0 18px;
+}
+.lv-controls {
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 28px;
+}
+.lv button,
+.lv select {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  border: 1px solid var(--color-line);
+  background: var(--color-well);
+  padding: 0 15px;
+  min-height: 44px;
+  border-radius: 12px;
+  color: var(--color-ink);
+  justify-content: center;
+}
+.lv button:where(:enabled):hover,
+.lv select:hover {
+  border-color: var(--color-primary);
+  filter: brightness(1.08);
+}
+.lv button:disabled,
+.lv select:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.lv button.lv-main {
+  background: linear-gradient(115deg, var(--color-primary), var(--color-indigo));
+  color: var(--color-primary-content);
+  border-color: transparent;
+  font-weight: 680;
+}
+.lv svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.9;
+}
+.lv-label {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.lv .lv-label span,
+.lv-note {
+  color: var(--color-ink-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.lv textarea {
+  display: block;
+  resize: vertical;
+  border-radius: 13px;
+  background: var(--color-well);
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+  width: 100%;
+  min-height: 118px;
+  font: inherit;
+  line-height: 1.55;
+  padding: 14px;
+}
+.lv textarea::placeholder {
+  color: var(--color-ink-muted);
+}
+.lv :focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+.lv-foot {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.lv .lv-foot select {
+  margin-right: auto;
+}
+.lv p {
+  margin: 14px 0 0;
+}
+.lv p[role="alert"] {
+  color: var(--color-error-ink);
+  margin-bottom: 10px;
+}
+.lv .lv-note {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+.lv-reply {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .lv-body,
+  .lv header {
+    padding: 16px;
+  }
+  .lv button,
+  .lv select {
+    font-size: 13px;
+    padding: 0 10px;
+    gap: 5px;
+  }
+  .lv-controls,
+  .lv-foot {
+    gap: 6px;
+  }
+  .lv-meter {
+    gap: 3px;
+    height: 72px;
+  }
+  .lv-label span {
+    font-size: 11px;
+  }
+  .lv-controls {
+    margin-bottom: 20px;
+  }
+  .lv {
+    max-height: 96dvh;
+  }
+  .lv header {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-meter[data-state] i {
+    animation: none;
+    transition: none;
+  }
+}
+.lv-meter[data-state="Recording"] + .lv-status {
+  color: var(--color-error-ink);
+}

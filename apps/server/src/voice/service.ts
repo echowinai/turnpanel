@@ -15,6 +15,7 @@ import type {
 type EndReason = Parameters<VoiceSession["stop"]>[0];
 
 export interface VoiceServiceOptions {
+  local?: VoiceEngine;
   gemini: VoiceEngine;
   settings: VoiceSettingsStore;
   credentials: VoiceCredentials;
@@ -34,11 +35,12 @@ export class VoiceServiceImpl implements VoiceService {
     if (!this.o.settings.modes()[mode]) {
       throw new ApiError("forbidden", `An admin has turned off ${modeName(mode)} for this organization.`);
     }
-    const engine = this.o.gemini;
+    const engine = request.engine === "local" ? this.o.local : this.o.gemini;
+    if (!engine) throw new ApiError("unavailable", "Local voice is not configured.");
     const gate = engine.availability(mode);
     if (!gate.available) throw new ApiError("unavailable", gate.reason);
     const prefs = this.o.settings.person(personId);
-    const key = mode === "agent" ? this.o.credentials.gemini(personId, spaceId)?.key : undefined;
+    const key = engine.id === "gemini" ? this.o.credentials.gemini(personId, spaceId)?.key : undefined;
     const bridge = new JobBridge(this.o.jobs, {
       principal: request.principal,
       spaceId,
@@ -96,6 +98,7 @@ export class VoiceServiceImpl implements VoiceService {
         if (input.type === "barge_in") live.interrupt();
         else if (input.type === "mute") live.setMuted(input.muted);
         else if (input.type === "commit") live.commit();
+        else if (input.type === "local_speak" && engine.id === "local") live.speak(input.text, input.voice);
       },
       stop: (reason = "stopped") => finish(reason as NonNullable<EndReason>),
     };

@@ -2,7 +2,7 @@
 
 ## 1. Supported mode
 
-Server Edition supports the Gemini Live voice agent only. A voice session has mode `agent` and engine `gemini`. Local speech recognition, speech synthesis, dictation, local voice-model downloads/imports and the dictation shortcut are removed. Existing saved local-voice preferences are ignored. Existing downloaded voice files may be removed by the administrator; upgrades never delete user files automatically.
+Voice sessions have mode `agent`. Gemini Live remains the default engine. An operator can opt in to a separate `local` engine for reviewed Director messages. The existing organization switch applies to both engines.
 
 A person's settings contain the Gemini voice and language. Organization defaults contain the `agent` switch. `voice.models.manage` is no longer registered. No ONNX speech runtime is bundled.
 
@@ -10,7 +10,7 @@ A person's settings contain the Gemini voice and language. Organization defaults
 
 The server owns the Gemini connection and keeps the key out of the browser. `voice.start` creates one session per person and returns its stream topic; starting another replaces the first. Microphone audio flows over the existing WebSocket as 16 kHz PCM, and spoken output returns as 24 kHz PCM. State, transcript, error, flush and end events use the same topic. Session ownership, reconnect grace, idle expiry, audit and shutdown cleanup remain enforced.
 
-The browser opens the microphone only after a visible action and the first-use consent explaining that audio goes to Google. Recording remains visible while audio flows. Audio is never stored. Air-gapped mode disables Gemini Live.
+For Gemini, the browser opens the microphone only after a visible action and the first-use consent explaining that audio goes to Google. Recording remains visible while audio flows. Audio is never stored. Air-gapped mode disables Gemini Live.
 
 **Ending a quiet call.** After 30 seconds of silence while listening, Gemini says “Goodbye! Feel free to call me again if you need anything” in the person's language, then the session ends as idle. Speech, a pending job request and spoken replies pause the countdown. The closing line never goes to the job. The browser lets queued speech finish before closing the audio context. A missing goodbye response times out after 10 seconds.
 
@@ -26,7 +26,15 @@ When the only missing prerequisite is a key, `voice.settings.get` marks the unav
 
 **Voice previews.** In Director settings, selecting a voice stages it until Save voice. Preview uses the same space key and organization controls as a call. The session-only space tool `voice.preview` takes a supported `geminiVoice` and returns a short, fixed greeting as base64 PCM16 at the downlink rate. It opens a separate Gemini connection without tools, microphone, job or conversation history so listening never replaces a call. Stop, changing the selection or leaving settings stops playback.
 
-## 4. The voice agent
+### Local voice
+
+When `TURNPANEL_LOCAL_VOICE_WORKER` points to an executable and the organization allows voice, `voice.settings.get` reports `localAvailable`. Director shows **Local voice** next to the Gemini microphone. See [worker setup](../../scripts/local-voice/README.md). Local speech needs no Gemini credential and never falls back to a cloud voice provider. Director still uses the configured harness.
+
+Recording requires a click. The browser buffers at most 35 seconds, closes the microphone and sends 16 kHz mono PCM over a session started with `engine: "local"`. A `commit` returns a final English transcript to the session owner. Only **Send to Director** sends reviewed text via the ordinary job API. The speech worker cannot invoke tools, grant approvals or alter prompts.
+
+A fresh session accepts `local_speak` with up to 240 characters and a female or male voice, and streams 24 kHz PCM until the listening state returns. Readback speaks the draft. After a send, the client follows the matching turn for up to two minutes. Long or formatted replies, approvals and queued work get a brief on-screen direction instead. Stop and close end speech or observation without stopping the job. Audio and unsubmitted drafts are transient.
+
+## 4. The Gemini voice agent
 
 - Opens with the person's Gemini key, held by the server; the browser never sees it. The key is a secret called `voice.gemini`: the person's own in that space, else the space's, else an organization secret an admin made available to the space (secrets.md §1).
 - Runs in a space: it gets that space's `context.get` and a small set of registry tools (start or message a job, search memory, read a job's status, notify), with the person's rights. It can hand a task to a job ("I've started that in a job; I'll tell you when it's done").

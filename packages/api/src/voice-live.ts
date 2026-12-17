@@ -138,5 +138,10 @@ export const voiceInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("mute"), muted: z.boolean() }),
   /** End the current utterance now (dictation: the person pressed stop). */
   z.object({ type: z.literal("commit") }),
+  z.object({
+    type: z.literal("local_speak"),
+    text: z.string().trim().min(1).max(240),
+    voice: z.enum(["female", "male"]),
+  }),
 ]);
 export type VoiceInput = z.infer<typeof voiceInput>;

@@ -63,6 +63,7 @@ export function useVoiceSession(spaceId: string, jobId: string, paused = false) 
 
   return {
     active,
+    ...(settings.data?.localAvailable ? { localAvailable: true } : {}),
     gate,
     blocked,
     label: "Talk to the voice agent",

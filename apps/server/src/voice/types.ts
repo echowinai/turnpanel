@@ -6,9 +6,10 @@ import type { VoiceInput, VoiceMode, VoiceState } from "@turnpanel/api/voice-liv
  * engine runs behind it (local models or Gemini Live) is decided when a session starts.
  */
 
-export type EngineId = "gemini";
+export type EngineId = "gemini" | "local";
 
 export interface VoiceStartRequest {
+  engine?: EngineId;
   principal: Principal;
   personId: string;
   spaceId: string;
@@ -71,7 +72,7 @@ export interface EngineInit {
 export interface EngineSession {
   pushAudio(pcm: Int16Array): void;
   /** Say assistant text aloud (local engine). Gemini speaks only what it is told through `delegate`. */
-  speak(text: string): void;
+  speak(text: string, voice?: "male" | "female"): void;
   /** Stop speaking now and drop queued speech. */
   interrupt(): void;
   /** End the current utterance (dictation's stop button). */

@@ -11,6 +11,7 @@ export interface VoiceToolsDeps {
   sessions: VoiceSessions;
   settings: VoiceSettingsStore;
   credentials: VoiceCredentials;
+  local?: VoiceEngine;
   gemini: VoiceEngine;
 }
 
@@ -37,6 +38,7 @@ export function registerVoiceTools(registry: ToolRegistry, deps: VoiceToolsDeps)
       }
     };
     return {
+      ...(modes.agent && deps.local?.availability("agent").available ? { localAvailable: true } : {}),
       settings: settings.person(personId),
       modes,
       effective: { agent: effective("agent") },
