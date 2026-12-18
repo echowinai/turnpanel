@@ -1,12 +1,12 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DirectorStatus } from "@turnpanel/api";
+import { ApiError, type DirectorStatus } from "@turnpanel/api";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import { RAIL_KEY, StreamProvider, toolKey } from "../api/hooks";
+import { StreamProvider, toolKey } from "../api/hooks";
 import type { StreamClient } from "../api/stream";
 import { LiveVoicePill } from "../director/VoicePill";
-import { fieldNotes, makeJob, marketing, owner } from "../testing/fixtures";
+import { fieldNotes, marketing, owner } from "../testing/fixtures";
 import { renderPage } from "../testing/harness";
 import type { VoiceClient, VoiceSnapshot } from "./client";
 import { ReviewQueue, VoiceReviews } from "./VoiceReviews";
@@ -14,20 +14,13 @@ import { ReviewQueue, VoiceReviews } from "./VoiceReviews";
 afterEach(() => localStorage.clear());
 const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 const status = { attention: 0, jobId: "job_director", spaceId: "spc_director" } as DirectorStatus;
-const question = { seq: 2, kind: "question.asked", data: { questionId: "q_one", text: "Private question" } };
-const approval = {
-  seq: 1,
-  kind: "approval.requested",
-  data: { approvalId: "ap_one", title: "Private command", options: [] },
-};
-const job = makeJob({ id: "job_one", title: "Private title", status: "waiting" });
+const question = { id: "q_one", kind: "question", jobId: "job_one", lastSeq: 2 };
+const approval = { ...question, id: "ap_one", kind: "approval" };
 const empty = () => ({ items: [], next: null });
 const sources = {
-  "jobs.list": empty,
-  "director.work": empty,
+  "requests.pending": empty,
   "director.overview": () => ({ spaces: [] }),
-  "inbox.tasks.list": empty,
-  "notifications.list": empty,
+  "inbox.tasks.pending": empty,
   "spaces.list": () => ({ items: [marketing, fieldNotes] }),
 };
 
@@ -71,20 +64,10 @@ it("reviews a pre-existing request across spaces, follows external resolution an
       path: "/settings",
       tools: {
         ...sources,
-        "jobs.list": (input) =>
-          (input as { cursor?: string }).cursor
-            ? { items: [job], next: null }
-            : { items: [{ ...job, id: "job_other" }], next: "older" },
-        "jobs.get": (input) =>
-          (input as { jobId: string }).jobId === job.id
-            ? { job, pinned: events.slice(0, -1), events: events.slice(-1), to: 2 }
-            : { job: { ...job, id: "job_other", ownerId: "usr_other" }, events: [question] },
+        "requests.pending": (_, ctx) => ({ items: ctx.space === marketing.id ? events : [] }),
       },
     },
   );
-  act(() => {
-    queryClient.setQueryData(RAIL_KEY, { [marketing.id]: { attention: 2 } });
-  });
   await screen.findByText("1 of 2");
   expect(screen.queryByText(/Private/)).toBeNull();
   await click("Minimize voice controls");
@@ -144,33 +127,22 @@ it("isolates ignored ids per person across remounts and keeps replacements visib
   expect(JSON.stringify(localStorage)).not.toContain("Field notes");
 });
 
-it("checks assigned approvals in delegated jobs, deduplicates helpers and targets Director input", async () => {
-  const { router } = renderPage(
-    <VoiceReviews status={{ ...status, attention: 1 }} compact={false} onReview={() => {}} />,
+it("discovers assigned and Director requests with no notices, rail attention or waiting jobs", async () => {
+  const { router, callTool } = renderPage(
+    <VoiceReviews status={status} compact={false} onReview={() => {}} />,
     {
       route: "*",
       path: "/",
       tools: {
         ...sources,
-        "director.work": () => ({
-          items: [{ spaceId: marketing.id, waiting: [{ jobId: job.id }, { jobId: job.id }] }],
+        "requests.pending": (_, ctx) => ({
+          items:
+            ctx.space === marketing.id
+              ? [approval]
+              : ctx.space === status.spaceId
+                ? [{ ...question, id: "form_1", kind: "elicitation", jobId: status.jobId }]
+                : [],
         }),
-        "jobs.get": (_, ctx) =>
-          ctx.space === marketing.id
-            ? {
-                job: { ...job, ownerId: "usr_else" },
-                events: [{ ...approval, data: { ...approval.data, forPerson: owner } }, question],
-              }
-            : {
-                job: { ...job, id: status.jobId, spaceId: status.spaceId },
-                events: [
-                  {
-                    seq: 1,
-                    kind: "elicitation.requested",
-                    data: { elicitationId: "form_1", message: "Private form" },
-                  },
-                ],
-              },
       },
     },
   );
@@ -180,39 +152,84 @@ it("checks assigned approvals in delegated jobs, deduplicates helpers and target
   expect(screen.getByText("Input")).toBeVisible();
   await click("Review");
   expect(router.state.location.pathname + router.state.location.search).toBe("/director/chat?request=form_1");
+  expect(
+    callTool.mock.calls.filter(([name]) =>
+      ["notifications.list", "jobs.list", "jobs.get", "director.work"].includes(name),
+    ),
+  ).toEqual([]);
 });
 
-it("checks read personal notices against the job and removes resolved requests without an Inbox mutation", async () => {
-  const notice = {
-    personId: owner.id,
-    spaceId: marketing.id,
-    kind: "job.question",
-    readAt: "2026-11-10",
-    request: { jobId: job.id, requestId: "q_one", summary: "Private" },
-  };
-  let answered = false;
-  const { queryClient, callTool } = renderPage(
+it("retains the last successful snapshot through navigation and failures, then removes revoked access", async () => {
+  let error: ApiError | undefined;
+  const { queryClient, callTool, router } = renderPage(
     <VoiceReviews status={status} compact={false} onReview={() => {}} />,
     {
+      route: "*",
+      path: "/",
       tools: {
         ...sources,
-        "notifications.list": () => ({ items: [notice], next: null }),
-        "jobs.list": () => ({ items: [job], next: null }),
-        "jobs.get": () => ({
-          job,
-          pinned: [question],
-          events: answered
-            ? [{ seq: 3, kind: "question.answered", data: { questionId: "q_one", answer: "Private" } }]
-            : [],
-        }),
+        "requests.pending": (_, ctx) => {
+          if (ctx.space !== marketing.id) return empty();
+          if (error) throw error;
+          return { items: [question] };
+        },
       },
     },
   );
+  const reload = () => act(() => queryClient.invalidateQueries({ queryKey: ["voice-reviews"] }));
   await screen.findByText("Question");
-  answered = true;
-  await act(() => queryClient.invalidateQueries({ queryKey: ["voice-reviews"] }));
+  await click("Review");
+  await act(() => router.navigate("/settings"));
+  error = new ApiError("unavailable", "Offline");
+  await reload();
+  expect(screen.getByText("Question")).toBeVisible();
+  error = new ApiError("not_found", "Membership ended");
+  await reload();
   await waitFor(() => expect(screen.queryByText("Review")).toBeNull());
-  expect(callTool.mock.calls.some(([name]) => name === "notifications.markRead")).toBe(false);
+  error = new ApiError("unavailable", "Offline");
+  await reload();
+  expect(screen.queryByText("Review")).toBeNull();
+  expect(localStorage.length).toBe(0);
+  expect(callTool.mock.calls.filter(([n]) => /respond|dismiss|markRead|cancel|update/.test(n))).toEqual([]);
+});
+
+it("keeps a complete Inbox snapshot when a later page fails, including across empty filtered pages", async () => {
+  let fail = false;
+  let resolved = false;
+  const { queryClient, router, callTool } = renderPage(
+    <VoiceReviews status={status} compact={false} onReview={() => {}} />,
+    {
+      route: "*",
+      path: "/",
+      tools: {
+        ...sources,
+        "inbox.tasks.pending": (input) => {
+          const { cursor } = input as { cursor?: string };
+          if (!cursor)
+            return {
+              items: Array.from({ length: 200 }, (_, i) => ({ id: String(i), kind: "input", spaceId: null })),
+              next: "200",
+            };
+          if (cursor === "200") return { items: [], next: "400" };
+          if (fail) throw new ApiError("unavailable", "Offline");
+          return { items: resolved ? [] : [{ id: "older", kind: "decision", spaceId: null }], next: null };
+        },
+      },
+    },
+  );
+  const reload = () => act(() => queryClient.invalidateQueries({ queryKey: ["voice-reviews"] }));
+  await screen.findByText("1 of 201");
+  await click("Previous review");
+  await click("Review");
+  expect(router.state.location.search).toBe("?task=older");
+  fail = true;
+  await reload();
+  expect(screen.getByText("201 of 201")).toBeVisible();
+  fail = false;
+  resolved = true;
+  await reload();
+  await screen.findByText("1 of 200");
+  expect(callTool.mock.calls.filter(([n]) => /update|delete|markRead/.test(n))).toEqual([]);
 });
 
 it("uses exact service and personal action board destinations, without rendering their contents", async () => {
@@ -225,27 +242,15 @@ it("uses exact service and personal action board destinations, without rendering
     title: "Private",
     spaceId: fieldNotes.id,
   };
-  const { router } = renderPage(
-    <VoiceReviews
-      status={{ ...status, serviceReviews: [service], attention: 1 }}
-      compact={false}
-      onReview={() => {}}
-    />,
-    {
-      route: "*",
-      path: "/",
-      tools: {
-        ...sources,
-        "inbox.tasks.list": () => ({
-          items: [
-            task,
-            { ...task, id: "else", personId: "usr_else" },
-            { ...task, id: "old", status: "done" },
-          ],
-        }),
-      },
+  const { router } = renderPage(<VoiceReviews status={status} compact={false} onReview={() => {}} />, {
+    route: "*",
+    path: "/",
+    tools: {
+      ...sources,
+      "requests.pending": (_, ctx) => ({ items: [], proposals: ctx.space === marketing.id ? [service] : [] }),
+      "inbox.tasks.pending": () => ({ items: [task], next: null }),
     },
-  );
+  });
   await screen.findByText("1 of 2");
   expect(screen.queryByText("Private")).toBeNull();
   await click("Review");
@@ -258,104 +263,89 @@ it("uses exact service and personal action board destinations, without rendering
   expect(screen.getByText("2 of 2")).toBeVisible();
 });
 
-it("only shows a browser handoff while the browser confirms it and never takes control", async () => {
-  const input = vi.fn();
-  let emit: ((event: unknown) => void) | undefined;
-  const stream = {
-    currentStatus: () => "open",
-    onStatusChange: () => () => {},
-    subscribe: () => () => {},
-    close: vi.fn(),
-    open: (_topic: string, h: { onEvent: (e: unknown) => void }) => {
-      emit = h.onEvent;
-      return { input, close: vi.fn() };
-    },
-  } as unknown as StreamClient;
-  const { queryClient, router } = renderPage(
-    <StreamProvider client={stream}>
-      <VoiceReviews status={status} compact={false} onReview={() => {}} />
-    </StreamProvider>,
+it("reviews a live handoff without opening a viewer and distinguishes replacements on the same job", async () => {
+  let id = "first";
+  const { router, queryClient } = renderPage(
+    <VoiceReviews status={status} compact={false} onReview={() => {}} />,
     {
       route: "*",
       path: "/",
       tools: {
         ...sources,
-        "notifications.list": () => ({
-          items: [
-            {
-              id: "notice",
-              kind: "job.browser_handoff",
-              personId: owner.id,
-              spaceId: marketing.id,
-              source: { kind: "job", id: job.id },
-            },
-          ],
+        "requests.pending": (_, ctx) => ({
+          items: ctx.space === marketing.id && id ? [{ ...question, id, kind: "handoff" }] : [],
         }),
-        "jobs.list": () => ({ items: [{ ...job, status: "running" }], next: null }),
       },
     },
   );
-  act(() => {
-    queryClient.setQueryData(RAIL_KEY, { [marketing.id]: { running: true } });
-  });
-  await waitFor(() => expect(emit).toBeDefined());
-  const state = {
-    type: "state",
-    status: "running",
-    tabs: [],
-    watching: null,
-    video: "jpeg",
-    controller: null,
-    canControl: true,
-  };
-  act(() => emit?.({ ...state, handoff: { jobId: job.id, reason: "Private reason" } }));
+  const reload = () => act(() => queryClient.invalidateQueries({ queryKey: ["voice-reviews"] }));
   await screen.findByText("Browser handoff");
-  expect(screen.queryByText("Private reason")).toBeNull();
   await click("Review");
   expect(router.state.location.search).toBe("?handoff=job_one");
-  expect(input.mock.calls).toEqual([[{ type: "pause", paused: true }]]);
-  act(() => emit?.({ ...state, handoff: null }));
+  await click("Ignore");
+  await reload();
   expect(screen.queryByText("Review")).toBeNull();
+  id = "second";
+  await reload();
+  await screen.findByText("Browser handoff");
+  id = "";
+  await reload();
+  await waitFor(() => expect(screen.queryByText("Review")).toBeNull());
 });
 
 it("checks the assigned person before offering service and automation consent", async () => {
-  const { router } = renderPage(<VoiceReviews status={status} compact={false} onReview={() => {}} />, {
-    route: "*",
-    path: "/",
-    tools: {
-      ...sources,
-      "director.overview": () => ({
-        spaces: [
-          {
-            id: marketing.id,
-            more: [],
-            resources: [
-              { kind: "automations", status: "needs_consent" },
-              { kind: "services", status: "needs_consent" },
-            ],
-          },
-        ],
-      }),
-      "services.list": () => ({
-        items: [owner.id, "usr_else"].map((personId) => ({
-          id: "garden",
-          authorization: { state: "pending", revision: "rev1", personId },
-        })),
-      }),
-      "automations.list": () => ({
-        items: ["sam", "lee"].map((runAs) => ({
-          id: "digest",
-          consented: false,
-          status: "needs_consent",
-          runAs,
-        })),
-      }),
+  let revision = "first";
+  const { router, queryClient } = renderPage(
+    <VoiceReviews status={status} compact={false} onReview={() => {}} />,
+    {
+      route: "*",
+      path: "/",
+      tools: {
+        ...sources,
+        "director.overview": () => ({
+          spaces: [
+            {
+              id: marketing.id,
+              more: [],
+              resources: [
+                { kind: "automations", status: "needs_consent" },
+                { kind: "services", status: "needs_consent" },
+              ],
+            },
+          ],
+        }),
+        "services.list": () => ({
+          items: [owner.id, "usr_else"].map((personId) => ({
+            id: "garden",
+            authorization: { state: "pending", revision: "rev1", personId },
+          })),
+        }),
+        "automations.list": () => ({
+          items: ["sam", "lee"].map((runAs) => ({
+            id: "digest",
+            consented: false,
+            consentRevision: revision,
+            status: "needs_consent",
+            runAs,
+          })),
+        }),
+      },
     },
-  });
+  );
   await screen.findByText("1 of 2");
   await click("Review");
   expect(router.state.location.search).toBe("?consent=rev1");
   await click("Next review");
   await click("Review");
   expect(router.state.location.search).toBe("?consent=digest");
+  act(() => queryClient.setQueryData(toolKey("director.overview", null, { limit: 100 }), { spaces: [] }));
+  expect(screen.getByText("2 of 2")).toBeVisible();
+  await click("Ignore");
+  const reload = () =>
+    act(() => queryClient.invalidateQueries({ queryKey: toolKey("automations.list", marketing.id) }));
+  await reload();
+  expect(screen.getByText("1 of 1")).toBeVisible();
+  revision = "second";
+  await reload();
+  await screen.findByText("1 of 2");
 });

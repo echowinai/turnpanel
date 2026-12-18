@@ -31,6 +31,28 @@ export interface InboxTaskToolsDeps {
 export function registerInboxTaskTools(registry: ToolRegistry, deps: InboxTaskToolsDeps): void {
   const { store } = deps;
 
+  registry.implement(inboxTaskTools.inboxTasksPending, (input, ctx) => {
+    const me = personOf(ctx.principal);
+    // Only return a cursor the person can see, even if whole pages have lost access.
+    const access = new Map<string, boolean>();
+    const items: Pick<InboxTask, "id" | "kind" | "spaceId">[] = [];
+    let cursor = input.cursor;
+    for (;;) {
+      const rows = store.pending(me, cursor);
+      for (const row of rows) {
+        const { spaceId } = row;
+        if (spaceId) {
+          if (!access.has(spaceId)) access.set(spaceId, deps.canAccessSpace(me, spaceId));
+          if (!access.get(spaceId)) continue;
+        }
+        if (items.length === 200) return { items, next: items.at(-1)?.id ?? null };
+        items.push(row);
+      }
+      if (rows.length < 201) return { items, next: null };
+      cursor = rows.at(-1)?.id;
+    }
+  });
+
   registry.implement(inboxTaskTools.inboxTasksList, (input, ctx) => {
     const me = personOf(ctx.principal);
     if (input.spaceId && !deps.canAccessSpace(me, input.spaceId)) {
@@ -38,6 +60,7 @@ export function registerInboxTaskTools(registry: ToolRegistry, deps: InboxTaskTo
     }
     const items = store
       .list(me, {
+        taskId: input.taskId,
         status: input.status,
         spaceId: input.spaceId,
         includeDone: input.includeDone,

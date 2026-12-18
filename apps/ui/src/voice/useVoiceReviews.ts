@@ -1,23 +1,11 @@
-import { useQueries, useQueryClient } from "@tanstack/react-query";
-import type { DirectorStatus, Space } from "@turnpanel/api";
-import { browserLiveEvent } from "@turnpanel/api/browser-live";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, type DirectorStatus, type Space } from "@turnpanel/api";
 import { useCallback, useEffect, useState } from "react";
-import { canUse, effectiveSpaceRole, useVisibleTools } from "../api/capabilities";
-import type { ApiClient } from "../api/client";
-import {
-  toolKey,
-  useApi,
-  useRailMarkers,
-  useStream,
-  useStreamStatus,
-  useStreamTopic,
-  useTool,
-} from "../api/hooks";
+import { canUse, useVisibleTools } from "../api/capabilities";
+import { toolKey, useApi, useStream, useStreamStatus, useStreamTopic, useTool } from "../api/hooks";
+import type { ToolOutput } from "../api/tools";
 import { type Me, useSession } from "../auth/session";
 import type { Notification } from "../inbox/notify";
-import { pendingForYou } from "../jobs/pending";
-import { mayAnswer } from "../jobs/status";
-import { buildTranscript } from "../jobs/transcript";
 
 export interface VoiceReview {
   key: string;
@@ -27,163 +15,38 @@ export interface VoiceReview {
   automationId?: string;
 }
 
-// Activity order puts every waiting job first, even when a newer job fills the recent list.
-async function waitingJobs(api: ApiClient, space: string, signal: AbortSignal) {
-  const ids: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await api.callTool(
-      "jobs.list",
-      { order: "activity", limit: 50, ...(cursor ? { cursor } : {}) },
-      { space, signal },
-    );
-    for (const job of page.items) {
-      if (job.status !== "waiting") return ids;
-      if (!job.archivedAt && job.spaceId === space) ids.push(job.id);
-    }
-    cursor = page.next ?? undefined;
-  } while (cursor);
-  return ids;
+const reviewControls = {
+  approval: ["Approval", "jobs.respond"],
+  question: ["Question", "jobs.respond"],
+  elicitation: ["Input", "jobs.respond"],
+  handoff: ["Browser handoff", "jobs.respond"],
+  app_install: ["Request", "apps.install"],
+  job_cleanup: ["Request", "requests.cleanup"],
+  automation_consent: ["Request", "automations.consent"],
+  director_confirm: ["Request", "jobs.respond"],
+} as const;
+
+function deniedAccess(error: unknown) {
+  return error instanceof ApiError && ["forbidden", "not_found", "unauthenticated"].includes(error.code);
 }
 
-// The latest light page pins every older unanswered request. Keep only safe navigation metadata.
-async function jobReviews(
-  api: ApiClient,
-  me: Me,
-  space: Pick<Space, "role" | "id" | "name">,
-  jobId: string,
-  director: boolean,
-  visible: Set<string> | null,
-  signal: AbortSignal,
-) {
-  const page = await api.callTool(
-    "jobs.get",
-    { jobId, latest: true, light: true, limit: 1 },
-    { space: space.id, signal },
-  );
-  const { job } = page;
-  if (job.archivedAt || job.id !== jobId || job.spaceId !== space.id) return null;
-  const admin = effectiveSpaceRole(me, space) === "admin";
-  const ctx = { me, space, visible };
-  const answer = canUse("jobs.respond", ctx);
-  const { snapshot } = buildTranscript([...(page.pinned ?? []), ...page.events]);
-  const pending = pendingForYou(
-    snapshot.items,
-    {
-      mayAnswer: (person) =>
-        answer && (person ? person.id === me.id : mayAnswer(job, { personId: me.id, spaceAdmin: admin })),
-    },
-    {
-      personId: me.id,
-      mayInstall: canUse("apps.install", ctx),
-      mayCleanup: canUse("requests.cleanup", ctx) && (admin || job.ownerId === me.id),
-    },
-  );
-  const items = pending.map((item) => {
-    const [kind, id] =
-      item.type === "approval"
-        ? (["Approval", item.approvalId] as const)
-        : item.type === "question"
-          ? (["Question", item.questionId] as const)
-          : item.type === "elicitation"
-            ? (["Input", item.elicitationId] as const)
-            : (["Request", item.requestId] as const);
-    const path = director
-      ? "/director/chat"
-      : `/spaces/${encodeURIComponent(space.id)}/jobs/${encodeURIComponent(jobId)}`;
-    return {
-      key: JSON.stringify([space.id, jobId, id]),
-      kind,
-      ...(item.type === "request" && item.request.kind === "automation_consent"
-        ? { automationId: JSON.stringify([space.id, item.request.automationId]) }
-        : {}),
-      context: director ? "Director" : space.name,
-      route: `${path}?request=${encodeURIComponent(id)}`,
-    };
-  });
-  return { spaceId: space.id, jobId, after: page.to ?? job.lastSeq, items };
-}
-
-// Only a delivered handoff for this person can identify a candidate. The browser state decides
-// whether it still waits. Pause pictures immediately, never take control or retain page contents.
-function useHandoffs(spaces: Space[], notices: Notification[], connected: boolean) {
-  const stream = useStream();
-  const [active, setActive] = useState<Record<string, string | undefined>>({});
-  const candidates = new Map<string, { jobId: string; id: string }>();
-  for (const n of notices) {
-    if (
-      n.kind !== "job.browser_handoff" ||
-      n.source?.kind !== "job" ||
-      !n.source.id ||
-      !n.spaceId ||
-      candidates.has(n.spaceId)
-    )
-      continue;
-    if (spaces.some((s) => s.id === n.spaceId)) candidates.set(n.spaceId, { jobId: n.source.id, id: n.id });
+// A failed refresh is not a resolution. An explicit access denial must also evict the old
+// result so that a later network error cannot make it visible again.
+async function authorized<T>(read: () => Promise<T>) {
+  try {
+    return await read();
+  } catch (error) {
+    if (deniedAccess(error)) return null;
+    throw error;
   }
-  // Do not attach a browser viewer for a historical notification from an idle job.
-  const api = useApi();
-  const checks = useQueries({
-    queries: Array.from(candidates, ([space, { jobId }]) => ({
-      queryKey: ["voice-handoff", space, jobId, candidates.get(space)?.id],
-      retry: false,
-      gcTime: 0,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        const { items } = await api.callTool("jobs.list", { ids: [jobId] }, { space, signal });
-        return items.some((j) => j.id === jobId && (j.status === "running" || j.status === "waiting"))
-          ? space
-          : null;
-      },
-    })),
-  });
-  const targets = JSON.stringify(
-    checks.flatMap((check) => (check.isSuccess && check.data ? [check.data] : [])),
-  );
-  useEffect(() => {
-    if (!stream || !connected) return;
-    const channels = (JSON.parse(targets) as string[]).map((spaceId) => {
-      const update = (jobId?: string) =>
-        setActive((old) => (old[spaceId] === jobId ? old : { ...old, [spaceId]: jobId }));
-      let paused = false;
-      const ch = stream.open(`browser:${spaceId}`, {
-        onEvent: (raw) => {
-          const state = browserLiveEvent.safeParse(raw).data;
-          if (state?.type !== "state") return;
-          if (!paused) ch.input({ type: "pause", paused: true });
-          paused = true;
-          update(state.canControl ? state.handoff?.jobId : undefined);
-        },
-        onError: () => update(),
-        onBinary: () => {},
-      });
-      return ch;
-    });
-    return () => {
-      for (const ch of channels) ch.close();
-      setActive({});
-    };
-  }, [stream, targets, connected]);
-  return spaces.flatMap((space) => {
-    const n = candidates.get(space.id);
-    if (!n || active[space.id] !== n.jobId) return [];
-    return [
-      {
-        key: JSON.stringify(["handoff", space.id, n.id]),
-        kind: "Browser handoff",
-        context: space.name,
-        route: `/spaces/${encodeURIComponent(space.id)}/jobs/${encodeURIComponent(n.jobId)}?handoff=${encodeURIComponent(n.jobId)}`,
-      },
-    ];
-  });
 }
 
 export function useVoiceReviews(status: DirectorStatus) {
   const me = useSession().data;
   const api = useApi();
   const visible = useVisibleTools();
-  const markers = useRailMarkers();
   const spaces = useTool("spaces.list", {});
-  const reachable = spaces.isSuccess ? spaces.data.items.filter((s) => !s.archivedAt) : [];
+  const reachable = deniedAccess(spaces.error) ? [] : (spaces.data?.items.filter((s) => !s.archivedAt) ?? []);
   const client = useQueryClient();
   const connection = useStreamStatus();
   const refresh = useCallback(
@@ -195,7 +58,8 @@ export function useVoiceReviews(status: DirectorStatus) {
     [client, me?.id],
   );
   useStreamTopic("workspace:notifications", undefined, (raw) => {
-    const event = raw as { notification?: Notification };
+    const event = raw as { type?: string; notification?: Notification };
+    if (event.type === "inbox.tasks.changed") refresh("inbox");
     if (event?.notification?.personId === me?.id && event?.notification?.spaceId)
       refresh(event.notification.spaceId);
   });
@@ -206,108 +70,67 @@ export function useVoiceReviews(status: DirectorStatus) {
   useEffect(() => {
     if (connection === "open") {
       refresh();
-      void client.invalidateQueries({ queryKey: ["tool", "notifications.list"] });
       void client.invalidateQueries({ queryKey: ["tool", "spaces.list"] });
-      void client.invalidateQueries({ queryKey: ["tool", "inbox.tasks.list"] });
-      void client.invalidateQueries({ queryKey: ["tool", "director.work"] });
     }
   }, [connection, refresh, client]);
   useEffect(() => {
     if (status.spaceId) refresh(status.spaceId);
   }, [status.spaceId, status.attention, refresh]);
   const options = { retry: false, gcTime: 0, refetchInterval: 15000 };
-  const notices = useTool(
-    "notifications.list",
-    { priority: "urgent", limit: 200, unreadOnly: false },
-    { staleTime: 0, retry: false },
-  );
-  const personal = notices.isSuccess ? notices.data.items.filter((n) => n.personId === me?.id) : [];
-  // Rail counts are local to a node. Seed every reachable space once, even with a quiet
-  // Inbox. Only spaces signalling attention need regular polling between stream events.
-  const lists = useQueries({
-    queries: reachable.map((space) => ({
-      ...options,
-      refetchInterval: markers[space.id]?.attention ? 15000 : false,
-      queryKey: ["voice-reviews", me?.id, space.id, "waiting"],
-      queryFn: ({ signal }: { signal: AbortSignal }) => waitingJobs(api, space.id, signal),
-    })),
-  });
-  const jobs: { space: Pick<Space, "role" | "id" | "name">; jobId: string; director: boolean }[] = [];
-  for (const [i, list] of lists.entries()) {
-    const space = reachable[i];
-    if (space && list.isSuccess)
-      for (const jobId of new Set(list.data)) jobs.push({ space, jobId, director: false });
-  }
-  const work = useTool("director.work", {}, { staleTime: 10000, refetchInterval: 30000, retry: false });
-  const known = new Set(jobs.map((j) => j.jobId));
-  // Consent links can point to a request in an otherwise idle job. Never navigate a stored
-  // notification link directly. Its job must still return a matching actionable request.
-  const consents = useTool(
-    "notifications.list",
-    { priority: "important", limit: 200, unreadOnly: false },
-    { retry: false },
-  );
-  for (const n of consents.isSuccess ? consents.data.items : []) {
-    if (n.personId !== me?.id || n.kind !== "automation.consent") continue;
-    const match = /^\/spaces\/([\w-]+)\/jobs\/([\w-]+)\?request=[\w-]+$/.exec(n.link?.route ?? "");
-    const jobId = match?.[2];
-    const space = reachable.find((s) => s.id === n.spaceId && s.id === match?.[1]);
-    if (space && jobId && !known.has(jobId)) {
-      known.add(jobId);
-      jobs.push({ space, jobId, director: false });
-    }
-  }
-  // A delegated helper can be waiting even when its parent is not. Recheck the actual job.
-  for (const row of work.isSuccess ? work.data.items : []) {
-    const space = reachable.find((s) => s.id === row.spaceId);
-    if (!space) continue;
-    for (const { jobId } of row.waiting)
-      if (!known.has(jobId)) {
-        known.add(jobId);
-        jobs.push({ space, jobId, director: false });
-      }
-  }
-  if (
-    status.spaceId &&
-    status.jobId &&
-    (status.attention > (status.serviceReviews?.length ?? 0) ||
-      personal.some((n) => n.request?.jobId === status.jobId))
-  )
-    jobs.push({
-      space: { id: status.spaceId, name: "Director", role: "admin" },
-      jobId: status.jobId,
-      director: true,
-    });
+  const targets: Pick<Space, "id" | "name" | "role">[] = [...reachable];
+  if (status.spaceId && status.jobId && !targets.some((s) => s.id === status.spaceId))
+    targets.push({ id: status.spaceId, name: "Director", role: "admin" });
   const results = useQueries({
     queries: me
-      ? jobs.map(({ space, jobId, director }) => ({
+      ? targets.map((space) => ({
           ...options,
-          refetchInterval: (query: {
-            state: { data: Awaited<ReturnType<typeof jobReviews>> | undefined };
-          }) => (query.state.data?.items.length ? 15000 : false),
-          queryKey: [
-            "voice-reviews",
-            me.id,
-            space.id,
-            "job",
-            jobId,
-            me.role,
-            space.role,
-            visible?.has("jobs.respond"),
-            visible?.has("apps.install"),
-            visible?.has("requests.cleanup"),
-          ],
+          queryKey: ["voice-reviews", me.id, space.id, me.role, space.role],
           queryFn: ({ signal }: { signal: AbortSignal }) =>
-            jobReviews(api, me, space, jobId, director, visible, signal),
+            authorized(() => api.callTool("requests.pending", {}, { space: space.id, signal })),
+          refetchInterval: (q: { state: { data: ToolOutput<"requests.pending"> | null | undefined } }) =>
+            q.state.data?.items.length || q.state.data?.proposals?.length ? 15000 : 60000,
         }))
       : [],
   });
+  const items: VoiceReview[] = [];
+  const jobs = new Map<string, [string, string, number]>();
+  const denied = new Set<string>();
+  for (const [i, result] of results.entries()) {
+    const space = targets[i];
+    if (!space || !me) continue;
+    if (result.data === null) denied.add(space.id);
+    for (const review of result.data?.proposals ?? []) {
+      if (!canUse("services.reviewUpdate", { me, space, visible })) continue;
+      items.push({
+        key: JSON.stringify(["service", space.id, review.serviceId, review.proposalId]),
+        kind: "Service update",
+        context: space.name,
+        route: `/spaces/${encodeURIComponent(space.id)}/automations/services/${encodeURIComponent(review.serviceId)}?proposal=${encodeURIComponent(review.proposalId)}`,
+      });
+    }
+    const director = space.id === status.spaceId;
+    for (const { kind, id, jobId, lastSeq, automationId } of result.data?.items ?? []) {
+      const [label, control] = reviewControls[kind];
+      if (!canUse(control, { me, space, visible })) continue;
+      jobs.set(jobId, [space.id, jobId, lastSeq]);
+      const path =
+        director && jobId === status.jobId
+          ? "/director/chat"
+          : `/spaces/${encodeURIComponent(space.id)}/jobs/${encodeURIComponent(jobId)}`;
+      const browser = kind === "handoff";
+      items.push({
+        key: JSON.stringify(browser ? ["handoff", space.id, id] : [space.id, jobId, id]),
+        kind: label,
+        ...(automationId ? { automationId: JSON.stringify([space.id, automationId]) } : {}),
+        context: space.name,
+        route: browser
+          ? `${path}?handoff=${encodeURIComponent(jobId)}`
+          : `${path}?request=${encodeURIComponent(id)}`,
+      });
+    }
+  }
   const stream = useStream();
-  const watched = JSON.stringify(
-    results.flatMap((q) =>
-      q.isSuccess && q.data?.items.length ? [[q.data.spaceId, q.data.jobId, q.data.after]] : [],
-    ),
-  );
+  const watched = JSON.stringify([...jobs.values()]);
   useEffect(() => {
     if (!stream || !me) return;
     const off = (JSON.parse(watched) as [string, string, number][]).map(([spaceId, id, after]) =>
@@ -320,25 +143,29 @@ export function useVoiceReviews(status: DirectorStatus) {
       for (const stop of off) stop();
     };
   }, [stream, watched, refresh, me]);
-  const tasks = useTool(
-    "inbox.tasks.list",
-    { status: "needs_action", limit: 200 },
-    { retry: false, refetchInterval: 15000 },
-  );
-  const items: VoiceReview[] = results.flatMap((q) => (q.isSuccess && q.data ? q.data.items : []));
-  items.push(
-    ...useHandoffs(
-      reachable.filter((s) => markers[s.id]?.running || markers[s.id]?.attention),
-      personal,
-      connection === "open",
-    ),
-  );
-  const authorizations = useAuthorizations(
-    reachable,
-    me,
-    visible,
-    consents.isSuccess ? consents.data.items : [],
-  );
+  // Commit a complete snapshot atomically. A failed later page keeps the last complete one.
+  const tasks = useQuery({
+    ...options,
+    enabled: !!me,
+    queryKey: ["voice-reviews", me?.id, "inbox"],
+    queryFn: ({ signal }) =>
+      authorized(async () => {
+        const all: ToolOutput<"inbox.tasks.pending">["items"] = [];
+        let cursor: string | null = null;
+        do {
+          const page: ToolOutput<"inbox.tasks.pending"> = await api.callTool(
+            "inbox.tasks.pending",
+            cursor ? { cursor } : {},
+            { signal },
+          );
+          all.push(...page.items);
+          cursor = page.next;
+        } while (cursor);
+        return all;
+      }),
+  });
+  const accessible = reachable.filter((s) => !denied.has(s.id));
+  const authorizations = useAuthorizations(accessible, me, visible);
   for (const authorization of authorizations) {
     if (
       !authorization.automationId ||
@@ -346,57 +173,47 @@ export function useVoiceReviews(status: DirectorStatus) {
     )
       items.push(authorization);
   }
-  for (const review of status.serviceReviews ?? []) {
-    const space = reachable.find((s) => s.id === review.spaceId);
-    if (!space || !me || !canUse("services.reviewUpdate", { me, space, visible })) continue;
+  const bySpace = new Map(accessible.map((space) => [space.id, space]));
+  for (const task of tasks.data ?? []) {
+    const space = task.spaceId ? bySpace.get(task.spaceId) : undefined;
+    if (task.spaceId && !space) continue;
     items.push({
-      key: JSON.stringify(["service", space.id, review.serviceId, review.proposalId]),
-      kind: "Service update",
-      context: space.name,
-      route: `/spaces/${encodeURIComponent(space.id)}/automations/services/${encodeURIComponent(review.serviceId)}?proposal=${encodeURIComponent(review.proposalId)}`,
+      key: JSON.stringify(["task", task.id]),
+      kind: `Inbox ${task.kind}`,
+      context: space?.name ?? "Action board",
+      route: `/inbox?task=${encodeURIComponent(task.id)}`,
     });
   }
-  if (tasks.isSuccess)
-    for (const task of tasks.data.items) {
-      const space = reachable.find((s) => s.id === task.spaceId);
-      if (
-        task.resolvedAt ||
-        task.personId !== me?.id ||
-        task.status !== "needs_action" ||
-        (task.spaceId && !space)
-      )
-        continue;
-      items.push({
-        key: JSON.stringify(["task", task.id]),
-        kind: `Inbox ${task.kind}`,
-        context: space?.name ?? "Action board",
-        route: `/inbox?task=${encodeURIComponent(task.id)}`,
-      });
-    }
   return { personId: me?.id, items };
 }
 
 // Only the underlying list can tell us who the pending authorization belongs to.
-function useAuthorizations(
-  spaces: Space[],
-  me: Me | null | undefined,
-  visible: Set<string> | null,
-  notices: Notification[],
-) {
+function useAuthorizations(spaces: Space[], me: Me | null | undefined, visible: Set<string> | null) {
   const api = useApi();
   const overview = useTool(
     "director.overview",
     { limit: 100 },
     { staleTime: 30000, refetchInterval: 60000, retry: false },
   );
-  const needs = (kind: "services" | "automations") =>
-    spaces.filter((space) => {
-      const summary = overview.data?.spaces.find((s) => s.id === space.id);
-      return (
-        summary?.more.includes(kind) ||
-        summary?.resources.some((r) => r.kind === kind && r.status === "needs_consent")
-      );
+  // Overview can omit a source on a partial refresh. Once discovered, consult its
+  // authoritative list until access ends, even when the summary stops mentioning it.
+  const [known, setKnown] = useState(new Set<string>());
+  useEffect(() => {
+    if (!overview.data) return;
+    setKnown((old) => {
+      const next = new Set(old);
+      for (const space of overview.data.spaces)
+        for (const kind of ["services", "automations"] as const)
+          if (
+            space.more.includes(kind) ||
+            space.resources.some((r) => r.kind === kind && r.status === "needs_consent")
+          )
+            next.add(JSON.stringify([me?.id, space.id, kind]));
+      return next.size === old.size ? old : next;
     });
+  }, [overview.data, me?.id]);
+  const needs = (kind: "services" | "automations") =>
+    spaces.filter((space) => known.has(JSON.stringify([me?.id, space.id, kind])));
   const services = needs("services");
   const automations = needs("automations");
   const person = useTool("people.me", {}, { enabled: !!automations.length });
@@ -422,7 +239,13 @@ function useAuthorizations(
   if (!me) return items;
   for (const [i, list] of serviceLists.entries()) {
     const space = services[i];
-    if (!space || !list.isSuccess || !canUse("services.consent", { me, space, visible })) continue;
+    if (
+      !space ||
+      !list.data ||
+      deniedAccess(list.error) ||
+      !canUse("services.consent", { me, space, visible })
+    )
+      continue;
     for (const { id, authorization: a } of list.data.items) {
       if (a.state !== "pending" || a.personId !== me.id) continue;
       items.push({
@@ -437,7 +260,8 @@ function useAuthorizations(
     const space = automations[i];
     if (
       !space ||
-      !list.isSuccess ||
+      !list.data ||
+      deniedAccess(list.error) ||
       !canUse("automations.consent", { me, space, visible }) ||
       person.data?.person.id !== me.id
     )
@@ -445,15 +269,8 @@ function useAuthorizations(
     for (const a of list.data.items) {
       if (a.runAs !== person.data.person.shortId || a.consented !== false || a.status !== "needs_consent")
         continue;
-      const notice = notices.find(
-        (n) =>
-          n.personId === me.id &&
-          n.spaceId === space.id &&
-          n.kind === "automation.consent" &&
-          n.source.id === a.id,
-      );
       items.push({
-        key: JSON.stringify(["automation", space.id, a.id, notice?.id]),
+        key: JSON.stringify(["automation", space.id, a.id, a.consentRevision]),
         automationId: JSON.stringify([space.id, a.id]),
         kind: "Automation access",
         context: space.name,

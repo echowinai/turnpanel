@@ -360,10 +360,18 @@ export function InboxList({ spaceId, spaces }: { spaceId?: string; spaces?: read
 
   const tasksQuery = useTool(
     "inbox.tasks.list",
-    { includeDone: true, ...(taskId ? { limit: 200 } : {}), ...(spaceId ? { spaceId } : {}) },
+    { includeDone: true, ...(spaceId ? { spaceId } : {}) },
     { staleTime: 10_000, retry: false },
   );
-  const tasks = tasksQuery.data?.items ?? [];
+  const page = tasksQuery.data?.items ?? [];
+  const outsidePage = !!taskId && !page.some((t) => t.id === taskId);
+  const target = useTool(
+    "inbox.tasks.list",
+    { taskId: taskId ?? "", ...(spaceId ? { spaceId } : {}) },
+    { enabled: outsidePage, retry: false, staleTime: 0 },
+  );
+  const linked = outsidePage && target.isSuccess && target.data.items.find((t) => t.id === taskId);
+  const tasks = linked ? [linked, ...page] : page;
   const needsActionTasks = tasks.filter((t) => t.status === "needs_action").length;
   const openTasks = tasks.filter((t) => t.status !== "done").length;
 
