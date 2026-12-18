@@ -1,0 +1,1 @@
+silero-vad==6.2.0 --hash=sha256:8a31f1e58e73cdc20820d842f757e678e0ae1b0ee1cb7b8aa50f20f8fd7f7638

@@ -1,0 +1,24 @@
+The English normalizer in en_spoken_normalizer.py comes from the Trelis demo.
+https://huggingface.co/Trelis/streaming-text-to-speech-1-en
+Apache License 2.0, included in LICENSE.apache.
+
+Soprano 80M uses the separately downloaded ONNX export and tokenizer.
+https://huggingface.co/KevinAHM/soprano-onnx
+https://huggingface.co/mlx-community/Soprano-80M-bf16
+Apache License 2.0, included in LICENSE.apache.
+
+Silero VAD 6.2.0 uses the separately downloaded ONNX graph.
+https://github.com/snakers4/silero-vad
+MIT License, included in LICENSE.silero.
+
+NVIDIA Parakeet TDT 0.6B v2 (English), converted to GGUF and quantized
+to Q8_0 by handy-computer. The separately downloaded model is licensed
+under Creative Commons Attribution 4.0 International (CC BY 4.0).
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf
+https://creativecommons.org/licenses/by/4.0/
+
+transcribe.cpp 0.6.0 Python bindings and native runtime
+Copyright (c) 2026 The transcribe.cpp authors
+https://github.com/handy-computer/transcribe.cpp
+MIT License. Retain the license and third-party notices in the wheels.

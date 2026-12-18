@@ -46,6 +46,8 @@ describe("AutomationsPage", () => {
 
   it("asks for consent in the row when it would run as you", async () => {
     const { callTool } = renderPage(<AutomationsPage />, {
+      path: "/automations?consent=a1",
+      route: "/automations",
       tools: {
         "automations.list": () => ({
           items: [view({ runAs: "sam", consented: false, status: "needs_consent" })],
@@ -53,7 +55,9 @@ describe("AutomationsPage", () => {
         "automations.consent": () => view({}),
       },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Allow to run as me" }));
+    const grant = await screen.findByRole("button", { name: "Allow to run as me" });
+    expect(grant.parentElement).toHaveFocus();
+    await userEvent.click(grant);
     expect(callTool).toHaveBeenCalledWith(
       "automations.consent",
       { id: "a1", grant: true },

@@ -13,3 +13,5 @@ Emailed code step (ticket #214): start Vite in apps/ui, then run `node apps/ui/e
 Job header menu: start Vite in apps/ui, then run `node apps/ui/e2e/job-header-menu.spec.ts --base <vite address> --shots <folder>` (and `--chromium <binary>` if needed). The fixture is the real job page with a fictional finished job; at 1280px and 390px in light and dark the script opens Job actions, checks Move to space, then picks Copy debug log and checks the copied log names the job and leaves out the conversation.
 
 Chat composer height: start Vite in apps/ui, then run `node apps/ui/e2e/composer-height.spec.ts --base <vite address>` (optionally `--shots <folder>` and `--chromium <binary>`). It checks growth from typing, pasting and wrapping, shrinkage on editing and sending, and internal scrolling at the viewport limit.
+
+Director voice pill (voice.md section 3): start Vite in apps/ui, then open `<vite address>/e2e/director-voice.html` (add `?theme=light` for Pearl). The fixture draws the live session pill in each state with fictional words and no microphone, for visual review.

@@ -127,3 +127,39 @@ export function finaliseDictation(raw: string, opts: { trailingSpace?: boolean }
   if (!text) return "";
   return opts.trailingSpace ? `${text} ` : text;
 }
+
+/** Commit only complete plain words. Once formatting starts, let the normal
+ * markdown cleaner handle the remainder when the message is final. */
+export class SpokenWords {
+  private sent = "";
+  private held = false;
+  private offset = 0;
+
+  feed(raw: string, final: boolean): string {
+    if (final) {
+      const clean = toSpeakable(raw);
+      // A harness can revise the final message. Never repeat an already spoken prefix.
+      if (!clean.startsWith(this.sent)) return "";
+      const tail = clean.slice(this.sent.length).trim();
+      this.sent = clean;
+      this.offset = raw.length;
+      this.held = false;
+      return tail;
+    }
+    if (this.held) return "";
+    const words = [];
+    const from = this.offset;
+    for (const match of raw.slice(from).matchAll(/(\S+)\s+/gu)) {
+      const word = match[1] ?? "";
+      if (!/^[\p{L}\p{N}][\p{L}\p{N}’'.,?!-]*$/u.test(word) || /^\d+[.]$/.test(word)) {
+        this.held = true;
+        break;
+      }
+      words.push(word);
+      this.offset = from + (match.index ?? 0) + match[0].length;
+    }
+    const piece = words.join(" ");
+    if (piece) this.sent = this.sent ? `${this.sent} ${piece}` : piece;
+    return piece;
+  }
+}

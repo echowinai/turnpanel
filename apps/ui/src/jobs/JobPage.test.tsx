@@ -500,7 +500,7 @@ describe("requests and switching jobs", () => {
       ask("ap1", "Delete old drafts"),
       ask("ap2", "Empty the bin"),
     ];
-    renderPage(<JobPage />, {
+    const { router, callTool } = renderPage(<JobPage />, {
       route: "/jobs/:jobId",
       path: "/jobs/job_1?request=ap2",
       tools: {
@@ -516,6 +516,13 @@ describe("requests and switching jobs", () => {
     });
     const request = await screen.findByRole("region", { name: "Empty the bin" });
     expect(within(request).getByText("2 of 2")).toBeInTheDocument();
+    await userEvent.click(within(request).getByRole("button", { name: "Next request" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reply instead" }));
+    expect(document.querySelector("[data-request-panel]")).toBeNull();
+    await act(() => router.navigate("/jobs/job_1?request=ap2"));
+    const reopened = await screen.findByRole("region", { name: "Empty the bin" });
+    expect(within(reopened).getByRole("heading", { name: "Empty the bin" })).toHaveFocus();
+    expect(callTool.mock.calls.some(([name]) => name === "jobs.respond")).toBe(false);
   });
 });
 

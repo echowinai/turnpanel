@@ -27,6 +27,7 @@ interface Live {
   engine: EngineId;
   session: VoiceSession;
   startedAt: number;
+  director: boolean;
   lastActivity: number;
   /** When the last subscriber went away, or the session started and nobody has subscribed yet. */
   unwatchedSince: number | undefined;
@@ -72,20 +73,26 @@ export class VoiceSessions {
   async start(
     principal: Principal,
     spaceId: string,
-    input: { mode: VoiceMode; jobId?: string; language?: string },
+    input: { director?: boolean; engine?: EngineId; mode: VoiceMode; jobId?: string; language?: string },
   ): Promise<StartedVoice> {
     const personId = principal.personId;
     if (!personId) throw new ApiError("unauthenticated", "Sign in first.");
-    for (const other of [...this.live.values()]) {
-      if (other.personId === personId) await this.end(other, "replaced");
-    }
 
     // The session's id exists only once the service has made it, but its sink needs the id to publish: so the
     // sink looks the session up lazily, and output before registration is dropped (nothing subscribes yet).
     let current: Live | undefined;
     const sink = this.sinkFor(() => current);
     const session = await this.o.service.start(
-      { principal, personId, spaceId, mode: input.mode, jobId: input.jobId, language: input.language },
+      {
+        principal,
+        personId,
+        spaceId,
+        director: input.director,
+        engine: input.engine,
+        mode: input.mode,
+        jobId: input.jobId,
+        language: input.language,
+      },
       sink,
     );
     const now = this.now();
@@ -99,6 +106,7 @@ export class VoiceSessions {
       engine: session.engine,
       session,
       startedAt: now,
+      director: input.director === true,
       lastActivity: now,
       unwatchedSince: now,
       everWatched: false,
@@ -107,6 +115,11 @@ export class VoiceSessions {
       lastState: { type: "state", state: "listening" },
       ended: false,
     };
+    // Validate the replacement first. end removes its entry synchronously before closing the engine.
+    const replacing: Promise<void>[] = [];
+    for (const other of this.live.values()) {
+      if (other.personId === personId) replacing.push(this.end(other, "replaced"));
+    }
     this.live.set(session.id, current);
     this.o.audit.record({
       actor: { type: "person", id: personId, via: "session" },
@@ -116,6 +129,7 @@ export class VoiceSessions {
       context: { space: spaceId, ...(input.jobId ? { job: input.jobId } : {}) },
       details: { mode: session.mode, engine: session.engine },
     });
+    await Promise.all(replacing);
     return { sessionId: session.id, topic: current.topic, mode: session.mode, engine: session.engine };
   }
 
@@ -123,6 +137,22 @@ export class VoiceSessions {
   owns(sessionId: string, personId: string | undefined): boolean {
     const s = this.live.get(sessionId);
     return Boolean(s && personId && s.personId === personId);
+  }
+
+  /** A Director call must still belong to this exact spoken request. */
+  async stopSpoken(principal: Principal, noteId: string) {
+    const current = [...this.live.values()].find(
+      (s) =>
+        s.director &&
+        s.engine === "local" &&
+        principal.caller === "director" &&
+        principal.personId === s.personId &&
+        principal.directorSpaceId === s.spaceId &&
+        principal.jobId === s.jobId &&
+        s.session.ownsSpokenNote?.(noteId),
+    );
+    if (!current) throw new ApiError("not_found", "That spoken request is no longer active.");
+    await this.end(current, "stopped");
   }
 
   async stop(
@@ -171,6 +201,7 @@ export class VoiceSessions {
     s.everWatched = true;
     s.unwatchedSince = undefined;
     this.o.hub.publish(s.topic, s.lastState);
+    if (s.session.debug) this.publish(s, { type: "voice_debug" });
   }
 
   /** The watchdog: ends sessions nobody listens to any more, or that have gone quiet. */
@@ -188,13 +219,17 @@ export class VoiceSessions {
         void this.end(s, "disconnected");
         continue;
       }
-      if (now - s.lastActivity >= IDLE_END_MS) void this.end(s, "idle");
+      if (!s.director && now - s.lastActivity >= IDLE_END_MS) void this.end(s, "idle");
     }
   }
 
   async stopAll(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    await this.stopActive();
+  }
+
+  async stopActive(): Promise<void> {
     await Promise.all([...this.live.values()].map((s) => this.end(s, "stopped")));
   }
 
@@ -237,6 +272,14 @@ export class VoiceSessions {
       s.lastActivity = this.now();
     };
     return {
+      reply: (messageId, text) => {
+        const s = get();
+        if (s) this.publish(s, { type: "director.reply", messageId, text });
+      },
+      review: (route) => {
+        const s = get();
+        if (s) this.publish(s, { type: "review", route });
+      },
       state: (state) => {
         const s = get();
         if (s) this.publish(s, { type: "state", state });
@@ -247,12 +290,13 @@ export class VoiceSessions {
         touch(s);
         this.publish(s, { type: "transcript", role, text, final });
       },
-      audio: (pcm, sampleRate) => {
+      audio: (pcm, sampleRate, sent) => {
         const s = get();
         if (!s) return;
         touch(s);
         const frame: VoiceAudioOut = {
           voiceAudio: true,
+          ...(sent ? { sent } : {}),
           seq: ++s.outSeq,
           sampleRate: sampleRate || VOICE_DOWN_SAMPLE_RATE,
           pcm,

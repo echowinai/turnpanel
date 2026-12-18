@@ -4,7 +4,7 @@ import { int16ToFloat } from "./pcm";
 export interface PlaybackNode {
   start(when: number): void;
   stop(): void;
-  connect(destination: unknown): void;
+  connect(destination: unknown, output?: number, input?: number): void;
   onended: ((event: Event) => void) | null;
   buffer: unknown;
 }
@@ -29,31 +29,46 @@ const PREBUFFER_SECONDS = 0.12;
  */
 export class Playback {
   private nextTime = 0;
-  private readonly active = new Set<PlaybackNode>();
+  private readonly active = new Map<PlaybackNode, () => void>();
 
   constructor(
     private readonly ctx: PlaybackContext,
     private readonly onIdleChange: (playing: boolean) => void = () => undefined,
+    private readonly renderTap?: AudioWorkletNode,
   ) {}
 
   get playing(): boolean {
     return this.active.size > 0;
   }
 
-  enqueue(pcm: Int16Array, sampleRate: number): void {
+  enqueue(
+    pcm: Int16Array,
+    sampleRate: number,
+    report?: (stage: "play.start" | "play.end" | "play.drop") => void,
+  ): void {
     if (pcm.length === 0) return;
     const buffer = this.ctx.createBuffer(1, pcm.length, sampleRate);
     buffer.getChannelData(0).set(int16ToFloat(pcm));
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(this.ctx.destination);
+    // Tap the same source after context resampling, including actual gaps and stops.
+    if (this.renderTap) source.connect(this.renderTap, 0, 1);
     const now = this.ctx.currentTime;
     // After a pause the queue has run dry: start again slightly ahead of now.
     const when = this.nextTime > now ? this.nextTime : now + PREBUFFER_SECONDS;
     this.nextTime = when + pcm.length / sampleRate;
     const wasIdle = this.active.size === 0;
-    this.active.add(source);
+    const timer = report
+      ? setTimeout(() => report("play.start"), Math.max(0, (when - now) * 1000))
+      : undefined;
+    this.active.set(source, () => {
+      clearTimeout(timer);
+      report?.("play.drop");
+    });
     source.onended = () => {
+      clearTimeout(timer);
+      report?.("play.end");
       this.active.delete(source);
       if (this.active.size === 0) this.onIdleChange(false);
     };
@@ -66,7 +81,8 @@ export class Playback {
     const stopped = [...this.active];
     this.active.clear();
     this.nextTime = 0;
-    for (const node of stopped) {
+    for (const [node, drop] of stopped) {
+      drop();
       node.onended = null;
       try {
         node.stop();

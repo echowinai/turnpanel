@@ -6,7 +6,6 @@ import {
   Cog6ToothIcon,
   EllipsisHorizontalIcon,
   GlobeAltIcon,
-  MicrophoneIcon,
   PauseIcon,
   PlayIcon,
   QueueListIcon,
@@ -22,7 +21,7 @@ import { Button, floatLayer, IconButton, menuItem } from "../design/button";
 import { Callout, ConfirmDialog, ErrorBlock, Outcome, Page, PageSkeleton } from "../design/kit";
 import { buttonLinkClass } from "../design/link-button";
 import { Sheet } from "../shell/Sheet";
-import { useVoiceSession } from "../voice/VoicePanel";
+import { DirectorVoiceButton } from "../voice/DirectorVoice";
 import { DirectorCanvas } from "./DirectorCanvas";
 import { DirectorCanvasApp } from "./DirectorCanvasApp";
 import { DirectorHarnessSelect, DirectorModelPicker } from "./DirectorControls";
@@ -31,7 +30,6 @@ import { usePlan } from "./DirectorPlan";
 import { DirectorServiceReviews } from "./DirectorServiceReviews";
 import { DirectorSetup } from "./DirectorSetup";
 import { DirectorUsageCompact } from "./DirectorUsage";
-import { VoiceKeyDialog } from "./DirectorVoice";
 import { DirectorWorkView } from "./DirectorWorkView";
 import { lazyJobView as JobView } from "./lazy-job-view";
 import {
@@ -253,16 +251,6 @@ function DirectorStudio({ status }: { status: Located }) {
   const pulse = computeDirectorPulse(status, workItems, overviewSpaces);
 
   const paused = status.state === "paused";
-  const session = useVoiceSession(status.spaceId, status.jobId, paused);
-  const [editingKey, setEditingKey] = useState(false);
-  const missingKey = session.gate?.available === false && session.gate.missingKey;
-  const voice = {
-    ...session,
-    label: missingKey ? "Set up Gemini Live" : `Talk to ${status.name}`,
-    blocked: paused ? "Resume Director to talk." : missingKey ? null : session.blocked,
-    start: missingKey ? () => setEditingKey(true) : session.start,
-  };
-
   const mayResume = paused && (status.pausedReason === "person" || status.pausedReason === "budget");
 
   const showPanel = panelOpen || inspectTarget !== null;
@@ -401,17 +389,7 @@ function DirectorStudio({ status }: { status: Located }) {
 
             {/* Right: Voice, Toggleable Work/Systems Panel button, Actions overflow */}
             <div className="inline-flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40 coarse:size-10"
-                title={voice.blocked ?? voice.label}
-                aria-label={voice.label}
-                disabled={voice.active || !!voice.blocked || !voice.gate}
-                onClick={voice.start}
-              >
-                <MicrophoneIcon aria-hidden="true" className="size-4" />
-              </button>
-
+              <DirectorVoiceButton />
               <button
                 type="button"
                 aria-pressed={showPanel}
@@ -512,19 +490,6 @@ function DirectorStudio({ status }: { status: Located }) {
             </div>
           </header>
 
-          {/* Live voice panel, voice errors, paused & action callouts */}
-          {voice.live ? (
-            <div className="shrink-0 px-4 pt-2 sm:px-8">
-              <div className="mx-auto w-full max-w-[1120px]">{voice.live}</div>
-            </div>
-          ) : null}
-          {voice.error ? (
-            <div className="shrink-0 px-4 pt-2 sm:px-8">
-              <p role="alert" className="mx-auto w-full max-w-[1120px] text-ui text-error-ink">
-                {voice.error}
-              </p>
-            </div>
-          ) : null}
           {paused || pause.error || save.error || askSend.error ? (
             <div className="shrink-0 px-4 pt-3 sm:px-8">
               <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-2">
@@ -564,7 +529,6 @@ function DirectorStudio({ status }: { status: Located }) {
               <Suspense fallback={<PageSkeleton label="Loading Director's chat" />}>
                 <JobView
                   key={status.jobId}
-                  voice={voice}
                   jobId={status.jobId}
                   space={directorSpace}
                   embed={{
@@ -758,15 +722,6 @@ function DirectorStudio({ status }: { status: Located }) {
               </>
             )}
           </aside>
-        ) : null}
-
-        {session.consent}
-        {editingKey && !paused ? (
-          <VoiceKeyDialog
-            spaceId={status.spaceId}
-            onClose={() => setEditingKey(false)}
-            onReady={session.start}
-          />
         ) : null}
 
         <ConfirmDialog

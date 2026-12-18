@@ -4,6 +4,7 @@ import type { DirectorStatus } from "@turnpanel/api";
 import { Outlet } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage, type ToolHandler } from "../testing/harness";
+import { DirectorVoice } from "../voice/DirectorVoice";
 import { SettingsHub } from "../workspace/SettingsHub";
 import { DirectorPage } from "./DirectorPage";
 
@@ -87,8 +88,9 @@ function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = 
       etag: "plan-1",
     }),
     "voice.settings.get": () => ({
-      settings: { geminiVoice: "Puck" },
-      voices: { gemini: ["Puck", "Kore"] },
+      localAvailable: true,
+      settings: { geminiVoice: "Puck", localSpeech: "soprano" },
+      voices: { local: ["soprano"], gemini: ["Puck", "Kore"] },
       effective: { agent: { available: true } },
     }),
     "voice.preview": (input: unknown) => {
@@ -207,42 +209,44 @@ describe("the Director page", () => {
     );
   });
 
-  it("saves a personal voice key and sends speech to the current Director only after consent", async () => {
-    let saved = false;
-    const t: Record<string, ToolHandler> = { ...tools({ value: status() }) };
-    t["voice.settings.get"] = () => ({
-      effective: {
-        agent: saved ? { available: true } : { available: false, missingKey: true, reason: "No key" },
-      },
-    });
-    t["secrets.set"] = () => {
-      saved = true;
-      return {};
-    };
-    const start = vi.fn(() => new Error("Offline"));
-    t["voice.start"] = start;
-    const { callTool } = renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
-    await userEvent.click(await screen.findByRole("button", { name: "Set up Gemini Live" }));
-    await userEvent.type(screen.getByLabelText("Gemini API key"), "fictional-key");
-    await userEvent.click(screen.getByRole("button", { name: "Save and talk" }));
-    expect(callTool).toHaveBeenCalledWith(
-      "secrets.set",
-      {
-        owner: "person",
-        name: "voice.gemini",
-        binding: { mode: "broker" },
-        value: "fictional-key",
-      },
-      { space: "spc_director" },
-    );
-    const consent = await screen.findByRole("button", { name: "Allow the microphone" });
-    expect(start).not.toHaveBeenCalled();
-    await userEvent.click(consent);
-    await waitFor(() =>
-      expect(start).toHaveBeenCalledWith({ mode: "agent", jobId: "job_director" }, { space: "spc_director" }),
-    );
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
-  });
+  it.each([true, false])(
+    "ignores missing Gemini credentials with local availability %s",
+    async (localAvailable) => {
+      const start = vi.fn(() => new Error("Offline"));
+      renderPage(<div />, {
+        routes: [
+          {
+            element: (
+              <DirectorVoice admin>
+                <Outlet context={{ spaces: [] }} />
+              </DirectorVoice>
+            ),
+            children: [{ path: "/director/*", element: <DirectorPage /> }],
+          },
+        ],
+        path: "/director",
+        tools: {
+          ...tools({ value: status() }),
+          "voice.settings.get": () => ({
+            localAvailable,
+            settings: { geminiVoice: "Puck", localSpeech: "soprano" },
+            effective: { agent: { available: false, missingKey: true, reason: "No Gemini key" } },
+          }),
+          "voice.start": start,
+        },
+      });
+      await userEvent.click(await screen.findByRole("button", { name: "Talk to Director" }));
+      expect(screen.queryByText(/Gemini|Allow the microphone/)).toBeNull();
+      if (!localAvailable) {
+        expect(start).not.toHaveBeenCalled();
+        return;
+      }
+      expect(start).toHaveBeenCalledExactlyOnceWith(
+        { mode: "agent", engine: "local", director: true, jobId: "job_director" },
+        { space: "spc_director" },
+      );
+    },
+  );
 
   it("docks Director chat persistently side-by-side on wide views and preserves the mounted chat across modes", async () => {
     const listeners = new Set<() => void>();
@@ -768,46 +772,12 @@ describe("Settings, Director", () => {
       tools: tools(current, calls),
     });
 
-  it("previews a voice through the speaker and saves only on request", async () => {
-    const close = vi.fn(async () => {});
-    const start = vi.fn();
-    vi.stubGlobal(
-      "AudioContext",
-      class {
-        currentTime = 0;
-        close = close;
-        createBuffer() {
-          return { getChannelData: () => new Float32Array(2) };
-        }
-        createBufferSource() {
-          return { connect: vi.fn(), start };
-        }
-      },
-    );
-    try {
-      const calls: [string, unknown][] = [];
-      open({ value: status() }, calls);
-      await userEvent.click(await screen.findByRole("button", { name: "Preview" }));
-      await screen.findByRole("button", { name: "Stop preview" });
-      await userEvent.click(await screen.findByRole("combobox", { name: "Gemini voice" }));
-      await userEvent.click(await screen.findByRole("option", { name: "Kore" }));
-      expect(close).toHaveBeenCalledOnce();
-      await userEvent.click(screen.getByRole("button", { name: "Preview" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Stop preview" }));
-      expect(start).toHaveBeenCalledTimes(2);
-      expect(close).toHaveBeenCalledTimes(2);
-      expect(calls).toContainEqual(["voice.preview", { geminiVoice: "Kore" }]);
-      expect(calls.some(([name]) => name === "voice.settings.set")).toBe(false);
-      await userEvent.click(screen.getByRole("button", { name: "Save voice" }));
-      await waitFor(() =>
-        expect(calls).toContainEqual([
-          "voice.settings.set",
-          { spaceId: "spc_director", settings: { geminiVoice: "Kore" } },
-        ]),
-      );
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("reports local readiness without offering voice selection or previews", async () => {
+    const calls: [string, unknown][] = [];
+    open({ value: status() }, calls);
+    expect(await screen.findByText("Local speech is ready.")).toBeVisible();
+    expect(screen.queryByText(/Gemini|Soprano|Preview voice|Save voice/)).toBeNull();
+    expect(calls.some(([name]) => name === "voice.preview" || name === "voice.settings.set")).toBe(false);
   });
 
   it("is in the You group for someone with a Director, and absent otherwise", async () => {

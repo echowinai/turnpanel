@@ -68,6 +68,37 @@ export function pruneDeployed(nodeModules) {
   return removed;
 }
 
+/** A source allowlist keeps installed environments, recordings and downloaded models out of releases. */
+export function deployLocalVoice(prefix) {
+  const source = join(root, "scripts/local-voice");
+  const dest = join(prefix, "server/local-voice");
+  const files = [
+    "LICENSE.apache",
+    "LICENSE.silero",
+    "NOTICE",
+    "README.md",
+    "SHA256SUMS",
+    "setup.sh",
+    "platform.sh",
+    "run.sh",
+    "catalogue.mjs",
+    "requirements.txt",
+    "silero-requirements.txt",
+    "worker.py",
+    "parakeet.py",
+    "soprano.py",
+    "speech_detector.py",
+    "speech_guard.py",
+    "en_spoken_normalizer.py",
+    "timeline.mjs",
+    "test_setup.py",
+    "test_soprano.py",
+    "test_parakeet.py",
+  ];
+  mkdirSync(dest, { recursive: true });
+  for (const file of files) cpSync(join(source, file), join(dest, file));
+}
+
 /** Deploys server, cli and ui under `prefix`. */
 export function deployApp(prefix, { hoisted = false } = {}) {
   const abs = resolve(prefix);
@@ -85,6 +116,7 @@ export function deployApp(prefix, { hoisted = false } = {}) {
   if (!existsSync(ui)) throw new Error("apps/ui/dist is missing. Run `pnpm build` first.");
   mkdirSync(join(abs, "ui"), { recursive: true });
   cpSync(ui, join(abs, "ui/dist"), { recursive: true });
+  if (process.platform !== "win32") deployLocalVoice(abs);
   checkDeployed(abs);
 }
 
@@ -94,5 +126,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.error("usage: deploy-app.mjs <prefix> [--hoisted]");
     process.exit(2);
   }
-  deployApp(prefix, { hoisted: rest.includes("--hoisted") });
+  if (rest.includes("--voice-only")) deployLocalVoice(prefix);
+  else deployApp(prefix, { hoisted: rest.includes("--hoisted") });
 }

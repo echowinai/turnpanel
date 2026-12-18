@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ApiError } from "@turnpanel/api";
 import {
   type BrowserInput,
@@ -113,6 +114,7 @@ interface Download {
 }
 
 interface Handoff {
+  id: string;
   jobId: string;
   owner: string;
   reason: string;
@@ -1349,6 +1351,11 @@ export class BrowserService {
 
   // -- handing to a person --------------------------------------------------------
 
+  /** Review metadata only. Reading this never attaches a viewer. */
+  pendingHandoff() {
+    return this.handoff && { id: this.handoff.id, jobId: this.handoff.jobId };
+  }
+
   /**
    * A job asks a person to do something the agent must not (sign in, a code, a payment). The job
    * waits; the person is shown the live browser and takes control; giving control back resumes the
@@ -1383,6 +1390,7 @@ export class BrowserService {
     })();
     const outcome = await new Promise<"resumed" | "signin_unavailable">((resolve, reject) => {
       const h: Handoff = {
+        id: randomUUID(),
         jobId: actor.jobId as string,
         owner: actor.owner,
         reason,

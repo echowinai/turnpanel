@@ -55,7 +55,7 @@ interface JobEvent {
 ### Agent system notes (ticket #173)
 
 `system.note` carries `{ noteId, kind, summary, agentText, details?, helper?, input?, messageId? }`. `noteId` is a stable
-identity for delivery and harness echoes; `kind` names the change (`github.changed`, `usage.resumed`,
+identity for delivery and harness echoes; `kind` names the change (`github.changed`, `usage.resumed`, `voice.spoken`,
 `space.restarted`, `helper.reported`, or another named system change). `summary` is a short human sentence;
 `agentText` is the instruction delivered to the harness, hidden under Details in the job view.
 
@@ -114,6 +114,8 @@ Large output isn't put in the event: `OutputRef` points to a blob in the space's
 - `{ kind: "job_cleanup", jobId, items: { id, kind: "terminal" | "tab", title, why: "port" | "waiting" | "watched" | "busy" | "open" }[] }`: not a call's request but TurnPanel's own, recorded after a turn ended with terminals or tabs left open that it would not close by itself (terminal.md, "When the job is done"). `id` is `terminal:<terminalId>` or `tab:<tabId>`. One is open per job at most: a new one supersedes the old, and a turn start withdraws it (`superseded`, `by: "system"`). The job's owner or a space admin answers it with `requests.cleanup` (`approved` when something was closed, `dismissed` on Keep open). The job is never sent a message about it.
 
 The server records `request.pending` when the call returns, so it sits in the transcript right after the call's `tool.started`, and `request.resolved` when the decision is made by any route: the app's page, the automation's page or the job's card all end in the same tools, which close every open request about that app or automation, in every job. `superseded` with `by: "system"` means the thing changed before anyone decided (the job asked again with a new manifest, the automation was edited or deleted). "Not now" on an app card is `requests.dismiss` (`dismissed`); an automation is declined with `automations.consent` (`grant: false`). A job asking again for the same thing reuses its open request, so a transcript never shows two cards for one ask. Requests are not copied into a fork (jobs.md §5b): a decision belongs to the job that asked.
+
+**Finding open reviews.** `requests.pending` projects only IDs, kinds and the live sequence for unarchived jobs. Use the rail's assignment and ownership rules for `pending_requests`. Pair indexed `request.pending` and `request.resolved` events by job and request ID, including after the turn ends. Apply the corresponding decision's role, ownership and named member checks. The same space read includes assigned service proposal IDs and the current handoff's opaque ID for its intended recipient, without starting a browser viewer. No job transcript, reason or decision payload is returned.
 
 **How the job learns.** When a person decides (not for `superseded`), the server sends the job one short message as that person, the way a surface's answer is sent (surfaces.md §3): "Approved: "Reading tracker" is installed. You can carry on." If the job can't take it (archived), a `notice` with code `request_result_not_delivered` is recorded instead. The decision itself is only ever made through the tools above: a job's own token can't approve, and the card calls them as the signed-in person.
 

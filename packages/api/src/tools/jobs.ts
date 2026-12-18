@@ -5,6 +5,7 @@ import { HARNESS_CATALOGUE } from "../harnesses.js";
 import { jobEvent, notifyParent } from "../job-events.js";
 import { elicitationAction } from "../mcp.js";
 import { defineTool, exposedTo } from "../tool.js";
+import { voiceView } from "../voice-live.js";
 
 export const jobsList = defineTool({
   name: "jobs.list",
@@ -250,7 +251,17 @@ export const jobsSend = defineTool({
   name: "jobs.send",
   description:
     "Send a message to a job. While a turn runs it steers the turn where the harness supports it; otherwise it is queued as the next turn. Attachments may set fromSpace to stage a file from another space without duplicating identical files.",
-  input: z.object({ jobId: z.string(), message: jobMessageInput }),
+  input: z.object({
+    jobId: z.string(),
+    message: jobMessageInput,
+    /** The person said this aloud and will hear the reply. The harness is told to answer for the ear (voice.md section 3). */
+    spoken: z.boolean().optional(),
+    voiceView: voiceView.optional(),
+    voiceAlert: z
+      .string()
+      .regex(/^ntf_[a-zA-Z0-9_-]{1,80}$/)
+      .optional(),
+  }),
   output: z.object({ delivered: z.enum(["turn", "steer", "queued"]) }),
   access: "act",
   exposure: exposedTo("session", "key", "job", "run", "app"),

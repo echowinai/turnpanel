@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { Link } from "react-router";
 import { buttonLinkClass } from "../design/link-button";
 import type { Item } from "../jobs/transcript";
+import { useReviewTarget } from "../jobs/useReviewTarget";
 import { jobBrowserPath } from "./paths";
 import { tabLabel } from "./useBrowserLive";
 import { tabsOfJob, useBrowserTabs, workingTabId } from "./useBrowserTabs";
@@ -24,6 +25,10 @@ export function JobBrowserStrip({
 }) {
   const used = useMemo(() => jobUsedBrowser(items), [items]);
   const { state } = useBrowserTabs(spaceId, used);
+  const target = useReviewTarget<HTMLDivElement>(
+    "handoff",
+    state?.handoff?.jobId === jobId ? jobId : undefined,
+  );
   const tabs = tabsOfJob(state, jobId);
   if (!state || tabs.length === 0) return null;
   const handoff = state.handoff?.jobId === jobId ? state.handoff : null;
@@ -37,6 +42,8 @@ export function JobBrowserStrip({
       {handoff ? (
         <div
           role="status"
+          ref={target}
+          tabIndex={-1}
           data-browser-handoff=""
           className="flex flex-wrap items-center gap-2 rounded-lg bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-sheet))] px-3 py-2"
         >

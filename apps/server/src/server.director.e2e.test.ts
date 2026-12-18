@@ -1,10 +1,15 @@
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { decodeVoiceFrame, encodeVoiceFrame } from "@turnpanel/api/voice-live";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import WebSocket from "ws";
 import { FAKE_CAPABILITIES, FakeHarness } from "./testing/fake-harness.js";
 import { type OwnerServer, startOwnerServer, waitFor } from "./testing/owner-server.js";
-import { FakeSocket } from "./voice/fakes.js";
 
 /**
  * Director (director.md): an organization admin's personal agent, in a Director space on the host that only its
@@ -13,10 +18,12 @@ import { FakeSocket } from "./voice/fakes.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const live = new FakeSocket("test");
-const preview = new FakeSocket("preview");
+const socket = vi.fn(() => {
+  throw new Error("Unexpected cloud voice connection");
+});
 const harness = new FakeHarness("pi");
 let owner: OwnerServer;
+let workerDir: string;
 
 interface ToolBody {
   code?: string;
@@ -58,30 +65,34 @@ let noor: { id: string; cookie: string };
 
 describe("Director", () => {
   beforeAll(async () => {
+    workerDir = await mkdtemp(join(tmpdir(), "director-speech-"));
+    const worker = join(workerDir, "worker.cjs");
+    // Only inference is simulated. The real gate, job registry, harness adapter and WebSocket carry the turn.
+    await writeFile(
+      worker,
+      `#!${process.execPath}
+const lines = require("node:readline").createInterface({input: process.stdin});
+let count = 0;
+lines.on("line", line => {
+  const {id, pcm, text, model} = JSON.parse(line);
+  if (!id) return;
+  if (pcm) {
+    console.log(JSON.stringify({id, done:true, text: ++count === 1 ? "What is waiting for me?" : "Goodbye."}));
+    return;
+  }
+  if (model === "soprano" && text.includes("Two reviews"))
+    console.log(JSON.stringify({id, audio:"AQACAA==", sampleRate:24000, format:"s16le-mono"}));
+  console.log(JSON.stringify({id, done:true}));
+});
+`,
+      { mode: 0o700 },
+    );
     owner = await startOwnerServer({
       server: {
         adapters: () => new Map([["pi", harness]]),
-        voice: {
-          socket: () => {
-            const socket = live.sent.length ? preview : live;
-            queueMicrotask(() => {
-              socket.emit("open");
-              socket.serve({ setupComplete: {} });
-              if (socket === preview) {
-                socket.serve({
-                  serverContent: {
-                    modelTurn: {
-                      parts: [{ inlineData: { data: "AQACAA==", mimeType: "audio/pcm;rate=24000" } }],
-                    },
-                    turnComplete: true,
-                  },
-                });
-              }
-            });
-            return socket;
-          },
-        },
+        voice: { socket },
       },
+      env: { TURNPANEL_LOCAL_VOICE_WORKER: worker },
     });
     priya = await join_("priya@example.org", "Priya Shah", "member", "marigold-harbour-77-lamp");
     noor = await join_("noor@example.org", "Noor Haddad", "admin", "copper-meadow-42-violin");
@@ -89,6 +100,7 @@ describe("Director", () => {
 
   afterAll(async () => {
     await owner?.server.stop();
+    if (workerDir) await rm(workerDir, { recursive: true, force: true });
   });
 
   it("is off until the admin turns it on", async () => {
@@ -166,65 +178,86 @@ describe("Director", () => {
     expect(JSON.stringify(list.body)).not.toContain(spaceId);
   });
 
-  it("routes Gemini Live requests to the current Director and speaks its answer", async () => {
-    const view = () => owner.tool<ToolBody>("voice.settings.get", { spaceId });
-    expect((await view()).body.effective).toMatchObject({ agent: { available: false, missingKey: true } });
-    const sample = () => owner.tool<ToolBody>("voice.preview", { geminiVoice: "Kore" }, spaceId);
-    expect((await sample()).status).toBe(503);
-    const saved = await owner.tool(
-      "secrets.set",
-      {
-        name: "voice.gemini",
-        owner: "person",
-        value: "fictional-gemini-key",
-        binding: { mode: "broker" },
-      },
+  it("starts the current Director locally without a cloud key", async () => {
+    const view = await owner.tool<ToolBody>("voice.settings.get", { spaceId });
+    expect(view.body).toMatchObject({
+      localAvailable: true,
+      effective: { agent: { available: true } },
+      settings: { localSpeech: "soprano" },
+    });
+    const wrong = await owner.tool(
+      "voice.start",
+      { mode: "agent", engine: "local", director: false, jobId: "job_else" },
       spaceId,
     );
-    expect(saved.status).toBe(200);
-    expect((await view()).body.effective).toMatchObject({ agent: { available: true } });
+    expect(wrong.status).toBe(403);
     const started = await owner.tool<ToolBody>("voice.start", { mode: "agent", jobId }, spaceId);
     expect(started.status).toBe(200);
-    expect((await sample()).body).toEqual({ pcm: "AQACAA==" });
-    expect(preview.sent[0]?.setup).toMatchObject({
-      generationConfig: { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } } },
+    expect(started.body.engine).toBe("local");
+    const ws = new WebSocket(`${owner.server.url.replace("http", "ws")}/api/v1/stream`, {
+      headers: { cookie: owner.cookie(), origin: owner.server.url },
     });
-    expect(preview.sent[0]?.setup).not.toHaveProperty("tools");
-    expect(preview.sent[1]).toMatchObject({ realtimeInput: { text: expect.stringContaining("Hi there") } });
-    expect(preview.closed).toBe(true);
-    expect(live.closed).toBe(false);
-    expect((await view()).body.settings).toMatchObject({ geminiVoice: "Puck" });
-    const session = harness.sessions.find((s) => s.launch.jobId === jobId);
-    if (!session) throw new Error("Director has no harness");
-    if (session.sent.length) {
-      session.reply("Ready.");
-      await waitFor(async () => (await owner.tool<ToolBody>("director.get", {})).body.state === "idle");
+    const events: string[] = [];
+    const audio: number[] = [];
+    ws.on("message", (data, binary) => {
+      if (binary) {
+        const frame = decodeVoiceFrame(data as Buffer);
+        if (frame?.sub === "mic" && frame.sampleRate === 24000) audio.push(...frame.pcm);
+      } else events.push(JSON.parse(data.toString()).event?.type);
+    });
+    try {
+      await once(ws, "open");
+      ws.send(JSON.stringify({ op: "sub", id: "mic", topic: started.body.topic }));
+      await waitFor(() => events.includes("state"));
+      let seq = 0;
+      const speak = () => {
+        const pcm = Int16Array.from({ length: 32000 }, (_, i) =>
+          i >= 16000
+            ? 0
+            : Math.round(
+                6000 * (0.7 + 0.3 * Math.sin(i * 0.002)) * (Math.sin(i * 0.075) + 0.3 * Math.sin(i * 0.15)),
+              ),
+        );
+        for (let i = 0; i < pcm.length; i += 320)
+          ws.send(
+            encodeVoiceFrame({ sub: "mic", seq: ++seq, sampleRate: 16000, pcm: pcm.subarray(i, i + 320) }),
+          );
+      };
+      const session = harness.sessions.find((s) => s.launch.jobId === jobId);
+      if (!session) throw new Error("Director has no harness");
+      if (session.sent.length) {
+        session.reply("Ready.");
+        await waitFor(async () => (await owner.tool<ToolBody>("director.get", {})).body.state === "idle");
+      }
+      const text = "What is waiting for me?";
+      speak();
+      const answering = () =>
+        harness.sessions.find(
+          (s) => s.launch.jobId === jobId && s.sent.some((turn) => turn.message.text.includes(text)),
+        );
+      await waitFor(() => !!answering());
+      answering()?.emit({
+        kind: "usage",
+        data: {
+          source: "harness",
+          inputTokens: 180,
+          cachedInputTokens: 40,
+          outputTokens: 30,
+          reasoningTokens: 10,
+        },
+      });
+      answering()?.reply("Two reviews are waiting.");
+      await waitFor(() => audio.length > 0);
+      expect(audio).toEqual([1, 2]);
+      speak();
+      await waitFor(() => events.includes("ended"));
+      expect(session.sent.some((turn) => turn.message.text.includes("Goodbye."))).toBe(false);
+      expect((await owner.tool<ToolBody>("director.get", {})).body.jobId).toBe(jobId);
+      expect(socket).not.toHaveBeenCalled();
+    } finally {
+      ws.close();
+      await owner.tool("voice.stop", { sessionId: started.body.sessionId });
     }
-    const text = "What is waiting for me?";
-    live.serve({ serverContent: { inputTranscription: { text } } });
-    live.serve({ toolCall: { functionCalls: [{ id: "call_1", name: "ask_agent", args: { text } }] } });
-    const answering = () =>
-      harness.sessions.find(
-        (s) => s.launch.jobId === jobId && s.sent.some((turn) => turn.message.text === text),
-      );
-    await waitFor(() => !!answering());
-    answering()?.emit({
-      kind: "usage",
-      data: {
-        source: "harness",
-        inputTokens: 180,
-        cachedInputTokens: 40,
-        outputTokens: 30,
-        reasoningTokens: 10,
-      },
-    });
-    answering()?.reply("Two reviews are waiting.");
-    await waitFor(() =>
-      live.sent.some((m) => JSON.stringify(m.toolResponse ?? {}).includes("Two reviews are waiting.")),
-    );
-    expect(JSON.stringify(live.sent)).not.toContain("fictional-gemini-key");
-    await owner.tool("voice.stop", { sessionId: started.body.sessionId });
-    expect(live.closed).toBe(true);
   });
 
   it("starts over with a new conversation and the same private memory", async () => {

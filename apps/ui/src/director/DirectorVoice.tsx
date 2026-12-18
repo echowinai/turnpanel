@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useApi, useTool, useToolMutation } from "../api/hooks";
 import { Button, field } from "../design/button";
 import { FormDialog, Group, Loaded, Outcome, Select, SettingRow, SettingsList } from "../design/kit";
-
 import { applyOutputDevice, loadPreferredDeviceId } from "../voice/audio-devices";
+import { localVoiceUnavailable } from "../voice/DirectorVoice";
 import { Playback } from "../voice/playback";
 
 type Voice = VoiceSettings["geminiVoice"];
@@ -65,6 +65,25 @@ function PreviewVoice({ spaceId, voice }: { spaceId: string; voice: Voice }) {
 }
 
 export function DirectorVoiceSettings({ spaceId }: { spaceId: string }) {
+  const settings = useTool("voice.settings.get", { spaceId });
+  return (
+    <Group
+      title="Voice"
+      note="The microphone stays on across pages. Your server processes audio locally. Your Director harness receives the transcript and keeps it in chat."
+    >
+      <Loaded query={settings} label="Loading voice settings">
+        {(data) => {
+          const unavailable = localVoiceUnavailable(data);
+          if (unavailable) return <p className="text-ui text-ink-muted">{unavailable}</p>;
+          return <p className="text-ui text-ink-muted">Local speech is ready.</p>;
+        }}
+      </Loaded>
+    </Group>
+  );
+}
+
+// Retained for the dormant Gemini integration. No product route mounts it.
+export function GeminiVoiceSettings({ spaceId }: { spaceId: string }) {
   const settings = useTool("voice.settings.get", { spaceId });
   const [choice, setChoice] = useState<Voice>();
   const save = useToolMutation("voice.settings.set", {

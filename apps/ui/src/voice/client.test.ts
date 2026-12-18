@@ -3,6 +3,7 @@ import { decodeVoiceFrame, encodeVoiceFrame } from "@turnpanel/api/voice-live";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Channel } from "../api/stream";
 import { type ChannelHandlers, VoiceClient } from "./client";
+import { EchoFilter } from "./echo";
 import type { Mic } from "./mic";
 import type { PlaybackContext, PlaybackNode } from "./playback";
 
@@ -17,7 +18,7 @@ class FakePlaybackNode implements PlaybackNode {
   connect() {}
 }
 
-function setup(opts: { micError?: Error; startError?: ApiError } = {}) {
+function setup(opts: { micError?: Error; startError?: ApiError; echo?: EchoFilter } = {}) {
   const sent: Uint8Array[] = [];
   const inputs: unknown[] = [];
   let handlers: ChannelHandlers | undefined;
@@ -63,6 +64,7 @@ function setup(opts: { micError?: Error; startError?: ApiError } = {}) {
       onBlock = cb;
       return {
         context: {} as AudioContext,
+        echo: opts.echo,
         sampleRate: 16_000,
         stop: () => (micStopped = true),
       } satisfies Mic;
@@ -77,6 +79,8 @@ function setup(opts: { micError?: Error; startError?: ApiError } = {}) {
     order,
     stopped,
     server: (e: unknown) => handlers?.onEvent(e),
+    frame: (seq: number, pcm: Int16Array, sampleRate = 24000) =>
+      handlers?.onBinary(encodeVoiceFrame({ sub: "s1", seq, sampleRate, pcm }), "s1"),
     speech: (sub = "s1") =>
       handlers?.onBinary(
         encodeVoiceFrame({ sub, seq: 1, sampleRate: 24_000, pcm: Int16Array.from([1, 2, 3]) }),
@@ -238,7 +242,13 @@ describe("VoiceClient", () => {
   it("says why the microphone didn't open and ends the session it had started", async () => {
     const denied = new DOMException("no", "NotAllowedError");
     const t = setup({ micError: denied });
-    await t.client.start({ mode: "agent", spaceId: "spc_alpha" });
+    await t.client.start({
+      mode: "agent",
+      engine: "local",
+      director: true,
+      spaceId: "spc_alpha",
+      jobId: "job_d",
+    });
     const snap = t.client.getSnapshot();
     expect(snap.phase).toBe("ended");
     expect(snap.error).toContain("blocked the microphone");
@@ -271,4 +281,220 @@ describe("VoiceClient", () => {
     expect(levels[0]).toBeCloseTo(0.25, 2);
     expect(levels[1]).toBe(0);
   });
+});
+
+it("keeps the same Director through navigation and drops disconnected audio", async () => {
+  const t = setup();
+  await t.client.start({
+    mode: "agent",
+    director: true,
+    engine: "local",
+    spaceId: "spc_alpha",
+    jobId: "job_1",
+  });
+  const view = { spaceId: "spc_beta", jobId: "job_2" };
+  t.client.directorOptions(view, true);
+  t.client.directorOptions(null, false);
+  expect(t.inputs).toEqual([
+    { type: "view", view },
+    { type: "alerts", enabled: true },
+    { type: "view", view: null },
+    { type: "alerts", enabled: false },
+  ]);
+  t.server({ type: "review", route: "/inbox" });
+  expect(t.client.getSnapshot().review).toBe("/inbox");
+  t.speech();
+  t.client.connection(true);
+  t.speech();
+  t.mic(new Float32Array(960));
+  expect(t.nodes).toHaveLength(1);
+  expect(t.nodes[0]?.stopped).toBe(true);
+  expect(t.sent).toHaveLength(0);
+  t.client.connection(false);
+  expect(t.order).toEqual(["start:agent", "open", "mic"]);
+  await t.client.stop();
+  expect(t.micStopped()).toBe(true);
+});
+
+it("clears the unfinished Director transcript when playback is interrupted", async () => {
+  const t = setup();
+  await t.client.start({
+    mode: "agent",
+    director: true,
+    engine: "local",
+    spaceId: "spc_alpha",
+    jobId: "job_1",
+  });
+  t.server({ type: "transcript", role: "assistant", text: "The build is", final: false });
+  expect(t.client.getSnapshot().partial?.text).toBe("The build is");
+  t.server({ type: "flush" });
+  expect(t.client.getSnapshot().partial).toBeNull();
+  await t.client.stop();
+});
+
+it("rejects hazardous Director audio, duplicates and out-of-order chunks before scheduling", async () => {
+  const t = setup();
+  await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
+  t.server({ type: "voice_debug" });
+  t.speech();
+  t.speech();
+  expect(t.nodes).toHaveLength(1);
+  expect(t.inputs).toContainEqual(expect.objectContaining({ stage: "play.drop", reason: "order" }));
+});
+it("bars hazardous alerts and replies and cuts the queued alert and reply on sustained speech", async () => {
+  const t = setup();
+  await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
+  t.server({ type: "voice_debug" });
+  t.server({ type: "review", route: "/inbox" });
+  const tone = Int16Array.from({ length: 1920 }, (_, i) => 12000 * Math.sin((i * Math.PI) / 3));
+  t.frame(1, tone);
+  t.frame(2, new Int16Array(1920).fill(32767));
+  t.frame(3, new Int16Array(320), 16000);
+  expect(t.nodes).toHaveLength(0);
+  const ok = new Int16Array(1920).fill(100);
+  t.frame(4, ok);
+  t.server({ type: "transcript", role: "assistant", text: "The reply.", final: true });
+  t.frame(5, tone);
+  t.frame(6, ok);
+  expect(t.nodes).toHaveLength(2);
+  for (let i = 0; i < 12; i++) t.mic(Float32Array.from({ length: 320 }, (_, j) => 0.12 * Math.sin(j / 10)));
+  expect(t.nodes.every((n) => n.stopped)).toBe(true);
+  expect(t.inputs).toContainEqual({ type: "barge_in", provisional: true });
+  t.frame(7, ok);
+  expect(t.nodes).toHaveLength(2);
+  t.server({ type: "flush" });
+  t.frame(8, ok);
+  expect(t.nodes).toHaveLength(3);
+  await t.client.stop();
+});
+
+it.each([100, 200, 300, 400, 500])(
+  "guards delayed playback at %i ms without extending the mute",
+  async (delay) => {
+    const t = setup();
+    await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
+    // One second of simulated playback and a quiet delayed copy. Drive the
+    // actual end callback so the tail starts at playback end, not enqueue.
+    const signal = (i: number) => 0.08 * Math.sin((2 * Math.PI * 180 * i) / 16000);
+    for (let frame = 0; frame < 20; frame++)
+      t.frame(
+        frame + 1,
+        Int16Array.from({ length: 1200 }, (_, j) => 32767 * signal(((frame * 1200 + j) * 2) / 3)),
+      );
+    expect(t.nodes).toHaveLength(20);
+    for (let frame = 0; frame < 75; frame++) {
+      if (frame === 50) for (const node of t.nodes) node.onended?.();
+      t.mic(
+        Float32Array.from({ length: 320 }, (_, j) => {
+          const i = frame * 320 + j - delay * 16;
+          return i >= 0 && i < 16000 ? signal(i) * 0.2 : 0;
+        }),
+      );
+    }
+    expect(t.inputs.some((i) => (i as { type: string }).type === "barge_in")).toBe(false);
+    const audible = t.sent.map((frame) => decodeVoiceFrame(frame)?.pcm.some(Boolean));
+    expect(audible.slice(0, 65).some(Boolean)).toBe(false);
+    // A delay beyond the tail can reach the server. The first genuine
+    // answer should also get through immediately after the tail.
+    t.mic(new Float32Array(320).fill(0.01));
+    expect(decodeVoiceFrame(t.sent.at(-1) as Uint8Array)?.pcm.some(Boolean)).toBe(true);
+    await t.client.stop();
+  },
+);
+
+it("keeps many overlapping Director turns separate through six minutes of synthetic microphone input", async () => {
+  const t = setup();
+  await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
+  const block = Float32Array.from({ length: 320 }, (_, i) => 0.15 * Math.sin(i / 14));
+  const frame = new Int16Array(1920).fill(50);
+  for (let turn = 0; turn < 10; turn++) {
+    t.server({ type: "review", route: "/inbox" });
+    for (let i = 0; i < 12; i++) t.frame(turn * 12 + i + 1, frame);
+    for (let i = 0; i < 1800; i++) t.mic(block);
+    expect(t.nodes.every((n) => n.stopped)).toBe(true);
+    t.server({ type: "flush" });
+    expect(t.client.getSnapshot().playing).toBe(false);
+  }
+  expect(t.inputs.filter((x) => (x as { type: string }).type === "barge_in")).toHaveLength(10);
+  expect(t.sent.filter((f) => decodeVoiceFrame(f)?.pcm[5])).toHaveLength(18000);
+  await t.client.stop();
+});
+
+it("flushes all speaker nodes, keeps input, and replaces written replies without replay", async () => {
+  const t = setup();
+  const input = { mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" } as const;
+  await t.client.start(input);
+  const frame = (seq: number) => t.frame(seq, new Int16Array(320).fill(100));
+  frame(1);
+  frame(2);
+  t.client.setSpeakerMuted(true);
+  expect(t.nodes.map((n) => n.stopped)).toEqual([true, true]);
+  expect(t.inputs).toContainEqual({ type: "speaker", muted: true });
+  t.server({ type: "flush" });
+  frame(3);
+  t.mic(new Float32Array(6400).fill(0.2));
+  expect(t.sent.length).toBeGreaterThan(0);
+  expect(t.client.getSnapshot()).toMatchObject({ muted: false, recording: true, playing: false });
+  for (const text of ["A", "A full reply", "A full reply"])
+    t.server({ type: "director.reply", messageId: "a", text });
+  t.server({
+    type: "director.reply",
+    messageId: "a",
+    text: 'A full reply <action id="files.open" file="/work/plan.md" label="Review" />',
+  });
+  t.server({ type: "transcript", role: "assistant", text: "Spoken cue", final: true });
+  expect(t.client.getSnapshot().replies).toEqual([{ messageId: "a", text: "A full reply" }]);
+  t.client.setSpeakerMuted(false);
+  expect(t.nodes).toHaveLength(2);
+  frame(4);
+  expect(t.nodes).toHaveLength(3);
+  await t.client.stop();
+  await t.client.start(input);
+  expect(t.client.getSnapshot().replies).toBeUndefined();
+  expect(t.client.getSnapshot().speakerMuted).toBeFalsy();
+  await t.client.stop();
+});
+
+it("keeps a delayed copy from cutting Director and forwards the independent interruption onset", async () => {
+  const t = setup();
+  await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
+  const echo = new EchoFilter(16000);
+  const zero = new Float32Array(320);
+  const render = Float32Array.from({ length: 320 }, (_, i) => 0.15 * Math.sin(i / 12));
+  const near = Float32Array.from({ length: 320 }, (_, i) => 0.06 * Math.cos(i / 4));
+  for (let seq = 1; seq <= 20; seq++) t.frame(seq, new Int16Array(1920).fill(100));
+  for (let i = 0; i < 50; i++) t.mic(echo.process(zero, render));
+  for (let i = 0; i < 12; i++) t.mic(echo.process(render, zero));
+  expect(t.nodes).toHaveLength(20);
+  expect(t.nodes.every((node) => !node.stopped)).toBe(true);
+  const mixture = render.map((v, i) => v + (near[i] ?? 0));
+  for (let i = 0; i < 9; i++) t.mic(echo.process(mixture, zero));
+  expect(t.inputs).toContainEqual({ type: "barge_in", provisional: true });
+  expect(t.nodes.every((node) => node.stopped)).toBe(true);
+  for (const frame of t.sent.slice(-9)) {
+    const pcm = decodeVoiceFrame(frame)?.pcm;
+    expect(pcm?.[0]).toBeCloseTo(1966, -1);
+  }
+  await t.client.stop();
+});
+
+it("forwards a soft first word once while counting only the last twelve blocks for interruption", async () => {
+  const t = setup({ echo: new EchoFilter(16000) });
+  await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
+  t.frame(1, new Int16Array(1920).fill(100));
+  const loud = new Float32Array(320).fill(0.09);
+  for (let i = 0; i < 8; i++) t.mic(loud);
+  for (let i = 0; i < 18; i++) t.mic(new Float32Array(320).fill((i + 1) / 1000));
+  for (let i = 0; i < 8; i++) t.mic(loud);
+  expect(t.nodes[0]?.stopped).toBe(false);
+  expect(t.sent.every((frame) => decodeVoiceFrame(frame)?.pcm[0] === 0)).toBe(true);
+  const before = t.sent.length;
+  t.mic(loud);
+  expect(t.nodes[0]?.stopped).toBe(true);
+  const onset = t.sent.slice(before).map((frame) => decodeVoiceFrame(frame)?.pcm[0]);
+  expect(onset).toEqual([
+    ...Array.from({ length: 18 }, (_, i) => Math.round(((i + 1) / 1000) * 32768)),
+    ...Array(9).fill(Math.round(0.09 * 32768)),
+  ]);
+  await t.client.stop();
 });

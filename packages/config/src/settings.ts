@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { defaultBinary, installPrefix, repoPath } from "./binaries.js";
 export interface SettingDefinition<T extends z.ZodType = z.ZodType> {
@@ -80,6 +81,24 @@ export const SETTINGS = {
       "Personal is one person on their computer; server supports organizations and normal sign-in.",
     schema: z.enum(["personal", "server"]),
     default: () => "server" as const,
+    fromEnvironment: true,
+  }),
+  voiceDebug: define({
+    key: "voice_debug",
+    description: "Record local Director voice timing and audio diagnostics under the data directory.",
+    schema: z.enum(["off", "on"]),
+    default: () => "off" as const,
+    fromEnvironment: true,
+  }),
+  localVoiceWorker: define({
+    key: "local_voice_worker",
+    description: "Trusted absolute speech worker path, or off to disable local Director speech.",
+    schema: z.string().min(1),
+    default: ({ platform }) => {
+      if (platform !== "darwin" && platform !== "linux") return undefined;
+      const prefix = installPrefix();
+      return prefix ? join(prefix, "server/local-voice/run.sh") : repoPath("scripts/local-voice/run.sh");
+    },
     fromEnvironment: true,
   }),
   memoryEmbeddingFile: define({
