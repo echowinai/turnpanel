@@ -1,13 +1,26 @@
 import { Worker } from "node:worker_threads";
 import type { Recovery } from "./recovery.js";
 import type { Task } from "./scan-worker.js";
-import type { verifyLog } from "./verify.js";
+import { SmallScans, smallSnapshot } from "./small-scans.js";
+import type { VerifyOptions, verifyLog } from "./verify.js";
 
 // Vitest imports source modules while workers always run the shipped ESM graph.
 const entry = new URL(
   import.meta.url.endsWith(".ts") ? "../../dist/audit/scan-worker.js" : "./scan-worker.js",
   import.meta.url,
 );
+
+const small = new SmallScans(() => new Worker(entry, { workerData: null, execArgv: [] }));
+
+export function verifySnapshot(
+  verify: VerifyOptions,
+  signal: AbortSignal,
+  deadline: number,
+  progress: (events: number) => void,
+) {
+  if (smallSnapshot(verify)) return small.run(verify, signal, deadline, progress);
+  return scan({ verify }, signal, deadline - performance.now(), progress);
+}
 
 type Reply<T extends Task> = T extends { recover: unknown }
   ? Recovery
@@ -22,6 +35,7 @@ export function scan<T extends Task>(
 ) {
   return new Promise<Reply<T>>((resolve, reject) => {
     signal.throwIfAborted();
+    if (timeout <= 0) throw new Error("Audit deadline expired");
     const worker = new Worker(entry, { workerData: task, execArgv: [] });
     let result: Reply<T> | undefined;
     let error: Error | undefined;

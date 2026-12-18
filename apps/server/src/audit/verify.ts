@@ -1,4 +1,4 @@
-import type { KeyObject } from "node:crypto";
+import { createHash, type KeyObject } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { auditEvent } from "@turnpanel/api/audit";
 import { canonicalize } from "./canonical-json.js";
@@ -24,6 +24,7 @@ export interface VerifyResult {
 
 export interface Checkpoint {
   events: number;
+  prefixDigest?: string;
   hash: string;
   seals: number;
   open?: { name: string; offset: number; lastOffset: number; firstSeq: number; from: string; to: string };
@@ -47,7 +48,28 @@ export interface VerifyOptions {
 export function verifyLog(
   opts: VerifyOptions,
   progress: (events: number) => void,
-): VerifyResult & { checkpoint?: Checkpoint } {
+  small = false,
+): VerifyResult & { checkpoint?: Checkpoint; restarted?: true } {
+  // Rapid same-size edits can share a timestamp with the original write.
+  // For small snapshots hash the exact checked prefix again, including seals,
+  // before using its checkpoint. Large scans retain their independent schedule.
+  const digest = small ? createHash("sha256") : undefined;
+  if (digest && opts.resume) {
+    const prior = opts.resume;
+    for (const part of opts.files.slice(0, prior.seals + (prior.open ? 1 : 0))) {
+      const open = prior.open?.name === part.name;
+      const end = open && prior.open ? prior.open.offset : part.size;
+      for (const line of readSegmentLines(segmentFile(opts.dir, part.name), end)) {
+        digest.update(line.text);
+        if (line.complete) digest.update("\n");
+      }
+      if (!open) digest.update(canonicalize(readSeal(sealFile(opts.dir, part.name))));
+    }
+    if (digest.copy().digest("hex") !== prior.prefixDigest) {
+      const { resume: _, ...full } = opts;
+      return { ...verifyLog(full, progress, true), restarted: true };
+    }
+  }
   let events = opts.resume?.events ?? 0;
   let seals = opts.resume?.seals ?? 0;
   let expectedSeq = events + 1;
@@ -122,6 +144,7 @@ export function verifyLog(
           return broken(events, "The checkpoint event changed.");
         continue;
       }
+      digest?.update(line.text).update("\n");
       lastOffset = line.offset;
       if (ev.seq !== expectedSeq) {
         return broken(
@@ -162,6 +185,7 @@ export function verifyLog(
       ) {
         return broken(seal.lastSeq, `Seal ${name} does not match the events in its segment.`);
       }
+      digest?.update(canonicalize(seal));
       seals++;
     } else if (count) open = { name, offset: size, lastOffset, firstSeq, from, to };
   }
@@ -172,7 +196,13 @@ export function verifyLog(
     events,
     seals,
     firstBreak: null,
-    checkpoint: { events, seals, hash: prevHash, ...(open && { open }) },
+    checkpoint: {
+      events,
+      seals,
+      hash: prevHash,
+      ...(digest && { prefixDigest: digest.digest("hex") }),
+      ...(open && { open }),
+    },
   };
 }
 

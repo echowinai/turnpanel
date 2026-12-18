@@ -504,11 +504,12 @@ describe("background verification", () => {
   });
   it("fails closed on timeout and shutdown", async () => {
     const slow = open({ scanTimeoutMs: 1 });
-    slow.record(signIn);
+    slow.record({ ...signIn, details: { text: "x".repeat(300000) } });
     await expect(slow.verify(keys.publicKey)).rejects.toThrow(/complete/);
     expect(slow.verificationStatus().failed).toBe(true);
     slow.close();
     const log = open();
+    await log.writerReady;
     const running = log.verify(keys.publicKey);
     log.close();
     await expect(running).rejects.toThrow(/complete/);
@@ -743,4 +744,38 @@ it("cancels large writer recovery on close without applying its plan", async () 
   pending.close();
   await expect(pending.writerReady).rejects.toThrow();
   expect(readFileSync(path, "utf8")).toBe(text);
+});
+
+it("isolates keys, logs, tampering and worker failure across small requests", async () => {
+  const one = open();
+  one.record(signIn);
+  one.seal();
+  const other = generateKeyPairSync("ed25519");
+  const two = new AuditLog(join(dir, "other"), {
+    nodeId: "node_other",
+    nodeKey: other.privateKey,
+    workspaceId: "wks_other",
+    joinRecordHash: "a".repeat(64),
+  });
+  logs.push(two);
+  two.record(signIn);
+  two.record(toolCall());
+  two.seal();
+  const [first, wrong] = await Promise.all([one.verify(keys.publicKey), two.verify(keys.publicKey)]);
+  expect(first).toMatchObject({ ok: true, events: 1 });
+  expect(wrong.firstBreak).toMatchObject({ node: "node_other", problem: expect.stringMatching(/signature/) });
+  expect(await two.verify(other.publicKey)).toMatchObject({ ok: true, events: 2 });
+  const file = join(dir, "000001.jsonl");
+  const original = readFileSync(file, "utf8");
+  writeFileSync(file, original.replace("success", "failure"));
+  expect((await one.refresh(keys.publicKey)).firstBreak?.problem).toMatch(/hash/);
+  writeFileSync(file, Buffer.from([255, 10]));
+  const failed = one.verify(keys.publicKey);
+  const queued = two.verify(other.publicKey);
+  await expect(failed).rejects.toThrow(/complete/);
+  expect(await queued).toMatchObject({ ok: true, events: 2 });
+  expect(one.verificationStatus()).toMatchObject({ failed: true, result: { ok: false } });
+  writeFileSync(file, original);
+  expect((await one.refresh(keys.publicKey)).ok).toBe(true);
+  expect(one.verificationStatus().mode).toBe("full");
 });

@@ -5,6 +5,7 @@ import { auditEvent } from "@turnpanel/api/audit";
 
 import { inspectTail } from "./recovery.js";
 import { readSegmentLines, segmentFile } from "./segments.js";
+import type { Request, Response } from "./small-scans.js";
 import type { Segment } from "./snapshot.js";
 import { type VerifyOptions, verifyLog } from "./verify.js";
 
@@ -74,11 +75,23 @@ async function rebuild({ token, dir, files, seq }: Repair) {
   }
 }
 
-const task: Task = workerData;
-const result =
-  "recover" in task
-    ? inspectTail(task.recover.file, task.recover.nodeId)
-    : "verify" in task
-      ? verifyLog(task.verify, (events) => parentPort?.postMessage({ events }))
-      : await rebuild(task.repair);
-parentPort?.postMessage({ result });
+if (workerData === null) {
+  parentPort?.on("message", ({ id, verify }: Request) => {
+    const send = (message: Response) => parentPort?.postMessage(message);
+    try {
+      const result = verifyLog(verify, (events) => send({ id, events }), true);
+      send({ id, result });
+    } catch {
+      send({ id, failed: true });
+    }
+  });
+} else {
+  const task: Task = workerData;
+  const result =
+    "recover" in task
+      ? inspectTail(task.recover.file, task.recover.nodeId)
+      : "verify" in task
+        ? verifyLog(task.verify, (events) => parentPort?.postMessage({ events }))
+        : await rebuild(task.repair);
+  parentPort?.postMessage({ result });
+}
