@@ -112,7 +112,7 @@ Every setting can be an environment variable (`TURNPANEL_<NAME>`), a line in `tu
 | Setting | Variable | Notes |
 |---|---|---|
 | Public address | `TURNPANEL_PUBLIC_URL` | What people type, for example `https://turnpanel.example.org`. Used in links and emails. |
-| Listen address | `TURNPANEL_LISTEN` | `0.0.0.0:7337` in Docker and on Linux, loopback on desktops. |
+| Listen address | `TURNPANEL_LISTEN` | `0.0.0.0:7337` by default in Docker and on Linux. The Linux user service sets `127.0.0.1:7337`, which is also the default on macOS. |
 | Secret key | `TURNPANEL_SECRET_KEY_FILE` | A file with 32 random bytes in base64, readable only by the service user. |
 | Trusted proxies | `TURNPANEL_TRUSTED_PROXIES` | Addresses allowed to send `X-Forwarded-*` headers to the direct listener. |
 | Caddy in front | `TURNPANEL_CADDY_ADMIN` | Caddy's admin socket. When set, your own domain is served by that Caddy on ports 80 and 443. The Linux installer sets it. |
