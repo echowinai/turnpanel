@@ -10,7 +10,7 @@ Server Edition is free for one person or a team on Linux x86-64/arm64 and macOS 
 
 Personal builds ship only through an explicit dispatch of `personal-release.yml`. Server Edition tags never trigger Personal packaging or move desktop feeds. Existing Personal data and keys stay in place, and desktop updates follow the separate signed desktop channel.
 
-Local chat inference and local voice are removed. The bundled llama.cpp runtime is retained only for memory embeddings. External providers and user-managed inference endpoints remain supported.
+Local chat inference is removed. Director uses local speech on supported Mac and Linux hosts after [worker setup](local-voice-setup.md). The bundled llama.cpp runtime is retained only for memory embeddings. External providers and user-managed inference endpoints remain supported.
 
 ## 1. Editions
 

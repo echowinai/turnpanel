@@ -11,7 +11,7 @@ The server is the product. Server Edition runs on Linux x86-64/arm64 and Apple-s
 | Docker image | Linux x64/arm64 | The shared server, Chromium, embedding engine and sandbox helpers |
 | System extension | Linux x64/arm64, systemd 254+ | Read-only server files and service units; updated by the operator |
 
-The base image downloads on first use; it is not inside each server tarball. Linux also ships the unprivileged container helper. macOS ships libkrun/libkrunfw with the patched guest kernel, gvproxy and the signed VM helper. Intel Macs are not release targets. Windows is a Personal-only target. Local voice models and speech runtimes are not bundled.
+The base image downloads on first use; it is not inside each server tarball. Linux also ships the unprivileged container helper. macOS ships libkrun/libkrunfw with the patched guest kernel, gvproxy and the signed VM helper. Intel Macs are not release targets. Windows is a Personal-only target. Mac and Linux packages include the [local speech setup scripts](local-voice-setup.md), worker code, dependency pins, notices and built-in Aoife reference under `server/local-voice`. Never package a virtual environment, downloaded weights, caches or generated logs. Provision separately on a trusted writable host. For immutable installs or updates that replace programs, keep a private worker outside the distribution and configure its absolute path. Server startup never installs dependencies or downloads models.
 
 ## 2. Install
 

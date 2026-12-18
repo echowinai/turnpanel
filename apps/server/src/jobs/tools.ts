@@ -392,12 +392,19 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     return { job, events, more };
   });
 
+  const spokenDirector = (p: Principal) =>
+    p.caller === "director" &&
+    p.directorSpaceId &&
+    p.jobId &&
+    space(p.directorSpaceId).jobs.isSpokenTurn(p.jobId);
+
   /**
    * The rule for choosing a permission mode other than the space's (harnesses.md §7): a person (never a job or
    * run token, so a job can't widen its own permissions) who may start jobs in the space. A running job's mode
    * is its owner's to change, or a space admin's.
    */
   const mayChooseMode = (p: Principal, spaceId: string | undefined): boolean =>
+    !spokenDirector(p) &&
     p.caller !== "job" &&
     p.caller !== "run" &&
     !p.service &&
@@ -674,7 +681,10 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
       input.jobId,
       message,
       actorOf(ctx.principal, ctx.spaceId),
-      { background: true },
+      {
+        background: true,
+        ...(input.spoken ? { spoken: true, voiceView: input.voiceView, voiceAlert: input.voiceAlert } : {}),
+      },
     );
     ctx.audit({
       action: "job.message_sent",
@@ -765,6 +775,8 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     let director: { jobId: string; reason: string } | undefined;
     let directorStarted = false;
     if (ctx.principal.caller === "director") {
+      if (spokenDirector(ctx.principal))
+        throw new ApiError("forbidden", "Answer the request on screen. Voice cannot decide it.");
       const reason = input.reason?.trim();
       if (!reason)
         throw new ApiError(

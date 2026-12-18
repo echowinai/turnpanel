@@ -2,6 +2,7 @@ import { ApiError } from "@turnpanel/api";
 import {
   DEFAULT_VOICE_SETTINGS,
   GEMINI_KEY_SECRET,
+  type LocalSpeech,
   type VoiceModes,
   type VoiceSettings,
   voiceModes,
@@ -25,7 +26,10 @@ interface Stored {
 const ALL_ON: VoiceModes = { agent: true };
 
 export class VoiceSettingsStore {
-  constructor(private readonly cluster: Database) {}
+  constructor(
+    private readonly cluster: Database,
+    readonly installed: LocalSpeech[] = ["soprano", "trelis"],
+  ) {}
 
   private read(): { all: Record<string, unknown>; voice: Stored } {
     const row = this.cluster.get<{ settings: string }>("select settings from workspace limit 1");
@@ -57,8 +61,15 @@ export class VoiceSettingsStore {
   }
 
   person(personId: string): VoiceSettings {
-    const own = voiceSettings.partial().safeParse(this.read().voice.people?.[personId] ?? {});
-    return { ...DEFAULT_VOICE_SETTINGS, ...(own.success ? own.data : {}) };
+    const saved = this.read().voice.people?.[personId];
+    const { localSpeech, geminiVoice, language } = voiceSettings.shape;
+    const selected = localSpeech.safeParse(saved?.localSpeech).data ?? DEFAULT_VOICE_SETTINGS.localSpeech;
+    // Never write a temporary substitution back over a person's choice.
+    return {
+      localSpeech: this.installed.includes(selected) ? selected : DEFAULT_VOICE_SETTINGS.localSpeech,
+      geminiVoice: geminiVoice.safeParse(saved?.geminiVoice).data ?? DEFAULT_VOICE_SETTINGS.geminiVoice,
+      language: language.safeParse(saved?.language).data ?? DEFAULT_VOICE_SETTINGS.language,
+    };
   }
 
   setPerson(personId: string, change: Partial<VoiceSettings>): VoiceSettings {

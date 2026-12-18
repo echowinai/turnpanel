@@ -10,12 +10,15 @@ export const GEMINI_VOICES = ["Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda
 export const GEMINI_KEY_SECRET = "voice.gemini";
 
 export const voiceSettings = z.object({
+  localSpeech: z.enum(["trelis", "soprano"]),
   geminiVoice: z.enum(GEMINI_VOICES),
   /** A BCP 47 language tag such as en; used by the voice agent. */
   language: z.string().min(2).max(16),
 });
 export type VoiceSettings = z.infer<typeof voiceSettings>;
+export type LocalSpeech = VoiceSettings["localSpeech"];
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  localSpeech: "soprano",
   geminiVoice: "Puck",
   language: "en",
 };
@@ -29,18 +32,19 @@ const availability = z.union([
 ]);
 
 export const voiceSettingsView = z.object({
+  localAvailable: z.boolean(),
   settings: voiceSettings,
   /** The workspace's switch for each mode (an admin sets them). */
   modes: voiceModes,
   /** Whether each mode can start now, and why not. */
   effective: z.object({ agent: availability }),
-  voices: z.object({ gemini: z.array(z.string()) }),
+  voices: z.object({ local: z.array(voiceSettings.shape.localSpeech), gemini: z.array(z.string()) }),
 });
 export type VoiceSettingsView = z.infer<typeof voiceSettingsView>;
 
 export const voicePreview = defineTool({
   name: "voice.preview",
-  description: "Hear a short Gemini Live sample without changing your voice or opening the microphone.",
+  description: "Voice previews are unavailable for local speech.",
   input: voiceSettings.pick({ geminiVoice: true }),
   output: z.object({ pcm: z.string().min(1) }),
   access: "act",
@@ -52,10 +56,12 @@ export const voicePreview = defineTool({
 export const voiceStart = defineTool({
   name: "voice.start",
   description:
-    "Start a spoken conversation through Gemini Live. Returns the stream topic to subscribe to: microphone audio goes up as binary frames and speech and transcripts come back on it.",
+    "Start a local conversation with Director. Returns the stream topic to subscribe to: microphone audio goes up as binary frames and speech and transcripts come back on it.",
   input: z.object({
+    engine: z.enum(["local", "gemini"]).optional(),
+    director: z.boolean().optional(),
     mode: voiceMode,
-    /** Optional job for the voice agent; it can start one. */
+    /** The current Director job for product calls. */
     jobId: z.string().optional(),
     language: z.string().min(2).max(16).optional(),
   }),
@@ -63,7 +69,7 @@ export const voiceStart = defineTool({
     sessionId: z.string(),
     topic: z.string(),
     mode: voiceMode,
-    engine: z.literal("gemini"),
+    engine: z.enum(["local", "gemini"]),
     uplink: z.object({ sampleRate: z.number().int(), codec: z.literal("pcm16") }),
     downlink: z.object({ sampleRate: z.number().int(), codec: z.literal("pcm16") }),
   }),
@@ -75,8 +81,17 @@ export const voiceStart = defineTool({
 
 export const voiceStop = defineTool({
   name: "voice.stop",
-  description: "End one of your voice sessions. Audio is never kept.",
-  input: z.object({ sessionId: z.string() }),
+  description:
+    "End voice only. A signed-in client passes sessionId. Director passes spokenNoteId from the current voice.spoken note only when explicitly asked to end voice. Chat and jobs continue.",
+  input: z
+    .object({
+      sessionId: z.string().min(1).optional(),
+      spokenNoteId: z
+        .string()
+        .regex(/^msg_[a-zA-Z0-9_-]{1,80}$/)
+        .optional(),
+    })
+    .refine((v) => !!v.sessionId !== !!v.spokenNoteId, "Supply exactly one voice reference."),
   output: z.object({ ok: z.literal(true) }),
   access: "self",
   director: "allow",
@@ -87,8 +102,7 @@ export const voiceStop = defineTool({
 export const voiceSettingsGet = defineTool({
   name: "voice.settings.get",
   annotations: { readOnlyHint: true },
-  description:
-    "Your voice settings, which voice modes the organization allows, whether each can start (pass spaceId to include that space's Gemini key).",
+  description: "Your local voice choices, installed speech engines and organization voice policy.",
   input: z.object({ spaceId: z.string().optional() }),
   output: voiceSettingsView,
   access: "self",
@@ -99,7 +113,7 @@ export const voiceSettingsGet = defineTool({
 
 export const voiceSettingsSet = defineTool({
   name: "voice.settings.set",
-  description: "Change your voice settings: the Gemini voice and language.",
+  description: "Change your local speech engine or language.",
   input: z.object({ spaceId: z.string().optional(), settings: voiceSettings.partial() }),
   output: voiceSettingsView,
   access: "self",

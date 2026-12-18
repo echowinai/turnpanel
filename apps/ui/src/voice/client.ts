@@ -1,12 +1,17 @@
 import { ApiError } from "@turnpanel/api";
 import type { VoiceMode, VoiceState } from "@turnpanel/api/voice-live";
-import { voiceEvent } from "@turnpanel/api/voice-live";
+import { inspectSpeech, type VoiceInput, voiceEvent } from "@turnpanel/api/voice-live";
+import { parseInlineTags } from "@turnpanel/ui-schema";
 import type { Channel } from "../api/stream";
+import { ONSET_BLOCKS } from "./echo";
 import { MicEncoder, speechFor } from "./frames";
 import type { Mic, MicOpener } from "./mic";
 import { micErrorMessage } from "./mic";
 import { level } from "./pcm";
 import { Playback, type PlaybackContext } from "./playback";
+
+// Retain up to 300 ms before the loud window for softer first words.
+const LEAD_BLOCKS = 15;
 
 export interface TranscriptLine {
   role: "user" | "assistant";
@@ -26,9 +31,14 @@ export interface VoiceSnapshot {
   recording: boolean;
   error: string | null;
   endedReason: string | null;
+  review?: string | null;
+  speakerMuted?: boolean;
+  replies?: { messageId: string; text: string }[];
+  reconnecting?: boolean;
 }
 
 export interface ChannelHandlers {
+  onError?: (code: string, message: string) => void;
   onEvent: (event: unknown) => void;
   onBinary: (data: Uint8Array, subId: string) => void;
 }
@@ -40,11 +50,29 @@ export interface VoiceClientDeps {
     mode: VoiceMode;
     spaceId: string;
     jobId?: string;
+    /** `local` asks for the server's own speech models instead of Gemini Live. */
+    engine?: "local";
+    director?: boolean;
   }): Promise<{ sessionId: string; topic: string }>;
   stopSession(sessionId: string): Promise<void>;
   openMic: MicOpener;
   /** Where speech plays; tests give a fake. */
   playbackFor?(mic: Mic): PlaybackContext;
+}
+
+/** Keep action targets and widgets in the full chat. Hold unfinished tags while streaming. */
+function replyText(raw: string): string {
+  return parseInlineTags(raw)
+    .map((segment) => {
+      if (segment.kind === "text")
+        return segment.text.replace(/<(?:action|button|options|app|image|video)\b[^>]*(?:>[^<]*)?$/i, "");
+      const tag = segment.tag;
+      if (tag.tag === "button") return tag.label;
+      if (tag.tag === "image") return tag.caption;
+      return "";
+    })
+    .join("")
+    .trim();
 }
 
 const INITIAL: VoiceSnapshot = {
@@ -77,6 +105,22 @@ export class VoiceClient {
   private mode: VoiceMode = "agent";
   /** Bumped by every start and stop, so a start that finishes late sees it is no longer wanted. */
   private generation = 0;
+  private debug = false;
+  private director = false;
+  private lastSeq = 0;
+  private cancelling = false;
+  private onset: Float32Array[] = [];
+  private onsetMs = 0;
+  private activeMic = false;
+  private log(
+    stage: Extract<VoiceInput, { type: "voice_debug" }>["stage"],
+    seq?: number,
+    checksum?: number,
+    reason?: Extract<VoiceInput, { type: "voice_debug" }>["reason"],
+  ) {
+    if (this.debug)
+      this.channel?.input({ type: "voice_debug", at: Date.now(), stage, seq, checksum, reason });
+  }
 
   constructor(private readonly deps: VoiceClientDeps) {}
 
@@ -100,9 +144,19 @@ export class VoiceClient {
     for (const l of [...this.listeners]) l();
   }
 
-  async start(input: { mode: VoiceMode; spaceId: string; jobId?: string }): Promise<void> {
+  async start(input: {
+    mode: VoiceMode;
+    spaceId: string;
+    jobId?: string;
+    director?: boolean;
+    engine?: "local";
+  }): Promise<void> {
     if (this.snap.phase === "starting" || this.snap.phase === "live") return;
     const generation = ++this.generation;
+    this.debug = false;
+    this.cancelling = false;
+    this.director = !!input.director;
+    this.lastSeq = 0;
     this.mode = input.mode;
     this.snap = { ...INITIAL, phase: "starting" };
     this.set({});
@@ -114,24 +168,47 @@ export class VoiceClient {
       }
       this.sessionId = started.sessionId;
       const channel = this.deps.open(started.topic as `voice:${string}`, {
-        onEvent: (e) => this.onEvent(e),
-        onBinary: (data) => this.onBinary(data),
+        onError: (_code, message) => {
+          if (generation === this.generation) {
+            this.set({ error: message });
+            void this.stop();
+          }
+        },
+        onEvent: (e) => {
+          if (generation === this.generation) this.onEvent(e);
+        },
+        onBinary: (data) => {
+          if (generation === this.generation) this.onBinary(data);
+        },
       });
       this.channel = channel;
       // The microphone opens here, inside the person's press, and not before.
-      const mic = await this.deps.openMic((block) => this.onBlock(block));
+      const mic = await this.deps.openMic((block) => this.onBlock(block), input.director);
       if (generation !== this.generation) {
         mic.stop();
         return;
       }
       this.mic = mic;
-      this.encoder = new MicEncoder(channel.id, mic.sampleRate);
-      this.playback = new Playback(this.deps.playbackFor?.(mic) ?? mic.context, (playing) => {
-        // Speaker sound can reach the microphone after the last scheduled sample finishes.
-        this.echoTailMs = playing ? 0 : 300;
-        this.set({ playing });
-        if (!playing && this.drainTimer) this.finishSession("idle");
+      mic.onLost?.(() => {
+        if (generation === this.generation) {
+          this.set({ error: "Microphone disconnected. Start voice again." });
+          void this.stop();
+        }
       });
+      this.log("mic.open");
+      this.encoder = new MicEncoder(channel.id, mic.sampleRate);
+      this.playback = new Playback(
+        this.deps.playbackFor?.(mic) ?? mic.context,
+        (playing) => {
+          // Speaker sound can reach the microphone after the last scheduled sample finishes.
+          this.echoTailMs = playing ? 0 : 300;
+          this.set({ playing });
+          if (input.director) this.channel?.input({ type: "playback", playing });
+          if (!playing && this.drainTimer) this.finishSession("idle");
+        },
+        mic.renderTap,
+      );
+      if (this.snap.speakerMuted) channel.input({ type: "speaker", muted: true });
       this.set({ phase: "live", recording: true });
     } catch (err) {
       if (generation !== this.generation) return;
@@ -143,7 +220,43 @@ export class VoiceClient {
     }
   }
 
+  directorOptions(view: import("@turnpanel/api/voice-live").VoiceView | null, enabled: boolean) {
+    this.channel?.input({ type: "view", view });
+    this.channel?.input({ type: "alerts", enabled });
+  }
+
+  connection(lost: boolean) {
+    if (this.snap.phase !== "live" || !!this.snap.reconnecting === lost) return;
+    this.onset = [];
+    this.onsetMs = 0;
+    this.set({ reconnecting: lost });
+    this.mic?.mute?.(lost || this.snap.muted);
+    if (lost) {
+      this.cancelling = false;
+      this.lastSeq = 0;
+      this.playback?.flush();
+    } else {
+      this.channel?.input({ type: "mute", muted: true });
+      this.channel?.input({ type: "mute", muted: this.snap.muted });
+      this.channel?.input({ type: "playback", playing: false });
+      if (this.director) this.channel?.input({ type: "speaker", muted: !!this.snap.speakerMuted });
+    }
+  }
+
+  setSpeakerMuted(muted: boolean): void {
+    if (!this.director || muted === !!this.snap.speakerMuted) return;
+    this.set({ speakerMuted: muted });
+    if (muted) {
+      this.cancelling = true;
+      this.playback?.flush();
+    }
+    this.channel?.input({ type: "speaker", muted });
+  }
+
   setMuted(muted: boolean): void {
+    this.onset = [];
+    this.onsetMs = 0;
+    this.mic?.mute?.(muted || !!this.snap.reconnecting);
     this.set({ muted });
     this.channel?.input({ type: "mute", muted });
   }
@@ -180,33 +293,96 @@ export class VoiceClient {
     this.channel = undefined;
     this.encoder = undefined;
     this.echoTailMs = 0;
+    this.onset = [];
+    this.onsetMs = 0;
     this.sessionId = undefined;
   }
 
   private onBlock(block: Float32Array): void {
-    if (this.snap.muted || !this.encoder || !this.channel) return;
+    if (this.snap.muted || this.snap.reconnecting || !this.encoder || !this.channel) return;
+    const rms = level(block);
+    if (this.debug && !this.activeMic && rms > 0.02) this.log("mic.active");
+    this.activeMic = rms > 0.02;
     if (this.levelListeners.size) {
-      const rms = level(block);
       for (const l of this.levelListeners) l(rms);
     }
     // The playback queue is the authority. Server speech can finish well before the last sample plays.
     const guarded = this.playback?.playing || this.echoTailMs > 0;
     const ms = (block.length / (this.mic?.sampleRate ?? 16_000)) * 1000;
     this.echoTailMs = Math.max(0, this.echoTailMs - ms);
+    // Only Director has a local speech gate. Preserve the onset until sustained
+    // echo-cancelled input is distinguishable from a short click.
+    if (this.director && this.playback?.playing) {
+      this.onset.push(block);
+      if (rms > 0.035) this.onsetMs += ms;
+      // Nine voiced blocks in the last twelve tolerate small gaps between syllables.
+      const old = this.onset.at(-ONSET_BLOCKS - 1);
+      if (old && level(old) > 0.035) this.onsetMs -= ms;
+      const echo = this.mic?.echo;
+      if (this.onset.length > ONSET_BLOCKS + (echo ? LEAD_BLOCKS : 0)) this.onset.shift();
+      if (this.onsetMs >= 180) {
+        const blocks = echo
+          ? this.onset.slice(0, -ONSET_BLOCKS).concat(echo.cleanOnset(this.onset.slice(-ONSET_BLOCKS)))
+          : this.onset;
+        this.log("barge.detect");
+        this.interrupt(true);
+        for (const part of blocks)
+          for (const frame of this.encoder.encode(part)) this.channel.sendBinary(frame);
+        return;
+      }
+    } else {
+      this.onset = [];
+      this.onsetMs = 0;
+    }
     const samples = guarded ? new Float32Array(block.length) : block;
     for (const frame of this.encoder.encode(samples)) this.channel.sendBinary(frame);
   }
 
-  interrupt(): void {
-    if (!this.playback?.playing) return;
-    this.playback.flush();
-    this.channel?.input({ type: "barge_in" });
+  interrupt(provisional = false): void {
+    if (!this.playback?.playing && this.snap.state !== "speaking") return;
+    this.playback?.flush();
+    this.cancelling = this.director;
+    this.echoTailMs = 0;
+    this.onset = [];
+    this.onsetMs = 0;
+    this.log("cancel.send");
+    this.channel?.input(provisional ? { type: "barge_in", provisional: true } : { type: "barge_in" });
   }
 
   private onBinary(data: Uint8Array): void {
-    if (!this.channel || !this.playback) return;
+    if (this.snap.speakerMuted || this.snap.reconnecting || !this.channel || !this.playback) return;
     const frame = speechFor(this.channel.id, data);
-    if (frame) this.playback.enqueue(frame.pcm, frame.sampleRate);
+    if (!frame) {
+      this.log("play.drop", undefined, undefined, "invalid");
+      return;
+    }
+    if (!this.director) {
+      this.playback.enqueue(frame.pcm, frame.sampleRate);
+      return;
+    }
+    const { pcm, sampleRate, seq } = frame;
+    const { checksum, reason } = inspectSpeech(pcm, sampleRate);
+    if (seq <= this.lastSeq) {
+      this.log("play.drop", seq, checksum, "order");
+      return;
+    }
+    this.lastSeq = seq;
+    if (this.cancelling) {
+      this.log("play.drop", seq, checksum, "cancel");
+      return;
+    }
+    if (reason || pcm.length > 1920) {
+      this.log("play.drop", seq, checksum, reason ?? "format");
+      return;
+    }
+    this.log("play.enqueue", seq, checksum);
+    this.playback.enqueue(
+      pcm,
+      sampleRate,
+      this.debug
+        ? (stage) => this.log(stage, seq, checksum, stage === "play.drop" ? "cancel" : undefined)
+        : undefined,
+    );
   }
 
   private onEvent(raw: unknown): void {
@@ -214,6 +390,24 @@ export class VoiceClient {
     if (!parsed.success) return;
     const e = parsed.data;
     switch (e.type) {
+      case "voice_debug":
+        this.debug = true;
+        if (this.mic) this.log("mic.open");
+        break;
+      case "director.reply": {
+        if (!this.director) break;
+        const replies = [...(this.snap.replies ?? [])];
+        const index = replies.findIndex((r) => r.messageId === e.messageId);
+        const text = replyText(e.text);
+        if (text === (replies[index]?.text ?? "")) break;
+        if (index !== -1) replies.splice(index, 1);
+        if (text) replies.splice(index === -1 ? replies.length : index, 0, { messageId: e.messageId, text });
+        this.set({ replies: replies.slice(-8) });
+        break;
+      }
+      case "review":
+        this.set({ review: e.route });
+        break;
       case "state":
         this.set({ state: e.state });
         break;
@@ -221,10 +415,13 @@ export class VoiceClient {
         if (!e.final) {
           this.set({ partial: { role: e.role, text: e.text } });
         } else {
-          this.set({ partial: null, lines: [...this.snap.lines, { role: e.role, text: e.text }] });
+          this.set({ partial: null, lines: [...this.snap.lines.slice(-49), { role: e.role, text: e.text }] });
         }
         break;
       case "flush":
+        this.cancelling = false;
+        this.log("cancel.receive");
+        if (this.snap.partial?.role === "assistant") this.set({ partial: null });
         this.playback?.flush();
         break;
       case "error":

@@ -55,7 +55,7 @@ interface JobEvent {
 ### Agent system notes (ticket #173)
 
 `system.note` carries `{ noteId, kind, summary, agentText, details?, helper?, input?, messageId? }`. `noteId` is a stable
-identity for delivery and harness echoes; `kind` names the change (`github.changed`, `usage.resumed`,
+identity for delivery and harness echoes; `kind` names the change (`github.changed`, `usage.resumed`, `voice.spoken`,
 `space.restarted`, `helper.reported`, or another named system change). `summary` is a short human sentence;
 `agentText` is the instruction delivered to the harness, hidden under Details in the job view.
 

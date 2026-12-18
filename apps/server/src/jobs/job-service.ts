@@ -45,6 +45,7 @@ import {
   FILES_GUIDANCE,
   NAMING_GUIDANCE,
   SKILLS_GUIDANCE,
+  SPOKEN_REPLY_NOTE,
   SUBAGENT_GUIDANCE,
   SURFACES_GUIDANCE,
 } from "../agent/guidance.js";
@@ -265,6 +266,7 @@ export interface StartJob {
 }
 
 interface Turn {
+  spoken?: boolean;
   turnId: string;
   messageId: string;
 }
@@ -1025,11 +1027,21 @@ export class JobService {
     }
   }
 
+  /** A spoken steer keeps the whole mixed turn behind the same permission boundary. */
+  isSpokenTurn(jobId: string): boolean {
+    return this.live.get(jobId)?.turn?.spoken === true;
+  }
+
   async send(
     jobId: string,
     message: UserMessage,
     by: ActorRef,
-    opts: { background?: boolean } = {},
+    opts: {
+      background?: boolean;
+      spoken?: boolean;
+      voiceView?: import("@turnpanel/api/voice-live").VoiceView;
+      voiceAlert?: string;
+    } = {},
   ): Promise<"turn" | "steer" | "queued"> {
     if (this.moving.has(jobId))
       throw new ApiError("conflict", "This job is moving. Wait until the move finishes.");
@@ -1050,6 +1062,24 @@ export class JobService {
       };
       this.turnNotes.set(message, note);
     }
+    if (opts.spoken) {
+      const earlier = this.turnNotes.get(message);
+      this.turnNotes.set(message, {
+        noteId: newId("message"),
+        kind: "voice.spoken",
+        summary: "Spoken message",
+        agentText: [
+          earlier?.agentText,
+          SPOKEN_REPLY_NOTE,
+          opts.voiceView &&
+            `Visible job when speech ended: ${opts.voiceView.jobId} in ${opts.voiceView.spaceId}. Verify access and status before referring to it.`,
+          opts.voiceAlert &&
+            `Last spoken Inbox alert: ${opts.voiceAlert}. Check the current notification before answering.`,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      });
+    }
     // A message to a job waiting for usage goes now, instead of the wait.
     if (this.usageWaits.has(jobId)) {
       this.endUsageWait(jobId, "stopped");
@@ -1060,7 +1090,8 @@ export class JobService {
     if (live?.turn) {
       const adapter = this.deps.adapter(job.harness);
       if (adapter?.capabilities.steering && live.session.steer) {
-        if (!readSystemNote(message.text)) await this.declineQuestions(job, live, by);
+        if (opts.spoken) live.turn.spoken = true;
+        if (!opts.spoken && !readSystemNote(message.text)) await this.declineQuestions(job, live, by);
         const messageId = newId("message");
         const continuation = this.turnNotes.get(message);
         this.append(job, [
@@ -1183,6 +1214,7 @@ export class JobService {
     }
     const turn: Turn = { turnId: newId("turn"), messageId: this.queuedIds.get(message) ?? newId("message") };
     const continuation = this.turnNotes.get(message);
+    if (continuation?.kind === "voice.spoken") turn.spoken = true;
     this.dropEndedTasks(job);
     // The message is in the transcript before the harness starts, which can take a while.
     this.append(job, [

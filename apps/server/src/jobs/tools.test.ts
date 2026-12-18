@@ -1388,6 +1388,32 @@ describe("a Director answering its person's job", () => {
     return { ...built, job, respond };
   }
 
+  it("refuses a Director decision while the person is speaking to it", async () => {
+    const { jobs, registry, job, harness } = await waiting();
+    const by = { type: "person", id: "usr_admin" } as const;
+    const source = await jobs.start({
+      owner: "usr_admin",
+      createdBy: by,
+      message: { text: "Check the build", attachments: [] },
+    });
+    await settle();
+    harness.last.reply("The build needs approval.");
+    await settle();
+    await jobs.send(source.id, { text: "Yes, go ahead.", attachments: [] }, by, { spoken: true });
+    await settle();
+    expect(jobs.isSpokenTurn(source.id)).toBe(true);
+    const active = { ...director, jobId: source.id };
+    const respond = () =>
+      registry.call({
+        principal: active,
+        tool: "jobs.respond",
+        space: SPACE,
+        input: { jobId: job.id, requestId: "apr_1", optionId: "allow", reason: "The person said yes." },
+      });
+    await expect(respond()).rejects.toMatchObject({ code: "forbidden" });
+    expect(jobs.get(job.id).status).toBe("waiting");
+  });
+
   it("needs a reason, and records it with the answer as the person's", async () => {
     const { respond, db, job } = await waiting();
     await expect(respond({})).rejects.toMatchObject({ code: "invalid_input" });

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetComposerDraftsForTests } from "../composer/drafts";
 import { makeJob, marketing } from "../testing/fixtures";
 import { renderPage } from "../testing/harness";
+import { DirectorVoice } from "../voice/DirectorVoice";
 import { JobComposer, runStartedAt } from "./JobComposer";
 import { TranscriptStore } from "./transcript";
 
@@ -77,6 +78,7 @@ const claudeHarness = {
 };
 
 function show({
+  withVoice = false,
   caps = {},
   turnActive = false,
   role = "owner",
@@ -84,6 +86,7 @@ function show({
   model = "custom/qwen3-8b",
   ownerId = "usr_sam",
 }: {
+  withVoice?: boolean;
   caps?: Record<string, boolean>;
   turnActive?: boolean;
   role?: "owner" | "member";
@@ -99,7 +102,7 @@ function show({
     applies: "now",
   }));
   const store = new TranscriptStore();
-  const view = renderPage(
+  const composer = (
     <JobComposer
       space={marketing}
       jobId="job_1"
@@ -117,10 +120,12 @@ function show({
       turnActive={turnActive}
       archived={false}
       canAct
-      voice={{ active: false, blocked: null, label: "Talk to this job", start: vi.fn() } as never}
       onSend={async () => ({ delivered: "turn" as const })}
       onStop={async () => ({})}
-    />,
+    />
+  );
+  const view = renderPage(
+    withVoice ? <DirectorVoice admin={role === "owner"}>{composer}</DirectorVoice> : composer,
     {
       me: { id: "usr_sam", role },
       tools: {
@@ -154,7 +159,16 @@ function show({
           hostedModels: { available: true },
         }),
         "skills.find": () => ({ items: [] }),
-        "voice.settings.get": () => ({ settings: {}, effective: {} }),
+        "director.get": () => ({
+          available: true,
+          enabled: true,
+          state: "idle",
+          spaceId: "spc_d",
+          jobId: "job_d",
+        }),
+        "voice.settings.get": () => ({ localAvailable: true, settings: { geminiVoice: "Kore" } }),
+        "voice.start": () => ({ sessionId: "vsn_other", engine: "gemini" }),
+        "voice.stop": () => ({ ok: true }),
       },
     },
   );
@@ -167,6 +181,16 @@ beforeEach(() => {
 });
 
 describe("a job's composer", () => {
+  it("talks to the local Director from a different job without a fallback", async () => {
+    const { callTool } = show({ withVoice: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Talk to Director" }));
+    await waitFor(() => expect(callTool).toHaveBeenCalledWith("voice.stop", { sessionId: "vsn_other" }));
+    expect(callTool.mock.calls.filter(([name]) => name === "voice.start")).toEqual([
+      ["voice.start", { mode: "agent", engine: "local", director: true, jobId: "job_d" }, { space: "spc_d" }],
+    ]);
+    expect(screen.queryByText(/Gemini|Allow the microphone/)).toBeNull();
+  });
+
   it("calls jobs.compact from the sliders menu where the harness can compact", async () => {
     const { compact } = show();
     await userEvent.click(screen.getByRole("button", { name: "Tools and configuration" }));
