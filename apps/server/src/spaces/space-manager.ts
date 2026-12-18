@@ -1,5 +1,5 @@
 import { lstat, readdir, rm, rmdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { ApiError, isId, runsOnHost, type SpaceSandbox, type SpaceVmStatus } from "@turnpanel/api";
 import type { ProcessLauncher } from "../harnesses/types.js";
 import { withHostCpuCount } from "../machine/vitals.js";
@@ -12,6 +12,7 @@ import {
   type SpaceSpec,
   type Unsubscribe,
 } from "../runtime/types.js";
+import { assertUnmounted } from "../runtime/unmounted.js";
 import type { Hub } from "../stream/hub.js";
 import { mkdirShared } from "./shared-files.js";
 import type { SpaceContexts } from "./space-contexts.js";
@@ -389,7 +390,35 @@ export class SpaceManager implements SpaceLifecycle {
     return run;
   }
 
-  private async destroyQueued(space: SpaceRecord): Promise<string[]> {
+  /** Replay an unpublished copy from empty storage. Keep the directory record,
+   * including its id, so a failed cleanup cannot orphan a second target. */
+  cleanupStaging(space: SpaceRecord, reset: boolean): Promise<void> {
+    return this.serializeLifecycle(space.id, async () => {
+      const current = this.deps.store.get(space.id);
+      const dir = this.dirOf(space);
+      if (
+        !current ||
+        !isId("space", space.id) ||
+        (current.kind !== "regular" && current.kind !== "local") ||
+        current.archivedAt ||
+        current.createdBy !== space.createdBy ||
+        resolve(dir) !== resolve(this.deps.dataDir, "spaces", space.id)
+      )
+        throw new ApiError("conflict", "This is not a staging directory.");
+      for (const path of [join(this.deps.dataDir, "spaces"), dir]) {
+        const st = await lstat(path).catch((e: NodeJS.ErrnoException) => {
+          if (e.code !== "ENOENT") throw e;
+          return undefined;
+        });
+        if (st && !st.isDirectory()) throw new ApiError("conflict", "A staging path was replaced.");
+      }
+      await assertUnmounted(dir);
+      await this.destroyQueued(current, reset ? "reset" : "cancel");
+      if (reset) await this.bringUpNow(current);
+    });
+  }
+
+  private async destroyQueued(space: SpaceRecord, staging?: "reset" | "cancel"): Promise<string[]> {
     if (space.kind === "super") throw new ApiError("conflict", "Computer can't be deleted.");
     if (!this.deps.store.get(space.id)) return [];
     if (space.homeNodeId !== this.deps.localNodeId)
@@ -405,12 +434,17 @@ export class SpaceManager implements SpaceLifecycle {
     const sandbox = space.kind === "regular" ? space.sandbox : undefined;
     const dir = this.dirOf(space);
     const runtime = this.deps.runtime;
+    if (staging && (warnings.length || (sandbox && !runtime)))
+      throw new ApiError("conflict", warnings.join(" ") || "The staging sandbox cannot be stopped.");
     let step = "stop the space's sandbox";
     try {
       if (sandbox && runtime)
         await runtime.destroy(space.id, { keepData: runtime.removeData !== undefined, sandbox });
+      if (staging && sandbox && runtime?.status(space.id) !== "stopped")
+        throw new Error("The staging sandbox is still running.");
       step = "remove the space's data";
       await contexts.release(space.id);
+      if (staging) await assertUnmounted(dir);
       if (sandbox) await runtime?.removeData?.(space.id, sandbox, "space");
       await rm(dir, { recursive: true, force: true });
     } catch (error) {
@@ -422,7 +456,7 @@ export class SpaceManager implements SpaceLifecycle {
         { warnings },
       );
     }
-    this.deps.store.remove(space.id);
+    if (staging !== "reset") this.deps.store.remove(space.id);
     return warnings;
   }
 

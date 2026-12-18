@@ -10,7 +10,16 @@ export function registerMigrationTools(registry: ToolRegistry, service: Migratio
   registry.implement(migrationTools.spaceMigrate, (input, ctx) =>
     service.start(ctx.spaceId as string, input, ctx.principal),
   );
-  registry.implement(migrationTools.spaceMigrationsGet, (input) => service.get(input.migrationId));
-  registry.implement(migrationTools.spaceMigrationsCancel, (input) => service.cancel(input.migrationId));
-  registry.implement(migrationTools.spaceMigrationsRetry, (input) => service.retry(input.migrationId));
+  registry.implement(migrationTools.spaceMigrationsGet, (input, ctx) => {
+    service.requireControl(input.migrationId, ctx.principal);
+    return service.get(input.migrationId);
+  });
+  registry.implement(migrationTools.spaceMigrationsCancel, (input, ctx) => {
+    service.requireControl(input.migrationId, ctx.principal);
+    return service.cancel(input.migrationId);
+  });
+  registry.implement(migrationTools.spaceMigrationsRetry, (input, ctx) => {
+    service.requireControl(input.migrationId, ctx.principal);
+    return service.retry(input.migrationId);
+  });
 }

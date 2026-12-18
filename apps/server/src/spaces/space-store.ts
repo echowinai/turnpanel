@@ -89,6 +89,7 @@ export class SpaceStore {
   }
 
   create(input: {
+    onSpaceCreated?: (id: string) => void;
     name: string;
     icon?: string;
     homeNodeId: string;
@@ -125,6 +126,7 @@ export class SpaceStore {
           input.createdVia ?? null,
         ],
       );
+      input.onSpaceCreated?.(id);
       if (input.kind === "director") return;
       this.db.run(
         "insert into space_members (space_id, user_id, role, added_by, added_at) values (?, ?, 'admin', ?, ?)",
