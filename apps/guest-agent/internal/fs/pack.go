@@ -16,6 +16,7 @@ import (
 
 // PackOptions choose what fs.pack leaves out of the tree (space-migration.md section 1.3).
 type PackOptions struct {
+	Step func() error
 	// Exclude are patterns relative to the root with "/" separators. "**/" at the start matches at
 	// any depth and a trailing "/" matches folders only.
 	Exclude []string
@@ -116,6 +117,11 @@ func walkDir(real, rel string, rebuild bool, o PackOptions, visit visitFunc) err
 		return mapErr(err)
 	}
 	for _, de := range des {
+		if o.Step != nil {
+			if err := o.Step(); err != nil {
+				return err
+			}
+		}
 		childRel := path.Join(rel, de.Name())
 		childReal := filepath.Join(real, de.Name())
 		info, err := de.Info()

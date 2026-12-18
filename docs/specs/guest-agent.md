@@ -44,6 +44,10 @@ Every frame is a 4-byte big-endian length `N`, then `N` bytes: one type byte, th
 
 **Encoding limits.** Binary values in JSON (`bytes` in `proc.input`, `fs.read`, `fs.write`, `fs.writeSecret`, `fs.pack`, `fs.unpack`) are base64. Because a control frame is at most 1 MiB, `fs.read`, `fs.write`, `fs.pack` and `fs.unpack` move at most 512 KiB per call; larger files use `offset` (and `append` for writes), and a tar from `fs.pack` or into `fs.unpack` moves as a series of pieces. A write at `offset` 0 replaces the file.
 
+**Transfer deadlines.** A filesystem walk, a piece of a tar or the final directory and sharing pass may outlast the ordinary 30 second request deadline. During a long measure, pull or feed the guest can send `fs.progress { id, count }` events at five second intervals. The id is the pending RPC request id. The count increases for entries visited, including directory metadata and sharing passes. It is neither a file total nor a percentage. No paths travel with it. Only an increasing count for that request extends its deadline. Metrics, late events and repeats do nothing. Each of these calls has two minutes without progress and a nine minute upper bound, below the session idle limit. A guest without progress events gets the two minute deadline. The connection watchdog and other RPCs keep their ordinary limits.
+
+Cancellation closes the session pipe without waiting for an active call. Walks check cancellation between entries. A system call already in progress may still finish, so overlapping unpack roots stay busy until the old worker exits. The host bounds cancellation acknowledgements to three seconds. It never replays an ambiguous write in place.
+
 ## 3. Methods
 
 All paths are inside the VM. Methods that act for a person take `user` (§4).

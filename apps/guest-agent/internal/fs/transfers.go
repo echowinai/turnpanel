@@ -7,7 +7,10 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/protocol"
@@ -24,15 +27,18 @@ type Transfers struct {
 	Unpack              UnpackOptions
 	// Share, when set, gives a tree unpacked under /work or /space the shared group and modes, as
 	// the agent does at boot (guest-agent.md section 4).
-	Share func(real string) error
+	Share func(real string, step func() error) error
 
 	mu       sync.Mutex
 	sessions map[string]*transfer
+	writers  map[string]bool
 }
 
 type transfer struct {
-	mu    sync.Mutex // one call at a time per session
-	timer *time.Timer
+	progress  atomic.Uint64
+	cancelled atomic.Bool
+	mu        sync.Mutex // one call at a time per session
+	timer     *time.Timer
 	// pack reads the tar the packing goroutine writes.
 	pack *io.PipeReader
 	// unpack feeds the extracting goroutine, which answers on done.
@@ -76,20 +82,43 @@ func (t *Transfers) take(id string) (*transfer, error) {
 		return nil, protocol.Errf(protocol.CodeNotFound, "there is no transfer %q. It finished, was cancelled or sat idle too long; start again.", id)
 	}
 	tr.mu.Lock()
+	if tr.cancelled.Load() {
+		tr.mu.Unlock()
+		return nil, errDropped
+	}
 	if tr.timer != nil {
 		tr.timer.Reset(t.IdleTTL)
 	}
 	return tr, nil
 }
 
-func (t *Transfers) drop(id string) {
+// Progress counts visited entries, including directory metadata and sharing after the last byte.
+func (t *Transfers) Progress(id string) uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if tr := t.sessions[id]; tr != nil {
+		return tr.progress.Load()
+	}
+	return 0
+}
+
+func (tr *transfer) step() error {
+	if tr.cancelled.Load() {
+		return errDropped
+	}
+	tr.progress.Add(1)
+	return nil
+}
+
+func (t *Transfers) drop(id string) bool {
 	t.mu.Lock()
 	tr := t.sessions[id]
 	delete(t.sessions, id)
 	t.mu.Unlock()
 	if tr == nil {
-		return
+		return false
 	}
+	tr.cancelled.Store(true)
 	if tr.timer != nil {
 		tr.timer.Stop()
 	}
@@ -100,6 +129,7 @@ func (t *Transfers) drop(id string) {
 	if tr.unpack != nil {
 		tr.unpack.CloseWithError(errDropped)
 	}
+	return true
 }
 
 // Len is the number of open sessions.
@@ -125,8 +155,10 @@ func (t *Transfers) StartPack(vmRoot string, o PackOptions) (string, error) {
 		return "", protocol.Errf(protocol.CodeInvalidInput, "the root to pack is not a folder.")
 	}
 	pr, pw := io.Pipe()
+	tr := &transfer{pack: pr}
+	o.Step = tr.step
 	go func() { pw.CloseWithError(Pack(real, o, pw, t.UserName, t.GroupName)) }()
-	return t.add("pk-", &transfer{pack: pr}), nil
+	return t.add("pk-", tr), nil
 }
 
 // MeasurePack counts what packing root would carry.
@@ -174,19 +206,42 @@ func (t *Transfers) StartUnpack(vmRoot string) (string, error) {
 			return "", err
 		}
 	}
+	// Dropping the RPC closes the pipe immediately, but a filesystem syscall
+	// may still be completing. Keep overlapping roots fenced until the worker exits.
+	root, err := filepath.Abs(real)
+	if err != nil {
+		return "", err
+	}
+	t.mu.Lock()
+	for active := range t.writers {
+		if root == active || strings.HasPrefix(root, active+string(filepath.Separator)) || strings.HasPrefix(active, root+string(filepath.Separator)) {
+			t.mu.Unlock()
+			return "", protocol.Errf(protocol.CodeBusy, "an earlier unpack is still finishing")
+		}
+	}
+	if t.writers == nil {
+		t.writers = make(map[string]bool)
+	}
+	t.writers[root] = true
+	t.mu.Unlock()
 	shared := t.Share != nil && underShared(vmRoot)
 	pr, pw := io.Pipe()
 	tr := &transfer{unpack: pw, done: make(chan unpackResult, 1)}
 	go func() {
-		counts, err := Unpack(real, pr, t.Unpack)
+		o := t.Unpack
+		o.Step = tr.step
+		counts, err := Unpack(real, pr, o)
 		if err == nil && shared {
-			err = t.Share(real)
+			err = t.Share(real, tr.step)
 		}
 		// Whatever follows the end of the archive is read and dropped, so a feed never blocks.
 		if err == nil {
 			_, _ = io.Copy(io.Discard, pr)
 		}
 		pr.CloseWithError(errOr(err, errors.New("the archive ended early")))
+		t.mu.Lock()
+		delete(t.writers, root)
+		t.mu.Unlock()
 		tr.done <- unpackResult{counts, err}
 	}()
 	return t.add("up-", tr), nil
@@ -215,14 +270,16 @@ func (t *Transfers) Feed(id string, data []byte, eof bool) (*UnpackCounts, error
 	}
 	if _, werr := tr.unpack.Write(data); werr != nil {
 		t.drop(id)
-		return nil, (<-tr.done).err
+		return nil, errOr((<-tr.done).err, werr)
 	}
 	if !eof {
 		return nil, nil
 	}
 	_ = tr.unpack.Close()
 	res := <-tr.done
-	t.drop(id)
+	if !t.drop(id) && res.err == nil {
+		return nil, errDropped
+	}
 	if res.err != nil {
 		return nil, res.err
 	}
@@ -231,12 +288,10 @@ func (t *Transfers) Feed(id string, data []byte, eof bool) (*UnpackCounts, error
 
 // Cancel drops a pack or unpack session.
 func (t *Transfers) Cancel(id string) error {
-	tr, err := t.take(id)
-	if err != nil {
-		return err
+	// Never queue cancellation behind a blocked pipe read or write.
+	if !t.drop(id) {
+		return protocol.Errf(protocol.CodeNotFound, "there is no transfer %q.", id)
 	}
-	tr.mu.Unlock()
-	t.drop(id)
 	return nil
 }
 

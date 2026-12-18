@@ -91,7 +91,7 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
   const { store, broker, lifecycle } = deps;
 
   const view = (space: SpaceRecord, principal: Principal): Space | undefined => {
-    const role = principal.personId ? broker.effectiveSpaceRole(principal.personId, space.id) : undefined;
+    const role = broker.spaceViewRole(principal, space.id);
     if (!role) return undefined;
     if (principal.spaces !== "all" && !principal.spaces.includes(space.id)) return undefined;
     return {
@@ -266,6 +266,7 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
     };
     if (host && choosesResources(choice)) checkResources(resources, host, deps.nodeName(homeNodeId), sandbox);
     const record = store.create({
+      ...(ctx.onSpaceCreated ? { onSpaceCreated: ctx.onSpaceCreated } : {}),
       name: input.name,
       icon: input.icon,
       homeNodeId,
