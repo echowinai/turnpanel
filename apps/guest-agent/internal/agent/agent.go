@@ -154,11 +154,11 @@ func lookupLinuxUser(name string) (int, int, bool) {
 
 // shareUnpacked gives an unpacked tree the shared group and modes, as the agent does at boot. The
 // files are in place either way, so a failure is logged rather than failing the copy.
-func (a *Agent) shareUnpacked(real string) error {
+func (a *Agent) shareUnpacked(real string, step func() error) error {
 	g, err := osuser.LookupGroup(users.SharedGroup)
 	if err == nil {
 		gid, _ := strconv.Atoi(g.Gid)
-		_, err = vmsetup.ShareFolder(real, gid, vmsetup.SharedSkip)
+		_, err = vmsetup.ShareFolderProgress(real, gid, vmsetup.SharedSkip, step)
 	}
 	if err != nil {
 		a.log.Printf("fs.unpack: sharing %s: %v", real, err)
