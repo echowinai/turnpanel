@@ -39,17 +39,17 @@ class GuardTest(unittest.TestCase):
             frames = [quiet] * 6 + [tone] * 5 + [quiet]
             output = []
             with self.assertRaisesRegex(UnsafeSpeech, "tone"):
-                output.extend(guarded(frames, threading.Event(), soprano=True))
+                output.extend(guarded(frames, threading.Event()))
             self.assertEqual(output, [quiet] * 6)
             brief = [tone, tone, quiet, tone]
-            self.assertEqual(list(guarded(brief, threading.Event(), soprano=True)), brief)
+            self.assertEqual(list(guarded(brief, threading.Event())), brief)
 
     def test_invalid_frame_and_cancel_discard_buffer(self):
         for bad in (b"", b"x", bytes(3842)):
             with self.assertRaisesRegex(UnsafeSpeech, "invalid"):
-                list(guarded([bytes(3840), bad], threading.Event(), soprano=False))
+                list(guarded([bytes(3840), bad], threading.Event()))
         stopped = threading.Event()
-        frames = guarded([bytes(3840)] * 5, stopped, soprano=False)
+        frames = guarded([bytes(3840)] * 5, stopped)
         next(frames)
         stopped.set()
         self.assertEqual(list(frames), [])
@@ -223,7 +223,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(len(frames), 111)
         released = []
         with self.assertRaisesRegex(UnsafeSpeech, "tone"):
-            released.extend(guarded(frames, threading.Event(), soprano=True))
+            released.extend(guarded(frames, threading.Event()))
         # First high peak begins at frame 8 (640 ms).
         self.assertLessEqual(len(released), 8)
 
@@ -237,7 +237,7 @@ class EngineTest(unittest.TestCase):
         self.assertGreater(len(frames), 90)
         quiet = [(np.frombuffer(b, dtype="<i2") // 32).astype("<i2").tobytes() for b in frames]
         for source in (frames, quiet):
-            self.assertEqual(list(guarded(source, threading.Event(), soprano=True)), source)
+            self.assertEqual(list(guarded(source, threading.Event())), source)
 
     def test_streamed_audio_matches_one_decode_of_the_whole_text(self):
         engine = Soprano(ROOT / "weights", ort.SessionOptions())

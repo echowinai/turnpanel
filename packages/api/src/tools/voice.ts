@@ -10,7 +10,7 @@ export const GEMINI_VOICES = ["Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda
 export const GEMINI_KEY_SECRET = "voice.gemini";
 
 export const voiceSettings = z.object({
-  localSpeech: z.enum(["trelis", "soprano"]),
+  localSpeech: z.literal("soprano"),
   geminiVoice: z.enum(GEMINI_VOICES),
   /** A BCP 47 language tag such as en; used by the voice agent. */
   language: z.string().min(2).max(16),

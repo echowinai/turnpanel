@@ -1,13 +1,5 @@
-Local speech uses Trelis Streaming Text-to-Speech 1 EN and the Qwen3-TTS
-Tokenizer 12Hz audio decoder. The checkpoints download separately at setup.
-
-The English normalizer in trelis/en_spoken_normalizer.py comes from the Trelis
-demo. trelis/aoife.npz is a precomputed speaker embedding, reference codes and
-text tokens derived from the built-in Aoife prompt. The MLX implementation
-adapts the Trelis streaming schedule and Qwen audio decoder for TurnPanel.
-
+The English normalizer in en_spoken_normalizer.py comes from the Trelis demo.
 https://huggingface.co/Trelis/streaming-text-to-speech-1-en
-https://huggingface.co/Qwen/Qwen3-TTS-Tokenizer-12Hz
 Apache License 2.0, included in LICENSE.apache.
 
 Soprano 80M uses the separately downloaded ONNX export and tokenizer.

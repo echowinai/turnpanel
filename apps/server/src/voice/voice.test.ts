@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ApiError, type JobEvent } from "@turnpanel/api";
@@ -105,13 +105,13 @@ const call = (
 ) => t.registry.call({ principal: who, tool, input, space });
 
 describe("the voice tools", () => {
-  it("checks the installed profiles and never probes a custom pipe worker", async () => {
+  it("checks the bundled launcher and never probes a custom pipe worker", async () => {
     const worker = join(dir, "worker");
     await writeFile(worker, '#!/bin/sh\n[ "$1" = --check ] && echo soprano\n', { mode: 0o700 });
     expect(installedSpeech(worker, true)).toEqual(["soprano"]);
-    expect(installedSpeech(worker, false)).toEqual(["soprano", "trelis"]);
+    expect(installedSpeech(worker, false)).toEqual(["soprano"]);
     await writeFile(worker, "#!/bin/sh\necho soprano trelis\n");
-    expect(installedSpeech(worker, true)).toEqual(["soprano", "trelis"]);
+    expect(installedSpeech(worker, true)).toEqual([]);
     await writeFile(worker, "#!/bin/sh\necho unknown\n");
     expect(installedSpeech(worker, true)).toEqual([]);
     await writeFile(worker, "#!/bin/sh\necho soprano; exit 1\n");
@@ -120,9 +120,17 @@ describe("the voice tools", () => {
     expect(installedSpeech("relative/run.sh", false)).toEqual([]);
   });
 
+  it("rejects an incomplete explicit launcher but leaves custom run.sh workers unprobed", async () => {
+    const worker = join(dir, "run.sh");
+    await copyFile(new URL("../../../../scripts/local-voice/run.sh", import.meta.url), worker);
+    expect(installedSpeech(worker, false)).toEqual([]);
+    await writeFile(join(dir, "platform.sh"), "exit 1");
+    await writeFile(worker, "#!/bin/sh\nexit 1\n");
+    expect(installedSpeech(worker, false)).toEqual(["soprano"]);
+  });
+
   it("preserves old preferences across a Soprano-only installation", async () => {
     const worker = join(dir, "run.sh");
-    await writeFile(join(dir, "platform.sh"), "");
     await writeFile(worker, "#!/bin/sh\necho soprano\n", { mode: 0o700 });
     const t = build({ TURNPANEL_LOCAL_VOICE_WORKER: worker });
     const saved = {
@@ -137,8 +145,10 @@ describe("the voice tools", () => {
       settings: { localSpeech: "soprano", geminiVoice: "Kore", language: "fr" },
     });
     await call(t, sam, "voice.settings.set", { settings: { language: "de" } });
+    const row = t.cluster.get<{ settings: string }>("select settings from workspace limit 1");
+    expect(JSON.parse(row?.settings ?? "{}").voice.people.usr_sam.localSpeech).toBe("trelis");
     expect(new VoiceSettingsStore(t.cluster).person("usr_sam")).toEqual({
-      localSpeech: "trelis",
+      localSpeech: "soprano",
       language: "de",
       geminiVoice: "Kore",
     });
@@ -198,10 +208,10 @@ describe("the voice tools", () => {
 
   it("persists the local engine separately from Gemini and other people", async () => {
     const t = build({ TURNPANEL_LOCAL_VOICE_WORKER: process.execPath });
-    await call(t, sam, "voice.settings.set", { settings: { localSpeech: "trelis" } });
+    await call(t, sam, "voice.settings.set", { settings: { localSpeech: "soprano" } });
     await call(t, sam, "voice.settings.set", { settings: { geminiVoice: "Kore" } });
     expect(await call(t, sam, "voice.settings.get")).toMatchObject({
-      settings: { localSpeech: "trelis", geminiVoice: "Kore" },
+      settings: { localSpeech: "soprano", geminiVoice: "Kore" },
     });
     expect(await call(t, _priya, "voice.settings.get")).toMatchObject({
       settings: { localSpeech: "soprano" },
@@ -229,12 +239,12 @@ it("holds a hands-free local conversation with the job, behind the session gate"
   await writeFile(
     worker,
     `#!/bin/sh
+[ "$1" = soprano ] || exit 1
 while read -r line; do
   id=$(printf '%s' "$line" | sed 's/^{"id":\\([0-9]*\\).*/\\1/')
   case "$line" in
     *'"cancel"'*) ;;
     *'"pcm"'*) echo "{\\"id\\":$id,\\"done\\":true,\\"text\\":\\"Do not deploy.\\"}" ;;
-    *'"model":"trelis"'*) echo "{\\"id\\":$id,\\"audio\\":\\"AQACAA==\\",\\"sampleRate\\":24000,\\"format\\":\\"s16le-mono\\"}"; echo "{\\"id\\":$id,\\"done\\":true}" ;;
     *'"model":"soprano"'*) echo "{\\"id\\":$id,\\"audio\\":\\"AwAEAA==\\",\\"sampleRate\\":24000,\\"format\\":\\"s16le-mono\\"}"; echo "{\\"id\\":$id,\\"done\\":true}" ;;
     *) exit 1 ;;
   esac
@@ -244,6 +254,8 @@ done
   );
   const t = build({ TURNPANEL_LOCAL_VOICE_WORKER: worker });
   vi.mocked(t.voice.service.start).mockRestore();
+  const legacy = { voice: { people: { usr_sam: { localSpeech: "trelis" } } } };
+  t.cluster.run("update workspace set settings = ?", [JSON.stringify(legacy)]);
   const start = (jobId: string | undefined = "job_1") =>
     t.voice.sessions.start(sam, "spc_alpha", { mode: "agent", engine: "local", jobId });
   try {
@@ -253,7 +265,6 @@ done
       call(t, sam, "voice.start", { mode: "agent", engine: "local" }, "spc_alpha"),
     ).rejects.toMatchObject({ code: "invalid_input" });
     await expect(start("job_outside")).rejects.toMatchObject({ code: "forbidden" });
-    t.voice.settings.setPerson("usr_sam", { localSpeech: "trelis" });
     const started = (await start()) as { sessionId: string; topic: `voice:${string}`; engine: string };
     expect(started.engine).toBe("local");
     const events: unknown[] = [];
@@ -299,7 +310,7 @@ done
     );
     await vi.waitFor(() =>
       expect(events).toContainEqual(
-        expect.objectContaining({ voiceAudio: true, pcm: new Int16Array([1, 2]), sampleRate: 24000 }),
+        expect.objectContaining({ voiceAudio: true, pcm: new Int16Array([3, 4]), sampleRate: 24000 }),
       ),
     );
     expect(events).toContainEqual({ type: "state", state: "speaking" });
@@ -312,12 +323,12 @@ done
     );
 
     // The first sentence plays before the final message and isn't repeated when it arrives.
-    await call(t, sam, "voice.settings.set", { settings: { localSpeech: "soprano" } });
+    const before = events.length;
     t.jobSays("message.delta", { messageId: "status", text: "The build passed. Two" });
     const spoken = () => events.filter((e) => (e as { role?: string }).role === "assistant");
     expect(spoken().at(-1)).toMatchObject({ text: "The build passed." });
     await vi.waitFor(() =>
-      expect(events).toContainEqual(
+      expect(events.slice(before)).toContainEqual(
         expect.objectContaining({ voiceAudio: true, pcm: new Int16Array([3, 4]), sampleRate: 24000 }),
       ),
     );

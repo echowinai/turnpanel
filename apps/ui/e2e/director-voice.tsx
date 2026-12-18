@@ -3,14 +3,10 @@ import "../src/index.css";
 import "@fontsource/bricolage-grotesque/600.css";
 import "@fontsource/instrument-sans/400.css";
 import "@fontsource/instrument-sans/500.css";
-import { QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { ApiClient } from "../src/api/client";
-import { ApiProvider, createQueryClient } from "../src/api/hooks";
 import { DirectorVoiceControls, LiveVoicePill } from "../src/director/VoicePill";
 import type { VoiceClient, VoiceSnapshot } from "../src/voice/client";
-import { LocalSpeechSelect } from "../src/voice/LocalSpeechSelect";
 
 document.documentElement.dataset.theme =
   new URLSearchParams(location.search).get("theme") === "light" ? "light" : "dark";
@@ -63,41 +59,28 @@ function Cell({ name, tall, children }: { name: string; tall?: boolean; children
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
-const api = {
-  callTool: async () => ({ settings: { localSpeech: "trelis" }, voices: { local: ["trelis", "soprano"] } }),
-} as unknown as ApiClient;
-const query = createQueryClient(() => {});
 const long = new URLSearchParams(location.search).has("long");
 function Reader() {
   const [speakerMuted, setSpeakerMuted] = useState(false);
   return (
-    <QueryClientProvider client={query}>
-      <ApiProvider client={api}>
-        <main className="min-h-screen bg-frame text-ink">
-          <LiveVoicePill
-            client={{ ...client, setSpeakerMuted } as unknown as VoiceClient}
-            snapshot={snapshot({
-              speakerMuted,
-              replies: [
-                {
-                  messageId: "a",
-                  text: long
-                    ? "The garden shop will open on Saturday. ".repeat(42)
-                    : "I’ll check the garden shop launch.",
-                },
-                { messageId: "b", text: "The price list is ready. Mira will send the photos on Friday." },
-              ],
-            })}
-            controls={
-              <>
-                <LocalSpeechSelect spaceId="spc_garden" />
-                <DirectorVoiceControls alerts toggle={() => {}} review="/inbox" navigate={() => {}} />
-              </>
-            }
-          />
-        </main>
-      </ApiProvider>
-    </QueryClientProvider>
+    <main className="min-h-screen bg-frame text-ink">
+      <LiveVoicePill
+        client={{ ...client, setSpeakerMuted } as unknown as VoiceClient}
+        snapshot={snapshot({
+          speakerMuted,
+          replies: [
+            {
+              messageId: "a",
+              text: long
+                ? "The garden shop will open on Saturday. ".repeat(42)
+                : "I’ll check the garden shop launch.",
+            },
+            { messageId: "b", text: "The price list is ready. Mira will send the photos on Friday." },
+          ],
+        })}
+        controls={<DirectorVoiceControls alerts toggle={() => {}} review="/inbox" navigate={() => {}} />}
+      />
+    </main>
   );
 }
 createRoot(root).render(

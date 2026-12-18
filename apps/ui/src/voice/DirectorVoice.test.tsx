@@ -6,7 +6,6 @@ import { DirectorVoice, DirectorVoiceButton } from "./DirectorVoice";
 
 const client = vi.hoisted(() => ({
   toast: vi.fn(),
-  save: vi.fn(),
   start: vi.fn(),
   stop: vi.fn(),
   connection: vi.fn(),
@@ -20,13 +19,11 @@ vi.mock("../director/useDirector", () => ({
   }),
 }));
 vi.mock("../api/hooks", () => ({
-  useToolMutation: () => ({ mutate: client.save }),
   useStreamStatus: () => "open",
   useTool: () => ({
     data: {
       localAvailable: true,
-      voices: { local: ["trelis", "soprano"] },
-      settings: { localSpeech: client.save.mock.calls.at(-1)?.[0].settings.localSpeech ?? "trelis" },
+      voices: { local: ["soprano"] },
     },
   }),
 }));
@@ -71,9 +68,7 @@ it("starts directly and keeps the conversation bound while navigating and review
     </MemoryRouter>,
   );
   expect(screen.getByRole("status", { name: "Recording" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Trelis", pressed: true })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Soprano" }));
-  expect(client.save).toHaveBeenCalledWith({ spaceId: "spc_d", settings: { localSpeech: "soprano" } });
+  expect(screen.queryByRole("button", { name: "Soprano" })).toBeNull();
   expect(client.start).toHaveBeenCalledWith({
     mode: "agent",
     director: true,
@@ -90,9 +85,6 @@ it("starts directly and keeps the conversation bound while navigating and review
   await user.click(screen.getByRole("button", { name: "Close text view" }));
   await user.click(screen.getByRole("button", { name: "Text view" }));
   expect(screen.getByText("/settings")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Soprano", pressed: true })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Trelis" }));
-  expect(client.save).toHaveBeenLastCalledWith({ spaceId: "spc_d", settings: { localSpeech: "trelis" } });
   expect(client.directorOptions).toHaveBeenLastCalledWith(null, true);
   await user.click(screen.getByRole("button", { name: "Alerts on" }));
   expect(client.directorOptions).toHaveBeenLastCalledWith(null, false);

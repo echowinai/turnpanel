@@ -80,32 +80,21 @@ export function deployLocalVoice(prefix) {
     "SHA256SUMS",
     "setup.sh",
     "platform.sh",
-    "runtime.sh",
     "run.sh",
     "catalogue.mjs",
     "requirements.txt",
     "silero-requirements.txt",
-    "trelis-requirements.txt",
-    "cpu-requirements.txt",
-    "cuda12-requirements.txt",
-    "cuda13-requirements.txt",
     "worker.py",
     "soprano.py",
     "speech_detector.py",
     "speech_guard.py",
-    "trelis/__init__.py",
-    "trelis/aoife.npz",
-    "trelis/convert.py",
-    "trelis/en_spoken_normalizer.py",
-    "trelis/engine.py",
-    "trelis/model.py",
+    "en_spoken_normalizer.py",
     "timeline.mjs",
     "test_setup.py",
     "test_soprano.py",
     "test_speech_detector.py",
-    "test_trelis.py",
   ];
-  mkdirSync(join(dest, "trelis"), { recursive: true });
+  mkdirSync(dest, { recursive: true });
   for (const file of files) cpSync(join(source, file), join(dest, file));
 }
 

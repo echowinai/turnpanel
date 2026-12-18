@@ -24,7 +24,7 @@ def tone_peak(frame):
     return None
 
 
-def guarded(frames, stopped, *, soprano):
+def guarded(frames, stopped):
     """Hold candidate tones until they resolve, never flush on failure."""
     pending = []
     peaks = []
@@ -34,10 +34,6 @@ def guarded(frames, stopped, *, soprano):
         hz = tone_peak(frame)
         # Lower harmonics are common in vowels. Require a longer, steadier
         # peak there, including the 562 Hz loop in the request cue.
-        # Trelis can be waiting for more input after a single voiced frame.
-        # Keep the lower band specific to Soprano's complete sentences.
-        if not soprano and hz is not None and hz < 800:
-            hz = None
         low = hz is not None and hz < 800
         if hz is None or (peaks and abs(hz - peaks[-1]) > (12.5 if low else 50)):
             peaks.clear()

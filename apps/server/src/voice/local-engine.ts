@@ -11,7 +11,7 @@ import type { EngineHost, EngineInit, EngineSession, VoiceEngine } from "./types
 /** One request to the worker: transcribe samples, or say a line. */
 interface Task {
   id: number;
-  request: { pcm: string } | { text: string; model: LocalSpeech; more?: boolean; smooth?: boolean };
+  request: { pcm: string } | { text: string; model: LocalSpeech; more?: boolean };
   trace?: import("./trace.js").Trace;
   chunks?: number;
   audio?(pcm: Int16Array, sent?: (seq: number) => void): void;
@@ -22,7 +22,7 @@ interface Task {
 
 const REQUEST_TIMEOUT_MS = 90_000;
 const IDLE_SHUTDOWN_MS = 300_000;
-/** Bound each Trelis session and share the worker between long replies. */
+/** Bound each speech request and share the worker between long replies. */
 const MAX_LINE_CHARS = 220;
 
 /** Cuts a sentence that is too long for one line at a clause, else at a space. */
@@ -336,7 +336,7 @@ export class LocalEngine implements VoiceEngine {
         if (current) extend(current.task, piece, more);
         else {
           const task = this.submit({
-            request: { text: piece, model, more, smooth: true },
+            request: { text: piece, model, more },
             trace: trace?.line(id),
             audio: (pcm, sent) => (sent ? sink.audio(pcm, 24000, sent) : sink.audio(pcm, 24000)),
             done: () => finishTask(task),

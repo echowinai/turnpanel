@@ -1,9 +1,8 @@
 """Soprano 80M on ONNX Runtime, speaking a line while its words are still arriving.
 
-Soprano conditions on a whole prompt, so text cannot be fed word by word the
-way Trelis takes it. Instead the line is cut into sentences or long clauses as
-they complete, each is generated on its own, and its audio is decoded in
-sliding windows while the tokens are still being generated.
+Soprano conditions on a whole prompt, so text cannot be fed word by word as it arrives.
+Each complete sentence or long clause is generated on its own. Sliding windows
+decode its audio while the tokens are still being generated.
 """
 
 import queue
@@ -16,7 +15,7 @@ from scipy.signal import firwin, lfilter
 from tokenizers import Tokenizer
 
 from speech_guard import UnsafeSpeech
-from trelis.en_spoken_normalizer import spoken
+from en_spoken_normalizer import spoken
 
 # One generated token is 2048 samples at 32 kHz, or 64 ms.
 TOKEN = 2048
@@ -26,7 +25,7 @@ FIELD = 4
 # at prediction 12, so five identical tokens are visible before any PCM.
 # Decode the safe prefix once instead of computing and holding smaller batches.
 STEPS = (16 - 1 - FIELD, 12)
-FRAME = 1920  # 80 ms at 24 kHz, the same frame Trelis emits.
+FRAME = 1920  # 80 ms at 24 kHz.
 
 # A sentence shorter than this is joined to the next one when that is already
 # here: Soprano is unsteady on very short prompts.

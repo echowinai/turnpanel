@@ -6,7 +6,6 @@ import { Button, field } from "../design/button";
 import { FormDialog, Group, Loaded, Outcome, Select, SettingRow, SettingsList } from "../design/kit";
 import { applyOutputDevice, loadPreferredDeviceId } from "../voice/audio-devices";
 import { localVoiceUnavailable } from "../voice/DirectorVoice";
-import { LocalSpeechSelect, localSpeechOptions } from "../voice/LocalSpeechSelect";
 import { Playback } from "../voice/playback";
 
 type Voice = VoiceSettings["geminiVoice"];
@@ -76,23 +75,7 @@ export function DirectorVoiceSettings({ spaceId }: { spaceId: string }) {
         {(data) => {
           const unavailable = localVoiceUnavailable(data);
           if (unavailable) return <p className="text-ui text-ink-muted">{unavailable}</p>;
-          const options = localSpeechOptions(data);
-          if (!options.length)
-            return <p className="text-ui text-ink-muted">The server chooses the local voice.</p>;
-          return (
-            <SettingsList label="Voice">
-              <SettingRow
-                label="Local speech engine"
-                hint={
-                  options.length === 1
-                    ? "Only one engine is available on this server."
-                    : "Changes apply to the next message or alert, even during a call."
-                }
-              >
-                <LocalSpeechSelect spaceId={spaceId} />
-              </SettingRow>
-            </SettingsList>
-          );
+          return <p className="text-ui text-ink-muted">Local speech is ready.</p>;
         }}
       </Loaded>
     </Group>

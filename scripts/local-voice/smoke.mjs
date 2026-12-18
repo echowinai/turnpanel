@@ -18,7 +18,7 @@ let state = "listening";
 const service = new VoiceServiceImpl({
   local,
   hub,
-  settings: { modes: () => ({ agent: true }), person: () => ({ language: "en", localSpeech: "trelis" }) },
+  settings: { modes: () => ({ agent: true }), person: () => ({ language: "en", localSpeech: "soprano" }) },
   registry: {
     call: async ({ tool }) => {
       assert.equal(tool, "director.get");
@@ -69,7 +69,8 @@ try {
     },
   );
   let seq = 0;
-  const event = (turnId, kind, data) => hub.publish(`job:${jobId}`, { turnId, seq: ++seq, kind, data });
+  const event = (turnId, kind, data) =>
+    hub.publish(`job:${jobId}`, { turnId, jobId, spaceId, seq: ++seq, kind, data });
   const reply = (id, text) => {
     event(id, "system.note", { kind: "voice.spoken" });
     event(id, "message.assistant", { messageId: id, text });
@@ -93,13 +94,16 @@ try {
   assert.deepEqual(sent[0].opts.voiceView, view);
   assert.match(sent[0].text, /jobs are still running/i);
   event("turn_two", "system.note", { kind: "voice.spoken" });
-  event("turn_two", "message.delta", { messageId: "stream", text: "The build is " });
+  event("turn_two", "message.delta", { messageId: "stream", text: "The build is still running." });
   const start = performance.now();
   await until(() => audio.length > 0);
   console.log("First PCM before final text (ms)", Math.round(performance.now() - start));
   assert.equal(state, "speaking");
-  event("turn_two", "message.delta", { messageId: "stream", text: "still running" });
-  event("turn_two", "message.assistant", { messageId: "stream", text: "The build is still running." });
+  event("turn_two", "message.delta", { messageId: "stream", text: " Two jobs" });
+  event("turn_two", "message.assistant", {
+    messageId: "stream",
+    text: "The build is still running. Two jobs remain.",
+  });
   event("turn_two", "turn.ended", {});
   await until(() => audio.length && state === "listening");
   console.log("Passed local speech loopback with simulated Director:", sent[0].text);

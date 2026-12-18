@@ -1,6 +1,4 @@
-"""English spoken-form text normalizer for Trelis Streaming TTS.
-
-Owning doc: docs/text-normalization.md.
+"""English spoken-form text normalizer. See NOTICE for attribution.
 
 Provides three deterministic, zero-external-dependency functions:
 
@@ -30,7 +28,6 @@ from pathlib import Path
 import re
 import unicodedata
 
-VERSION = "trelis-en-spoken-normalizer-v1"
 
 _ONES = (
     "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",

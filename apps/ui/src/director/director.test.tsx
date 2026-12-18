@@ -89,8 +89,8 @@ function tools(current: { value: DirectorStatus }, calls: [string, unknown][] = 
     }),
     "voice.settings.get": () => ({
       localAvailable: true,
-      settings: { geminiVoice: "Puck", localSpeech: "trelis" },
-      voices: { local: ["trelis", "soprano"], gemini: ["Puck", "Kore"] },
+      settings: { geminiVoice: "Puck", localSpeech: "soprano" },
+      voices: { local: ["soprano"], gemini: ["Puck", "Kore"] },
       effective: { agent: { available: true } },
     }),
     "voice.preview": (input: unknown) => {
@@ -229,7 +229,7 @@ describe("the Director page", () => {
           ...tools({ value: status() }),
           "voice.settings.get": () => ({
             localAvailable,
-            settings: { geminiVoice: "Puck", localSpeech: "trelis" },
+            settings: { geminiVoice: "Puck", localSpeech: "soprano" },
             effective: { agent: { available: false, missingKey: true, reason: "No Gemini key" } },
           }),
           "voice.start": start,
@@ -772,39 +772,12 @@ describe("Settings, Director", () => {
       tools: tools(current, calls),
     });
 
-  it("changes only local speech with a saved Gemini voice", async () => {
+  it("reports local readiness without offering voice selection or previews", async () => {
     const calls: [string, unknown][] = [];
     open({ value: status() }, calls);
-    await screen.findByRole("button", { name: "Trelis", pressed: true });
-    expect(screen.queryByText(/Gemini|Preview voice|Save voice/)).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Soprano" }));
-    await waitFor(() =>
-      expect(calls).toContainEqual([
-        "voice.settings.set",
-        { spaceId: "spc_director", settings: { localSpeech: "soprano" } },
-      ]),
-    );
-    expect(calls.some(([name]) => name === "voice.preview")).toBe(false);
-  });
-
-  it("shows only Soprano when a saved Trelis preference is unsupported", async () => {
-    const { callTool } = renderPage(<div />, {
-      routes,
-      path: "/settings/director",
-      me: { id: "usr_o", role: "owner" },
-      tools: {
-        ...tools({ value: status() }),
-        "voice.settings.get": () => ({
-          localAvailable: true,
-          settings: { localSpeech: "trelis", geminiVoice: "Kore" },
-          effective: { agent: { available: true } },
-          voices: { local: ["soprano"] },
-        }),
-      },
-    });
-    expect(await screen.findByText("Soprano")).toBeVisible();
-    expect(screen.queryByText(/Trelis|Gemini/)).toBeNull();
-    expect(callTool.mock.calls.some(([name]) => name === "voice.settings.set")).toBe(false);
+    expect(await screen.findByText("Local speech is ready.")).toBeVisible();
+    expect(screen.queryByText(/Gemini|Soprano|Preview voice|Save voice/)).toBeNull();
+    expect(calls.some(([name]) => name === "voice.preview" || name === "voice.settings.set")).toBe(false);
   });
 
   it("is in the You group for someone with a Director, and absent otherwise", async () => {

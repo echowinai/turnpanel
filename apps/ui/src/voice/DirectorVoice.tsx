@@ -8,7 +8,6 @@ import { toast } from "../design/toast";
 import { useDirector } from "../director/useDirector";
 import { DirectorVoiceControls, LiveVoicePill } from "../director/VoicePill";
 import { useVoiceClient } from "./hooks";
-import { LocalSpeechSelect, localSpeechOptions } from "./LocalSpeechSelect";
 
 export function localVoiceUnavailable(data: VoiceSettingsView | undefined) {
   if (data?.modes?.agent === false)
@@ -17,7 +16,7 @@ export function localVoiceUnavailable(data: VoiceSettingsView | undefined) {
   // Older servers report the Gemini gate here, even when local speech is ready.
   if (data?.voices && "local" in data.voices) {
     if (gate?.available === false && !("missingKey" in gate)) return gate.reason;
-    if (!localSpeechOptions(data).length)
+    if (!Array.isArray(data.voices.local) || !data.voices.local.includes("soprano"))
       return "No local speech engine is ready. Ask an admin to check the speech worker.";
   }
   return data?.localAvailable
@@ -121,15 +120,12 @@ export function DirectorVoice({ children, admin }: { children: ReactNode; admin:
           client={client}
           snapshot={snapshot}
           controls={
-            <>
-              {spaceId ? <LocalSpeechSelect spaceId={spaceId} /> : null}
-              <DirectorVoiceControls
-                alerts={alerts}
-                toggle={() => setAlerts(!alerts)}
-                review={snapshot.review}
-                navigate={navigate}
-              />
-            </>
+            <DirectorVoiceControls
+              alerts={alerts}
+              toggle={() => setAlerts(!alerts)}
+              review={snapshot.review}
+              navigate={navigate}
+            />
           }
         />
       ) : null}

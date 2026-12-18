@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import type { AuditRecordInput } from "@turnpanel/api";
 import type { LocalSpeech } from "@turnpanel/api/tools/voice";
@@ -28,9 +28,21 @@ export type { VoiceService, VoiceSession, VoiceSink } from "./types.js";
 /** Probe only our launcher at startup. Custom workers keep their original pipe protocol. */
 export function installedSpeech(worker: string | undefined, automatic: boolean): LocalSpeech[] {
   if (!worker || !isAbsolute(worker)) return [];
-  if (!automatic && !(basename(worker) === "run.sh" && existsSync(join(dirname(worker), "platform.sh"))))
-    return ["soprano", "trelis"];
   try {
+    if (!automatic) {
+      accessSync(worker, constants.X_OK);
+      const file = statSync(worker);
+      if (!file.isFile()) return [];
+      if (basename(worker) !== "run.sh") return ["soprano"];
+      // Recognize a private copy even if its helper is missing. Never run
+      // --check on a custom pipe worker just because it is named run.sh.
+      const script = file.size <= 64 * 1024 ? readFileSync(worker, "utf8") : "";
+      const bundled =
+        script.startsWith("#!/bin/sh\n# TurnPanel local voice launcher\n") ||
+        (script.includes(". ./platform.sh") && script.includes(".venv/ready"));
+      if (!bundled) return ["soprano"];
+      if (!existsSync(join(dirname(worker), "platform.sh"))) return [];
+    }
     const result = execFileSync(worker, ["--check"], {
       env: { PATH: "/usr/bin:/bin" },
       encoding: "utf8",
@@ -38,7 +50,6 @@ export function installedSpeech(worker: string | undefined, automatic: boolean):
       maxBuffer: 1024,
       stdio: ["ignore", "pipe", "ignore"],
     }).trimEnd();
-    if (result === "soprano trelis") return ["soprano", "trelis"];
     if (result === "soprano") return ["soprano"];
   } catch {
     // Missing or incomplete setup must never prevent the server from starting.

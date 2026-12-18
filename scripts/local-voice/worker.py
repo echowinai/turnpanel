@@ -13,7 +13,6 @@ import resource
 import sys
 import threading
 import time
-from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +21,7 @@ from tokenizers import Tokenizer
 
 from speech_detector import SpeechDetector, completed_transcript
 from speech_guard import UnsafeSpeech, guarded
-from trelis.en_spoken_normalizer import spoken
+from soprano import Soprano
 
 started_at = time.monotonic()
 root = Path(__file__).resolve().parent
@@ -57,32 +56,7 @@ prompt = np.array(
 )
 
 
-@cache
-def load(model):
-    if model == "soprano":
-        from soprano import Soprano
-
-        return Soprano(root / "weights", opts)
-    if model != "trelis":
-        raise ValueError("Unknown speech engine")
-    from trelis.engine import Config, Engine
-    from trelis.model import CPU
-
-    tts = Engine(root / "weights" / "trelis", Config(compile=not CPU))
-    return tts, tts.load_voice(root / "trelis/aoife.npz")
-
-
-# A saved Trelis preference can outlive the full installation. Use only the
-# installed local voice in that case, including for the server's warm request.
-soprano_only = "--soprano-only" in sys.argv[1:]
-
-
-def selected(model):
-    return "soprano" if soprano_only and model == "trelis" else model
-
-
-if len(sys.argv) > 1:
-    load(selected(sys.argv[1]))
+tts = Soprano(root / "weights", opts)
 
 
 def recognize(data):
@@ -103,51 +77,6 @@ class Line:
     def __init__(self):
         self.parts = queue.Queue()
         self.stopped = threading.Event()
-
-    def render(self, model):
-        if self.stopped.is_set():
-            return
-        if model == "soprano":
-            yield from load(model).render(self.parts, self.stopped)
-            return
-        tts, voice = load(model)
-        session = tts.session(voice)
-        more = True
-        started = False
-        deadline = time.monotonic()
-        pads = 0
-        while not self.stopped.is_set():
-            tokens = []
-            # Keep a small lead over playback while words are arriving. Once
-            # the line is complete we can drain it as fast as the device allows.
-            while more:
-                timeout = max(0, deadline - time.monotonic())
-                if not started or (pads >= 3 and not session.queue):
-                    timeout = None
-                try:
-                    part = self.parts.get(timeout=timeout)
-                except queue.Empty:
-                    break
-                if part is None:
-                    return
-                more = part.get("more", False)
-                for word in spoken(part["text"]).split():
-                    tokens.extend(tts.encode((" " if started else "") + word))
-                    started = True
-                if tokens and more and time.monotonic() >= deadline:
-                    break
-            if not started or self.stopped.is_set():
-                return
-            pads = pads + 1 if not tokens and not session.queue else 0
-            samples, info = session.tick(tokens, turn_end=not more)
-            if info["eos"]:
-                return
-            if samples is not None:
-                if not np.isfinite(samples).all():
-                    yield b""
-                    return
-                yield (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
-            deadline = max(deadline + 0.080, time.monotonic())
 
 
 requests = queue.Queue()
@@ -205,39 +134,13 @@ while (item := requests.get()) is not None:
         respond(id=rid, done=True, text=text, speech=speech)
         del text
     else:
-        # If two CPU ticks take longer than their playback time, finish
-        # this line before releasing it. Leave the raw benchmark unbuffered.
-        pending_audio = []
-        model = selected(request.get("model", "soprano"))
-        stream = True
-        if model == "trelis" and request.get("smooth"):
-            from trelis.model import CPU
-
-            stream = not CPU
-        first = None
         try:
-            frames = guarded(line.render(model), line.stopped, soprano=model == "soprano")
-            for chunk in frames:
+            for chunk in guarded(tts.render(line.parts, line.stopped), line.stopped):
                 if line.stopped.is_set():
                     break
-                if not stream:
-                    pending_audio.append(chunk)
-                    if first is None:
-                        first = time.monotonic()
-                    elif len(pending_audio) == 3 and time.monotonic() - first <= 0.16:
-                        stream = True
-                        for frame in pending_audio:
-                            emit_audio(rid, frame)
-                        pending_audio.clear()
-                else:
-                    emit_audio(rid, chunk)
-            for frame in pending_audio:
-                if line.stopped.is_set():
-                    break
-                emit_audio(rid, frame)
+                emit_audio(rid, chunk)
         except UnsafeSpeech as error:
             if not line.stopped.is_set():
                 respond(id=rid, drop=str(error))
-        del pending_audio, frames
         respond(id=rid, done=True, **(usage() if debug else {}))
     del pending[rid], request, line, item

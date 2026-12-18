@@ -449,44 +449,9 @@ it("captures the visible job before recognition and rechecks access before sendi
   await t.sessions.stopAll();
 });
 
-it.each(["trelis", "soprano"] as const)(
-  "speaks one %s acknowledgement before tools and skips it for a quick answer",
-  async (model) => {
-    const t = build({ streaming: true });
-    t.settings.setPerson("usr_sam", { localSpeech: model });
-    await t.sessions.start(sam, "spc_alpha", {
-      mode: "agent",
-      engine: "local",
-      jobId: "job_1",
-      director: true,
-    });
-    const emit = (kind: string, data: Record<string, unknown>) => t.jobs.emit("job_1", kind, data);
-    emit("system.note", { kind: "voice.spoken" });
-    const ack = { messageId: "progress", text: "I'll check the build." };
-    emit("message.delta", ack);
-    const lines = () => [
-      ...t.say.mock.calls,
-      ...t.part.mock.calls.filter(([, text]) => text).map(([, text, , spoke]) => [text, spoke]),
-    ];
-    expect(lines()).toEqual([[ack.text, model]]);
-    emit("tool.started", { callId: "lookup" });
-    emit("message.assistant", ack);
-    emit("message.delta", { messageId: "answer", text: "I'll check " });
-    emit("message.assistant", { messageId: "answer", text: `${ack.text} The build passed.` });
-    expect(lines()).toEqual([
-      [ack.text, model],
-      ["The build passed.", model],
-    ]);
-    emit("turn.ended", {});
-    emit("system.note", { kind: "voice.spoken" });
-    emit("message.assistant", { messageId: "quick", text: "Yes." });
-    expect(lines().slice(2)).toEqual([["Yes.", model]]);
-  },
-);
-
-it("switches the next message in a live session without rerouting an open stream", async () => {
+it("speaks one Soprano acknowledgement before tools and skips it for a quick answer", async () => {
+  const model = "soprano";
   const t = build({ streaming: true });
-  t.settings.setPerson("usr_sam", { localSpeech: "trelis" });
   await t.sessions.start(sam, "spc_alpha", {
     mode: "agent",
     engine: "local",
@@ -495,19 +460,25 @@ it("switches the next message in a live session without rerouting an open stream
   });
   const emit = (kind: string, data: Record<string, unknown>) => t.jobs.emit("job_1", kind, data);
   emit("system.note", { kind: "voice.spoken" });
-  emit("message.delta", { messageId: "one", text: "The build " });
-  expect(t.part).toHaveBeenCalledWith("one", "The build", false, "trelis");
-  t.settings.setPerson("usr_sam", { localSpeech: "soprano" });
-  emit("message.assistant", { messageId: "one", text: "The build passed." });
-  expect(t.part).toHaveBeenLastCalledWith("one", "passed.", true, "trelis");
-  emit("message.delta", { messageId: "two", text: "Two remain." });
-  expect(t.part).toHaveBeenLastCalledWith("two", "Two remain.", true, "soprano");
-  t.settings.setPerson("usr_sam", { localSpeech: "trelis" });
-  emit("message.assistant", { messageId: "two", text: "Two remain. One is running." });
-  expect(t.part).toHaveBeenLastCalledWith("two", "One is running.", true, "soprano");
-  emit("message.delta", { messageId: "three", text: "Now " });
-  expect(t.part).toHaveBeenLastCalledWith("three", "Now", false, "trelis");
-  expect(t.say).not.toHaveBeenCalled();
+  const ack = { messageId: "progress", text: "I'll check the build." };
+  emit("message.delta", ack);
+  const lines = () => [
+    ...t.say.mock.calls,
+    ...t.part.mock.calls.filter(([, text]) => text).map(([, text, , spoke]) => [text, spoke]),
+  ];
+  expect(lines()).toEqual([[ack.text, model]]);
+  emit("tool.started", { callId: "lookup" });
+  emit("message.assistant", ack);
+  emit("message.delta", { messageId: "answer", text: "I'll check " });
+  emit("message.assistant", { messageId: "answer", text: `${ack.text} The build passed.` });
+  expect(lines()).toEqual([
+    [ack.text, model],
+    ["The build passed.", model],
+  ]);
+  emit("turn.ended", {});
+  emit("system.note", { kind: "voice.spoken" });
+  emit("message.assistant", { messageId: "quick", text: "Yes." });
+  expect(lines().slice(2)).toEqual([["Yes.", model]]);
 });
 
 it("feeds Soprano a Director reply word by word while it is still being written", async () => {

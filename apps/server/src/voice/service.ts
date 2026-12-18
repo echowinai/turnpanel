@@ -191,7 +191,7 @@ export class VoiceServiceImpl implements VoiceService {
           sink.review?.(route);
           if (text && !speakerMuted) {
             trace?.write("alert.speak", { messageId: "alert", chars: text.length });
-            live.speak(text, this.o.settings.person(personId).localSpeech, true);
+            live.speak(text, prefs.localSpeech, true);
           }
         },
       );
@@ -200,7 +200,7 @@ export class VoiceServiceImpl implements VoiceService {
     if (engine.id === "local")
       bridge.readReplies(
         () => {
-          const model = this.o.settings.person(personId).localSpeech;
+          const model = prefs.localSpeech;
           // A message that began silently stays silent through its final event.
           const generation = speakerGeneration;
           const audible = () => !speakerMuted && generation === speakerGeneration;

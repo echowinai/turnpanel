@@ -15,7 +15,7 @@ class SetupTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        for name in ("run.sh", "setup.sh", "platform.sh", "runtime.sh", "SHA256SUMS"):
+        for name in ("run.sh", "setup.sh", "platform.sh", "SHA256SUMS"):
             shutil.copy(ROOT / name, self.root)
         self.env = {"PATH": "/usr/bin:/bin", "PYTHONUTF8": "1"}
 
@@ -23,30 +23,22 @@ class SetupTest(unittest.TestCase):
         return subprocess.run(args, cwd=self.root, env=self.env, capture_output=True, text=True, timeout=20)
 
     def test_platforms(self):
-        def supported(system, arch, version, profile="soprano"):
+        def supported(system, arch, version):
             return self.command("sh", "-c", '. ./platform.sh; check_platform "$@"',
-                                "sh", system, arch, version, profile).returncode == 0
+                                "sh", system, arch, version).returncode == 0
 
         for arch in ("x86_64", "aarch64"):
             self.assertTrue(supported("Linux", arch, "glibc 2.28"))
             self.assertFalse(supported("Linux", arch, "glibc 2.27"))
             self.assertFalse(supported("Linux", arch, "musl"))
-            self.assertFalse(supported("Linux", arch, "glibc 2.34", "trelis"))
-            self.assertTrue(supported("Linux", arch, "glibc 2.35", "trelis"))
         self.assertFalse(supported("Linux", "armv7l", "glibc 2.35"))
         self.assertFalse(supported("Darwin", "x86_64", "14.0"))
         self.assertFalse(supported("Darwin", "arm64", "13.6"))
         self.assertTrue(supported("Darwin", "arm64", "14.0"))
 
-    def test_backend_conflict_keeps_install(self):
-        for name, backend in (("cpu", "cpu"), ("cuda_12", "cuda12"), ("cuda_13", "cuda13")):
-            dist = self.root / f"mlx_{name}-0.32.5.dist-info"
-            dist.mkdir()
-            for requested in ("cpu", "cuda12", "cuda13"):
-                result = self.command("sh", "-c", '. ./platform.sh; check_backend . "$1"', "sh", requested)
-                self.assertEqual(result.returncode == 0, requested == backend)
-                self.assertTrue(dist.exists())
-            dist.rmdir()
+    def test_rejects_profile_arguments(self):
+        for option in ("--soprano-only", "--trelis", "cpu", "cuda12", "cuda13"):
+            self.assertIn("Usage:", self.command("./setup.sh", option).stderr)
 
     def test_offline_rejects_corrupt_weights_without_fetching(self):
         self.env["PATH"] = f"{self.root}:/usr/bin:/bin"
@@ -63,6 +55,7 @@ class SetupTest(unittest.TestCase):
         (self.root / "weights").mkdir()
         graph = self.root / "weights/nano.onnx"
         graph.write_text("broken")
+        (self.root / ".venv/ready").write_text("soprano\n")
         for args in ([], ["--offline"], ["--offline", "--download"]):
             result = self.command("./setup.sh", *args)
             self.assertNotEqual(result.returncode, 0)
@@ -71,21 +64,23 @@ class SetupTest(unittest.TestCase):
             self.assertEqual(graph.read_text(), "broken")
             self.assertFalse((self.root / "fetched").exists())
             self.assertFalse((self.root / ".venv/ready").exists())
+            self.assertNotEqual(self.command("./run.sh", "--check").returncode, 0)
 
-    def test_readiness_requires_completed_setup_and_each_runtime_file(self):
+    def prepare_files(self):
         for line in (ROOT / "SHA256SUMS").read_text().splitlines():
             name = line.split()[1]
-            if name.startswith(("trelis-src/", "decoder/")):
-                continue
             path = self.root / "weights" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"x")
         for name in ("worker.py", "soprano.py", "speech_detector.py", "speech_guard.py",
-                     "trelis/en_spoken_normalizer.py", ".venv/bin/python"):
+                     "en_spoken_normalizer.py", ".venv/bin/python"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"x")
             path.chmod(0o700)
+
+    def test_readiness_requires_completed_setup_and_each_runtime_file(self):
+        self.prepare_files()
         self.assertNotEqual(self.command("./run.sh", "--check").returncode, 0)
         marker = self.root / ".venv/ready"
         marker.write_text("soprano\n")
@@ -96,13 +91,43 @@ class SetupTest(unittest.TestCase):
         (self.root / "weights/onnx/soprano_decoder.onnx.data").unlink()
         self.assertNotEqual(self.command("./run.sh", "--check").returncode, 0)
 
+    def test_offline_upgrade_on_supported_hosts(self):
+        self.prepare_files()
+        self.env["PATH"] = f"{self.root}:/usr/bin:/bin"
+        for name, body in {
+            "uname": 'if [ "$1" = -m ]; then echo "$ARCH"; else echo "$SYSTEM"; fi',
+            "getconf": "echo glibc 2.28",
+            "sw_vers": "echo 14.0",
+            "uv": 'test "$*" = "pip install --python .venv/bin/python --only-binary :all: --require-hashes -r requirements.txt"',
+            ".venv/bin/python": 'if [ "$1" = -B ]; then exit "$LOAD_STATUS"; fi',
+        }.items():
+            path = self.root / name
+            path.write_text("#!/bin/sh\n" + body + "\n")
+            path.chmod(0o700)
+        old = self.root / "weights/trelis/weights.safetensors"
+        old.parent.mkdir()
+        old.write_bytes(b"preserve")
+        marker = self.root / ".venv/ready"
+        for system, arch in (("Darwin", "arm64"), ("Linux", "aarch64"), ("Linux", "x86_64")):
+            self.env.update(SYSTEM=system, ARCH=arch, LOAD_STATUS="0")
+            marker.write_text("soprano trelis\n")
+            result = self.command("./setup.sh", "--offline")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.command("./run.sh", "--check").stdout, "soprano\n")
+            self.env["LOAD_STATUS"] = "1"
+            self.assertNotEqual(self.command("./setup.sh").returncode, 0)
+            self.assertFalse(marker.exists())
+            self.assertNotEqual(self.command("./run.sh", "--check").returncode, 0)
+            self.assertNotEqual(self.command("./run.sh").returncode, 0)
+            self.assertEqual(old.read_bytes(), b"preserve")
+
 
 @unittest.skipUnless((ROOT / ".venv/ready").exists(), "Run setup.sh first")
 class InstalledTest(unittest.TestCase):
-    def test_default_and_saved_choices(self):
+    def test_default_and_explicit_soprano(self):
         env = {"PATH": "/usr/bin:/bin", "PYTHONUTF8": "1"}
-        for warm in ([], ["soprano"], ["trelis"]):
-            request = {"id": 1, "text": "The build passed.", "smooth": True}
+        for warm in ([], ["soprano"]):
+            request = {"id": 1, "text": "The build passed."}
             if warm:
                 request["model"] = warm[0]
             result = subprocess.run([str(ROOT / "run.sh"), *warm], env=env,

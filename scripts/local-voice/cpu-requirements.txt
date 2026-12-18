@@ -1,3 +1,0 @@
-mlx-cpu==0.32.5 ; sys_platform == "linux" \
-    --hash=sha256:4fb802611c867df9f2b5a6b4d7bf233c7732c550ec40e93838da256f111e41e3 \
-    --hash=sha256:60477f5f7228010d39e01185cd45f7e8a461f44d5073ed6bb4fadc79f3da176a

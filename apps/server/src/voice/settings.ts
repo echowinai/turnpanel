@@ -28,7 +28,7 @@ const ALL_ON: VoiceModes = { agent: true };
 export class VoiceSettingsStore {
   constructor(
     private readonly cluster: Database,
-    readonly installed: LocalSpeech[] = ["soprano", "trelis"],
+    readonly installed: LocalSpeech[] = ["soprano"],
   ) {}
 
   private read(): { all: Record<string, unknown>; voice: Stored } {
@@ -62,11 +62,10 @@ export class VoiceSettingsStore {
 
   person(personId: string): VoiceSettings {
     const saved = this.read().voice.people?.[personId];
-    const { localSpeech, geminiVoice, language } = voiceSettings.shape;
-    const selected = localSpeech.safeParse(saved?.localSpeech).data ?? DEFAULT_VOICE_SETTINGS.localSpeech;
-    // Never write a temporary substitution back over a person's choice.
+    const { geminiVoice, language } = voiceSettings.shape;
+    // Leave obsolete preferences intact when saving unrelated settings.
     return {
-      localSpeech: this.installed.includes(selected) ? selected : DEFAULT_VOICE_SETTINGS.localSpeech,
+      localSpeech: DEFAULT_VOICE_SETTINGS.localSpeech,
       geminiVoice: geminiVoice.safeParse(saved?.geminiVoice).data ?? DEFAULT_VOICE_SETTINGS.geminiVoice,
       language: language.safeParse(saved?.language).data ?? DEFAULT_VOICE_SETTINGS.language,
     };

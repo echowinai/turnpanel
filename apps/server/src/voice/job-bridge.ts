@@ -75,7 +75,7 @@ export class JobBridge {
   }
 
   /**
-   * Director streams complete words into the chosen local model. Other sessions use sentence boundaries.
+   * Director streams complete words into Soprano. Other sessions use sentence boundaries.
    */
   readReplies(
     speaker: () => {
@@ -108,7 +108,7 @@ export class JobBridge {
       if (!final && first.text.startsWith(raw)) return "";
       return raw.startsWith(first.text) ? raw.slice(first.text.length).trimStart() : text;
     };
-    // Snapshot the preference once per message, even when a person switches mid-stream.
+    // Keep the same playback state for the entire message.
     const create = () => ({
       ...speaker(),
       words: new SpokenWords(),

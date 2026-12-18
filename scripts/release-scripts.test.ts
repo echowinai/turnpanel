@@ -39,8 +39,27 @@ describe("deploy-app", () => {
       const worker = join(dir, "server/local-voice");
       expect(statSync(join(worker, "setup.sh")).mode & 0o111).toBeTruthy();
       expect(statSync(join(worker, "run.sh")).mode & 0o111).toBeTruthy();
-      expect(readdirSync(worker)).toEqual(expect.arrayContaining(["catalogue.mjs", "NOTICE", "worker.py"]));
-      expect(readdirSync(worker).filter((name) => name.startsWith(".") || name === "weights")).toEqual([]);
+      const files = readdirSync(worker);
+      expect(files).toEqual(
+        expect.arrayContaining([
+          "catalogue.mjs",
+          "NOTICE",
+          "worker.py",
+          "platform.sh",
+          "en_spoken_normalizer.py",
+          "soprano.py",
+          "speech_detector.py",
+          "speech_guard.py",
+        ]),
+      );
+      expect(files.filter((name) => name.endsWith("requirements.txt")).sort()).toEqual([
+        "requirements.txt",
+        "silero-requirements.txt",
+      ]);
+      expect(files.every((name) => statSync(join(worker, name)).isFile() && !name.endsWith(".npz"))).toBe(
+        true,
+      );
+      expect(files.filter((name) => name.startsWith(".") || name === "weights")).toEqual([]);
       expect(() => execFileSync(join(worker, "run.sh"), ["--check"], { stdio: "pipe" })).toThrow();
     } finally {
       rmSync(dir, { recursive: true, force: true });
