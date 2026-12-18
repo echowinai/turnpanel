@@ -100,6 +100,28 @@ it("reviews a pre-existing request across spaces, follows external resolution an
   expect(callTool.mock.calls.filter(([n]) => /respond|dismiss|markRead|cancel/.test(n))).toEqual([]);
 });
 
+it("Ignore hides a pending question locally without sending a decision or changing the pending result", async () => {
+  const { queryClient, callTool } = renderPage(
+    <VoiceReviews status={status} compact={false} onReview={() => {}} />,
+    {
+      route: "*",
+      path: "/",
+      tools: {
+        ...sources,
+        "requests.pending": (_, ctx) => (ctx.space === marketing.id ? { items: [question] } : empty()),
+      },
+    },
+  );
+  await screen.findByText("Question");
+  await click("Ignore");
+  await act(() => queryClient.invalidateQueries({ queryKey: ["voice-reviews"] }));
+  expect(screen.queryByText("Review")).toBeNull();
+  expect(callTool.mock.calls.filter(([name]) => /respond|dismiss|markRead|cancel|send/.test(name))).toEqual(
+    [],
+  );
+  expect(localStorage.length).toBe(1);
+});
+
 it("isolates ignored ids per person across remounts and keeps replacements visible", async () => {
   const item = {
     key: "request_A",

@@ -1039,6 +1039,8 @@ export class JobService {
     opts: {
       background?: boolean;
       spoken?: boolean;
+      /** A forwarded instruction must not dismiss prompts or create a new voice transcript. */
+      fromSpokenDirector?: boolean;
       voiceView?: import("@turnpanel/api/voice-live").VoiceView;
       voiceAlert?: string;
     } = {},
@@ -1091,7 +1093,8 @@ export class JobService {
       const adapter = this.deps.adapter(job.harness);
       if (adapter?.capabilities.steering && live.session.steer) {
         if (opts.spoken) live.turn.spoken = true;
-        if (!opts.spoken && !readSystemNote(message.text)) await this.declineQuestions(job, live, by);
+        if (!opts.spoken && !opts.fromSpokenDirector && !readSystemNote(message.text))
+          await this.declineQuestions(job, live, by);
         const messageId = newId("message");
         const continuation = this.turnNotes.get(message);
         this.append(job, [

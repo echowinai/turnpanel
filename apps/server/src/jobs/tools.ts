@@ -676,6 +676,8 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
 
   registry.implement(jobTools.jobsSend, async (input, ctx) => {
     requireOwner(ctx.principal, ctx.spaceId, input.jobId, "reply");
+    // Keep the source turn's restriction across async attachment staging, even if the turn ends.
+    const fromSpokenDirector = Boolean(spokenDirector(ctx.principal));
     const message = await stageMessage(ctx.principal, ctx.spaceId as string, input.message);
     const delivered = await space(ctx.spaceId).jobs.send(
       input.jobId,
@@ -683,6 +685,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
       actorOf(ctx.principal, ctx.spaceId),
       {
         background: true,
+        fromSpokenDirector: fromSpokenDirector || Boolean(spokenDirector(ctx.principal)),
         ...(input.spoken ? { spoken: true, voiceView: input.voiceView, voiceAlert: input.voiceAlert } : {}),
       },
     );
