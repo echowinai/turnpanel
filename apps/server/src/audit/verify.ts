@@ -1,6 +1,6 @@
 import type { KeyObject } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { auditEvent } from "@turnpanel/api";
+import { auditEvent } from "@turnpanel/api/audit";
 import { canonicalize } from "./canonical-json.js";
 import { matchesEventHash } from "./hash.js";
 import { type Seal, sealSignatureValid } from "./seal.js";

@@ -67,18 +67,29 @@ export function* readSegmentLines(file: string, end: number, start = 0): Generat
   }
 }
 
+// A synchronous read budget, independent of the event size supported by the writer.
+export const SYNC_BYTES = 256 * 1024;
+export class NeedsWorker extends Error {}
 // Locate the final whole record and any crash fragment without reading the intervening history.
-export function tailBoundary(file: string) {
+export function tailBoundary(file: string, budget = Infinity) {
   const fd = openSync(file, "r");
   try {
     let pos = fstatSync(fd).size;
     const size = pos;
     let end = 0;
     const buf = Buffer.allocUnsafe(BLOCK);
+    let mayBeComplete = false;
     while (pos > 0) {
+      if (size - pos >= budget) {
+        if (!end && !mayBeComplete) throw new Error("Ambiguous audit tail. Preserving the segment.");
+        throw new NeedsWorker();
+      }
       const n = Math.min(pos, BLOCK);
       pos -= n;
       if (readSync(fd, buf, 0, n, pos) !== n) throw new Error("Short audit tail read");
+      // Canonical events end in a closing brace before the newline. An
+      // oversized fragment without either delimiter is unsafe to repair.
+      if (pos + n === size) mayBeComplete = buf[n - 1] === 0x7d;
       for (let i = n - 1; i >= 0; i--) {
         if (buf[i] === 10) {
           if (end) return { size, end, offset: pos + i + 1 };
@@ -93,13 +104,14 @@ export function tailBoundary(file: string) {
 }
 
 /** Reads one line by offset, so a query touches only the events it returns. */
-export function readLineAt(file: string, offset: number): string {
+export function readLineAt(file: string, offset: number, budget = Infinity): string {
   const fd = openSync(file, "r");
   try {
     const chunks: Buffer[] = [];
     let pos = offset;
     for (;;) {
-      const chunk = Buffer.alloc(64 * 1024);
+      if (pos - offset >= budget) throw new NeedsWorker();
+      const chunk = Buffer.alloc(BLOCK);
       const n = readSync(fd, chunk, 0, chunk.length, pos);
       if (n === 0) break;
       const nl = chunk.subarray(0, n).indexOf(0x0a);
@@ -110,7 +122,7 @@ export function readLineAt(file: string, offset: number): string {
       chunks.push(chunk.subarray(0, n));
       pos += n;
     }
-    return Buffer.concat(chunks).toString("utf8");
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
   } finally {
     closeSync(fd);
   }

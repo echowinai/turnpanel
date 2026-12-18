@@ -120,7 +120,11 @@ Only a successful pass can advance the process-local checkpoint. It records the 
 
 Scheduled checks normally pick up new events within 10 to 15 minutes plus scan time. Older edits that evade file change detection may remain undetected until the first scheduled pass due at least 24 hours after the last successful full pass, plus scheduling and scan time. Failures and downtime can extend that window. Manual verification independently rereads the history.
 
-Startup recovers the writer from the last signed seal or the first and last complete events of the open segment, looking back one seal for an empty tail. Only the open crash fragment may be truncated. A complete valid event lacking its newline gets the delimiter back. A stale or missing query index is repaired in background batches while appends continue. Queries and exports return `unavailable` until repair completes so partial results cannot escape. A persistent repair marker survives interruption and triggers retry on restart or demand. Identity snapshots remain separate.
+Startup recovers the writer from the last signed seal or the first and last complete events of the open segment, looking back one seal for an empty tail. Each synchronous boundary probe is limited to 256 KiB. A larger boundary record is inspected by a worker before the writer becomes available. Server readiness waits for that writer state because actions must be recorded with the correct sequence and hash. It never waits for historical verification or index repair.
+
+A complete valid event lacking its newline gets the delimiter back. Recovery trims only an unfinished JSON object of at most 256 KiB after saving its exact bytes in an owner-only `.torn` file beside the segment. This includes a final split UTF-8 character in a string. A closed object followed by more bytes, invalid encoding, an oversized incomplete write or a change during worker inspection prevents startup and leaves the original segment for investigation.
+
+A stale or missing query index is repaired in background batches while appends continue. Queries and exports return `unavailable` until repair completes so partial results cannot escape. A persistent repair marker survives interruption and triggers retry on restart or demand. Identity snapshots remain separate.
 
 ## 6. Privacy and redaction
 

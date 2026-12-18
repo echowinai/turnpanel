@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import type { Recovery } from "./recovery.js";
 import type { Task } from "./scan-worker.js";
 import type { verifyLog } from "./verify.js";
 
@@ -8,11 +9,21 @@ const entry = new URL(
   import.meta.url,
 );
 
-export function scan(task: Task, signal: AbortSignal, timeout: number, progress?: (events: number) => void) {
-  return new Promise<ReturnType<typeof verifyLog> | true>((resolve, reject) => {
+type Reply<T extends Task> = T extends { recover: unknown }
+  ? Recovery
+  : T extends { repair: unknown }
+    ? true
+    : ReturnType<typeof verifyLog>;
+export function scan<T extends Task>(
+  task: T,
+  signal: AbortSignal,
+  timeout: number,
+  progress?: (events: number) => void,
+) {
+  return new Promise<Reply<T>>((resolve, reject) => {
     signal.throwIfAborted();
     const worker = new Worker(entry, { workerData: task, execArgv: [] });
-    let result: ReturnType<typeof verifyLog> | true | undefined;
+    let result: Reply<T> | undefined;
     let error: Error | undefined;
     const stop = () => {
       error = new Error("Audit scan cancelled or timed out");

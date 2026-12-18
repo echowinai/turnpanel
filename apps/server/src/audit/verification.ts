@@ -75,8 +75,7 @@ export class Verification {
         },
       );
       this.signal.throwIfAborted();
-      if (reply === true || !this.guard.matches(manifest(this.dir)))
-        throw new Error("Audit files changed during verification");
+      if (!this.guard.matches(manifest(this.dir))) throw new Error("Audit files changed during verification");
       const { checkpoint, ...result } = reply;
       const completedAt = Date.now();
       this.status = { ...this.status, mode, result, progress: result.events, completedAt, failed: false };

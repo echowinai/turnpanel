@@ -373,6 +373,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         [node.id],
       ),
   });
+  await audit.writerReady;
   const hub = new Hub();
   let lastTitleBarColour = titleBarColour(cluster);
   cluster.observe(() => {

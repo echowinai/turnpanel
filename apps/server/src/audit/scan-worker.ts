@@ -1,18 +1,24 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
-import { auditEvent } from "@turnpanel/api";
-import { AuditIndex } from "./index-db.js";
+import { auditEvent } from "@turnpanel/api/audit";
+
+import { inspectTail } from "./recovery.js";
 import { readSegmentLines, segmentFile } from "./segments.js";
 import type { Segment } from "./snapshot.js";
 import { type VerifyOptions, verifyLog } from "./verify.js";
 
 export type Repair = { token: string; dir: string; files: Segment[]; seq: number };
-export type Task = { verify: VerifyOptions } | { repair: Repair };
+export type Task =
+  | { recover: { file: string; nodeId: string } }
+  | { verify: VerifyOptions }
+  | { repair: Repair };
 
 // Reinsert the snapshot prefix in short transactions. Live inserts have higher
 // sequence numbers. A persistent dirty bit hides partial work even after a crash.
-function rebuild({ token, dir, files, seq }: Repair) {
+async function rebuild({ token, dir, files, seq }: Repair) {
+  // Verification and writer recovery only need the audit schema.
+  const { AuditIndex } = await import("./index-db.js");
   const db = new DatabaseSync(join(dir, "index.sqlite"), { timeout: 5000 });
   try {
     // Only the rebuildable prefix is written on this connection. Keep the
@@ -45,7 +51,7 @@ function rebuild({ token, dir, files, seq }: Repair) {
     let expected = 1;
     for (const file of files) {
       if (!file.data) throw new Error("Missing audit segment");
-      const rows: Parameters<AuditIndex["insert"]>[] = [];
+      const rows: Parameters<typeof index.insert>[] = [];
       const commit = () => {
         batch(() => {
           for (const row of rows) index.insert(...row);
@@ -70,7 +76,9 @@ function rebuild({ token, dir, files, seq }: Repair) {
 
 const task: Task = workerData;
 const result =
-  "verify" in task
-    ? verifyLog(task.verify, (events) => parentPort?.postMessage({ events }))
-    : rebuild(task.repair);
+  "recover" in task
+    ? inspectTail(task.recover.file, task.recover.nodeId)
+    : "verify" in task
+      ? verifyLog(task.verify, (events) => parentPort?.postMessage({ events }))
+      : await rebuild(task.repair);
 parentPort?.postMessage({ result });

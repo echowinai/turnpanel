@@ -7,6 +7,7 @@ import {
   ftruncateSync,
   mkdirSync,
   openSync,
+  readSync,
   renameSync,
   writeFileSync,
   writeSync,
@@ -24,12 +25,21 @@ import {
   newId,
 } from "@turnpanel/api";
 import { canonicalize } from "./canonical-json.js";
-import { eventHash, matchesEventHash } from "./hash.js";
+import { eventHash } from "./hash.js";
 import { AuditIdentities } from "./identities.js";
 import { type AuditFilter, AuditIndex, type AuditPage } from "./index-db.js";
+import { inspectTail, type Recovery } from "./recovery.js";
 import { scan } from "./scan.js";
 import { type Seal, type SealBody, sealSignatureValid, signSeal } from "./seal.js";
-import { listSegments, readLineAt, sealFile, segmentFile, segmentName, tailBoundary } from "./segments.js";
+import {
+  listSegments,
+  NeedsWorker,
+  readLineAt,
+  SYNC_BYTES,
+  sealFile,
+  segmentFile,
+  segmentName,
+} from "./segments.js";
 import { FileGuard, manifest, stamp } from "./snapshot.js";
 import { Verification } from "./verification.js";
 import { readSeal } from "./verify.js";
@@ -110,6 +120,9 @@ export class AuditLog {
   private readonly verification: Verification;
   private readonly timeout: number;
   private closed = false;
+  private recovering = false;
+  /** Await before serving actions. Only unusually large boundary records need a worker. */
+  readonly writerReady: Promise<void>;
 
   constructor(
     readonly dir: string,
@@ -141,18 +154,37 @@ export class AuditLog {
     this.index = new AuditIndex(this.db);
     this.identities = new AuditIdentities(this.db, this.clock);
     try {
-      this.recover();
+      const pending = this.recover();
+      this.recovering = !!pending;
+      if (pending) {
+        this.writerReady = pending.then(() => {
+          this.recovering = false;
+          this.checkIndex();
+        });
+        void this.writerReady.catch(() => this.close());
+      } else {
+        this.writerReady = Promise.resolve();
+        this.checkIndex();
+      }
     } catch (error) {
       this.db.close();
       throw error;
     }
+  }
+
+  private checkIndex() {
     if (this.index.maxSeq() !== this.seq || this.db.prepare("SELECT dirty FROM audit_repair").get())
       this.scheduleRepair();
   }
 
+  private requireWriter() {
+    if (this.closed) throw new Error("The audit log is closed");
+    if (this.recovering) throw new ApiError("unavailable", "Audit writer recovery is in progress.");
+  }
+
   /** Appends one event. Throws `unavailable` when the log cannot be written, so the caller does not act unrecorded. */
   record(input: AuditRecordInput): AuditEvent {
-    if (this.closed) throw new Error("The audit log is closed");
+    this.requireWriter();
     if (!AUDIT_ACTIONS.has(input.action)) {
       throw new Error(
         `"${String(input.action)}" is not in the audit action catalogue; add it to packages/api first`,
@@ -216,11 +248,13 @@ export class AuditLog {
 
   /** Writes anything queued. Throws `unavailable` if the disk refuses. */
   flush(): void {
+    this.requireWriter();
     if (this.pending.length > 0) this.writePending(null);
   }
 
   /** Closes the current segment and signs it. Returns null when it holds no events. */
   seal(): Seal | null {
+    this.requireWriter();
     const seg = this.seg;
     if (!seg || seg.count === 0) return null;
     try {
@@ -317,6 +351,7 @@ export class AuditLog {
   }
 
   private async repair() {
+    this.requireWriter();
     this.indexStale = true;
     const token = randomUUID();
     this.db.prepare("INSERT OR REPLACE INTO audit_repair VALUES(1,?,?)").run(token, this.seq);
@@ -380,7 +415,7 @@ export class AuditLog {
   close(): void {
     if (this.closed) return;
     try {
-      this.flush();
+      if (!this.recovering) this.flush();
     } finally {
       this.closed = true;
       this.shutdown.abort();
@@ -399,7 +434,7 @@ export class AuditLog {
   }
 
   // Rebuilds in-memory state (last seq, last hash, open segment) from what is on disk.
-  private recover(): void {
+  private recover(): void | Promise<void> {
     const names = listSegments(this.dir);
     const lastName = names[names.length - 1];
     if (lastName === undefined) return;
@@ -420,57 +455,65 @@ export class AuditLog {
         this.lastHash = seal.lastHash;
         return;
       }
-      const boundary = tailBoundary(file);
-      const { size } = boundary;
-      let { end, offset } = boundary;
       if (name !== lastName) throw new Error("Missing seal before current audit segment");
-      if (end < size) {
-        // A crash may lose just the delimiter. Preserve a complete, authentic
-        // event in that case. Never discard bytes from a sealed segment.
-        const fragment = readLineAt(file, end);
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(fragment);
-        } catch {
-          /* Torn JSON. */
+      const before = stamp(file);
+      const apply = (plan: Recovery) => {
+        this.shutdown.signal.throwIfAborted();
+        if (stamp(file).id !== before.id || existsSync(path) || listSegments(this.dir).at(-1) !== lastName)
+          throw new Error("Audit tail changed during recovery");
+        const { size, end, first, last } = plan;
+        if (end !== size) {
+          const fd = openSync(file, "r+");
+          try {
+            if (plan.appendDelimiter) {
+              if (writeSync(fd, Buffer.from("\n"), 0, 1, size) !== 1)
+                throw new Error("Cannot restore audit delimiter");
+            } else {
+              // Even a syntactically plausible interrupted write is evidence.
+              // Keep its exact bytes durably before trimming the active file.
+              if (size - end > SYNC_BYTES) throw new Error("Oversized audit fragment");
+              const bytes = Buffer.alloc(size - end);
+              if (readSync(fd, bytes, 0, bytes.length, end) !== bytes.length)
+                throw new Error("Cannot preserve audit tail");
+              const saved = openSync(`${file}.${randomUUID()}.torn`, "wx", 0o600);
+              try {
+                appendAll(saved, bytes);
+                fsyncSync(saved);
+              } finally {
+                closeSync(saved);
+              }
+              syncDirectory(this.dir);
+              if (stamp(file).id !== before.id) throw new Error("Audit segment changed during recovery");
+              ftruncateSync(fd, end);
+            }
+            fsyncSync(fd);
+          } finally {
+            closeSync(fd);
+          }
         }
-        const fd = openSync(file, "r+");
-        try {
-          if (parsed !== undefined) {
-            const event = auditEvent.parse(parsed);
-            if (event.node !== this.options.nodeId || !matchesEventHash(parsed, event))
-              throw new Error("Invalid unterminated audit event");
-            if (writeSync(fd, Buffer.from("\n"), 0, 1, size) !== 1)
-              throw new Error("Cannot restore audit delimiter");
-            offset = end;
-            end = size + 1;
-          } else ftruncateSync(fd, end);
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
-        }
-      }
-      if (!end) {
         this.nextSegmentNumber = Number(name);
-        this.startSegment();
-        continue;
-      }
-      const first = auditEvent.parse(JSON.parse(readLineAt(file, 0)));
-      const last = offset ? auditEvent.parse(JSON.parse(readLineAt(file, offset))) : first;
-      this.seg = {
-        name,
-        number: Number(name),
-        fd: null,
-        size: end,
-        count: last.seq - first.seq + 1,
-        firstSeq: first.seq,
-        lastSeq: last.seq,
-        from: first.time,
-        to: last.time,
+        const seg = this.startSegment();
+        if (!first || !last) return;
+        seg.size = end;
+        seg.count = last.seq - first.seq + 1;
+        seg.firstSeq = first.seq;
+        seg.lastSeq = last.seq;
+        seg.from = first.time;
+        seg.to = last.time;
+        this.seq = last.seq;
+        this.lastHash = last.hash;
       };
-      this.seq = last.seq;
-      this.lastHash = last.hash;
-      return;
+      try {
+        apply(inspectTail(file, this.options.nodeId, SYNC_BYTES));
+      } catch (error) {
+        if (!(error instanceof NeedsWorker)) throw error;
+        return scan(
+          { recover: { file, nodeId: this.options.nodeId } },
+          this.shutdown.signal,
+          this.timeout,
+        ).then(apply);
+      }
+      if (this.seg?.count) return;
     }
   }
 

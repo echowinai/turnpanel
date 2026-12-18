@@ -1,5 +1,13 @@
 import { createHash, generateKeyPairSync, type KeyObject } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -523,6 +531,7 @@ describe("bounded recovery", () => {
     const last = log.record({ ...signIn, details: { label: "x".repeat(16 * 1024 * 1024) } });
     log.close();
     const reopened = open();
+    await reopened.writerReady;
     expect(reopened.record(signIn).prevHash).toBe(last.hash);
     expect(await reopened.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2 });
   }, 20000);
@@ -650,4 +659,88 @@ it("checks unknown raw fields before adding a missing delimiter or accepting a f
   writeFileSync(file, edited);
   expect(() => open()).toThrow(/unterminated/);
   expect(readFileSync(file, "utf8")).toBe(edited);
+});
+
+describe("recovery preserves ambiguous data", () => {
+  it("refuses a delimiter-free 8,389,013 byte tail without allocating it on the writer thread", () => {
+    const log = open();
+    log.record(signIn);
+    log.close();
+    const file = join(dir, "000001.jsonl");
+    const prefix = Buffer.from(`${lines()[0]}{"partial":"`);
+    const bytes = Buffer.alloc(8389013, 120);
+    prefix.copy(bytes);
+    writeFileSync(file, bytes);
+    expect(() => open()).toThrow(/Ambiguous audit tail/);
+    expect(readFileSync(file).equals(bytes)).toBe(true);
+  });
+  it.each(['{"broken":!!', '{"a":1}{"b":', "junk", '{"x":[1}'])(
+    "preserves malformed short tails (%s)",
+    (tail) => {
+      const log = open();
+      log.record(signIn);
+      log.close();
+      const file = join(dir, "000001.jsonl");
+      appendFileSync(file, tail);
+      const before = readFileSync(file);
+      expect(() => open()).toThrow(/Ambiguous/);
+      expect(readFileSync(file)).toEqual(before);
+    },
+  );
+  it("preserves a split code point in a recoverable crash fragment", async () => {
+    const log = open();
+    log.record(signIn);
+    log.close();
+    const file = join(dir, "000001.jsonl");
+    const fragment = Buffer.from('{"action":"🌍').subarray(0, -2);
+    appendFileSync(file, fragment);
+    const reopened = open();
+    await reopened.writerReady;
+    expect(reopened.record(signIn).seq).toBe(2);
+    const saved = readdirSync(dir).find((name) => name.endsWith(".torn"));
+    expect(readFileSync(join(dir, saved ?? ""))).toEqual(fragment);
+    expect((await reopened.verify(keys.publicKey)).ok).toBe(true);
+  });
+  it("refuses ambiguous invalid UTF-8 inside a string", () => {
+    const file = join(dir, "000001.jsonl");
+    const data = Buffer.concat([Buffer.from('{"action":"'), Buffer.from([0xff, 0x61])]);
+    writeFileSync(file, data);
+    expect(() => open()).toThrow();
+    expect(readFileSync(file)).toEqual(data);
+  });
+  it("defers a large missing delimiter and rejects mutation during inspection", async () => {
+    const log = open();
+    const event = log.record({ ...signIn, details: { text: "x".repeat(500000) } });
+    log.close();
+    const path = join(dir, "000001.jsonl");
+    const text = lines()[0] ?? "";
+    writeFileSync(path, text);
+    const pending = open();
+    expect(() => pending.record(signIn)).toThrow(/recovery/);
+    expect(() => pending.query()).toThrow(/recovery/);
+    expect(() => pending.seal()).toThrow(/recovery/);
+    expect(() => pending.flush()).toThrow(/recovery/);
+    await expect(pending.rebuildIndex()).rejects.toThrow(/recovery/);
+    appendFileSync(path, "\n");
+    await expect(pending.writerReady).rejects.toThrow(/changed/);
+    expect(readFileSync(path, "utf8")).toBe(`${text}\n`);
+    writeFileSync(path, text);
+    const reopened = open();
+    await reopened.writerReady;
+    expect(reopened.record(signIn).prevHash).toBe(event.hash);
+    expect(await reopened.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2 });
+  });
+});
+
+it("cancels large writer recovery on close without applying its plan", async () => {
+  const log = open();
+  log.record({ ...signIn, details: { text: "x".repeat(400000) } });
+  log.close();
+  const path = join(dir, "000001.jsonl");
+  const text = lines()[0] ?? "";
+  writeFileSync(path, text);
+  const pending = open();
+  pending.close();
+  await expect(pending.writerReady).rejects.toThrow();
+  expect(readFileSync(path, "utf8")).toBe(text);
 });
