@@ -1,4 +1,4 @@
-The English normalizer in en_spoken_normalizer.py comes from the Trelis demo.
+The English normalizer in soprano-text.mjs comes from the Trelis demo.
 https://huggingface.co/Trelis/streaming-text-to-speech-1-en
 Apache License 2.0, included in LICENSE.apache.
 
@@ -9,6 +9,7 @@ Apache License 2.0, included in LICENSE.apache.
 
 Silero VAD 6.2.0 uses the separately downloaded ONNX graph.
 https://github.com/snakers4/silero-vad
+https://huggingface.co/Tinysoft/silero-vad-6.2
 MIT License, included in LICENSE.silero.
 
 NVIDIA Parakeet TDT 0.6B v2 (English), converted to GGUF and quantized
@@ -18,7 +19,14 @@ https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
 https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf
 https://creativecommons.org/licenses/by/4.0/
 
-transcribe.cpp 0.6.0 Python bindings and native runtime
+transcribe.cpp 0.6.0 Node bindings and native runtime
 Copyright (c) 2026 The transcribe.cpp authors
 https://github.com/handy-computer/transcribe.cpp
-MIT License. Retain the license and third-party notices in the wheels.
+MIT License. Retain the license and third-party notices in the npm packages.
+
+ONNX Runtime 1.31.1 (CPU), Microsoft, MIT License.
+https://github.com/microsoft/onnxruntime
+Koffi 3.5.1, MIT License.
+Copyright (C) 2026  Niels Martignène <niels.martignene@protonmail.com>
+https://koffi.dev/
+Retain the installed dependencies' licenses and notices.

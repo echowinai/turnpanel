@@ -10,7 +10,10 @@ apps/vmm/target
 .env.*
 !.env.example
 scripts/local-voice/.venv
+scripts/local-voice/.runtime
+scripts/local-voice/.npm-cache
 scripts/local-voice/weights
 scripts/local-voice/.ruff_cache
 scripts/local-voice/**/__pycache__
 scripts/voice-bundle
+scripts/voice-bundle.tar

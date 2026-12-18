@@ -43,20 +43,29 @@ describe("deploy-app", () => {
       expect(files).toEqual(
         expect.arrayContaining([
           "catalogue.mjs",
-          "NOTICE",
-          "worker.py",
-          "parakeet.py",
+          "bundle.sh",
           "platform.sh",
-          "en_spoken_normalizer.py",
-          "soprano.py",
-          "speech_detector.py",
-          "speech_guard.py",
+          "NOTICE",
+          "package.json",
+          "package-lock.json",
+          "worker.mjs",
+          "readiness.mjs",
+          "protocol.mjs",
+          "parakeet.mjs",
+          "speech-detector.mjs",
+          "soprano.mjs",
+          "soprano-text.mjs",
+          "speech-guard.mjs",
+          "timeline.mjs",
+          "installed.test.mjs",
+          "protocol.test.mjs",
+          "parakeet.test.mjs",
+          "setup.test.mjs",
+          "soprano.test.mjs",
+          "speech-guard.test.mjs",
         ]),
       );
-      expect(files.filter((name) => name.endsWith("requirements.txt")).sort()).toEqual([
-        "requirements.txt",
-        "silero-requirements.txt",
-      ]);
+      expect(files.some((name) => name.endsWith(".py"))).toBe(false);
       expect(files.every((name) => statSync(join(worker, name)).isFile() && !name.endsWith(".npz"))).toBe(
         true,
       );

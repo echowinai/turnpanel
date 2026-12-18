@@ -98,7 +98,7 @@ export class LocalEngine implements VoiceEngine {
 
   private start(warm?: LocalSpeech) {
     const child = spawn(this.executable, warm ? [warm] : [], {
-      env: { PATH: "/usr/bin:/bin", PYTHONUTF8: "1", TOKENIZERS_PARALLELISM: "false" },
+      env: { PATH: "/usr/bin:/bin" },
     });
     this.child = child;
     const fail = () => {
@@ -309,7 +309,7 @@ export class LocalEngine implements VoiceEngine {
         chars: text.length,
         queued: this.tasks[0] !== task,
       });
-      // A queued line hasn't reached Python yet. Its first request carries all accumulated words.
+      // A queued line hasn't reached the worker yet. Its first request carries all accumulated words.
       if (this.tasks[0] === task)
         this.child?.stdin.write(`${JSON.stringify({ append: task.id, text, more })}\n`);
       sink.transcript("assistant", req.text, !more);

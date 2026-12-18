@@ -22,18 +22,3 @@ host_platform() {
   esac
   check_platform "$(uname -s)" "$(uname -m)" "$version"
 }
-
-check_files() {
-  packages=.venv/lib/python3.12/site-packages
-  case "$(uname -s)" in
-    Darwin) library=libtranscribe.dylib ;;
-    Linux) library=libtranscribe.so ;;
-  esac
-  for file in "$packages/transcribe_cpp/__init__.py" "$packages/transcribe_cpp_native/_native/$library" \
-      SHA256SUMS worker.py parakeet.py soprano.py speech_detector.py speech_guard.py en_spoken_normalizer.py; do
-    [ -s "$file" ] || { echo "Missing $file" >&2; return 1; }
-  done
-  while read -r hash file; do
-    [ -s "weights/$file" ] || { echo "Missing weights/$file" >&2; return 1; }
-  done < SHA256SUMS
-}
