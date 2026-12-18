@@ -12,6 +12,19 @@ const client = vi.hoisted(() => ({
   directorOptions: vi.fn(),
   onLevel: () => () => {},
 }));
+vi.mock("./useVoiceReviews", () => ({
+  useVoiceReviews: () => ({
+    personId: "usr_sample",
+    items: [
+      {
+        key: "q1",
+        kind: "Question",
+        context: "Field notes",
+        route: "/spaces/spc_notes/jobs/job_notes?request=q1",
+      },
+    ],
+  }),
+}));
 vi.mock("../design/toast", () => ({ toast: client.toast }));
 vi.mock("../director/useDirector", () => ({
   useDirector: () => ({
@@ -45,7 +58,10 @@ function Frame() {
     <DirectorVoice admin>
       <DirectorVoiceButton />
       <Link to="/settings">Settings</Link>
-      <span>{location.pathname}</span>
+      <span>
+        {location.pathname}
+        {location.search}
+      </span>
     </DirectorVoice>
   );
 }
@@ -88,8 +104,12 @@ it("starts directly and keeps the conversation bound while navigating and review
   expect(client.directorOptions).toHaveBeenLastCalledWith(null, true);
   await user.click(screen.getByRole("button", { name: "Alerts on" }));
   expect(client.directorOptions).toHaveBeenLastCalledWith(null, false);
-  await user.click(screen.getByRole("button", { name: "Review" }));
+  await user.click(screen.getByRole("button", { name: "Open alert" }));
   expect(screen.getByText("/inbox")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Review" }));
+  expect(screen.getByText("/spaces/spc_notes/jobs/job_notes?request=q1")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Review" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Mute microphone" })).toBeVisible();
   expect(client.start).toHaveBeenCalledTimes(1);
   expect(client.stop).not.toHaveBeenCalled();
   expect(screen.getByRole("status", { name: "Recording" })).toBeVisible();

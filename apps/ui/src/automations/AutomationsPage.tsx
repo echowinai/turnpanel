@@ -2,8 +2,8 @@ import { ChevronRightIcon, ExclamationTriangleIcon } from "@heroicons/react/16/s
 import { PencilIcon, PlayIcon, PowerIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import type { automationTools } from "@turnpanel/api";
-import { useDeferredValue, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useCan } from "../api/capabilities";
 import { toolKey, useTool, useToolMutation } from "../api/hooks";
 import { Button } from "../design/button";
@@ -15,6 +15,7 @@ import { SearchField } from "../design/search-field";
 import { Segmented } from "../design/segmented";
 import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
+import { useReviewTarget } from "../jobs/useReviewTarget";
 import { HostMarker, onHost } from "../spaces/HostMarker";
 import { useSpace } from "../spaces/SpaceLayout";
 import { useAutomationsLive } from "./live";
@@ -75,6 +76,7 @@ function AutomationRow({
       ? { word: "Failing", dot: "failed" as const }
       : STATUS[a.status];
   const asksMe = myShortId !== undefined && a.runAs === myShortId && a.consented === false;
+  const consentTarget = useReviewTarget<HTMLDivElement>("consent", asksMe ? a.id : undefined);
   const to = `/spaces/${spaceId}/automations/${a.id}`;
   const target = a.definition?.action.type === "job" ? a.definition.action.job_id : undefined;
 
@@ -176,7 +178,11 @@ function AutomationRow({
       </div>
 
       {asksMe ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3 pl-9 text-ui">
+        <div
+          ref={consentTarget}
+          tabIndex={-1}
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3 pl-9 text-ui"
+        >
           <span className="min-w-0 flex-1 text-warning-ink">
             Waiting for you. It would use your sign-ins and personal secrets in this space.
           </span>
@@ -252,6 +258,10 @@ export function AutomationsPage() {
   useAutomationsLive(space.id);
   const myShortId = me.data?.person.shortId;
   const [query, setQuery] = useState("");
+  const visit = useLocation().key;
+  useEffect(() => {
+    if (params.has("consent")) setQuery("");
+  }, [visit, params]);
   const deferred = useDeferredValue(query.trim());
   const ordered = useMemo(
     () => [...(list.data?.items ?? [])].sort((x, y) => RANK[x.status] - RANK[y.status]),

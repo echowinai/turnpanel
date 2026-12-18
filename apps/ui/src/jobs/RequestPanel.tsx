@@ -30,6 +30,7 @@ import { isReject, type Responder } from "./Approvals";
 import { DiffView } from "./DiffView";
 import { ElicitationActions, ElicitationBody, elicitationLabel, useElicitationAnswer } from "./Elicitation";
 import { MessageMarkdown } from "./markdown";
+import type { Pending } from "./pending";
 import { cleanApprovalTitle, QuietLine } from "./QuietLine";
 import {
   AppAsks,
@@ -45,7 +46,8 @@ import {
 import { ToolLabel } from "./ToolLabel";
 import type { Item, ToolCall } from "./transcript";
 
-export type Pending = Extract<Item, { type: "approval" | "question" | "elicitation" | "request" }>;
+export { isPendingForYou, type Pending, pendingForYou } from "./pending";
+
 type Elicitation = Extract<Item, { type: "elicitation" }>;
 type Approval = Extract<Item, { type: "approval" }>;
 type Question = Extract<Item, { type: "question" }>;
@@ -60,27 +62,6 @@ export type Prompt =
   | { kind: "questions"; key: string; items: Question[] }
   | { kind: "request"; key: string; item: Request }
   | { kind: "elicitation"; key: string; item: Elicitation };
-
-/** Whether this unanswered approval, question or request is this person's to answer (and so is shown to them here). */
-export function isPendingForYou(item: Item, responder: Responder, host: RequestHost): item is Pending {
-  if (item.type === "approval") return !item.resolved && responder.mayAnswer(item.forPerson);
-  if (item.type === "question" || item.type === "elicitation") return !item.resolved && responder.mayAnswer();
-  if (item.type === "request") {
-    if (item.resolved) return false;
-    if (item.request.kind === "job_cleanup") return host.mayCleanup;
-    if (item.request.kind === "director_confirm") return responder.mayAnswer();
-    return item.request.kind === "app_install" ? host.mayInstall : item.request.runAs.id === host.personId;
-  }
-  return false;
-}
-
-/**
- * What waits on this person: the unanswered approvals, questions and requests they can answer themselves, in the
- * order the job asked. Ones only someone else can answer stay in the chat alone.
- */
-export function pendingForYou(items: readonly Item[], responder: Responder, host: RequestHost): Pending[] {
-  return items.filter((i): i is Pending => isPendingForYou(i, responder, host));
-}
 
 /** The pending items as prompts: questions sharing a `groupId` become one prompt, keyed by its first question. */
 export function promptsOf(pending: readonly Pending[]): Prompt[] {
@@ -240,6 +221,7 @@ export function RequestPanel({
   harnessLabel,
   permissionControl,
   focusId,
+  focusKey,
   limitTop,
   onReplyInstead,
   onAnswered,
@@ -251,6 +233,8 @@ export function RequestPanel({
   requestHost: RequestHost;
   harnessLabel: string;
   permissionControl?: ReactNode;
+  /** A repeat visit to the same request should focus it again. */
+  focusKey?: string;
   /** The approval, question or request a notification pointed at: shown first. */
   focusId?: string | null | undefined;
   /** The highest the panel may reach, in viewport pixels from the top (the bottom of the job's header). */
@@ -270,25 +254,40 @@ export function RequestPanel({
   const maxHeight = useMaxHeight(slot, limitTop);
   const headingId = useId();
 
-  // A notification opened while the panel is up: show what it points at, once, then leave paging to the person.
-  const followed = useRef(focusId);
-  useEffect(() => {
-    if (!focusId || followed.current === focusId) return;
-    const hit = prompts.find((p) => idsOf(p).includes(focusId));
-    if (!hit) return;
-    followed.current = focusId;
-    setShownKey(hit.key);
-  }, [focusId, prompts]);
-
   const found = shownKey ? open.findIndex((p) => p.key === shownKey) : -1;
   const index = open.length === 0 ? 0 : found >= 0 ? found : Math.min(lastIndex.current, open.length - 1);
   lastIndex.current = index;
   const shown = open[index];
 
+  // A notification opened while the panel is up: show what it points at, once, then leave paging to the person.
+  const followed = useRef<string | null>(null);
+  const destination = focusId ? JSON.stringify([focusKey, focusId]) : null;
+  useLayoutEffect(() => {
+    if (!focusId || !destination) {
+      followed.current = null;
+      return;
+    }
+    if (followed.current === destination) return;
+    const hit = prompts.find((p) => idsOf(p).includes(focusId));
+    if (!hit) return;
+    if (hit.key !== shown?.key) {
+      setShownKey(hit.key);
+      return;
+    }
+    followed.current = destination;
+    const field = Array.from(slot.current?.querySelectorAll<HTMLElement>("[data-question-id]") ?? []).find(
+      (el) => el.dataset.questionId === focusId,
+    );
+    const target = field ?? heading.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "nearest" });
+  }, [destination, focusId, prompts, shown?.key]);
+
   // Focus moves to the request when it arrives or the next one takes its place, unless the person is typing elsewhere.
   useEffect(() => {
     if (!shown) return;
-    if (focusIsFree(slot.current)) heading.current?.focus({ preventScroll: true });
+    if (!slot.current?.contains(document.activeElement) && focusIsFree(slot.current))
+      heading.current?.focus({ preventScroll: true });
   }, [shown?.key]);
 
   // Leaving with focus inside (the last one answered): hand it back to the composer, except on touch, where that
@@ -948,7 +947,12 @@ function QuestionField({
   };
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-2" disabled={disabled}>
+    <fieldset
+      data-question-id={number === undefined ? undefined : q.questionId}
+      tabIndex={number === undefined ? undefined : -1}
+      className="flex min-w-0 flex-col gap-2"
+      disabled={disabled}
+    >
       {number !== undefined || q.header ? (
         <span className="flex items-center gap-2 text-micro font-semibold text-ink-subtle">
           {number !== undefined ? <span className="font-mono tabular-nums">{number}</span> : null}

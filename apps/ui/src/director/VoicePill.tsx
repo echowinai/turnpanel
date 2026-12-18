@@ -1,5 +1,7 @@
 import {
   ChatBubbleLeftEllipsisIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   HandRaisedIcon,
   MicrophoneIcon,
   SpeakerWaveIcon,
@@ -10,6 +12,7 @@ import type { VoiceState } from "@turnpanel/api/voice-live";
 import {
   type PointerEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -81,6 +84,7 @@ export function VoicePill({
   children,
   tray,
   onEscape,
+  reviewVisit,
 }: {
   /** The region's accessible name. */
   label: string;
@@ -97,6 +101,7 @@ export function VoicePill({
   children?: ReactNode;
   /** A sheet that opens under the pill, or above it when the pill sits low on the screen. */
   tray?: ReactNode;
+  reviewVisit?: number | undefined;
   onEscape?: () => void;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -104,6 +109,17 @@ export function VoicePill({
   const [height, setHeight] = useState(PILL_HEIGHT);
   const [pos, setPos] = useState<Position>(() => loadPosition() ?? defaultPosition());
   const drag = useRef<{ dx: number; dy: number; id: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (reviewVisit)
+      setPos((p) =>
+        clamp(
+          { ...p, y: 64 },
+          ref.current?.offsetWidth ?? PILL_WIDTH,
+          body.current?.offsetHeight ?? PILL_HEIGHT,
+        ),
+      );
+  }, [reviewVisit]);
 
   // Stays on screen when the window changes.
   useEffect(() => {
@@ -262,13 +278,22 @@ export function LiveVoicePill({
   client,
   snapshot,
   controls,
+  reviews,
 }: {
   client: VoiceClient;
   snapshot: VoiceSnapshot;
   controls?: ReactNode;
+  reviews?: (review: () => void, compact: boolean) => ReactNode;
 }) {
   const level = useLevel(client);
+  const [visit, setVisit] = useState(0);
+  const [compact, setCompact] = useState(false);
   const [trayOpen, setTrayOpen] = useState(false);
+  const review = useCallback(() => {
+    setTrayOpen(false);
+    setCompact(true);
+    setVisit((n) => n + 1);
+  }, []);
   const trayId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -293,6 +318,7 @@ export function LiveVoicePill({
   return (
     <VoicePill
       label="Voice session"
+      reviewVisit={visit}
       onEscape={trayOpen && controls ? close : undefined}
       orb={ORB[state]}
       level={level}
@@ -306,6 +332,23 @@ export function LiveVoicePill({
       context={context}
       actions={
         <>
+          {reviews ? (
+            <IconButton
+              label={compact ? "Expand voice controls" : "Minimize voice controls"}
+              aria-expanded={!compact}
+              className={pillButton}
+              onClick={() => {
+                setTrayOpen(false);
+                setCompact(!compact);
+              }}
+            >
+              {compact ? (
+                <ChevronDownIcon aria-hidden className="size-5" />
+              ) : (
+                <ChevronUpIcon aria-hidden className="size-5" />
+              )}
+            </IconButton>
+          ) : null}
           {!controls && words ? (
             <IconButton
               label={trayOpen ? "Hide what was said" : "Show what was said"}
@@ -397,7 +440,7 @@ export function LiveVoicePill({
         ) : null
       }
     >
-      {controls ? (
+      {controls && !compact ? (
         <div className="flex flex-col gap-1">
           <div className="mx-2 grid grid-cols-2 gap-2">
             <button
@@ -428,6 +471,7 @@ export function LiveVoicePill({
           {controls}
         </div>
       ) : null}
+      {reviews?.(review, compact)}
       {error ? <PillError text={error} dismiss={() => setHidden(error)} /> : null}
     </VoicePill>
   );
@@ -458,7 +502,7 @@ export function DirectorVoiceControls({
           type="button"
           onClick={() => void navigate(review ?? "/inbox")}
         >
-          Review
+          Open alert
         </button>
       ) : null}
     </div>

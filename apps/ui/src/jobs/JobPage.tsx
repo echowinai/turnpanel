@@ -24,7 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useActions } from "../actions/context";
 import { useCan } from "../api/capabilities";
 import { toolKey, useApi, useTool, useToolMutation } from "../api/hooks";
@@ -290,8 +290,13 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
   const [params, setParams] = useSearchParams();
   // A notification points at an approval, a question or a message (notifications.md); a background task in the
   // job's Background tasks list points at the call that started it.
-  // Embedded, the address is the app's page, whose parameters aren't about this job.
-  const targetId = embed ? null : (params.get("request") ?? params.get("message") ?? params.get("call"));
+  // Director owns its page and accepts request links. App embeds share the host page's URL.
+  const navigation = useLocation().key;
+  const targetId = embed
+    ? embed.page
+      ? params.get("request")
+      : null
+    : (params.get("request") ?? params.get("message") ?? params.get("call"));
   const [signingIn, setSigningIn] = useState(false);
   const switchHarness = useToolMutation("jobs.switchHarness", {
     space: space.id,
@@ -454,6 +459,7 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
       (i) =>
         ((i.type === "approval" && i.approvalId === targetId) ||
           (i.type === "question" && i.questionId === targetId) ||
+          (i.type === "elicitation" && i.elicitationId === targetId) ||
           (i.type === "request" && i.requestId === targetId)) &&
         !i.resolved,
     );
@@ -991,6 +997,9 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
   const { open: prompts, answered } = useAnswered(asked);
   // The view is keyed by the job, so this holds for this job only, and opening it again lands on the request.
   const [replying, setReplying] = useState<string | null>(null);
+  useEffect(() => {
+    if (targetWaiting) setReplying(null);
+  }, [navigation, targetWaiting]);
   if (error && embed) {
     // Deleted since the app asked, or no longer readable: a quiet line, never an error page inside an app.
     return (
@@ -1248,6 +1257,7 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
             />
           ) : null
         }
+        focusKey={navigation}
         focusId={targetWaiting ? targetId : null}
         limitTop={limitTop}
         onReplyInstead={mayReply ? () => setReplying(keysOf(prompts)) : undefined}

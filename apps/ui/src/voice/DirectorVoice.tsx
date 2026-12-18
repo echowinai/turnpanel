@@ -8,6 +8,7 @@ import { toast } from "../design/toast";
 import { useDirector } from "../director/useDirector";
 import { DirectorVoiceControls, LiveVoicePill } from "../director/VoicePill";
 import { useVoiceClient } from "./hooks";
+import { VoiceReviews } from "./VoiceReviews";
 
 export function localVoiceUnavailable(data: VoiceSettingsView | undefined) {
   if (data?.modes?.agent === false)
@@ -119,11 +120,18 @@ export function DirectorVoice({ children, admin }: { children: ReactNode; admin:
         <LiveVoicePill
           client={client}
           snapshot={snapshot}
+          reviews={(onReview, compact) =>
+            status ? <VoiceReviews status={status} compact={compact} onReview={onReview} /> : null
+          }
           controls={
             <DirectorVoiceControls
               alerts={alerts}
               toggle={() => setAlerts(!alerts)}
-              review={snapshot.review}
+              review={
+                snapshot.review?.includes("request=") || snapshot.review === "/director"
+                  ? null
+                  : snapshot.review
+              }
               navigate={navigate}
             />
           }

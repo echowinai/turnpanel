@@ -19,8 +19,8 @@ import {
 } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ApprovalOption, Space } from "@turnpanel/api";
-import { type ComponentType, type ReactNode, type SVGProps, useCallback, useState } from "react";
-import { Link } from "react-router";
+import { type ComponentType, type ReactNode, type SVGProps, useCallback, useEffect, useState } from "react";
+import { Link, useLocation } from "react-router";
 import { toolKey, useTool, useToolMutation, useToolPages } from "../api/hooks";
 import { Button, field } from "../design/button";
 import {
@@ -347,6 +347,11 @@ const VIEW_TABS: readonly { id: InboxView; label: string; Icon: typeof InboxIcon
  */
 export function InboxList({ spaceId, spaces }: { spaceId?: string; spaces?: readonly Space[] }) {
   const [view, setView] = useState<InboxView>("overview");
+  const location = useLocation();
+  const taskId = new URLSearchParams(location.search).get("task");
+  useEffect(() => {
+    if (taskId) setView("board");
+  }, [location.key, taskId]);
   const [show, setShow] = useState<Show>("all");
   const [priority, setPriority] = useState<PriorityFilter>("all");
   const refresh = useRefreshInbox();
@@ -355,7 +360,7 @@ export function InboxList({ spaceId, spaces }: { spaceId?: string; spaces?: read
 
   const tasksQuery = useTool(
     "inbox.tasks.list",
-    { includeDone: true, ...(spaceId ? { spaceId } : {}) },
+    { includeDone: true, ...(taskId ? { limit: 200 } : {}), ...(spaceId ? { spaceId } : {}) },
     { staleTime: 10_000, retry: false },
   );
   const tasks = tasksQuery.data?.items ?? [];
