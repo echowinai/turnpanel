@@ -2,10 +2,13 @@ import { createHash, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { ApiError, type AuditRecordInput } from "@turnpanel/api";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuditIndex } from "./index-db.js";
 import { AuditLog, type AuditLogOptions } from "./log.js";
 import { signSeal } from "./seal.js";
+import { readSegmentLines, tailBoundary } from "./segments.js";
 
 const NODE = "node_01jtestnodeaaaaaaaaaaaaaa";
 const JOIN_HASH = createHash("sha256").update("join record").digest("hex");
@@ -51,7 +54,7 @@ afterEach(() => {
 });
 
 describe("chain and sequence", () => {
-  it("chains the first event to the join record and numbers events without gaps", () => {
+  it("chains the first event to the join record and numbers events without gaps", async () => {
     const log = open();
     const a = log.record(signIn);
     const b = log.record(toolCall());
@@ -63,10 +66,10 @@ describe("chain and sequence", () => {
     expect(a.category).toBe("authentication");
     expect(a.id).toMatch(/^aud_/);
     expect(a.time).toBe("2026-03-01T09:00:00.000Z");
-    expect(log.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2 });
+    expect(await log.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2 });
   });
 
-  it("continues the chain and the sequence after a reopen", () => {
+  it("continues the chain and the sequence after a reopen", async () => {
     const first = open();
     first.record(signIn);
     const last = first.record(toolCall());
@@ -76,10 +79,10 @@ describe("chain and sequence", () => {
     const next = second.record(signIn);
     expect(next.seq).toBe(3);
     expect(next.prevHash).toBe(last.hash);
-    expect(second.verify(keys.publicKey).ok).toBe(true);
+    expect((await second.verify(keys.publicKey)).ok).toBe(true);
   });
 
-  it("continues into a new segment after a reopen that follows a seal", () => {
+  it("continues into a new segment after a reopen that follows a seal", async () => {
     const first = open();
     first.record(signIn);
     const seal = first.seal();
@@ -91,10 +94,10 @@ describe("chain and sequence", () => {
     expect(next.seq).toBe(2);
     expect(next.prevHash).toBe(seal?.lastHash);
     expect(existsSync(join(dir, "000002.jsonl"))).toBe(true);
-    expect(second.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2, seals: 1 });
+    expect(await second.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2, seals: 1 });
   });
 
-  it("drops a half-written last line left by a crash and carries on", () => {
+  it("drops a half-written last line left by a crash and carries on", async () => {
     const first = open();
     first.record(signIn);
     first.close();
@@ -104,7 +107,7 @@ describe("chain and sequence", () => {
     );
     const second = open();
     expect(second.record(signIn).seq).toBe(2);
-    expect(second.verify(keys.publicKey).ok).toBe(true);
+    expect((await second.verify(keys.publicKey)).ok).toBe(true);
   });
 });
 
@@ -172,7 +175,7 @@ describe("durability", () => {
 });
 
 describe("a log that cannot be written", () => {
-  it("throws unavailable, keeps refusing, and recovers without a gap", () => {
+  it("throws unavailable, keeps refusing, and recovers without a gap", async () => {
     let failing = false;
     const log = open({
       writeBytes: (fd, data) => {
@@ -197,7 +200,7 @@ describe("a log that cannot be written", () => {
     const b = log.record(signIn);
     expect(b.seq).toBe(a.seq + 1);
     expect(b.prevHash).toBe(a.hash);
-    expect(log.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2 });
+    expect(await log.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2 });
   });
 });
 
@@ -210,29 +213,29 @@ describe("verify", () => {
   const rewrite = (edit: (l: string[]) => string[]) =>
     writeFileSync(join(dir, "000001.jsonl"), `${edit(lines()).join("\n")}\n`);
 
-  it("catches an edited byte at the event that was edited", () => {
+  it("catches an edited byte at the event that was edited", async () => {
     fill();
     rewrite((l) => l.map((x, i) => (i === 2 ? x.replace('"success"', '"failure"') : x)));
-    const r = open().verify(keys.publicKey);
+    const r = await open().verify(keys.publicKey);
     expect(r.ok).toBe(false);
     expect(r.firstBreak).toMatchObject({ node: NODE, seq: 3 });
     expect(r.firstBreak?.problem).toMatch(/hash/);
     expect(r.events).toBe(2);
   });
 
-  it("catches a deleted line at the missing sequence number", () => {
+  it("catches a deleted line at the missing sequence number", async () => {
     fill();
     rewrite((l) => l.filter((_, i) => i !== 2));
-    expect(open().verify(keys.publicKey).firstBreak).toMatchObject({ seq: 3 });
+    expect((await open().verify(keys.publicKey)).firstBreak).toMatchObject({ seq: 3 });
   });
 
-  it("catches reordered lines", () => {
+  it("catches reordered lines", async () => {
     fill();
     rewrite((l) => [l[0], l[2], l[1], l[3], l[4]] as string[]);
-    expect(open().verify(keys.publicKey).firstBreak).toMatchObject({ seq: 2 });
+    expect((await open().verify(keys.publicKey)).firstBreak).toMatchObject({ seq: 2 });
   });
 
-  it("catches an event whose hash was recomputed by someone without the next event", () => {
+  it("catches an event whose hash was recomputed by someone without the next event", async () => {
     fill();
     // Rewrite event 2 and fix its own hash; event 3 no longer chains to it.
     rewrite((l) =>
@@ -243,12 +246,12 @@ describe("verify", () => {
         return JSON.stringify(ev);
       }),
     );
-    expect(open().verify(keys.publicKey).firstBreak).toMatchObject({ seq: 2 });
+    expect((await open().verify(keys.publicKey)).firstBreak).toMatchObject({ seq: 2 });
   });
 });
 
 describe("seals", () => {
-  it("are signed with the node key and verify", () => {
+  it("are signed with the node key and verify", async () => {
     const log = open();
     const seen: number[] = [];
     log.onSeal((s) => seen.push(s.count));
@@ -259,44 +262,46 @@ describe("seals", () => {
     expect(seal?.lastHash).toBe(log.query().events[0]?.hash);
     expect(seen).toEqual([2]);
     expect(log.seal()).toBeNull(); // nothing new to seal
-    expect(log.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2, seals: 1 });
+    expect(await log.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2, seals: 1 });
   });
 
-  it("fail verification when forged or checked against another key", () => {
+  it("fail verification when forged or checked against another key", async () => {
     const log = open();
     log.record(signIn);
     const seal = log.seal();
     if (!seal) throw new Error("expected a seal");
     const sealPath = join(dir, "000001.seal.json");
 
-    expect(log.verify(generateKeyPairSync("ed25519").publicKey).firstBreak?.problem).toMatch(/signature/);
+    expect((await log.verify(generateKeyPairSync("ed25519").publicKey)).firstBreak?.problem).toMatch(
+      /signature/,
+    );
 
     const forger = generateKeyPairSync("ed25519").privateKey;
     const { signature: _s, ...body } = seal;
     writeFileSync(sealPath, JSON.stringify(signSeal(body, forger)));
-    expect(log.verify(keys.publicKey).firstBreak).toMatchObject({ seq: 1 });
-    expect(log.verify(keys.publicKey).firstBreak?.problem).toMatch(/signature/);
+    expect((await log.verify(keys.publicKey)).firstBreak).toMatchObject({ seq: 1 });
+    expect((await log.verify(keys.publicKey)).firstBreak?.problem).toMatch(/signature/);
 
     // A valid signature over the wrong contents is also caught.
     writeFileSync(sealPath, JSON.stringify(signSeal({ ...body, count: 7 }, keys.privateKey)));
-    expect(log.verify(keys.publicKey).firstBreak?.problem).toMatch(/does not match/);
+    expect((await log.verify(keys.publicKey)).firstBreak?.problem).toMatch(/does not match/);
   });
 
-  it("notices a removed segment", () => {
+  it("notices a removed segment", async () => {
     const log = open();
     log.record(signIn);
     log.seal();
     log.record(signIn);
     log.seal();
     rmSync(join(dir, "000001.jsonl"));
-    expect(log.verify(keys.publicKey).firstBreak).toMatchObject({ seq: 1 });
+    expect((await log.verify(keys.publicKey)).firstBreak).toMatchObject({ seq: 1 });
   });
 
-  it("happen automatically at the size limit and when the day changes", () => {
+  it("happen automatically at the size limit and when the day changes", async () => {
     const log = open({ maxSegmentBytes: 900 });
     for (let i = 0; i < 6; i++) log.record(toolCall(i));
     expect(existsSync(join(dir, "000002.jsonl"))).toBe(true);
-    expect(log.verify(keys.publicKey)).toMatchObject({ ok: true, events: 6 });
+    expect(await log.verify(keys.publicKey)).toMatchObject({ ok: true, events: 6 });
     log.close();
 
     rmSync(dir, { recursive: true, force: true });
@@ -307,7 +312,7 @@ describe("seals", () => {
     now = Date.UTC(2026, 2, 2, 0, 1, 0);
     daily.record(signIn);
     expect(existsSync(join(dir, "000001.seal.json"))).toBe(true);
-    expect(daily.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2, seals: 1 });
+    expect(await daily.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2, seals: 1 });
   });
 });
 
@@ -364,21 +369,23 @@ describe("query", () => {
     expect(() => log.query({}, { cursor: "nonsense" })).toThrow(/cursor/);
   });
 
-  it("rebuilds the index from the segments and picks up where it left off after a reopen", () => {
+  it("rebuilds the index from the segments and picks up where it left off after a reopen", async () => {
     const log = open();
     seed(log);
-    log.rebuildIndex();
+    await log.rebuildIndex();
     expect(log.query({ category: "tool" }).events.map((e) => e.seq)).toEqual([4, 2]);
     log.close();
     rmSync(join(dir, "index.sqlite"));
     const again = open();
+    expect(() => again.query()).toThrow(/rebuilt/);
+    await again.rebuildIndex();
     expect(again.query().events).toHaveLength(5);
     expect(again.query({ outcome: "denied" }).events[0]?.reason).toBe("forbidden");
   });
 });
 
 describe("identities", () => {
-  it("resolves who someone was at a time and keeps the chain valid after erasure", () => {
+  it("resolves who someone was at a time and keeps the chain valid after erasure", async () => {
     const log = open();
     log.identities.snapshot({
       id: "usr_sam",
@@ -403,7 +410,7 @@ describe("identities", () => {
     expect(log.identities.resolve("usr_sam", "2026-01-15T00:00:00Z")?.displayName).toBe("Sam Rivera");
     expect(log.identities.resolve("usr_sam", "2026-03-01T09:00:00Z")?.displayName).toBe("Sam Rivera-Lee");
     expect(log.identities.resolve("usr_sam", "2025-12-01T00:00:00Z")).toBeNull();
-    const before = log.verify(keys.publicKey);
+    const before = await log.verify(keys.publicKey);
 
     log.identities.erase("usr_sam");
     const erased = log.identities.resolve("usr_sam", "2026-01-15T00:00:00Z");
@@ -413,7 +420,7 @@ describe("identities", () => {
     log.identities.snapshot({ id: "usr_sam", displayName: "Sam Rivera", email: "sam@example.org" });
     expect(log.identities.resolve("usr_sam")?.erased).toBe(true);
 
-    expect(log.verify(keys.publicKey)).toEqual(before);
+    expect(await log.verify(keys.publicKey)).toEqual(before);
     expect(log.query({ actor: "usr_sam" }).events).toHaveLength(1); // the event still names the id
   });
 });
@@ -425,3 +432,222 @@ function writeFileSyncAppend(fd: number, data: Buffer): void {
   let n = 0;
   while (n < data.length) n += writeSync(fd, data, n);
 }
+
+describe("background verification", () => {
+  it("shares a flushed boundary across rotation, and queues a forced full behind incremental", async () => {
+    const log = open();
+    log.record(toolCall());
+    const first = log.refresh(keys.publicKey);
+    expect(log.verify(keys.publicKey)).toBe(first);
+    log.record(signIn);
+    log.seal();
+    log.record(toolCall());
+    expect(await first).toMatchObject({ ok: true, events: 1, seals: 0 });
+    const next = log.refresh(keys.publicKey);
+    expect(log.verificationStatus()).toMatchObject({ running: "incremental", progress: 1 });
+    const full = log.verify(keys.publicKey);
+    const other = log.verify(keys.publicKey);
+    log.record(signIn);
+    expect(await next).toMatchObject({ ok: true, events: 3, seals: 1 });
+    expect(await full).toMatchObject({ ok: true, events: 4, seals: 1 });
+    expect(await other).toEqual(await full);
+    expect(log.verificationStatus().mode).toBe("full");
+  });
+  it("invalidates checkpoints for edits, retains failures and revalidates independently", async () => {
+    const log = open();
+    log.record(signIn);
+    log.seal();
+    await log.refresh(keys.publicKey);
+    const file = join(dir, "000001.jsonl");
+    const good = readFileSync(file, "utf8");
+    writeFileSync(file, good.replace("success", "failure"));
+    expect((await log.refresh(keys.publicKey)).ok).toBe(false);
+    expect(log.verificationStatus().mode).toBe("full");
+    log.record(toolCall());
+    const retry = log.refresh(keys.publicKey);
+    expect(log.verificationStatus()).toMatchObject({ running: "full", result: { ok: false } });
+    expect((await retry).ok).toBe(false);
+    writeFileSync(file, good);
+    expect((await log.refresh(keys.publicKey)).ok).toBe(true);
+    expect(log.verificationStatus().mode).toBe("full");
+  });
+  it("rejects a changed snapshot even when its bytes are restored", async () => {
+    const log = open();
+    log.record(signIn);
+    const file = join(dir, "000001.jsonl");
+    const data = readFileSync(file);
+    const pending = log.verify(keys.publicKey);
+    rmSync(file);
+    writeFileSync(file, data);
+    await expect(pending).rejects.toThrow(/complete/);
+    expect(log.verificationStatus().failed).toBe(true);
+    expect((await log.refresh(keys.publicKey)).ok).toBe(true);
+  });
+  it("detects a conflicting cluster anchor on incremental", async () => {
+    const anchors: ReturnType<AuditLog["seals"]> = [];
+    const log = open({ anchors: () => anchors });
+    log.record(signIn);
+    const seal = log.seal();
+    if (!seal) throw new Error("expected a seal");
+    anchors.push(seal);
+    expect((await log.verify(keys.publicKey)).ok).toBe(true);
+    anchors[0] = { ...seal, count: 3 };
+    expect((await log.refresh(keys.publicKey)).firstBreak?.problem).toMatch(/directory/);
+  });
+  it("fails closed on timeout and shutdown", async () => {
+    const slow = open({ scanTimeoutMs: 1 });
+    slow.record(signIn);
+    await expect(slow.verify(keys.publicKey)).rejects.toThrow(/complete/);
+    expect(slow.verificationStatus().failed).toBe(true);
+    slow.close();
+    const log = open();
+    const running = log.verify(keys.publicKey);
+    log.close();
+    await expect(running).rejects.toThrow(/complete/);
+  });
+});
+
+describe("bounded recovery", () => {
+  it("handles block boundaries, split UTF-8 and a long crash fragment", () => {
+    const file = join(dir, "lines");
+    const line = `${"x".repeat(65535)}🌍${"á".repeat(65535)}`;
+    const bytes = Buffer.from(`${line}\n${"x".repeat(65535)}\n${"a".repeat(129000)}`);
+    writeFileSync(file, bytes);
+    const end = bytes.length - 129000;
+    expect(tailBoundary(file)).toEqual({ size: bytes.length, end, offset: Buffer.byteLength(line) + 1 });
+    expect([...readSegmentLines(file, end)].map((row) => row.text)).toEqual([line, "x".repeat(65535)]);
+    expect([...readSegmentLines(file, bytes.length, end)][0]?.complete).toBe(false);
+  });
+  it("reopens and verifies a historical event larger than 16 MiB", async () => {
+    const log = open();
+    const last = log.record({ ...signIn, details: { label: "x".repeat(16 * 1024 * 1024) } });
+    log.close();
+    const reopened = open();
+    expect(reopened.record(signIn).prevHash).toBe(last.hash);
+    expect(await reopened.verify(keys.publicKey)).toMatchObject({ ok: true, events: 2 });
+  }, 20000);
+  it("continues an empty segment after a seal", async () => {
+    const log = open();
+    const last = log.record(signIn);
+    log.seal();
+    log.close();
+    writeFileSync(join(dir, "000002.jsonl"), '{"partial":');
+    const reopened = open();
+    expect(reopened.record(signIn)).toMatchObject({ seq: 2, prevHash: last.hash });
+    expect(reopened.seal()?.segment).toBe("000002");
+    expect(await reopened.verify(keys.publicKey)).toMatchObject({ ok: true, seals: 2 });
+  });
+  it("repairs stale offsets, trims phantom rows and keeps appends across restart", async () => {
+    const log = open();
+    for (let i = 0; i < 350; i++) log.record(toolCall());
+    log.close();
+    const file = join(dir, "000001.jsonl");
+    const prefix = lines().slice(0, 3);
+    writeFileSync(file, `${prefix.join("\n")}\n`);
+    const db = new DatabaseSync(join(dir, "index.sqlite"));
+    db.exec('UPDATE audit_events SET "offset"=0 WHERE seq=2');
+    db.close();
+    const interrupted = open();
+    const repair = interrupted.rebuildIndex();
+    interrupted.close();
+    await expect(repair).rejects.toThrow();
+    const again = open();
+    const finish = again.rebuildIndex();
+    const appended = again.record(signIn);
+    expect(() => again.query()).toThrow(/rebuilt/);
+    await finish;
+    expect(again.query().events.map((e) => e.id)).toEqual([
+      appended.id,
+      ...prefix.reverse().map((s) => JSON.parse(s).id),
+    ]);
+    expect(again.query({ category: "authentication" }).events).toEqual([appended]);
+  });
+  it("protects the owner across recursive replacement triggers", () => {
+    const db = new DatabaseSync(":memory:");
+    const index = new AuditIndex(db);
+    const event = open().record(signIn);
+    index.insert(event, "000001", 42);
+    db.exec("PRAGMA recursive_triggers=ON; INSERT INTO audit_repair VALUES(1,'owner',1)");
+    index.insert(event, "000001", 0);
+    db.exec("UPDATE OR REPLACE audit_events SET action='tool.called'");
+    expect(db.prepare("SELECT token FROM audit_repair").get()?.token).toBe("owner");
+    db.close();
+  });
+});
+
+it("forces a daily full pass and lets a cancelled caller leave the shared worker", async () => {
+  const log = open();
+  log.record(signIn);
+  const full = log.verify(keys.publicKey);
+  const controller = new AbortController();
+  const waiter = log.verify(keys.publicKey, controller.signal);
+  controller.abort();
+  await expect(waiter).rejects.toThrow();
+  expect((await full).ok).toBe(true);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 86400001);
+  try {
+    await log.refresh(keys.publicKey);
+    expect(log.verificationStatus().mode).toBe("full");
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("preserves a valid event missing only its final delimiter", async () => {
+  const log = open();
+  const last = log.record(signIn);
+  log.close();
+  writeFileSync(join(dir, "000001.jsonl"), lines()[0] ?? "");
+  const reopened = open();
+  expect(reopened.record(signIn).prevHash).toBe(last.hash);
+  expect((await reopened.verify(keys.publicKey)).ok).toBe(true);
+});
+
+it("rejects a removed suffix and a missing seal even with a cached checkpoint", async () => {
+  const log = open();
+  log.record(signIn);
+  log.seal();
+  log.record(signIn);
+  expect((await log.refresh(keys.publicKey)).ok).toBe(true);
+  const path = join(dir, "000001.seal.json");
+  const seal = readFileSync(path);
+  rmSync(path);
+  expect((await log.refresh(keys.publicKey)).firstBreak).toMatchObject({
+    seq: 1,
+    problem: "An audit seal is missing.",
+  });
+  writeFileSync(path, seal);
+  expect(await log.refresh(keys.publicKey)).toMatchObject({ ok: true, events: 2, seals: 1 });
+  rmSync(join(dir, "000002.jsonl"));
+  expect((await log.refresh(keys.publicKey)).firstBreak).toMatchObject({
+    seq: 2,
+    problem: "The audit chain does not match the writer head.",
+  });
+});
+
+it("fails closed when a worker encounters invalid UTF-8 and recovers with a full pass", async () => {
+  const log = open();
+  log.record(signIn);
+  await log.refresh(keys.publicKey);
+  const path = join(dir, "000001.jsonl");
+  const good = readFileSync(path);
+  writeFileSync(path, Buffer.from([255, 10]));
+  await expect(log.refresh(keys.publicKey)).rejects.toThrow(/complete/);
+  expect(log.verificationStatus()).toMatchObject({ failed: true, result: { ok: true } });
+  writeFileSync(path, good);
+  expect((await log.refresh(keys.publicKey)).ok).toBe(true);
+  expect(log.verificationStatus()).toMatchObject({ mode: "full", failed: false });
+});
+
+it("checks unknown raw fields before adding a missing delimiter or accepting a full scan", async () => {
+  const log = open();
+  const event = log.record(signIn);
+  const file = join(dir, "000001.jsonl");
+  const edited = JSON.stringify({ ...event, unexpected: true });
+  writeFileSync(file, `${edited}\n`);
+  expect((await log.verify(keys.publicKey)).firstBreak?.problem).toMatch(/hash/);
+  log.close();
+  writeFileSync(file, edited);
+  expect(() => open()).toThrow(/unterminated/);
+  expect(readFileSync(file, "utf8")).toBe(edited);
+});

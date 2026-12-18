@@ -1,12 +1,13 @@
-import type { KeyObject } from "node:crypto";
+import { createPublicKey, type KeyObject, randomUUID } from "node:crypto";
 import {
   closeSync,
+  existsSync,
+  fstatSync,
   fsyncSync,
   ftruncateSync,
   mkdirSync,
   openSync,
   renameSync,
-  statSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
@@ -23,21 +24,20 @@ import {
   newId,
 } from "@turnpanel/api";
 import { canonicalize } from "./canonical-json.js";
-import { eventHash } from "./hash.js";
+import { eventHash, matchesEventHash } from "./hash.js";
 import { AuditIdentities } from "./identities.js";
 import { type AuditFilter, AuditIndex, type AuditPage } from "./index-db.js";
-import { type Seal, type SealBody, signSeal } from "./seal.js";
-import {
-  listSegments,
-  readLineAt,
-  readSegmentLines,
-  sealFile,
-  segmentFile,
-  segmentName,
-} from "./segments.js";
-import { readSeal, type VerifyResult, verifyLog } from "./verify.js";
+import { scan } from "./scan.js";
+import { type Seal, type SealBody, sealSignatureValid, signSeal } from "./seal.js";
+import { listSegments, readLineAt, sealFile, segmentFile, segmentName, tailBoundary } from "./segments.js";
+import { FileGuard, manifest, stamp } from "./snapshot.js";
+import { Verification } from "./verification.js";
+import { readSeal } from "./verify.js";
 
 export interface AuditLogOptions {
+  scanTimeoutMs?: number;
+  /** Seals already witnessed by the cluster directory for this node. */
+  anchors?: () => Seal[];
   nodeId: string;
   workspaceId: string;
   /** Ed25519 private key; seals are signed with it. */
@@ -103,6 +103,12 @@ export class AuditLog {
   private timer: NodeJS.Timeout | null = null;
   private refused = false;
   private indexStale = false;
+  private rebuilding: Promise<void> | undefined;
+  private repairGuard: FileGuard | undefined;
+  private indexFailures = 0;
+  private readonly shutdown = new AbortController();
+  private readonly verification: Verification;
+  private readonly timeout: number;
   private closed = false;
 
   constructor(
@@ -115,11 +121,33 @@ export class AuditLog {
     this.appendBytes = options.writeBytes ?? appendAll;
     this.lastHash = options.joinRecordHash;
     mkdirSync(dir, { recursive: true });
-    this.db = new DatabaseSync(join(dir, "index.sqlite"));
+    this.timeout = options.scanTimeoutMs ?? 3600000;
+    this.verification = new Verification(
+      dir,
+      () => {
+        this.flush();
+        return {
+          anchors: options.anchors?.() ?? [],
+          nodeId: options.nodeId,
+          joinRecordHash: options.joinRecordHash,
+          head: { seq: this.seq, hash: this.lastHash, open: this.seg?.name },
+        };
+      },
+      this.shutdown.signal,
+      this.timeout,
+    );
+    this.db = new DatabaseSync(join(dir, "index.sqlite"), { timeout: 100 });
+    this.db.exec("PRAGMA journal_mode=WAL");
     this.index = new AuditIndex(this.db);
     this.identities = new AuditIdentities(this.db, this.clock);
-    this.recover();
-    if (this.index.maxSeq() !== this.seq) this.rebuildIndex();
+    try {
+      this.recover();
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+    if (this.index.maxSeq() !== this.seq || this.db.prepare("SELECT dirty FROM audit_repair").get())
+      this.scheduleRepair();
   }
 
   /** Appends one event. Throws `unavailable` when the log cannot be written, so the caller does not act unrecorded. */
@@ -224,6 +252,7 @@ export class AuditLog {
         closeSync(fd);
       }
       renameSync(tmp, path);
+      for (const guard of this.guards()) guard.sealed(seg.name, path);
       syncDirectory(this.dir);
       this.seg = null;
       this.nextSegmentNumber = seg.number + 1;
@@ -254,38 +283,88 @@ export class AuditLog {
 
   query(filter: AuditFilter = {}, page: AuditPage = {}): AuditQueryResult {
     this.flush();
-    if (this.indexStale) this.rebuildIndex();
+    if (this.indexStale || this.db.prepare("SELECT dirty FROM audit_repair").get()) {
+      this.scheduleRepair();
+      throw new ApiError("unavailable", "The audit query index is being rebuilt. Try again shortly.");
+    }
     const { rows, nextCursor } = this.index.find(filter, page);
-    const events = rows.map((r) =>
-      auditEvent.parse(JSON.parse(readLineAt(segmentFile(this.dir, r.segment), r.offset))),
-    );
+    const events = rows.map((r) => {
+      try {
+        const event = auditEvent.parse(JSON.parse(readLineAt(segmentFile(this.dir, r.segment), r.offset)));
+        if (event.seq === r.seq && event.node === this.options.nodeId) return event;
+      } catch {
+        /* An unreadable offset must not return a partial page. */
+      }
+      this.scheduleRepair();
+      throw new ApiError("unavailable", "Audit index mismatch. Try again after repair.");
+    });
     return { events, nextCursor };
   }
 
-  /** Throws away the index and rebuilds it from the segment files, which are the record. */
-  rebuildIndex(): void {
-    this.flush();
-    this.index.transaction(() => {
-      this.index.clear();
-      for (const name of listSegments(this.dir)) {
-        for (const line of readSegmentLines(segmentFile(this.dir, name))) {
-          if (!line.complete) continue;
-          const parsed = auditEvent.safeParse(safeJson(line.text));
-          if (parsed.success) this.index.insert(parsed.data, name, line.offset);
-        }
-      }
+  private scheduleRepair() {
+    void this.rebuildIndex().catch(() => {
+      /* Keep queries unavailable and retry on demand. */
     });
+  }
+
+  /** Await a complete, queryable index. Concurrent callers join this repair. */
+  rebuildIndex(): Promise<void> {
+    this.rebuilding ??= this.repair().finally(() => {
+      this.rebuilding = undefined;
+      this.repairGuard = undefined;
+    });
+    return this.rebuilding;
+  }
+
+  private async repair() {
+    this.indexStale = true;
+    const token = randomUUID();
+    this.db.prepare("INSERT OR REPLACE INTO audit_repair VALUES(1,?,?)").run(token, this.seq);
+    this.flush();
+    const files = manifest(this.dir);
+    const failures = this.indexFailures;
+    this.repairGuard = new FileGuard(files);
+    await scan(
+      { repair: { token, dir: this.dir, files, seq: this.seq } },
+      this.shutdown.signal,
+      this.timeout,
+    );
+    this.shutdown.signal.throwIfAborted();
+    if (
+      failures !== this.indexFailures ||
+      !this.repairGuard.matches(manifest(this.dir)) ||
+      this.index.maxSeq() !== this.seq
+    )
+      throw new Error("Audit index changed during repair");
+    if (!this.db.prepare("DELETE FROM audit_repair WHERE token=?").run(token).changes)
+      throw new Error("Audit repair superseded");
     this.indexStale = false;
   }
 
-  verify(publicKey: KeyObject): VerifyResult {
-    this.flush();
-    return verifyLog({
-      dir: this.dir,
-      nodeId: this.options.nodeId,
-      joinRecordHash: this.options.joinRecordHash,
-      publicKey,
+  private guards() {
+    return [this.verification.guard, this.repairGuard].filter((guard): guard is FileGuard => !!guard);
+  }
+
+  /** Manual requests must always see a full pass. */
+  verify(publicKey: KeyObject, signal?: AbortSignal) {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    const full = this.verification.run(publicKey, true);
+    // A disconnected diagnostic client leaves the shared scan running for the other readers.
+    if (!signal) return full;
+    return new Promise<Awaited<typeof full>>((resolve, reject) => {
+      const cancel = () => reject(signal.reason);
+      signal.addEventListener("abort", cancel, { once: true });
+      full.then(resolve, reject).finally(() => signal.removeEventListener("abort", cancel));
     });
+  }
+
+  /** Scheduled checks may continue from the last successful checkpoint. */
+  refresh(publicKey: KeyObject) {
+    return this.verification.run(publicKey, false);
+  }
+
+  verificationStatus() {
+    return this.verification.read();
   }
 
   /** All seals on disk, oldest first, for export. */
@@ -304,6 +383,7 @@ export class AuditLog {
       this.flush();
     } finally {
       this.closed = true;
+      this.shutdown.abort();
       if (this.timer) clearTimeout(this.timer);
       if (this.seg?.fd != null) {
         try {
@@ -324,55 +404,73 @@ export class AuditLog {
     const lastName = names[names.length - 1];
     if (lastName === undefined) return;
     this.nextSegmentNumber = Number(lastName) + 1;
-    const lastSealed = readSeal(sealFile(this.dir, lastName)) !== null;
 
-    for (let i = names.length - 1; i >= 0; i--) {
-      const name = names[i];
-      if (name === undefined) continue;
+    for (const name of names.slice(-2).reverse()) {
+      const path = sealFile(this.dir, name);
       const file = segmentFile(this.dir, name);
-      const lines = readSegmentLines(file);
-      const tail = lines[lines.length - 1];
-      if (tail && !tail.complete) {
-        // A write was cut short by a crash. It was never acknowledged (durable events are fsynced
-        // before record returns), so drop the fragment to keep the file line-aligned.
-        const fd = openSync(file, "r+");
-        try {
-          ftruncateSync(fd, tail.offset);
-        } finally {
-          closeSync(fd);
-        }
-        lines.pop();
-      }
-      const events = lines.flatMap((l) => {
-        const p = auditEvent.safeParse(safeJson(l.text));
-        return p.success ? [p.data] : [];
-      });
-      const first = events[0];
-      const last = events[events.length - 1];
-      if (i === names.length - 1 && !lastSealed) {
-        this.seg = {
-          name,
-          number: Number(name),
-          fd: null,
-          size: statSync(file).size,
-          count: events.length,
-          firstSeq: first?.seq ?? 0,
-          lastSeq: last?.seq ?? 0,
-          from: first?.time ?? "",
-          to: last?.time ?? "",
-        };
-      }
-      if (last) {
-        this.seq = last.seq;
-        this.lastHash = last.hash;
-        return;
-      }
-      const seal = readSeal(sealFile(this.dir, name));
-      if (seal) {
+      if (existsSync(path)) {
+        const seal = readSeal(path);
+        if (
+          !seal ||
+          seal.segment !== name ||
+          !sealSignatureValid(seal, createPublicKey(this.options.nodeKey))
+        )
+          throw new Error("Invalid audit seal at writer head");
         this.seq = seal.lastSeq;
         this.lastHash = seal.lastHash;
         return;
       }
+      const boundary = tailBoundary(file);
+      const { size } = boundary;
+      let { end, offset } = boundary;
+      if (name !== lastName) throw new Error("Missing seal before current audit segment");
+      if (end < size) {
+        // A crash may lose just the delimiter. Preserve a complete, authentic
+        // event in that case. Never discard bytes from a sealed segment.
+        const fragment = readLineAt(file, end);
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(fragment);
+        } catch {
+          /* Torn JSON. */
+        }
+        const fd = openSync(file, "r+");
+        try {
+          if (parsed !== undefined) {
+            const event = auditEvent.parse(parsed);
+            if (event.node !== this.options.nodeId || !matchesEventHash(parsed, event))
+              throw new Error("Invalid unterminated audit event");
+            if (writeSync(fd, Buffer.from("\n"), 0, 1, size) !== 1)
+              throw new Error("Cannot restore audit delimiter");
+            offset = end;
+            end = size + 1;
+          } else ftruncateSync(fd, end);
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+      }
+      if (!end) {
+        this.nextSegmentNumber = Number(name);
+        this.startSegment();
+        continue;
+      }
+      const first = auditEvent.parse(JSON.parse(readLineAt(file, 0)));
+      const last = offset ? auditEvent.parse(JSON.parse(readLineAt(file, offset))) : first;
+      this.seg = {
+        name,
+        number: Number(name),
+        fd: null,
+        size: end,
+        count: last.seq - first.seq + 1,
+        firstSeq: first.seq,
+        lastSeq: last.seq,
+        from: first.time,
+        to: last.time,
+      };
+      this.seq = last.seq;
+      this.lastHash = last.hash;
+      return;
     }
   }
 
@@ -401,14 +499,28 @@ export class AuditLog {
       return;
     }
     try {
+      const path = segmentFile(this.dir, seg.name);
+      const guards = this.guards();
+      const before = stamp(path);
+      if (before.size !== seg.size) throw new Error("Unexpected audit segment length");
+      if (guards.length) {
+        for (const guard of guards) guard.before(seg.name, before.id);
+      }
       if (seg.fd === null) {
         const isNew = seg.size === 0;
         seg.fd = openSync(segmentFile(this.dir, seg.name), "a");
         if (isNew) syncDirectory(this.dir);
       }
+      const opened = fstatSync(seg.fd, { bigint: true });
+      if (
+        opened.size !== BigInt(seg.size) ||
+        (before.id && !before.id.startsWith(`${opened.dev}/${opened.ino}/`))
+      )
+        throw new Error("Audit segment was replaced");
       try {
         this.appendBytes(seg.fd, data);
         fsyncSync(seg.fd);
+        for (const guard of guards) guard.appended(seg.name, path, seg.size + data.length);
       } catch (err) {
         // Cut the file back to the last whole line so the retry does not leave a torn event behind.
         try {
@@ -470,7 +582,13 @@ export class AuditLog {
       this.index.insert(event, segment, offset);
     } catch {
       // The index is a rebuildable copy; a failure here must not undo an event already on the chain.
+      this.indexFailures++;
       this.indexStale = true;
+      try {
+        this.db.exec("INSERT OR IGNORE INTO audit_repair(dirty) VALUES(1)");
+      } catch {
+        /* Disk unavailable. */
+      }
     }
   }
 }
@@ -490,14 +608,6 @@ function syncDirectory(dir: string): void {
     }
   } catch {
     // Windows cannot fsync a directory; the file data itself is still synced.
-  }
-}
-
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
   }
 }
 

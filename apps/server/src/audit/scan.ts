@@ -1,0 +1,37 @@
+import { Worker } from "node:worker_threads";
+import type { Task } from "./scan-worker.js";
+import type { verifyLog } from "./verify.js";
+
+// Vitest imports source modules while workers always run the shipped ESM graph.
+const entry = new URL(
+  import.meta.url.endsWith(".ts") ? "../../dist/audit/scan-worker.js" : "./scan-worker.js",
+  import.meta.url,
+);
+
+export function scan(task: Task, signal: AbortSignal, timeout: number, progress?: (events: number) => void) {
+  return new Promise<ReturnType<typeof verifyLog> | true>((resolve, reject) => {
+    signal.throwIfAborted();
+    const worker = new Worker(entry, { workerData: task, execArgv: [] });
+    let result: ReturnType<typeof verifyLog> | true | undefined;
+    let error: Error | undefined;
+    const stop = () => {
+      error = new Error("Audit scan cancelled or timed out");
+      void worker.terminate();
+    };
+    const timer = setTimeout(stop, timeout);
+    signal.addEventListener("abort", stop, { once: true });
+    worker.on("message", (msg) => {
+      if (msg.result) result = msg.result;
+      else progress?.(msg.events);
+    });
+    worker.on("error", (e) => {
+      error = e;
+    });
+    worker.once("exit", (code) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      if (error || code !== 0 || !result) reject(error ?? new Error("Audit worker stopped without a result"));
+      else resolve(result);
+    });
+  });
+}

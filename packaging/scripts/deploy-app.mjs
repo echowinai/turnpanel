@@ -25,6 +25,7 @@ function pnpm(args) {
  * job in a space on the host failed.
  */
 export const RUNTIME_FILES = [
+  "server/dist/audit/scan-worker.js",
   "server/node_modules/@earendil-works/pi-coding-agent/dist/cli.js",
   "server/node_modules/@turnpanel/pi-extension/src/index.ts",
   // The renderer that draws the organization's logo as the installed app's icons (screens.md section 7).

@@ -365,6 +365,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     workspaceId: boot.workspaceId,
     nodeKey: node.privateKey,
     joinRecordHash: boot.joinRecordHash,
+    anchors: () =>
+      cluster.all<import("./audit/seal.js").Seal>(
+        `SELECT segment, first_seq AS firstSeq, last_seq AS lastSeq, last_hash AS lastHash,
+                event_count AS count, from_time AS "from", to_time AS "to", clock_offset_ms AS clockOffsetMs,
+                signature FROM audit_seals WHERE node_id = ?`,
+        [node.id],
+      ),
   });
   const hub = new Hub();
   let lastTitleBarColour = titleBarColour(cluster);
