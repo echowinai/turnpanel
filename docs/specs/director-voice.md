@@ -2,7 +2,7 @@
 
 **Local voice, 17 December 2026.** The person can start one hands-free conversation from anywhere in the signed-in app, keep working while Director listens, and hear a short alert when a decision or blocker needs attention. The conversation always belongs to their Director. Moving around the app never redirects speech into a different job.
 
-[Voice §3](voice.md#3-director) describes the shared local pipeline. Both platforms use ONNX Runtime for Cohere Transcribe 2 Nano int8 and Soprano 80M.
+[Voice §3](voice.md#3-director) describes the shared local pipeline. Parakeet TDT 0.6B v2 runs through transcribe.cpp on Metal for Apple silicon and CPU for Linux. Soprano 80M and Silero use ONNX Runtime.
 
 ## 1. A typical conversation
 

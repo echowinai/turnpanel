@@ -19,14 +19,6 @@ def stationary_tone(samples):
     return np.all(similarity[1:-1] > 0.995)
 
 
-def completed_transcript(tok, ids):
-    # The graph can exhaust its generation budget mid-loop. Never send
-    # a partial request, even when the decoded prefix looks plausible.
-    if not len(ids) or ids[-1] != tok.token_to_id("<|endoftext|>"):
-        return ""
-    return tok.decode(ids.tolist(), skip_special_tokens=True).strip()
-
-
 class SpeechDetector:
     def __init__(self, path):
         options = ort.SessionOptions()

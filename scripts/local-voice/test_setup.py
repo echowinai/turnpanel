@@ -53,14 +53,14 @@ class SetupTest(unittest.TestCase):
             path.write_text("#!/bin/sh\n" + body + "\n")
             path.chmod(0o700)
         (self.root / "weights").mkdir()
-        graph = self.root / "weights/nano.onnx"
+        graph = self.root / "weights/parakeet-tdt-0.6b-v2-Q8_0.gguf"
         graph.write_text("broken")
         (self.root / ".venv/ready").write_text("soprano\n")
         for args in ([], ["--offline"], ["--offline", "--download"]):
             result = self.command("./setup.sh", *args)
             self.assertNotEqual(result.returncode, 0)
             if len(args) < 2:
-                self.assertIn("corrupt weights/nano.onnx", result.stderr)
+                self.assertIn("corrupt weights/parakeet-tdt-0.6b-v2-Q8_0.gguf", result.stderr)
             self.assertEqual(graph.read_text(), "broken")
             self.assertFalse((self.root / "fetched").exists())
             self.assertFalse((self.root / ".venv/ready").exists())
@@ -72,7 +72,11 @@ class SetupTest(unittest.TestCase):
             path = self.root / "weights" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"x")
-        for name in ("worker.py", "soprano.py", "speech_detector.py", "speech_guard.py",
+        packages = ".venv/lib/python3.12/site-packages"
+        for name in (f"{packages}/transcribe_cpp/__init__.py",
+                     f"{packages}/transcribe_cpp_native/_native/libtranscribe.dylib",
+                     f"{packages}/transcribe_cpp_native/_native/libtranscribe.so",
+                     "worker.py", "parakeet.py", "soprano.py", "speech_detector.py", "speech_guard.py",
                      "en_spoken_normalizer.py", ".venv/bin/python"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -83,13 +87,17 @@ class SetupTest(unittest.TestCase):
         self.prepare_files()
         self.assertNotEqual(self.command("./run.sh", "--check").returncode, 0)
         marker = self.root / ".venv/ready"
-        marker.write_text("soprano\n")
+        marker.write_text("soprano-parakeet-v2\n")
         self.assertEqual(self.command("./run.sh", "--check").stdout, "soprano\n")
-        marker.write_text("soprano trelis\n")
-        self.assertNotEqual(self.command("./run.sh", "--check").returncode, 0)
         marker.write_text("soprano\n")
-        (self.root / "weights/onnx/soprano_decoder.onnx.data").unlink()
         self.assertNotEqual(self.command("./run.sh", "--check").returncode, 0)
+        marker.write_text("soprano-parakeet-v2\n")
+        for name in ("weights/onnx/soprano_decoder.onnx.data", "weights/parakeet-tdt-0.6b-v2-Q8_0.gguf",
+                     ".venv/lib/python3.12/site-packages/transcribe_cpp/__init__.py"):
+            path = self.root / name
+            path.unlink()
+            self.assertNotEqual(self.command("./run.sh", "--check").returncode, 0)
+            path.write_bytes(b"x")
 
     def test_offline_upgrade_on_supported_hosts(self):
         self.prepare_files()
@@ -110,7 +118,7 @@ class SetupTest(unittest.TestCase):
         marker = self.root / ".venv/ready"
         for system, arch in (("Darwin", "arm64"), ("Linux", "aarch64"), ("Linux", "x86_64")):
             self.env.update(SYSTEM=system, ARCH=arch, LOAD_STATUS="0")
-            marker.write_text("soprano trelis\n")
+            marker.write_text("soprano\n")
             result = self.command("./setup.sh", "--offline")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.command("./run.sh", "--check").stdout, "soprano\n")

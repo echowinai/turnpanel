@@ -57,3 +57,9 @@ truststore==0.10.5 \
     --hash=sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+transcribe-cpp==0.6.0 \
+    --hash=sha256:332a5bd73a62b6d63d6b2f06e4b52d9b3c2322de3674ba34609e75947cfae6b1
+transcribe-cpp-native==0.6.0 \
+    --hash=sha256:cd55e62b8f164acb44d2a097c1b45ae919d37d819f2b6d86150b08bef44595f8 \
+    --hash=sha256:31e6657b3d9f10c2feb9a2b5988f08dda54ffd6c055c583bce774ab9ebc5f789 \
+    --hash=sha256:3e3bad2ba39de3ba6ebd3e9bee2a7a8bc50cf90e016394ba5be4d9703af90fbb

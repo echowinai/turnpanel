@@ -45,6 +45,7 @@ describe("deploy-app", () => {
           "catalogue.mjs",
           "NOTICE",
           "worker.py",
+          "parakeet.py",
           "platform.sh",
           "en_spoken_normalizer.py",
           "soprano.py",

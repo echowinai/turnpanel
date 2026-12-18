@@ -86,7 +86,7 @@ jobs:
       - name: Check offline local voice setup and launcher
         if: matrix.shard == 1
         working-directory: scripts/local-voice
-        run: python3 -B -m unittest test_setup.SetupTest
+        run: python3 -B -m unittest test_setup.SetupTest test_parakeet
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm build

@@ -1,4 +1,4 @@
-# Shared by setup and run. Soprano, Silero and Nano use CPU wheels.
+# Shared by setup and run. Parakeet requires Metal on Mac and CPU on Linux.
 check_platform() {
   case "$1-$2" in
     Darwin-arm64)
@@ -24,7 +24,13 @@ host_platform() {
 }
 
 check_files() {
-  for file in SHA256SUMS worker.py soprano.py speech_detector.py speech_guard.py en_spoken_normalizer.py; do
+  packages=.venv/lib/python3.12/site-packages
+  case "$(uname -s)" in
+    Darwin) library=libtranscribe.dylib ;;
+    Linux) library=libtranscribe.so ;;
+  esac
+  for file in "$packages/transcribe_cpp/__init__.py" "$packages/transcribe_cpp_native/_native/$library" \
+      SHA256SUMS worker.py parakeet.py soprano.py speech_detector.py speech_guard.py en_spoken_normalizer.py; do
     [ -s "$file" ] || { echo "Missing $file" >&2; return 1; }
   done
   while read -r hash file; do

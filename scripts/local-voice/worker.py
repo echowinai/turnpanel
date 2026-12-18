@@ -17,9 +17,9 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
-from tokenizers import Tokenizer
 
-from speech_detector import SpeechDetector, completed_transcript
+from parakeet import Parakeet
+from speech_detector import SpeechDetector
 from speech_guard import UnsafeSpeech, guarded
 from soprano import Soprano
 
@@ -33,29 +33,12 @@ opts.intra_op_num_threads = min(
     else os.cpu_count() or 1,
 )
 opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
-asr = ort.InferenceSession(
-    str(root / "weights" / "nano.onnx"), opts, providers=["CPUExecutionProvider"]
-)
+try:
+    asr = Parakeet(root / "weights", opts.intra_op_num_threads)
+except Exception:
+    raise SystemExit("Parakeet startup failed. Check the device and rerun local voice setup.") from None
+
 detector = SpeechDetector(root / "weights" / "silero_vad.onnx")
-tok = Tokenizer.from_str(asr.get_modelmeta().custom_metadata_map["tokenizer"])
-prompt = np.array(
-    [
-        [
-            tok.token_to_id(w)
-            for w in [
-                "▁",
-                "<|startofcontext|>",
-                "<|startoftranscript|>",
-                "<|pnc|>",
-                "<|verbatim|>",
-                "<|en|>",
-            ]
-        ]
-    ],
-    dtype=np.int64,
-)
-
-
 tts = Soprano(root / "weights", opts)
 
 
@@ -65,8 +48,10 @@ def recognize(data):
         return "", False
     if not detector.accepts(x):
         return "", False
-    ids = asr.run(["token_ids"], dict(audio=x[None, :], prompt=prompt))[0]
-    return completed_transcript(tok, ids), True
+    try:
+        return asr.transcribe(x), True
+    except Exception:
+        raise SystemExit("Local recognition failed.") from None
 
 
 def respond(**fields):

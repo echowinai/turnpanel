@@ -72,7 +72,7 @@ while read -r hash file; do
       cp "$vad/silero_vad/data/silero_vad.onnx" "$part"
       rm -rf "$vad"
       vad= ;;
-    nano.onnx) path=gn64/cohere-transcribe-2-nano-onnx-int8/resolve/d8df1420ce818b73c4c422eed4074c93d58f7c46/cohere-transcribe-2-nano.int8.onnx ;;
+    parakeet-tdt-0.6b-v2-Q8_0.gguf) path=handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb/$file ;;
     *) exit 1 ;;
   esac
   if [ "$file" != silero_vad.onnx ]; then
@@ -86,7 +86,7 @@ cd ..
 check_files
 [ -x ./run.sh ] || { echo "Missing executable run.sh" >&2; exit 1; }
 .venv/bin/python -B worker.py </dev/null
-printf 'soprano\n' > .venv/ready.tmp
+printf 'soprano-parakeet-v2\n' > .venv/ready.tmp
 mv .venv/ready.tmp .venv/ready
 if ! ./run.sh --check; then
   rm -f .venv/ready

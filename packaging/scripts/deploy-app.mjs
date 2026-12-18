@@ -85,6 +85,7 @@ export function deployLocalVoice(prefix) {
     "requirements.txt",
     "silero-requirements.txt",
     "worker.py",
+    "parakeet.py",
     "soprano.py",
     "speech_detector.py",
     "speech_guard.py",
@@ -92,7 +93,7 @@ export function deployLocalVoice(prefix) {
     "timeline.mjs",
     "test_setup.py",
     "test_soprano.py",
-    "test_speech_detector.py",
+    "test_parakeet.py",
   ];
   mkdirSync(dest, { recursive: true });
   for (const file of files) cpSync(join(source, file), join(dest, file));

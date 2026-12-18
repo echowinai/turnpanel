@@ -86,8 +86,8 @@ it.skipIf(!existsSync(join(root, "weights/onnx/soprano_decoder.onnx")))(
         const before = heard.length;
         for (const hz of [95, 175, 260, 340]) {
           for (let i = 0; i < 30; i++) feed(idle);
-          // A fading harmonic passes the pitch and envelope checks. Nano
-          // alone can produce words from this even without any speech.
+          // A fading harmonic passes the pitch and envelope checks.
+          // Reject it before decoding, even if the recognizer could produce words.
           const hits = start.mock.calls.length;
           feed(
             Int16Array.from({ length: 10000 }, (_, i) => {

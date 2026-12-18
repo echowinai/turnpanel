@@ -2,7 +2,7 @@
 
 See the [setup and startup contract](../../docs/specs/local-voice-setup.md) for platform requirements, offline installation, packaged paths, upgrades and troubleshooting. Install in a trusted directory on the server. Use a separate preparation machine if the deployment is air-gapped.
 
-For a connected source checkout with the workspace dependencies installed, run these commands from the repository root. A clean install uses Soprano, Silero VAD and Cohere Nano.
+For a connected source checkout with the workspace dependencies installed, run these commands from the repository root. A clean install uses Soprano, Silero VAD and Parakeet TDT 0.6B v2.
 
 ```sh
 pnpm --filter @turnpanel/config build
@@ -19,7 +19,7 @@ Audio goes to the TurnPanel server, which can be a different computer from the b
 
 ## Engines and performance
 
-Both platforms run [Cohere Transcribe 2 Nano int8](https://huggingface.co/gn64/cohere-transcribe-2-nano-onnx-int8) on CPU. The server finds candidate utterances. The worker checks each with Silero VAD before recognition. Setup extracts only the pinned ONNX graph and verifies its checksum. With voice diagnostics enabled, `speech.check` records the detector version and decision without content. ONNX Runtime uses at most four threads per session and disables idle spinning.
+[Parakeet TDT 0.6B v2](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf) recognizes English using Q8_0 GGUF and transcribe.cpp 0.6.0 inside the Python worker. Apple silicon requires Metal. Linux uses CPU on x86-64 and ARM64. Setup verifies the weights and warms the selected device with one second of silence. A failed load disables setup without switching devices or services. The server finds candidate utterances. The worker checks each with Silero VAD before recognition. Setup extracts only the pinned ONNX graph and verifies its checksum. With voice diagnostics enabled, `speech.check` records the detector version and decision without content. ONNX Runtime uses at most four threads per session and disables idle spinning.
 
 [Soprano 80M](https://huggingface.co/KevinAHM/soprano-onnx) runs on ONNX Runtime on Mac and Linux. Completed sentences stream in 24 kHz frames while their tokens are still being generated. A short final phrase can share its preceding sentence’s prompt when both are already available, reducing loops without waiting for more text. A line left open with `more` is spoken a sentence or long clause at a time as its words arrive, and cancel works while it waits. The worker warms Soprano at startup. See [NOTICE](NOTICE) for attribution.
 
@@ -30,11 +30,11 @@ After setup, run these checks from the repository root.
 ```sh
 cd scripts/local-voice
 ./run.sh --check
-.venv/bin/python -B -m unittest test_setup test_speech_detector test_soprano
+.venv/bin/python -B -m unittest test_setup test_parakeet test_soprano
 .venv/bin/python -B benchmark_soprano.py
 ```
 
-Run `pnpm vitest run scripts/local-voice` from the repository root to check repeated idle noise, quiet answers, playback and interruptions with synthetic audio in memory.
+Run `pnpm test --project local-voice` from the repository root to check repeated idle noise, quiet answers, playback and interruptions with synthetic audio in memory. This project runs the installed-model suites one file at a time so independent workers do not compete for the same device during latency checks.
 
 With local voice installed and the server built, run `node scripts/local-voice/smoke.mjs` from the repository root on a real-time device. It sends synthetic speech through the compiled detector and recognizer, checks that changing pages preserves the original job reference, and verifies audio arrives before the final text. It uses a simulated Director without opening a microphone or sending a real message.
 

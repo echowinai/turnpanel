@@ -9,7 +9,7 @@ missing() {
   exit 1
 }
 [ -x .venv/bin/python ] || missing .venv/bin/python
-[ -r .venv/ready ] && [ "$(cat .venv/ready)" = soprano ] || missing "a valid setup marker"
+[ -r .venv/ready ] && [ "$(cat .venv/ready)" = soprano-parakeet-v2 ] || missing "a valid setup marker"
 host_platform
 case "${1:-soprano}" in
   --check) check_files; echo soprano; exit 0 ;;

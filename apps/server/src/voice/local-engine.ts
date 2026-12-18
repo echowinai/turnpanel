@@ -16,7 +16,8 @@ interface Task {
   chunks?: number;
   audio?(pcm: Int16Array, sent?: (seq: number) => void): void;
   done(text: string | undefined): void;
-  failed(code: string, message: string): void;
+  abort(): void;
+  report: EngineHost["sink"]["error"];
   cancelled?: boolean;
 }
 
@@ -50,7 +51,7 @@ export class LocalEngine implements VoiceEngine {
   private child?: ChildProcessWithoutNullStreams;
   private readonly tasks: Task[] = [];
   private nextId = 1;
-  private sessions = 0;
+  private readonly sessions = new Set<EngineHost["sink"]["error"]>();
   private idle?: ReturnType<typeof setTimeout>;
   private watchdog?: ReturnType<typeof setTimeout>;
   constructor(private readonly executable: string) {}
@@ -70,14 +71,28 @@ export class LocalEngine implements VoiceEngine {
   }
 
   shutdown() {
+    this.stopWorker("shutdown");
+  }
+
+  private stopWorker(reason: "failure" | "timeout" | "shutdown") {
     clearTimeout(this.idle);
     clearTimeout(this.watchdog);
     const child = this.child;
     this.child = undefined;
     child?.kill("SIGKILL");
-    for (const task of this.tasks.splice(0)) {
-      if (!task.cancelled)
-        task.failed("worker_failed", "Local speech failed. Check the worker installation.");
+    // Snapshot before callbacks can close a session or start a new worker.
+    // Every request needs cleanup, but each session gets just one error.
+    const reports = new Set(reason === "failure" ? this.sessions : []);
+    const tasks = this.tasks.splice(0);
+    const timedOut = reason === "timeout" && !tasks[0]?.cancelled ? tasks[0]?.report : undefined;
+    for (const task of tasks) {
+      if (task.cancelled) continue;
+      reports.add(task.report);
+      task.abort();
+    }
+    for (const report of reports) {
+      if (report === timedOut) report("timeout", "Local speech timed out. Try a shorter message.");
+      else report("worker_failed", "Local speech stopped. Check the worker installation.");
     }
   }
 
@@ -87,7 +102,7 @@ export class LocalEngine implements VoiceEngine {
     });
     this.child = child;
     const fail = () => {
-      if (this.child === child) this.shutdown();
+      if (this.child === child) this.stopWorker("failure");
     };
     child.once("error", fail);
     child.once("exit", fail);
@@ -173,15 +188,11 @@ export class LocalEngine implements VoiceEngine {
     const task = this.tasks[0];
     if (!task) {
       // A session keeps the models warm: a cold start is longer than anyone waits for an answer.
-      if (!this.sessions) this.idle = setTimeout(() => this.shutdown(), IDLE_SHUTDOWN_MS).unref();
+      if (!this.sessions.size) this.idle = setTimeout(() => this.shutdown(), IDLE_SHUTDOWN_MS).unref();
       return;
     }
     const child = this.child ?? this.start();
-    this.watchdog = setTimeout(() => {
-      this.tasks.shift();
-      this.shutdown();
-      if (!task.cancelled) task.failed("timeout", "Local speech timed out. Try a shorter message.");
-    }, REQUEST_TIMEOUT_MS).unref();
+    this.watchdog = setTimeout(() => this.stopWorker("timeout"), REQUEST_TIMEOUT_MS).unref();
     task.trace?.("worker.open", {
       line: task.id,
       ...("text" in task.request
@@ -268,10 +279,8 @@ export class LocalEngine implements VoiceEngine {
             )
             .finally(settle);
         },
-        failed: (code, message) => {
-          settle();
-          failed(code, message);
-        },
+        abort: settle,
+        report: failed,
       });
     };
     let current: { id: string; task: Task } | undefined;
@@ -340,10 +349,8 @@ export class LocalEngine implements VoiceEngine {
             trace: trace?.line(id),
             audio: (pcm, sent) => (sent ? sink.audio(pcm, 24000, sent) : sink.audio(pcm, 24000)),
             done: () => finishTask(task),
-            failed: (code, message) => {
-              finishTask(task);
-              failed(code, message);
-            },
+            abort: () => finishTask(task),
+            report: failed,
           });
           lines.add(task);
           if (more) current = { id, task };
@@ -355,7 +362,7 @@ export class LocalEngine implements VoiceEngine {
       }
       publish();
     };
-    this.sessions++;
+    this.sessions.add(failed);
     // Load the models while the person is still drawing breath.
     if (!this.child) this.start(init.localSpeech);
     clearTimeout(this.idle);
@@ -402,7 +409,7 @@ export class LocalEngine implements VoiceEngine {
         closed = true;
         gate.reset();
         quiet();
-        this.sessions--;
+        this.sessions.delete(failed);
         if (!this.tasks.length) this.next();
       },
     };

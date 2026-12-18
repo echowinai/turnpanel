@@ -11,8 +11,14 @@ Silero VAD 6.2.0 uses the separately downloaded ONNX graph.
 https://github.com/snakers4/silero-vad
 MIT License, included in LICENSE.silero.
 
-Cohere Labs Transcribe 2 Nano uses gn64's separately downloaded int8 ONNX
-conversion with its embedded tokenizer.
-https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
-https://huggingface.co/gn64/cohere-transcribe-2-nano-onnx-int8
-Apache License 2.0, included in LICENSE.apache.
+NVIDIA Parakeet TDT 0.6B v2 (English), converted to GGUF and quantized
+to Q8_0 by handy-computer. The separately downloaded model is licensed
+under Creative Commons Attribution 4.0 International (CC BY 4.0).
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf
+https://creativecommons.org/licenses/by/4.0/
+
+transcribe.cpp 0.6.0 Python bindings and native runtime
+Copyright (c) 2026 The transcribe.cpp authors
+https://github.com/handy-computer/transcribe.cpp
+MIT License. Retain the license and third-party notices in the wheels.

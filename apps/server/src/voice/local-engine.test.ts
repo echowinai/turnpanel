@@ -73,3 +73,73 @@ done
     engine.shutdown();
   }
 });
+
+it("reports a failed warm start without waiting for speech or exposing stderr", async () => {
+  const worker = join(dir, "worker");
+  await writeFile(worker, "#!/bin/sh\necho private-detail >&2\nexit 1\n", { mode: 0o700 });
+  const engine = new LocalEngine(worker);
+  const error = vi.fn();
+  const session = await engine.open({ localSpeech: "soprano" } as never, { sink: { error } } as never);
+  try {
+    await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(1));
+    expect(error).toHaveBeenCalledWith(
+      "worker_failed",
+      "Local speech stopped. Check the worker installation.",
+    );
+  } finally {
+    await session.close();
+    engine.shutdown();
+  }
+});
+
+it("reports a shared startup failure once per open session and drains all queued lines", async () => {
+  const worker = join(dir, "worker");
+  // Fail only after the first request, with other sessions sharing this process.
+  await writeFile(worker, "#!/bin/sh\nread -r request\necho private-detail >&2\nexit 1\n", { mode: 0o700 });
+  const engine = new LocalEngine(worker);
+  const open = async () => {
+    const sink = {
+      error: vi.fn(),
+      state: vi.fn(),
+      transcript: vi.fn(),
+      audio: vi.fn(),
+      flush: vi.fn(),
+      ended: vi.fn(),
+    };
+    const session = await engine.open(
+      { mode: "agent", personId: "sam", spaceId: "garden", language: "en", localSpeech: "soprano" },
+      { sink, delegate: vi.fn(), heard: vi.fn() },
+    );
+    return { session, sink };
+  };
+  const [busy, queued, idle, closed] = await Promise.all([open(), open(), open(), open()] as const);
+  try {
+    busy.session.speak("First line.", "soprano");
+    busy.session.speak("Second line.", "soprano");
+    // Both an ASR request and an open synthesis line belong to this session.
+    const samples = Int16Array.from({ length: 6 * 320 }, (_, i) => {
+      const phase = (2 * Math.PI * 200 * i) / 16000;
+      return (Math.floor(i / 320) % 2 ? 600 : 400) * (Math.sin(phase) + 0.5 * Math.sin(2 * phase));
+    });
+    for (const { session, sink } of [queued, closed]) {
+      session.pushAudio(samples);
+      session.commit();
+      expect(sink.state).toHaveBeenLastCalledWith("thinking");
+      session.speakPart?.("status", "Still running", false, "soprano");
+    }
+    await closed.session.close();
+    await vi.waitFor(() => expect(idle.sink.error).toHaveBeenCalledTimes(1));
+    for (const { session, sink } of [busy, queued, idle]) {
+      expect(sink.error.mock.calls).toEqual([
+        ["worker_failed", "Local speech stopped. Check the worker installation."],
+      ]);
+      expect(session.readyForAlert?.()).toBe(true);
+    }
+    expect(closed.sink.error).not.toHaveBeenCalled();
+    expect(busy.sink.state).toHaveBeenLastCalledWith("listening");
+    expect(queued.sink.state).toHaveBeenLastCalledWith("listening");
+  } finally {
+    await Promise.all([busy, queued, idle, closed].map(({ session }) => session.close()));
+    engine.shutdown();
+  }
+});
