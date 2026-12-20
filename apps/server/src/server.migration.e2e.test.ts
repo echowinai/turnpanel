@@ -6,12 +6,14 @@ import {
   mkdtempSync,
   readFileSync,
   truncateSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { migrationTools } from "@turnpanel/api";
+import type { migrationTools, Principal } from "@turnpanel/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { AutomationService } from "./automations/service.js";
 import { buildGuestBinary, findGo } from "./runtime/guest-test-binary.js";
 import { HostProcessRuntime } from "./runtime/host-process-runtime.js";
 import { LineHarness } from "./testing/line-harness.js";
@@ -35,6 +37,7 @@ class ContainerCapableRuntime extends HostProcessRuntime {
 }
 
 let owner: OwnerServer;
+let runtime: ContainerCapableRuntime;
 let runtimeDir = "";
 let ownerUser = "";
 let priyaId = "";
@@ -95,7 +98,7 @@ describe.skipIf(!go)("migrating a space into a new one", () => {
   beforeAll(async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "tp-migration-"));
     runtimeDir = join(dataDir, "runtime");
-    const runtime = new ContainerCapableRuntime({
+    runtime = new ContainerCapableRuntime({
       baseDir: runtimeDir,
       guestBinary: buildGuestBinary(go as string, mkdtempSync(join(tmpdir(), "tp-guest-bin-"))),
     });
@@ -318,6 +321,9 @@ describe.skipIf(!go)("migrating a space into a new one", () => {
     ).body.id;
     await running(vm);
     put(vmPath(vm, "/space/skills/brief/SKILL.md"), "# Brief");
+    const payload = Buffer.alloc(4 * 1024 * 1024 + 317);
+    for (let offset = 0; offset + 4 < payload.length; offset += 4096) payload.writeUInt32LE(offset, offset);
+    writeFileSync(vmPath(vm, "/work/atlas.bin"), payload);
     put(vmPath(vm, "/work/site/node_modules/dep/index.js"), "module.exports = 2");
     expect(
       (
@@ -348,6 +354,7 @@ describe.skipIf(!go)("migrating a space into a new one", () => {
       chmodSync(locked, 0o000);
       const failed = await migrate(vm, input);
       expect(failed.state).toBe("failed");
+      expect((await owner.tool("space.migrate", input, vm)).status).toBe(409);
       expect(archivedAt(vm)).toBeNull();
       expect(await status(vm)).toBe("running");
       const still = await owner.tool<{ items: { enabled: boolean }[] }>("automations.list", {}, vm);
@@ -357,6 +364,28 @@ describe.skipIf(!go)("migrating a space into a new one", () => {
       chmodSync(locked, 0o644);
     }
 
+    const toggle = AutomationService.prototype.setEnabled;
+    const handoff = vi.spyOn(AutomationService.prototype, "setEnabled").mockImplementation(function (
+      this: AutomationService,
+      ...args
+    ) {
+      if (args[1]) {
+        handoff.mockRestore();
+        throw new Error("synthetic failure enabling the target");
+      }
+      return toggle.apply(this, args);
+    });
+    try {
+      const stopped = await migrate(vm, input);
+      expect(stopped).toMatchObject({ state: "failed", error: "synthetic failure enabling the target" });
+      expect(archivedAt(vm)).toBeNull();
+      expect((await owner.tool("automations.list", {}, vm)).body).toMatchObject({
+        items: [{ enabled: true }],
+      });
+      expect((await owner.tool("space.migrations.cancel", { migrationId: stopped.id })).status).toBe(200);
+    } finally {
+      handoff.mockRestore();
+    }
     const done = await migrate(vm, input);
     expect(done.state, done.error ?? "").toBe("done");
     expect(done.options.archiveSource).toBe(true);
@@ -366,6 +395,9 @@ describe.skipIf(!go)("migrating a space into a new one", () => {
       {},
       container,
     );
+    expect(container).not.toBe(vm);
+    for (const id of [vm, container])
+      expect(readFileSync(vmPath(id, "/work/atlas.bin")).equals(payload)).toBe(true);
     expect(made.body).toMatchObject({ name: "Gamma", icon: "G", sandbox: "container", archivedAt: null });
     expect(readFileSync(vmPath(container, "/space/skills/brief/SKILL.md"), "utf8")).toBe("# Brief");
     // Nothing needs rebuilding: the container runs the same Linux.
@@ -381,6 +413,161 @@ describe.skipIf(!go)("migrating a space into a new one", () => {
     // The VM space is archived, with its data kept.
     expect(archivedAt(vm)).toBeTruthy();
     expect(readFileSync(vmPath(vm, "/space/skills/brief/SKILL.md"), "utf8")).toBe("# Brief");
+  });
+
+  it("serializes concurrent starts, aborts a blocked writer and retries deletion safely", async () => {
+    const boot = runtime.start.bind(runtime);
+    const entered = Promise.withResolvers<void>();
+    const start = vi.spyOn(runtime, "start").mockImplementationOnce(async (id) => {
+      await boot(id);
+      vi.spyOn(runtime.agent(id).pack, "write").mockImplementationOnce(async (_root, _pieces, signal) => {
+        entered.resolve();
+        return new Promise<never>((_, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true }),
+        );
+      });
+    });
+    const input = { target: { name: "Hazel", runtime: "container" }, options: { archiveSource: true } };
+    const begin = () => owner.tool<{ migrationId: string; spaceId: string }>("space.migrate", input, alpha);
+    try {
+      const results = await Promise.all([begin(), begin()]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const success = results.find((r) => r.status === 200);
+      if (!success) throw new Error("No target");
+      const { migrationId, spaceId } = success.body;
+      await entered.promise;
+      const stop = vi.spyOn(runtime, "destroy").mockRejectedValueOnce(new Error("synthetic stop failure"));
+      try {
+        expect((await owner.tool("space.migrations.cancel", { migrationId })).status).toBe(409);
+        expect((await owner.tool("space.migrations.retry", { migrationId })).status).toBe(409);
+        expect((await begin()).status).toBe(409);
+      } finally {
+        stop.mockRestore();
+      }
+      expect((await owner.tool("space.migrations.cancel", { migrationId })).status).toBe(200);
+      expect((await owner.tool("spaces.get", {}, spaceId)).status).toBe(404);
+      expect(await runJob(alpha, "resumed")).toBe(200);
+      expect(archivedAt(alpha)).toBeNull();
+    } finally {
+      start.mockRestore();
+    }
+  });
+
+  it("binds the target before boot and retries a crashed boot without a second space", async () => {
+    let crashed = "";
+    const original = runtime.status.bind(runtime);
+    const statusSpy = vi
+      .spyOn(runtime, "status")
+      .mockImplementation((id) => (id === crashed ? "crashed" : original(id)));
+    const start = vi.spyOn(runtime, "start").mockImplementationOnce(async (id) => {
+      crashed = id;
+      throw new Error("synthetic boot failure");
+    });
+    try {
+      const response = await owner.tool(
+        "space.migrate",
+        { target: { name: "Aspen", runtime: "container" } },
+        alpha,
+      );
+      expect(response.status).not.toBe(200);
+      const row = owner.server.cluster.get<{ id: string; state: string }>(
+        "select id,state from space_migrations where to_space=?",
+        [crashed],
+      );
+      expect(row?.state).toBe("failed");
+      statusSpy.mockRestore();
+      start.mockRestore();
+      const migrationId = row?.id as string;
+      expect((await owner.tool("space.migrations.retry", { migrationId })).status).toBe(200);
+      expect(await owner.server.migrations.settled(migrationId)).toMatchObject({
+        state: "done",
+        targetSpaceId: crashed,
+      });
+    } finally {
+      statusSpy.mockRestore();
+      start.mockRestore();
+    }
+  });
+
+  it("isolates staging, retains its id on failed unpack, and permits cleanup after admin loss", async () => {
+    const cluster = owner.server.cluster;
+    const starter = cluster.get<{ user_id: string }>("select user_id from people where role='owner'")
+      ?.user_id as string;
+    const principal = (personId: string): Principal => ({
+      caller: "session",
+      origin: "local",
+      spaces: "all",
+      personId,
+    });
+    const boot = runtime.start.bind(runtime);
+    const start = vi.spyOn(runtime, "start").mockImplementationOnce(async (id) => {
+      await boot(id);
+      vi.spyOn(runtime.agent(id).pack, "write").mockRejectedValueOnce(new Error("synthetic unpack failure"));
+    });
+    const input = { target: { name: "Birch", runtime: "container" }, options: { archiveSource: true } };
+    try {
+      expect((await migrate(alpha, input)).state).toBe("failed");
+      const row = cluster.get<{ id: string; to_space: string }>(
+        "select id,to_space from space_migrations where from_space=? and state='failed'",
+        [alpha],
+      );
+      if (!row) throw new Error("missing failed migration");
+      const space = row.to_space;
+      expect(
+        cluster
+          .all<{ detail: string }>(
+            "explain query plan select started_by from space_migrations where to_space=? and state not in ('done','cancelled')",
+            [space],
+          )
+          .some((r) => r.detail.includes("space_migrations_to_idx")),
+      ).toBe(true);
+      expect(space).toBeTruthy();
+      const call = (p: Principal, tool: string) =>
+        owner.server.registry.call({ principal: p, tool, space, input: {} });
+      const listed = async (p: Principal) =>
+        (
+          (await owner.server.registry.call({ principal: p, tool: "spaces.list", input: {} })) as {
+            items: { id: string }[];
+          }
+        ).items.some((s) => s.id === space);
+      expect(await listed(principal(starter))).toBe(true);
+      expect(await listed(principal(priyaId))).toBe(false);
+      await expect(call(principal(priyaId), "spaces.get")).rejects.toMatchObject({ code: "not_found" });
+      await expect(call(principal(starter), "jobs.list")).rejects.toMatchObject({ code: "not_found" });
+      const service = { ...principal(starter), service: { id: "svc", launchId: "one" } };
+      await expect(call(service, "spaces.get")).rejects.toMatchObject({ code: "not_found" });
+      await expect(
+        owner.server.registry.call({ principal: service, tool: "spaces.list", input: {} }),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      await expect(
+        call({ caller: "run", origin: "internal", spaces: [space] }, "jobs.list"),
+      ).rejects.toThrow();
+      cluster.run("update people set role='admin' where user_id=?", [priyaId]);
+      expect(await listed(principal(priyaId))).toBe(false);
+      await expect(call(principal(priyaId), "spaces.get")).rejects.toMatchObject({ code: "not_found" });
+      await expect(
+        owner.server.registry.call({
+          principal: principal(priyaId),
+          tool: "space.migrations.get",
+          input: { migrationId: row.id },
+        }),
+      ).rejects.toMatchObject({ code: "not_found" });
+      cluster.run("update people set role='member' where user_id=?", [starter]);
+      expect(await listed(principal(starter))).toBe(false);
+      expect(await listed(principal(priyaId))).toBe(true);
+      await expect(call(principal(priyaId), "jobs.list")).rejects.toMatchObject({ code: "not_found" });
+      await owner.server.registry.call({
+        principal: principal(priyaId),
+        tool: "space.migrations.cancel",
+        input: { migrationId: row.id },
+      });
+      expect(await listed(principal(priyaId))).toBe(false);
+      expect(archivedAt(alpha)).toBeNull();
+    } finally {
+      start.mockRestore();
+      cluster.run("update people set role='owner' where user_id=?", [starter]);
+      cluster.run("update people set role='member' where user_id=?", [priyaId]);
+    }
   });
 
   it("refuses to switch Computer, which can't be archived", async () => {
@@ -482,6 +669,8 @@ describe.skipIf(!go)("migrating a space into a new one", () => {
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "leaves the old space running and unchanged when it fails, and carries on with Retry",
     async () => {
+      const obsolete = vmPath(alpha, "/space/obsolete.txt");
+      put(obsolete, "only in first attempt");
       const locked = vmPath(alpha, "/work/locked.txt");
       put(locked, "can't be read");
       chmodSync(locked, 0o000);
@@ -497,10 +686,32 @@ describe.skipIf(!go)("migrating a space into a new one", () => {
       expect(chip.body.migration?.state).toBe("failed");
 
       chmodSync(locked, 0o644);
+      expect(readFileSync(vmPath(zeta, "/space/obsolete.txt"), "utf8")).toBe("only in first attempt");
+      unlinkSync(obsolete);
+      // Neither a failed stop nor failed storage removal may boot or publish a dirty target.
+      for (const operation of ["destroy", "removeData"] as const) {
+        const fault = vi
+          .spyOn(runtime, operation)
+          .mockRejectedValueOnce(new Error("synthetic cleanup failure"));
+        const boot = vi.spyOn(runtime, "start");
+        try {
+          await owner.tool("space.migrations.retry", { migrationId: failed.id });
+          expect((await owner.server.migrations.settled(failed.id)).state).toBe("failed");
+          expect(fault).toHaveBeenCalled();
+          expect(boot).not.toHaveBeenCalledWith(zeta);
+          expect(archivedAt(alpha)).toBeNull();
+          expect(readFileSync(vmPath(alpha, "/work/locked.txt"), "utf8")).toBe("can't be read");
+        } finally {
+          boot.mockRestore();
+          fault.mockRestore();
+        }
+      }
       const retried = await owner.tool<View>("space.migrations.retry", { migrationId: failed.id });
       expect(retried.status).toBe(200);
       const done = await owner.server.migrations.settled(failed.id);
       expect(done.state, done.error ?? "").toBe("done");
+      expect(done.targetSpaceId).toBe(zeta);
+      expect(existsSync(vmPath(zeta, "/space/obsolete.txt"))).toBe(false);
       expect(readFileSync(vmPath(zeta, "/work/locked.txt"), "utf8")).toBe("can't be read");
       expect((await owner.tool<{ migration: unknown }>("spaces.get", {}, zeta)).body.migration).toBeNull();
     },

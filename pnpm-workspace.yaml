@@ -30,3 +30,5 @@ overrides:
   # missing S < L check). standardwebhooks 1.4.1 (through @anthropic-ai/sdk) still asks for ^1,
   # and no 1.x carries the fix; 2.1.1 adds the check with the same sign/verify surface.
   "@stablelib/ed25519@<2.1.1": 2.1.1
+  # pi-coding-agent 1.8.0 pins semver 7.8.5. Stay on the patched 7.x line (GHSA-rfgr-cjwv-66j6).
+  "semver@>=7.0.0 <7.8.6": 7.8.6

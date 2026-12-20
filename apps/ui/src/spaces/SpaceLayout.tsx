@@ -10,6 +10,7 @@ import { AppSkeleton, ChatSkeleton, PageSkeleton } from "../design/kit";
 import { splashStyle, swatchFor } from "../design/splash";
 import { PresenceReporter } from "../people/PresenceViews";
 import { PortWatcher } from "../ports/PortWatcher";
+import { migrationOf } from "../rail/markers";
 import { backgroundAgentSettingsPath } from "../settings/background-agent-link";
 import { useShellSpaces } from "../shell/context";
 import { Sheet } from "../shell/Sheet";
@@ -41,7 +42,8 @@ export function SpaceLayout() {
   );
   const space = listed ?? direct.data;
   const me = useSession().data;
-  useSpaceStream(space?.id);
+  const staging = space && migrationOf(space);
+  useSpaceStream(staging ? undefined : space?.id);
 
   if (!space && direct.isPending && direct.fetchStatus !== "idle") {
     return (
@@ -69,6 +71,12 @@ export function SpaceLayout() {
     );
   }
 
+  if (staging)
+    return (
+      <Sheet label={space.name}>
+        <MigrationBanner space={space} />
+      </Sheet>
+    );
   return (
     <div style={splashStyle(swatchFor(space.id))} className="relative flex min-h-0 min-w-0 flex-1">
       <Sheet label={space.name}>
@@ -76,7 +84,6 @@ export function SpaceLayout() {
         <PortWatcher space={space} />
         {me ? <PlaceKeeper personId={me.id} spaceId={space.id} /> : null}
         <OfflineBanner space={space} />
-        <MigrationBanner space={space} />
         <BackgroundAgentBanner space={space} />
         <PreparingBanner space={space} />
         <ResourceBanner space={space} />
