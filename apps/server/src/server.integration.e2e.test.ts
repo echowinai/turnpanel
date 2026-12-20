@@ -243,6 +243,8 @@ describe("the whole server, end to end", () => {
 
   it("answers the health checks, over the tool and the plain endpoint", async () => {
     expect((await api("/api/v1/health")).body).toEqual({ ok: true });
+    // Scheduled verification is asynchronous. A manual check joins the startup full scan.
+    expect((await tool("audit.verify")).body.ok).toBe(true);
     const checks = await tool("health.checks");
     expect(checks.status).toBe(200);
     expect(checks.body.checks.length).toBeGreaterThan(3);

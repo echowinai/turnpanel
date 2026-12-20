@@ -245,7 +245,7 @@ export function HarnessModelPicker({
             className={`${COMPOSER_MODEL_CHIP} ${open ? "!bg-wash !text-ink" : ""}`}
           >
             <CpuChipIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span className="hidden truncate @min-[640px]/composer:inline">{shown}</span>
+            <span className="truncate">{shown}</span>
             <ChevronUpIcon
               aria-hidden="true"
               className="hidden h-3.5 w-3.5 shrink-0 text-ink-subtle @min-[640px]/composer:block"

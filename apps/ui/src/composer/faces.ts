@@ -48,17 +48,7 @@ export const COMPOSER_ICON_BUTTON_LIVE = composerIconButton("live");
 export const COMPOSER_SEND_BUTTON = `${CONTROL} ${SQUARE} prism-btn bg-primary text-primary-content disabled:bg-well disabled:bg-none disabled:shadow-none disabled:text-ink-subtle`;
 
 /**
- * Add to an icon square whose label appears once the composer is wide
- * (Report): from 640px of COMPOSER width (not window width,
- * since fullscreen can place the composer in a narrow pane) it becomes
- * icon + label at the same height. The label's type is the row's one label
- * type, so every labelled control in the row reads alike.
- */
-export const COMPOSER_LABEL_AT_WIDE =
-  "text-ui font-medium @min-[640px]/composer:w-auto @min-[640px]/composer:pointer-coarse:w-auto @min-[640px]/composer:gap-2 @min-[640px]/composer:px-3";
-
-/**
- * The same, for a label the row can only afford once the composer is roomy
+ * A label the row can only afford once the composer is roomy
  * (900px): the working-folder chip on a coding-tool job, whose name is the
  * longest label in the row. Below that it stays an icon square with the
  * folder in its tooltip, so the row never overflows and scrolls.
@@ -66,12 +56,8 @@ export const COMPOSER_LABEL_AT_WIDE =
 export const COMPOSER_LABEL_AT_ROOMY =
   "text-ui font-medium @min-[900px]/composer:w-auto @min-[900px]/composer:pointer-coarse:w-auto @min-[900px]/composer:gap-2 @min-[900px]/composer:px-3";
 
-/**
- * The model chip: a square at a narrow composer, and from 640px a labelled
- * chip that may shrink (down to the square, never below the touch floor) so
- * a long model name truncates instead of pushing Send off the row.
- */
-export const COMPOSER_MODEL_CHIP = `${CONTROL} w-9 min-w-9 shrink pointer-coarse:w-11 pointer-coarse:min-w-11 ${COMPOSER_TONE.rest} ${COMPOSER_LABEL_AT_WIDE} @min-[640px]/composer:max-w-[16rem] @min-[640px]/composer:justify-start`;
+/** Keep the model name visible at every width, letting it truncate down to the icon's touch target. */
+export const COMPOSER_MODEL_CHIP = `${CONTROL} min-w-9 max-w-[16rem] gap-1.5 px-2 text-ui font-medium pointer-coarse:min-w-11 ${COMPOSER_TONE.rest} @min-[640px]/composer:gap-2 @min-[640px]/composer:px-3`;
 
 /**
  * A read-only status in the row (a helper job's inherited scope): the same

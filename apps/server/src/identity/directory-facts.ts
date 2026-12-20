@@ -32,6 +32,12 @@ export class DirectoryFacts implements AccessFacts {
     return this.db.get<{ kind: SpaceKind }>("select kind from spaces where id = ?", [spaceId])?.kind;
   }
 
+  migrationStarter(spaceId: string): string | undefined {
+    return this.db.get<{ started_by: string }>(
+      "select started_by from space_migrations where to_space = ? and state not in ('done','cancelled')",
+      [spaceId],
+    )?.started_by;
+  }
   spaceOwner(spaceId: string): string | null | undefined {
     return this.db.get<{ owner_person_id: string | null }>(
       "select owner_person_id from spaces where id = ? and kind = 'director'",

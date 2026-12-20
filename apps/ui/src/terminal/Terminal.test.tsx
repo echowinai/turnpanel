@@ -237,6 +237,85 @@ afterEach(() => {
 });
 
 describe("the Terminal page", () => {
+  async function renderHandoff() {
+    const { stream } = renderTerminal();
+    await waitFor(() => expect(stream.opened).toHaveLength(1));
+    const topic = stream.opened[0] as string;
+    const session = {
+      terminalId: "term_1",
+      topic,
+      jobId: "job_demo",
+      running: true,
+      cwd: "/work/demo",
+      openedAt: "2026-01-01T00:00:00Z",
+      controller: "sam",
+      waiting: "Sign in",
+    };
+    stream.emit(topic, { type: "replay", data: btoa("ready") });
+    stream.emit(topic, { type: "state", session, writable: true });
+    const panel = screen.getByRole("tabpanel");
+    return { stream, topic, session, panel };
+  }
+
+  it("discards a menu clipboard read that resolves after control returns", async () => {
+    userEvent.setup();
+    const { stream, topic, session, panel } = await renderHandoff();
+    const pending = Promise.withResolvers<string>();
+    const read = vi.spyOn(navigator.clipboard, "readText").mockReturnValueOnce(pending.promise);
+    try {
+      const before = stream.sent.length;
+      fireEvent.contextMenu(panel);
+      await userEvent.click(await screen.findByText("Paste"));
+      expect(read).toHaveBeenCalledOnce();
+      stream.emit(topic, { type: "state", session: { ...session, controller: null }, writable: true });
+      await act(async () => pending.resolve("fictional clipboard text"));
+      expect(stream.sent).toHaveLength(before);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("sends one private handoff line only on request and leaves Enter separate", async () => {
+    const { stream, topic, session, panel } = await renderHandoff();
+    const before = stream.sent.length;
+    const line = `fictional.${"Abc_def-123.".repeat(180)}`;
+    const open = async () => {
+      fireEvent.contextMenu(panel);
+      await userEvent.click(await screen.findByText("Paste privately"));
+      const input = (await screen.findByLabelText("Private text")) as HTMLInputElement;
+      expect(input).toHaveFocus();
+      expect(input.value).toBe("");
+      fireEvent.input(input, { target: { value: line } });
+      return input;
+    };
+    const field = await open();
+    const focus = vi.spyOn(terms()[0] as InstanceType<typeof xterm.FakeTerminal>, "focus");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(stream.sent).toHaveLength(before);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(field.value).toBe("");
+    await waitFor(() => expect(focus).toHaveBeenCalled());
+    focus.mockRestore();
+    act(() => terms()[0]?.dataCb?.("\r"));
+    expect(stream.sent.slice(before).map((m) => m.input)).toEqual([{ data: line }, { data: "\r" }]);
+    const cancelled = await open();
+    expect(fireEvent.paste(cancelled, { clipboardData: { getData: () => "first\nsecond" } })).toBe(false);
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    fireEvent.input(cancelled, { target: { value: line.repeat(8) } });
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(cancelled.value).toBe("");
+    const discarded = await open();
+    stream.emit(topic, { type: "state", session: { ...session, controller: null }, writable: true });
+    expect(discarded.value).toBe("");
+    expect(screen.queryByLabelText("Private text")).toBeNull();
+    expect(stream.sent).toHaveLength(before + 2);
+    stream.emit(topic, { type: "state", session, writable: false });
+    fireEvent.contextMenu(panel);
+    expect(await screen.findByText("Paste")).toBeInTheDocument();
+    expect(screen.queryByText("Paste privately")).toBeNull();
+  });
+
   it("opens a first tab, sends typing and resizes, and writes the shell's output", async () => {
     const { stream, server } = renderTerminal();
     await waitFor(() => expect(stream.opened).toEqual(["terminal:spc_marketing:term_1"]));
@@ -431,7 +510,9 @@ describe("the Terminal page", () => {
       await waitFor(() => expect(readText).toHaveBeenCalledOnce());
       const textarea = screen.getByRole("tabpanel").querySelector("textarea") as HTMLTextAreaElement;
       const messagesBeforePaste = stream.sent.length;
-      fireEvent.paste(textarea);
+      expect(
+        fireEvent.paste(textarea, { clipboardData: { getData: () => "fictional clipboard text" } }),
+      ).toBe(false);
       // The real xterm handles the native event itself and emits the pasted text through onData.
       act(() => term?.paste("fictional clipboard text"));
       await act(async () => finishRead("fictional clipboard text"));

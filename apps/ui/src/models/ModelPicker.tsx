@@ -55,8 +55,7 @@ export function ModelPicker({
   /** Extra classes for the control, for a ground other than the sheet. */
   className?: string;
   /**
-   * `field` is the full-width input; `chip` is the composer's model control (v1's chip in the controls row, an
-   * icon square until the composer is 640px wide); `row` is the phone options sheet's full-width row;
+   * `field` is the full-width input; `chip` is the composer's model control with a truncating label; `row` is the phone options sheet's full-width row;
    * `tiles` renders inline button-style choice rectangles directly on the page.
    */
   presentation?: "field" | "chip" | "row" | "tiles";
@@ -216,7 +215,7 @@ export function ModelPicker({
               className={`${COMPOSER_MODEL_CHIP} ${open ? "!bg-wash !text-ink" : ""}`}
             >
               <Indicator aria-hidden="true" className="h-4 w-4 shrink-0" />
-              <span className="hidden truncate @min-[640px]/composer:inline">{shown}</span>
+              <span className="truncate">{shown}</span>
               <ChevronUpIcon
                 aria-hidden="true"
                 className="hidden h-3.5 w-3.5 shrink-0 text-ink-subtle @min-[640px]/composer:block"

@@ -70,7 +70,7 @@ Links: macOS delivers `turnpanel://` links as events, Windows as arguments to a 
 
 ## Release build
 
-`packaging/scripts/stage-desktop.mjs` stages these into `src-tauri/resources/` before `tauri build`. Run it on the OS it stages for, after `pnpm build`:
+`packaging/scripts/stage-desktop.mjs` stages these into `src-tauri/resources/` before `tauri build`. From the repository root, run it on the OS it stages for, after `pnpm build`:
 
 ```sh
 node packaging/scripts/stage-desktop.mjs [--target darwin-arm64|win32-x64|linux-x64|linux-arm64] [--build-vmm]
@@ -79,9 +79,11 @@ node packaging/scripts/stage-desktop.mjs [--target darwin-arm64|win32-x64|linux-
 ```
 node/            the Node runtime (node/bin/node, or node/node.exe), checksum-checked against nodejs.org's SHASUMS256
 server/ ui/ cli/ the built server (apps/server), UI and CLI, with a flat production node_modules (packaging/scripts/deploy-app.mjs)
-bin/             turnpanel (CLI launcher), llama-server with its libraries; Apple silicon adds turnpanel-vmm,
-                 gvproxy and tp-guest-linux-arm64.
-lib/             libkrun, libkrunfw and what they link (Apple silicon only), install names made relocatable
+bin/             turnpanel (CLI launcher), llama-server with its libraries, restic, and the GitHub CLI
+                 with its license. macOS and Linux add turnpanel-vmm, gvproxy, and the guest agent.
+                 Linux also adds turnpanel-sandbox.
+lib/             libkrun, libkrunfw and their bundled dependencies on macOS and Linux
+appimage-build-id  unique runtime directory identifier for each Linux AppImage build
 addon/           the signed add-on, from scripts/bundle-addon.mjs (a separate step; this script leaves it alone)
 ```
 
