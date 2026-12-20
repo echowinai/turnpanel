@@ -66,7 +66,16 @@ operations such as loading kernel modules.
 
 First start: the server prints a setup link in the logs (`docker logs turnpanel` for `docker run` or `docker compose logs turnpanel` for Compose). Open it to create the owner account.
 
-Updates: `docker pull ghcr.io/echowinai/turnpanel:stable`, then recreate the container. Back up `/data` first, because database changes are forward only. The in-app updater is off inside a container. Images are signed with cosign; verify with `cosign verify ghcr.io/echowinai/turnpanel:<version>` (use the signer identity named in the release notes).
+For Docker Compose, back up `/data` first and run the following from the same
+configuration directory you used to start the service. Compose recreates the
+service when the image changes and keeps the existing data volume.
+
+```sh
+docker compose pull turnpanel && docker compose up -d turnpanel
+docker compose logs turnpanel
+```
+
+For `docker run`, `docker pull ghcr.io/echowinai/turnpanel:stable`, then recreate the container. Back up `/data` first, because database changes are forward only. The in-app updater is off inside a container. Images are signed with cosign; verify with `cosign verify ghcr.io/echowinai/turnpanel:<version>` (use the signer identity named in the release notes).
 
 Cloud VMs: regular spaces need nested virtualisation or bare metal. Most small VPS plans don't offer `/dev/kvm`; check with `ls /dev/kvm` on the host.
 
