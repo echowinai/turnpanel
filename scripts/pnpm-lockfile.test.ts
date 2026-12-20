@@ -25,6 +25,7 @@ const FLOORS: Record<string, { min: string; why: string }> = {
   // escape() overmatching, GHSA-hqmv-qgp3-jx75 unbounded pattern cache, GHSA-3924-r96c-gp9w proto-key
   // cache-key bypass). pi-coding-agent 1.8.0 pins 11.0.9; pnpm-workspace.yaml lifts the 11.x line.
   minimatch: { min: "11.0.10", why: "GHSA-3924-r96c-gp9w" },
+  semver: { min: "7.8.6", why: "GHSA-rfgr-cjwv-66j6" },
   // micromark-extension-math and rehype-katex render untrusted chat math with it (GHSA-238p-pmpm-9mq7,
   // a prototype-pollution bypass of its trust restrictions). apps/ui already ships 0.19.1 directly.
   katex: { min: "0.18.2", why: "GHSA-238p-pmpm-9mq7" },
