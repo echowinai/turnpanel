@@ -54,9 +54,12 @@ export function MigrationBanner({ space }: { space: Space }) {
 
   // Done or cancelled changes the space itself (its chip goes, or the space does), so the list is read again.
   useEffect(() => {
-    if (state === "done" || state === "cancelled" || state === "failed")
+    if (state === "done" || state === "cancelled" || state === "failed") {
       void client.invalidateQueries({ queryKey: ["tool", "spaces.list"] });
-  }, [state, client]);
+      void client.invalidateQueries({ queryKey: ["tool", "spaces.get", space.id] });
+    }
+    if (state === "cancelled") navigate(sourceId ? spacePath(sourceId) : "/", { replace: true });
+  }, [state, client, space.id, sourceId, navigate]);
 
   const leave = () => {
     void client.invalidateQueries({ queryKey: ["tool", "spaces.list"] });
@@ -93,8 +96,8 @@ export function MigrationBanner({ space }: { space: Space }) {
       onConfirm={() => cancel.mutate({ migrationId })}
     >
       <p>
-        {space.name} will be deleted, with everything copied into it so far. {source} is resumed and isn't
-        changed.
+        {space.name} will be deleted, with everything copied into it so far. The original space stays in
+        place.
       </p>
     </ConfirmDialog>
   );
@@ -105,7 +108,8 @@ export function MigrationBanner({ space }: { space: Space }) {
         <Callout tone="danger" role="alert" title="The migration stopped">
           <div className="flex flex-col items-start gap-3">
             <p className="[overflow-wrap:anywhere]">
-              {view.data?.error ?? step ?? "Something went wrong."} {source} is running and unchanged.
+              {view.data?.error ?? step ?? "Something went wrong."} The original space is unchanged.
+              {view.data?.error && step ? ` ${step}` : null} Delete removes only the partial copy.
             </p>
             {retry.error ? <p>{retry.error.message}</p> : null}
             <div className="flex flex-wrap gap-2">
@@ -143,9 +147,11 @@ export function MigrationBanner({ space }: { space: Space }) {
             {step ? <span className="text-micro text-ink-subtle">{step}</span> : null}
           </div>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => setAsking("cancel")}>
-          Cancel
-        </Button>
+        {state !== "starting" && (
+          <Button size="sm" variant="ghost" onClick={() => setAsking("cancel")}>
+            Cancel
+          </Button>
+        )}
       </div>
       {confirm}
     </div>

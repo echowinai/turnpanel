@@ -19,6 +19,7 @@ export interface AuditRecorder {
 }
 
 export interface CallContext {
+  onSpaceCreated?: (id: string) => void;
   principal: Principal;
   /** The space a space tool acts on; undefined for workspace tools. */
   spaceId: string | undefined;
@@ -35,6 +36,8 @@ export type Handler<T extends AnyTool = AnyTool> = (
 ) => Promise<z.infer<T["output"]>> | z.infer<T["output"]>;
 
 export interface CallRequest {
+  /** Local migration only. Bind the staging id in the creation transaction before boot. */
+  onSpaceCreated?: (id: string) => void;
   principal: Principal;
   tool: string;
   space?: string;
@@ -316,6 +319,7 @@ export class ToolRegistry {
     };
     const details = Object.keys(merged).length ? merged : undefined;
     const ctx: CallContext = {
+      ...(req.onSpaceCreated ? { onSpaceCreated: req.onSpaceCreated } : {}),
       principal: req.principal,
       spaceId,
       requestId,

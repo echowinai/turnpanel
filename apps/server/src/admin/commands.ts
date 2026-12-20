@@ -666,10 +666,10 @@ export function buildHostCommands(d: HostCommandDeps): Map<string, AdminHandler>
     return 0;
   });
   commands.set("audit verify", async (_args, io) => {
-    const result = d.audit.verify(d.auditPublicKey);
+    const result = await d.audit.verify(d.auditPublicKey, io.signal);
     io.out(`${result.events} events and ${result.seals} seals checked.\n`);
     if (result.ok) {
-      io.out("The audit log is intact.\n");
+      io.out("The local audit log is intact at the verified snapshot.\n");
       return 0;
     }
     const b = result.firstBreak;

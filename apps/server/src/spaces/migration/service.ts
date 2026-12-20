@@ -103,6 +103,7 @@ export interface MigrationServiceDeps {
   agent(spaceId: string): GuestAgentClient | undefined;
   /** Deletes a space for good (a cancelled migration's new space). */
   destroy(space: SpaceRecord): Promise<void>;
+  resetStaging(space: SpaceRecord): Promise<void>;
   /** `m-<shortid>` (guest-agent.md §4). */
   linuxUser(personId: string): string;
   personName(personId: string): string;
@@ -160,6 +161,9 @@ interface Progress {
   failedIn?: State;
   /** Whether the old space's jobs are paused by this migration. */
   paused?: boolean;
+  stagingId?: string;
+  cleanupFailed?: boolean;
+  deleting?: boolean;
 }
 
 interface Stored {
@@ -189,8 +193,12 @@ interface FolderEnd {
   /** How the space's own processes see this folder (for links and worktrees). */
   seenAs: string;
   measure(rules: PackRules): Promise<Measure | null>;
-  read(rules: PackRules, owner?: string): AsyncIterable<Uint8Array>;
-  write(pieces: AsyncIterable<Uint8Array>): Promise<UnpackCounts>;
+  read(rules: PackRules, owner?: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
+  write(
+    pieces: AsyncIterable<Uint8Array>,
+    signal?: AbortSignal,
+    onProgress?: (count: number) => void,
+  ): Promise<UnpackCounts>;
 }
 
 function hostEnd(path: string): FolderEnd {
@@ -213,13 +221,14 @@ function guestEnd(agent: () => GuestAgentClient, path: string): FolderEnd {
         throw e;
       }
     },
-    read: (rules) => agent().pack.read({ root: path, ...rules }),
-    write: (pieces) => agent().pack.write(path, pieces),
+    read: (rules, _owner, signal) => agent().pack.read({ root: path, ...rules }, signal),
+    write: (pieces, signal, onProgress) => agent().pack.write(path, pieces, signal, onProgress),
   };
 }
 
 export class MigrationService {
   private readonly active = new Map<string, Promise<void>>();
+  private readonly transfers = new Map<string, AbortController>();
   private readonly cancelling = new Set<string>();
   private readonly clock: () => Date;
 
@@ -267,6 +276,21 @@ export class MigrationService {
     const r = this.row(id);
     if (!r) throw new ApiError("not_found", "There is no migration with that id.");
     return this.view(r);
+  }
+
+  /** Unfinished migration controls belong to the starter, with cleanup
+   * available to another admin when the starter loses access. */
+  requireControl(id: string, principal: Principal): void {
+    const row = this.row(id);
+    if (
+      !row ||
+      principal.service ||
+      (row.state !== "done" &&
+        row.state !== "cancelled" &&
+        principal.personId !== row.started_by &&
+        isWorkspaceAdmin(this.d.workspaceRole(row.started_by)))
+    )
+      throw new ApiError("not_found", "There is no migration with that id.");
   }
 
   /** The unfinished migration making this space, for its "Migrating" chip. */
@@ -359,18 +383,8 @@ export class MigrationService {
       space: guestEnd(agent, "/space"),
       work: guestEnd(agent, "/work"),
       home: (user) => guestEnd(agent, `/home/${user}`),
-      homeUsers: async () => {
-        const users: string[] = [];
-        for (const m of this.d.store.members(space.id)) {
-          const user = this.d.linuxUser(m.personId);
-          if (
-            (await guestEnd(agent, `/home/${user}`).measure({ exclude: [], leaveOutRebuildable: false })) !==
-            null
-          )
-            users.push(user);
-        }
-        return users;
-      },
+      // The filtered measurement below already distinguishes a missing home.
+      homeUsers: async () => this.d.store.members(space.id).map((m) => this.d.linuxUser(m.personId)),
     };
   }
 
@@ -852,6 +866,21 @@ export class MigrationService {
 
   // ---- starting, cancelling, retrying (§6) --------------------------------------------------------------------
 
+  private assertAvailable(sourceId: string, retryId = ""): void {
+    const source = this.d.store.require(sourceId);
+    if (source.archivedAt || this.makingSpace(sourceId))
+      throw new ApiError("conflict", "Choose a current, fully migrated source space.");
+    const open = this.d.cluster.get<{ id: string }>(
+      `select id from space_migrations where from_space=? and id<>? and state not in ('done','cancelled') and (state<>'failed' or (to_space in (select id from spaces) and json_extract(options,'$.options.archiveSource')=1))`,
+      [sourceId, retryId],
+    );
+    if (open)
+      throw new ApiError(
+        "conflict",
+        "A migration is already in progress. Wait for it to finish, or retry or delete the failed switch.",
+      );
+  }
+
   async start(
     sourceId: string,
     given: Input,
@@ -865,12 +894,7 @@ export class MigrationService {
         "invalid_input",
         "A local space runs directly on the computer, with no sandbox: its jobs can read and change anything this computer's user account can, and files from the old space, scripts and git hooks included, will run there. Confirm that you understand (hostRisksAccepted) to migrate into one.",
       );
-    const open = this.d.cluster.get<{ id: string }>(
-      `select id from space_migrations where from_space = ? and state not in ('done', 'failed', 'cancelled')`,
-      [source.id],
-    );
-    if (open)
-      throw new ApiError("conflict", `${source.name} is already being migrated. Wait for that to finish.`);
+    this.assertAvailable(source.id);
     // The space may have changed since the plan was shown: it is made again and checked.
     const plan = await this.plan(source.id, input, by);
     if (!plan.bytes.fits)
@@ -885,6 +909,8 @@ export class MigrationService {
         `${plural(jobs, "job")} ${jobs === 1 ? "is" : "are"} running in ${source.name}. Wait for ${jobs === 1 ? "it" : "them"} to finish, or confirm that ${jobs === 1 ? "it" : "they"} may be stopped while its files are copied.`,
         { runningJobs: jobs },
       );
+    // Planning yields to other starts. Recheck immediately before the synchronous insert.
+    this.assertAvailable(source.id);
     const id = newId("migration");
     const now = this.clock().toISOString();
     this.d.cluster.run(
@@ -904,13 +930,42 @@ export class MigrationService {
     // The new space exists from `creating` on; making it is quick, so the answer can name it.
     const row = this.row(id) as MigrationRowDb;
     try {
-      await this.creating(row);
+      const creating = this.creating(row);
+      this.active.set(id, creating);
+      await creating;
     } catch (e) {
-      await this.fail(row, e);
+      await this.fail(this.row(id) as MigrationRowDb, e);
       throw e;
+    } finally {
+      this.active.delete(id);
     }
+    this.checkCancel(id);
     this.run(id);
     return { migrationId: id, spaceId: this.row(id)?.to_space ?? null };
+  }
+
+  private staging(row: MigrationRowDb): SpaceRecord {
+    const target = this.target(row);
+    const bound = this.progress(row).stagingId;
+    if (
+      target.id === row.from_space ||
+      target.createdBy !== row.started_by ||
+      (bound && bound !== target.id) ||
+      (!bound && (target.createdAt < row.started_at || target.name !== this.stored(row).input.target.name)) ||
+      target.homeNodeId !== this.d.nodeId ||
+      this.makingSpace(target.id)?.migrationId !== row.id ||
+      this.d.cluster.get(
+        "select 1 from space_migrations where (to_space=? and state='done') or from_space=?",
+        [target.id, target.id],
+      ) ||
+      (!bound &&
+        (this.d
+          .spaceDb(target.id)
+          .get("select 1 from space_settings where key in ('migrated_from','restored_from')") ||
+          this.d.spaceDb(target.id).get("select 1 from jobs limit 1")))
+    )
+      throw new ApiError("conflict", "The staging space no longer belongs to this migration.");
+    return target;
   }
 
   async cancel(id: string): Promise<View> {
@@ -921,28 +976,50 @@ export class MigrationService {
         "conflict",
         `That migration is ${r.state === "done" ? "done" : "already cancelled"}.`,
       );
+    if (this.cancelling.has(id) || r.state === "starting")
+      throw new ApiError("conflict", "The migration is already being removed or finishing.");
+    this.update(id, {}, { deleting: true });
     this.cancelling.add(id);
-    await this.active.get(id);
-    this.cancelling.delete(id);
-    const current = this.row(id) as MigrationRowDb;
-    if (current.state === "done") return this.view(current);
-    await this.resumeSource(current);
-    if (current.to_space) {
-      const target = this.d.store.get(current.to_space);
-      if (target) await this.d.destroy(target);
+    this.transfers.get(id)?.abort(new Cancelled());
+    try {
+      await this.active.get(id)?.catch(() => undefined);
+      const current = this.row(id) as MigrationRowDb;
+      if (current.state === "done") return this.view(current);
+      await this.resumeSource(current);
+      if (current.to_space) {
+        const target = this.d.store.get(current.to_space);
+        if (target) await this.d.destroy(this.staging(current));
+      }
+      this.update(
+        id,
+        { state: "cancelled", to_space: null, finished_at: this.clock().toISOString() },
+        { step: null },
+      );
+      return this.get(id);
+    } catch (e) {
+      this.update(id, {}, { cleanupFailed: true, deleting: false });
+      await this.fail(this.row(id) as MigrationRowDb, e);
+      throw e;
+    } finally {
+      this.cancelling.delete(id);
     }
-    this.update(
-      id,
-      { state: "cancelled", to_space: null, finished_at: this.clock().toISOString() },
-      { step: null },
-    );
-    return this.get(id);
   }
 
   retry(id: string): View {
     const r = this.row(id);
     if (!r) throw new ApiError("not_found", "There is no migration with that id.");
     if (r.state !== "failed") throw new ApiError("conflict", "Only a failed migration can be retried.");
+    if (this.progress(r).cleanupFailed)
+      throw new ApiError("conflict", "Finish deleting the partial copy before starting again.");
+    if (this.cancelling.has(id) || this.active.has(id))
+      throw new ApiError("conflict", "The migration is still stopping.");
+    if (!isWorkspaceAdmin(this.d.workspaceRole(r.started_by)))
+      throw new ApiError(
+        "conflict",
+        "The administrator who started this migration no longer has access. Delete the partial copy and start again.",
+      );
+    this.assertAvailable(r.from_space, id);
+    if (r.to_space) this.staging(r);
     const from = this.progress(r).failedIn ?? "creating";
     this.update(
       id,
@@ -959,6 +1036,10 @@ export class MigrationService {
       `select * from space_migrations where state not in ('done', 'failed', 'cancelled')`,
     )) {
       if (this.d.store.get(r.from_space)?.homeNodeId !== this.d.nodeId) continue;
+      if (this.progress(r).deleting) {
+        void this.cancel(r.id).catch((e) => this.d.log?.(String(e)));
+        continue;
+      }
       this.run(r.id);
     }
   }
@@ -993,6 +1074,14 @@ export class MigrationService {
     this.active.set(id, p);
   }
 
+  private checkStarter(row: MigrationRowDb): void {
+    if (!isWorkspaceAdmin(this.d.workspaceRole(row.started_by)))
+      throw new ApiError(
+        "forbidden",
+        "The person who started the migration is no longer an organization admin.",
+      );
+  }
+
   private checkCancel(id: string): void {
     if (this.cancelling.has(id)) throw new Cancelled();
   }
@@ -1004,6 +1093,18 @@ export class MigrationService {
       row = this.row(id) as MigrationRowDb;
     };
     try {
+      this.checkStarter(row);
+      // A disconnected or legacy guest may still be writing after a timeout. Stop
+      // the staging sandbox before replaying any part of a previous copy.
+      if (row.state === "copying") {
+        const target = this.staging(row);
+        this.step(row.id, "Preparing a clean copy");
+        await this.d.resetStaging(target);
+        this.update(id, { report: null });
+        this.checkCancel(id);
+        await this.pausing(row);
+        row = this.row(id) as MigrationRowDb;
+      }
       if (row.state === "planning") {
         await this.creating(row);
         row = this.row(id) as MigrationRowDb;
@@ -1032,13 +1133,17 @@ export class MigrationService {
       }
       this.checkCancel(id);
       if (row.state === "starting") {
+        this.checkStarter(row);
         await this.starting(row);
         this.update(id, { state: "done", finished_at: this.clock().toISOString() }, { step: null });
         this.record(id, "space.migration_finished", "success");
       }
     } catch (e) {
-      if (e instanceof Cancelled) return;
-      await this.fail(this.row(id) as MigrationRowDb, e);
+      if (e instanceof Cancelled || this.cancelling.has(id)) return;
+      // An audit sink failure after publication must never make a live target deletable.
+      const latest = this.row(id) as MigrationRowDb;
+      if (latest.state === "done") throw e;
+      await this.fail(latest, e);
     }
   }
 
@@ -1049,7 +1154,13 @@ export class MigrationService {
     this.update(
       row.id,
       { state: "failed", error, finished_at: this.clock().toISOString() },
-      { failedIn, step: null },
+      {
+        failedIn,
+        step:
+          !this.progress(row).cleanupFailed && failedIn === "copying"
+            ? "Retry starts the copy over in this space."
+            : null,
+      },
     );
     this.record(row.id, "space.migration_failed", "failure", error);
   }
@@ -1097,13 +1208,16 @@ export class MigrationService {
   }
 
   private principal(row: MigrationRowDb): Principal {
-    return { caller: "session", personId: row.started_by, spaces: "all", origin: "local" };
+    return { caller: "session", personId: row.started_by, spaces: "all", origin: "internal" };
   }
 
   private async callAs<T>(row: MigrationRowDb, tool: string, input: unknown, space?: string): Promise<T> {
     return (await this.d.call({
       principal: this.principal(row),
       tool,
+      ...(tool === "spaces.create"
+        ? { onSpaceCreated: (id: string) => this.update(row.id, { to_space: id }, { stagingId: id }) }
+        : {}),
       input,
       ...(space ? { space } : {}),
     })) as T;
@@ -1116,10 +1230,13 @@ export class MigrationService {
     return target;
   }
 
-  private async waitRunning(space: SpaceRecord): Promise<void> {
+  private async waitRunning(space: SpaceRecord, id: string): Promise<void> {
     if (runsOnHost(space)) return;
     const end = Date.now() + (this.d.startTimeoutMs ?? 120_000);
     while (Date.now() < end) {
+      this.checkCancel(id);
+      if (this.d.status(space.id) === "crashed")
+        throw new ApiError("unavailable", "The new space failed to start. Retry to start it again.");
       if (this.d.status(space.id) === "running" && this.d.agent(space.id)?.connected) return;
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -1158,9 +1275,12 @@ export class MigrationService {
         ...(t.runtime === "host" ? {} : { resources }),
         ...(t.runtime !== "host" && !runsOnHost(source) ? { networkPolicy: source.networkPolicy } : {}),
       });
-      this.update(row.id, { to_space: created.id });
+      if (this.row(row.id)?.to_space !== created.id)
+        throw new ApiError("conflict", "The new space was not linked to the migration.");
+    } else if (row.state === "creating" && this.d.status(current.to_space) !== "running") {
+      await this.d.resetStaging(this.staging(current));
     }
-    await this.waitRunning(this.target(row));
+    await this.waitRunning(this.target(row), row.id);
     this.update(row.id, { state: "pausing" }, { step: "Pausing the old space" });
   }
 
@@ -1182,9 +1302,10 @@ export class MigrationService {
   private async copying(row: MigrationRowDb): Promise<void> {
     const { input, plan } = this.stored(row);
     const o = input.options;
+    const id = row.id;
     const source = this.d.store.require(row.from_space);
     const target = this.target(row);
-    await this.waitRunning(target);
+    await this.waitRunning(target, row.id);
     const from = this.d.spaceDb(source.id);
     const to = this.d.spaceDb(target.id);
     const report = this.report(row);
@@ -1215,15 +1336,54 @@ export class MigrationService {
 
     const transfer = async (label: string, a: FolderEnd, b: FolderEnd, rules: PackRules, owner = "") => {
       this.checkCancel(row.id);
+      this.checkStarter(row);
       this.step(row.id, `Copying ${label}`);
       const root = { from: a.seenAs, to: b.seenAs, owner };
       roots.push(root);
       const seen: Observed = { worktrees: [], absoluteLinks: [] };
-      const counts = await b.write(observe(a.read(rules, owner), seen));
+      const controller = new AbortController();
+      this.transfers.set(id, controller);
+      const { signal } = controller;
+      const input = a.read(rules, owner, signal);
+      // The two sandboxes have identical paths. No gitdir or symlink rewriting.
+      const stream = runsOnHost(source) || runsOnHost(target) ? observe(input, seen) : input;
+      const progress = (detail: string) => {
+        this.checkStarter(row);
+        this.step(id, detail);
+      };
+      async function* measured() {
+        let bytes = 0,
+          last = 0;
+        for await (const piece of stream) {
+          signal.throwIfAborted();
+          bytes += piece.byteLength;
+          yield piece;
+          if (Date.now() - last >= 1000) {
+            progress(`Copying ${label} (${formatBytes(bytes)} streamed)`);
+            last = Date.now();
+          }
+        }
+        progress(`Finishing ${label} (${formatBytes(bytes)} streamed)`);
+      }
+      let counts: UnpackCounts;
+      try {
+        counts = await b.write(measured(), signal, (count) =>
+          progress(`Unpacking ${label} (${count} entries processed)`),
+        );
+        signal.throwIfAborted();
+      } finally {
+        this.transfers.delete(id);
+      }
       observed.absoluteLinks.push(...seen.absoluteLinks);
       for (const worktree of seen.worktrees) repos.push({ root, worktree });
       return counts;
     };
+
+    // Members' files keep their owners: their Linux users are made in the new space first (guest-agent.md §4).
+    await this.ensureUsers(
+      target,
+      plan.homes.map((h) => h.personId).concat(this.d.store.members(source.id).map((m) => m.personId)),
+    );
 
     const spaceCounts = await transfer("/space", sourceEnds.space, targetEnds.space, {
       exclude: spaceExclusions(),
@@ -1233,12 +1393,6 @@ export class MigrationService {
     report.set(
       "space_files",
       `${plural(spaceCounts.files, "file")} copied; the indexes are rebuilt from them.`,
-    );
-
-    // Members' files keep their owners: their Linux users are made in the new space first (guest-agent.md §4).
-    await this.ensureUsers(
-      target,
-      plan.homes.map((h) => h.personId).concat(this.d.store.members(source.id).map((m) => m.personId)),
     );
 
     if (o.work) {
@@ -1406,7 +1560,7 @@ export class MigrationService {
     const { input, plan } = this.stored(row);
     const source = this.d.store.require(row.from_space);
     const target = this.target(row);
-    await this.waitRunning(target);
+    await this.waitRunning(target, row.id);
     const from = this.d.spaceDb(source.id);
     const to = this.d.spaceDb(target.id);
     const report = this.report(row);
@@ -1530,7 +1684,7 @@ export class MigrationService {
           });
         }
       }
-      await this.waitRunning(target);
+      await this.waitRunning(target, row.id);
     }
 
     // The organization's secrets the old space had, less the ones the admin unticked.
@@ -1568,78 +1722,102 @@ export class MigrationService {
       .spaceDb(source.id)
       .all<{ id: string; state: string }>("select id, state from integrations");
     const automations = this.d.automations(source.id).list();
-    if (input.options.handOver) {
-      this.step(row.id, "Handing over automations and integrations");
-      const actor = { type: "person" as const, id: row.started_by, via: "session" as const };
-      const targetAutomations = new Map(
-        this.d
-          .automations(target.id)
-          .list()
-          .map((a) => [a.file, a]),
-      );
-      for (const a of automations) {
-        if (!a.enabled) continue;
-        this.d.automations(source.id).setEnabled(a.id, false, actor);
-        const copy = targetAutomations.get(a.file);
-        if (copy) this.d.automations(target.id).setEnabled(copy.id, true, actor);
+    const rollback: (() => unknown)[] = [];
+    try {
+      if (input.options.handOver) {
+        this.step(row.id, "Handing over automations and integrations");
+        const actor = { type: "person" as const, id: row.started_by, via: "session" as const };
+        const targetAutomations = new Map(
+          this.d
+            .automations(target.id)
+            .list()
+            .map((a) => [a.file, a]),
+        );
+        for (const a of automations) {
+          if (!a.enabled) continue;
+          const copy = targetAutomations.get(a.file);
+          if (!copy) throw new ApiError("conflict", "An automation is missing in the new space.");
+          rollback.push(() => this.d.automations(source.id).setEnabled(a.id, true, actor));
+          this.d.automations(source.id).setEnabled(a.id, false, actor);
+          rollback.push(() => this.d.automations(target.id).setEnabled(copy.id, false, actor));
+          this.d.automations(target.id).setEnabled(copy.id, true, actor);
+        }
+        for (const i of integrations) {
+          if (i.state === "disabled") continue;
+          rollback.push(() => this.d.integrations.setEnabled(source.id, i.id, true));
+          await this.d.integrations.setEnabled(source.id, i.id, false);
+          rollback.push(() => this.d.integrations.setEnabled(target.id, i.id, false));
+          await this.d.integrations.setEnabled(target.id, i.id, true);
+        }
       }
-      for (const i of integrations) {
-        if (i.state === "disabled") continue;
-        await this.d.integrations.setEnabled(source.id, i.id, false);
-        await this.d.integrations.setEnabled(target.id, i.id, true).catch(() => undefined);
-      }
-    }
-    if (integrations.length > 0)
-      report.set(
-        "integrations",
-        `${plural(integrations.length, "connection")} copied with their settings and secrets, ${input.options.handOver ? "handed over" : "turned off"}.`,
-      );
+      if (integrations.length > 0)
+        report.set(
+          "integrations",
+          `${plural(integrations.length, "connection")} copied with their settings and secrets, ${input.options.handOver ? "handed over" : "turned off"}.`,
+        );
 
-    // Members: nobody else is added until now (§6). A local space takes organization admins only.
-    this.step(row.id, "Adding the members");
-    const notMembers = new Set(plan.notMembers.map((p) => p.personId));
-    for (const m of this.d.store.members(source.id)) {
-      if (notMembers.has(m.personId) || m.personId === row.started_by) continue;
-      const role = this.d.workspaceRole(m.personId);
-      if (role && isWorkspaceAdmin(role) && m.role === "admin") continue;
-      try {
-        if (target.kind === "local" && !(role && isWorkspaceAdmin(role))) continue;
-        this.d.store.setMember(target.id, m.personId, m.role as SpaceRole, row.started_by);
-      } catch (e) {
-        report.warn({
-          kind: "not_member",
-          text: `${this.d.personName(m.personId)} wasn't added: ${e instanceof Error ? e.message : String(e)}`,
-        });
+      this.checkStarter(row);
+      // Members: nobody else is added until now (§6). A local space takes organization admins only.
+      this.step(row.id, "Adding the members");
+      const notMembers = new Set(plan.notMembers.map((p) => p.personId));
+      for (const m of this.d.store.members(source.id)) {
+        if (notMembers.has(m.personId) || m.personId === row.started_by) continue;
+        const role = this.d.workspaceRole(m.personId);
+        if (role && isWorkspaceAdmin(role) && m.role === "admin") continue;
+        try {
+          if (target.kind === "local" && !(role && isWorkspaceAdmin(role))) continue;
+          this.d.store.setMember(target.id, m.personId, m.role as SpaceRole, row.started_by);
+        } catch (e) {
+          report.warn({
+            kind: "not_member",
+            text: `${this.d.personName(m.personId)} wasn't added: ${e instanceof Error ? e.message : String(e)}`,
+          });
+        }
       }
-    }
-    const starter = this.d.store.members(source.id).find((m) => m.personId === row.started_by);
-    if (starter && starter.role !== "admin") {
-      // The admin who started it is an organization admin, an admin of every space anyway.
-    }
+      const starter = this.d.store.members(source.id).find((m) => m.personId === row.started_by);
+      if (starter && starter.role !== "admin") {
+        // The admin who started it is an organization admin, an admin of every space anyway.
+      }
 
-    const at = this.clock().toISOString();
-    const finalReport = report.build();
-    const write = (db: Database, key: string, value: unknown) =>
-      db.run(
-        "insert into space_settings (key, value) values (?, ?) on conflict (key) do update set value = excluded.value",
-        [key, JSON.stringify(value)],
-      );
-    write(this.d.spaceDb(target.id), MIGRATED_FROM_KEY, {
-      spaceId: source.id,
-      name: source.name,
-      at,
-      by: row.started_by,
-      migrationId: row.id,
-      report: finalReport,
-    } satisfies migrationTools.MigratedFrom);
-    write(this.d.spaceDb(source.id), MIGRATED_TO_KEY, {
-      spaceId: target.id,
-      name: target.name,
-      at,
-      migrationId: row.id,
-    } satisfies migrationTools.MigratedTo);
-    this.update(row.id, { report: JSON.stringify(finalReport) });
-    if (input.options.archiveSource) await this.archiveSource(row, finalReport);
+      const at = this.clock().toISOString();
+      const finalReport = report.build();
+      const write = (db: Database, key: string, value: unknown) =>
+        db.run(
+          "insert into space_settings (key, value) values (?, ?) on conflict (key) do update set value = excluded.value",
+          [key, JSON.stringify(value)],
+        );
+      write(this.d.spaceDb(target.id), MIGRATED_FROM_KEY, {
+        spaceId: source.id,
+        name: source.name,
+        at,
+        by: row.started_by,
+        migrationId: row.id,
+        report: finalReport,
+      } satisfies migrationTools.MigratedFrom);
+      write(this.d.spaceDb(source.id), MIGRATED_TO_KEY, {
+        spaceId: target.id,
+        name: target.name,
+        at,
+        migrationId: row.id,
+      } satisfies migrationTools.MigratedTo);
+      this.update(row.id, { report: JSON.stringify(finalReport) });
+      if (input.options.archiveSource) await this.archiveSource(row, finalReport);
+    } catch (error) {
+      let incomplete = false;
+      for (const undo of rollback.reverse()) {
+        try {
+          await undo();
+        } catch {
+          incomplete = true;
+        }
+      }
+      if (incomplete)
+        throw new ApiError(
+          "conflict",
+          "Handing over failed. Check automations and integrations in the original space before retrying.",
+        );
+      throw error;
+    }
   }
 
   /**

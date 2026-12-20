@@ -364,11 +364,13 @@ export interface GuestAgentClient {
       opts: GuestPackOptions,
     ): Promise<{ files: number; bytes: number; rebuildableBytes: number; links: number }>;
     /** The tar, in pieces of at most 512 KiB. Stopping early cancels it in the guest. */
-    read(opts: GuestPackOptions): AsyncIterable<Uint8Array>;
+    read(opts: GuestPackOptions, signal?: AbortSignal): AsyncIterable<Uint8Array>;
     /** Unpacks a tar into `root`, giving each file to the user its owner names (root when none). */
     write(
       root: string,
       pieces: AsyncIterable<Uint8Array>,
+      signal?: AbortSignal,
+      onProgress?: (count: number) => void,
     ): Promise<{ files: number; dirs: number; links: number }>;
   };
 

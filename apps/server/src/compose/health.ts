@@ -61,7 +61,12 @@ export function composeHealth(o: {
       config: o.config,
       dataDir: o.dataDir,
       secretKeySource: () => o.keySource,
-      audit: { dir: join(o.dataDir, "audit", o.node.id), verify: () => o.audit.verify(o.nodePublicKey) },
+      audit: {
+        dir: join(o.dataDir, "audit", o.node.id),
+        verify: () => o.audit.verify(o.nodePublicKey),
+        refresh: () => o.audit.refresh(o.nodePublicKey),
+        status: () => o.audit.verificationStatus(),
+      },
       vmCapability: () => {
         // Without a runtime the machine itself says why, so the helpers are blamed only when they are the reason.
         const caps = o.runtime?.capabilities() ?? hostVmCapabilities(o.config);
