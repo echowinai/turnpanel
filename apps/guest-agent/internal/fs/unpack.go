@@ -16,6 +16,7 @@ import (
 
 // UnpackOptions say who unpacked files belong to.
 type UnpackOptions struct {
+	Step func() error
 	// Chown, when set, gives each entry its owner. Nil leaves everything to whoever runs the agent,
 	// as in host mode where every file belongs to the service account.
 	Chown func(path string, uid, gid int) error
@@ -75,6 +76,11 @@ func Unpack(root string, r io.Reader, o UnpackOptions) (UnpackCounts, error) {
 		}
 		if err != nil {
 			return c, protocol.Errf(protocol.CodeInvalidInput, "the archive is not a valid tar: %v", err)
+		}
+		if o.Step != nil {
+			if err := o.Step(); err != nil {
+				return c, err
+			}
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir, tar.TypeReg, tar.TypeSymlink, tar.TypeLink:
@@ -137,6 +143,11 @@ func Unpack(root string, r io.Reader, o UnpackOptions) (UnpackCounts, error) {
 		}
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
+		if o.Step != nil {
+			if err := o.Step(); err != nil {
+				return c, err
+			}
+		}
 		if err := finish(dirs[i].real, dirs[i].hdr, chown); err != nil {
 			return c, err
 		}

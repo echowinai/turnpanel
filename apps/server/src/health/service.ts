@@ -1,5 +1,5 @@
 import type { healthTools } from "@turnpanel/api";
-import { overallStatus, runChecks, sortChecks } from "./checks.js";
+import { overallStatus, runChecks, sortChecks, verificationCheck } from "./checks.js";
 import { FactCollector, type HealthSources } from "./facts.js";
 import { logComponents, readLogs } from "./logger.js";
 import { ProblemReports, type ReportDeps } from "./report.js";
@@ -56,7 +56,14 @@ export class HealthService {
 
   /** The readout of the last run, if any. */
   latest(): HealthReadout | undefined {
-    return this.last;
+    if (!this.last) return;
+    // Worker completion and manual verification can change the chain between scheduled checks.
+    const chain = verificationCheck(
+      this.deps.sources.audit.status(),
+      this.deps.sources.clock?.() ?? new Date(),
+    );
+    const checks = sortChecks(this.last.checks.map((c) => (c.id === chain.id ? chain : c)));
+    return { ...this.last, checks, overall: overallStatus(checks) };
   }
 
   private forSpace(readout: HealthReadout, space: string): HealthReadout {
