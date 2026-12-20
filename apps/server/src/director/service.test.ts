@@ -75,6 +75,7 @@ class FakeJobs implements DirectorJobs {
 function setup(
   opts: {
     role?: WorkspaceRole | undefined;
+    codexInstalled?: boolean;
     host?: boolean;
     org?: boolean;
     spent?: { usd: number };
@@ -118,7 +119,8 @@ function setup(
     hostAccess: () => opts.host !== false,
     organizationOn: () => opts.org !== false,
     personName: () => "Sam Rivera",
-    installed: (_space, harness) => harness === "pi" || harness === "claude-code",
+    installed: (_space, harness) =>
+      harness === "pi" || harness === "claude-code" || (opts.codexInstalled === true && harness === "codex"),
     openRequests: () => 0,
     openConfirms: () => confirms.filter((c) => !closed.some((x) => x.requestId === c.requestId)),
     closeConfirm: (_s, _j, requestId, outcome) => {
@@ -355,6 +357,27 @@ describe("DirectorService setup", () => {
 
     // Turned off later, it stays set up: the page offers Turn on, not setup again.
     expect((await t.service.disable(PERSON)).setUp).toBe(true);
+  });
+
+  it("keeps sign-in available after a failed first launch and retries with the chosen harness and mode", async () => {
+    const t = setup({ codexInstalled: true });
+    await t.service.prepare(PERSON);
+    await t.service.setSettings(PERSON, { harness: "codex", permissionMode: "untrusted" });
+    const start = t.jobs.start.bind(t.jobs);
+    t.jobs.start = async () => {
+      throw new ApiError("unavailable", "Sign in", { reason: "auth_required" });
+    };
+    await expect(t.service.enable(PERSON)).rejects.toThrow("Sign in");
+    expect(t.service.status(PERSON)).toMatchObject({ enabled: false, setUp: false, state: "off" });
+    // Earlier versions committed these fields before starting the first job.
+    t.store.update(PERSON, { enabled: true, setUpAt: "2026-12-10T00:00:00Z" });
+    expect(t.service.status(PERSON)).toMatchObject({ enabled: false, setUp: false, state: "off" });
+    t.jobs.start = async (input) => {
+      expect(input).toMatchObject({ harness: "codex", permissionMode: "untrusted" });
+      return start(input);
+    };
+    expect(await t.service.enable(PERSON)).toMatchObject({ enabled: true, setUp: true, jobId: "job_1" });
+    expect(t.made()).toBe(1);
   });
 
   it("shows setup again on request, keeping the settings and a running Director", async () => {

@@ -34,6 +34,8 @@ The effective job permission mode governs start and send. Plan refuses; Ask firs
 
 ## Sensitive input
 
+The private paste field keeps its draft only in the input element and clears it on send, dismissal, loss of control or disconnection. It rejects control characters and input beyond the realtime limit of 16,384 UTF-16 code units including bracketed paste markers. It never appends Enter. Native paste goes through xterm without leaving a second copy in its hidden textarea.
+
 Person keystrokes travel directly from the realtime channel to the PTY, never to job events or tool calls. PTY echo-off password prompts remain hidden naturally. While a person controls a job terminal, no output enters the agent's screen or pending output buffer. Agent reads return a hidden marker. Giving back discards the agent screen and pending output rather than copying sensitive cells from the human screen. Only subsequent output becomes readable. A process that independently prints sensitive data after control returns is subject to the normal secret-redaction boundary; agents should never request secrets in chat.
 
 ## UI and guidance

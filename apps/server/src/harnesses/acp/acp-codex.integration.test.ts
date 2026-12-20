@@ -48,7 +48,7 @@ describe.skipIf(problem)("Codex through codex-acp, with the real codex", { timeo
     killAfterMs: 3000,
   });
 
-  async function launch(over: Partial<JobLaunch> = {}) {
+  async function launch(over: Partial<JobLaunch> = {}, refuseUnshare = false) {
     const root = await mkdtemp(join(tmpdir(), "tp-codex-acp-"));
     dirs.push(root);
     await mkdir(join(root, "work"), { recursive: true });
@@ -69,6 +69,13 @@ describe.skipIf(problem)("Codex through codex-acp, with the real codex", { timeo
         "",
       ].join("\n"),
     );
+    if (refuseUnshare) {
+      await writeFile(
+        join(root, "unshare"),
+        "#!/bin/sh\necho 'unshare: Operation not permitted' >&2\nexit 1\n",
+        { mode: 0o700 },
+      );
+    }
     const job: JobLaunch = {
       spaceRuntime: "vm",
       spaceId: "spc_demo",
@@ -80,7 +87,13 @@ describe.skipIf(problem)("Codex through codex-acp, with the real codex", { timeo
       files: [],
       mcp: { url: mcp.url, token: "tok_demo_secret" },
       launcher: new HostLauncher({
-        PATH: [dirname(process.execPath), dirname(codexPath ?? ""), "/usr/bin", "/bin"].join(delimiter),
+        PATH: [
+          ...(refuseUnshare ? [root] : []),
+          dirname(process.execPath),
+          dirname(codexPath ?? ""),
+          "/usr/bin",
+          "/bin",
+        ].join(delimiter),
         HOME: join(root, "home"),
       }),
       home: join(root, "home"),
@@ -163,6 +176,33 @@ describe.skipIf(problem)("Codex through codex-acp, with the real codex", { timeo
       await resumed.close();
     }
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "runs in Ask first when only the host unshare utility is blocked",
+    async () => {
+      const { session, events, root } = await launch(
+        { spaceRuntime: "host", permissionMode: "untrusted" },
+        true,
+      );
+      await session.send({ text: "RUN: echo restricted-host", attachments: [] }, turn());
+      await events.waitFor("turn.ended");
+      expect(events.of("tool.ended")[0]?.data.status).toBe("ok");
+      expect(
+        events
+          .of("tool.output")
+          .map((o) => o.data.text)
+          .join(""),
+      ).toContain("restricted-host");
+      const from = events.events.length;
+      const marker = join(root, "work", "denied.txt");
+      await session.send({ text: `ESCALATE: touch ${marker}`, attachments: [] }, turn());
+      const asked = await events.waitFor("approval.requested");
+      const reject = asked.data.options.find((o) => o.kind === "reject_once");
+      await session.respond(asked.data.approvalId, { kind: "approval", optionId: reject?.id ?? "" });
+      await events.waitFor("turn.ended", from);
+      expect(existsSync(marker)).toBe(false);
+    },
+  );
 
   it("runs a command in its sandbox and shows its output", async () => {
     const { session, events } = await launch();

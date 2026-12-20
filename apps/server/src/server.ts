@@ -365,7 +365,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     workspaceId: boot.workspaceId,
     nodeKey: node.privateKey,
     joinRecordHash: boot.joinRecordHash,
+    anchors: () =>
+      cluster.all<import("./audit/seal.js").Seal>(
+        `SELECT segment, first_seq AS firstSeq, last_seq AS lastSeq, last_hash AS lastHash,
+                event_count AS count, from_time AS "from", to_time AS "to", clock_offset_ms AS clockOffsetMs,
+                signature FROM audit_seals WHERE node_id = ?`,
+        [node.id],
+      ),
   });
+  await audit.writerReady;
   const hub = new Hub();
   let lastTitleBarColour = titleBarColour(cluster);
   cluster.observe(() => {
@@ -2284,7 +2292,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     jobs: (id) => spaceCtx(id).jobs,
     status: (id) => manager.status(id),
     agent: (id) => (runtime && !onHost(id) ? runtime.agent(id) : undefined),
-    destroy: async (space) => void (await manager.destroy(space)),
+    resetStaging: (space) => manager.cleanupStaging(space, true),
+    destroy: (space) => manager.cleanupStaging(space, false),
     linuxUser: linuxUserOf,
     personName,
     workspaceRole: (id) => facts.workspaceRole(id),

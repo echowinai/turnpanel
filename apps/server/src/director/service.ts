@@ -201,8 +201,9 @@ export class DirectorService {
     const base = {
       available: !reason,
       ...(reason ? { unavailableReason: reason } : {}),
-      enabled: s?.enabled ?? false,
-      setUp: Boolean(s?.setUpAt),
+      // Older failed first launches recorded setup before there was a job. Keep sign-in reachable.
+      enabled: Boolean(s?.enabled && s.jobId),
+      setUp: Boolean(s?.setUpAt && s.jobId),
       name: s?.name || DIRECTOR_DEFAULT_NAME,
       harness: s?.harness ?? "pi",
       model: s?.model ?? null,
@@ -233,7 +234,7 @@ export class DirectorService {
       ...(job ? { jobId: job.id } : {}),
     };
     const pausedReason = s.pausedReason ?? (reason === "not_admin" ? "lost_access" : undefined);
-    if (!s.enabled) return { ...base, ...ids, state: "off", attention };
+    if (!base.enabled) return { ...base, ...ids, state: "off", attention };
     if (pausedReason) return { ...base, ...ids, state: "paused", pausedReason, attention };
     return { ...base, ...ids, state: stateOf(job), attention };
   }
@@ -269,16 +270,15 @@ export class DirectorService {
     if (reason) throw new ApiError("unavailable", unavailableWords(reason));
     const ensured = await this.ensureSpace(personId);
     const space = ensured.space;
-    let s = ensured.s;
+    const s = ensured.s;
     const job = s.jobId ? this.tryJob(space.id, s.jobId) : undefined;
     const wasOff = !s.enabled;
-    const isFirstSetup = !s.setUpAt;
-    s = this.d.store.update(personId, {
+    if (!job || job.archivedAt) await this.startJob(s, space.id, { onboarding: !s.setUpAt || !s.jobId });
+    this.d.store.update(personId, {
       enabled: true,
       pausedReason: null,
       ...(s.setUpAt ? {} : { setUpAt: this.clock().toISOString() }),
     });
-    if (!job || job.archivedAt) await this.startJob(s, space.id, { onboarding: isFirstSetup });
     if (wasOff) this.d.audit?.(personId, "director.enabled");
     this.d.changed?.(personId);
     return this.status(personId);
