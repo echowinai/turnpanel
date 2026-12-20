@@ -4,13 +4,20 @@ What an app uses inside its sandboxed iframe in TurnPanel (`docs/specs/apps.md`)
 origin, no network and no browser storage, so everything goes through the host over a typed `postMessage`
 bridge. Tool types are generated from `@turnpanel/api`, never retyped.
 
+Add this migration as `db/001_init.sql` in the app folder so preview and install can create the table used by the example.
+
+```sql
+CREATE TABLE notes (
+  id INTEGER PRIMARY KEY,
+  text TEXT NOT NULL
+);
+```
+
 ```jsx
-import { useDb, useStorage, useContext } from "@turnpanel/app-sdk/react";
-import { turnpanel } from "@turnpanel/app-sdk/react";
+import { turnpanel, useContext, useDb } from "@turnpanel/app-sdk/react";
 
 export default function App() {
-  const { person, theme } = useContext();
-  const [filter, setFilter] = useStorage("filter", "", { scope: "person" });
+  const { person } = useContext();
   const { value: notes = [] } = useDb("select id, text from notes order by id desc");
   return (
     <main>
