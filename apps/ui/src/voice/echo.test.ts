@@ -56,13 +56,18 @@ describe("Director render reference", () => {
   });
 
   it("pairs render and capture across 128-sample boundaries with silence before start and after stop", () => {
-    const messages: Float32Array[][] = [];
+    type CaptureBlock = [Float32Array, Float32Array, number];
+    const messages: CaptureBlock[] = [];
+    let frame = 0;
     type Processor = { process(inputs: Float32Array[][]): boolean };
     let processor: Processor | undefined;
     runInNewContext(worklet, {
       sampleRate: 16000,
+      get currentFrame() {
+        return frame;
+      },
       AudioWorkletProcessor: class {
-        port = { postMessage: (data: Float32Array[]) => messages.push(data) };
+        port = { postMessage: (data: CaptureBlock) => messages.push(data) };
       },
       registerProcessor(_name: string, Capture: new (options: unknown) => Processor) {
         processor = new Capture({ processorOptions: { reference: true } });
@@ -71,8 +76,9 @@ describe("Director render reference", () => {
     for (let i = 0; i < 5; i++) {
       const input = new Float32Array(128).fill(i + 1);
       processor?.process([[input], i === 2 ? [input] : []]);
+      frame += 128;
     }
-    expect(messages).toHaveLength(2);
+    expect(messages.map((m) => m[2])).toEqual([0, 0.02]);
     expect(messages.flatMap((pair) => Array.from(pair[1] ?? []))).toEqual(
       Array.from({ length: 640 }, (_, i) => (i >= 256 && i < 384 ? 3 : 0)),
     );

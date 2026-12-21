@@ -31,6 +31,7 @@ const PREBUFFER_SECONDS = 0.12;
 export class Playback {
   private nextTime = 0;
   private startTime = 0;
+  private prebufferUntil = 0;
   private readonly active = new Map<PlaybackNode, () => void>();
 
   constructor(
@@ -44,10 +45,14 @@ export class Playback {
   }
 
   /** Queue occupancy includes the prebuffer. The output clock can lag the render clock. */
-  get outputActive(): boolean {
+  duringOutput(capturedAt?: number): boolean {
     if (!this.playing) return false;
+    // The audio clock can advance in bursts. A worklet batch cannot shorten the real prebuffer.
+    if (capturedAt !== undefined && performance.now() < this.prebufferUntil) return false;
     const time = this.ctx.getOutputTimestamp?.().contextTime ?? this.ctx.currentTime;
-    return time >= this.startTime && time < this.nextTime;
+    // Both the captured samples and the current device output must belong to this reply.
+    const start = capturedAt ?? time;
+    return start >= this.startTime && start < this.nextTime && time >= this.startTime && time < this.nextTime;
   }
 
   enqueue(
@@ -66,7 +71,10 @@ export class Playback {
     const now = this.ctx.currentTime;
     // After a pause the queue has run dry: start again slightly ahead of now.
     const when = this.nextTime > now ? this.nextTime : now + PREBUFFER_SECONDS;
-    if (!this.playing || this.nextTime <= now) this.startTime = when;
+    if (!this.playing || this.nextTime <= now) {
+      this.startTime = when;
+      this.prebufferUntil = performance.now() + PREBUFFER_SECONDS * 1000;
+    }
     this.nextTime = when + pcm.length / sampleRate;
     const wasIdle = this.active.size === 0;
     const timer = report

@@ -56,6 +56,8 @@ export interface VoiceClientDeps {
   }): Promise<{ sessionId: string; topic: string }>;
   stopSession(sessionId: string): Promise<void>;
   openMic: MicOpener;
+  /** Offline experiments only. Speaker leakage can otherwise submit Director's own speech. */
+  automaticInterruption?: boolean;
   /** Where speech plays; tests give a fake. */
   playbackFor?(mic: Mic): PlaybackContext;
 }
@@ -100,6 +102,7 @@ export class VoiceClient {
   private playback: Playback | undefined;
   private encoder: MicEncoder | undefined;
   private echoTailMs = 0;
+  private guardedUntil = 0;
   private drainTimer: ReturnType<typeof setTimeout> | undefined;
   private sessionId: string | undefined;
   private mode: VoiceMode = "agent";
@@ -191,7 +194,10 @@ export class VoiceClient {
       });
       this.channel = channel;
       // The microphone opens here, inside the person's press, and not before.
-      const mic = await this.deps.openMic((block) => this.onBlock(block), input.director);
+      const mic = await this.deps.openMic(
+        (block, capturedAt) => this.onBlock(block, capturedAt),
+        input.director,
+      );
       if (generation !== this.generation) {
         mic.stop();
         return;
@@ -211,6 +217,7 @@ export class VoiceClient {
           this.clearOnset();
           // Speaker sound can reach the microphone after the last scheduled sample finishes.
           this.echoTailMs = playing ? 0 : 300;
+          if (!playing && input.director) this.guardedUntil = mic.context.currentTime + 0.3;
           this.set({ playing });
           if (input.director) this.channel?.input({ type: "playback", playing });
           if (!playing && this.drainTimer) this.finishSession("idle");
@@ -300,11 +307,12 @@ export class VoiceClient {
     this.channel = undefined;
     this.encoder = undefined;
     this.echoTailMs = 0;
+    this.guardedUntil = 0;
     this.clearOnset();
     this.sessionId = undefined;
   }
 
-  private onBlock(block: Float32Array): void {
+  private onBlock(block: Float32Array, capturedAt?: number): void {
     if (this.snap.muted || this.snap.reconnecting || !this.encoder || !this.channel) return;
     const rms = level(block);
     if (this.debug && !this.activeMic && rms > 0.02) this.log("mic.active");
@@ -313,17 +321,21 @@ export class VoiceClient {
       for (const l of this.levelListeners) l(rms);
     }
     // The playback queue is the authority. Server speech can finish well before the last sample plays.
-    const guarded = this.playback?.playing || this.echoTailMs > 0;
+    // Delayed worklet messages can arrive after playback has already ended.
+    const guarded =
+      this.playback?.playing ||
+      (capturedAt === undefined ? this.echoTailMs > 0 : capturedAt < this.guardedUntil);
     const ms = (block.length / (this.mic?.sampleRate ?? 16_000)) * 1000;
     this.echoTailMs = Math.max(0, this.echoTailMs - ms);
     // Only Director has a local speech gate. Preserve the onset until sustained
     // echo-cancelled input is distinguishable from a short click.
-    if (this.director && this.playback?.playing && !this.playback.outputActive) {
+    const automatic = this.director && this.deps.automaticInterruption && this.playback?.playing;
+    if (automatic && !this.playback?.duringOutput(capturedAt)) {
       // Preserve a word crossing the prebuffer, but never let queued audio alone arm cancellation.
       if (this.onset.length) this.clearOnset();
       this.lead.push(block);
       if (this.lead.length > LEAD_BLOCKS) this.lead.shift();
-    } else if (this.director && this.playback?.playing) {
+    } else if (automatic) {
       this.onset.push(block);
       if (rms > 0.035) this.onsetMs += ms;
       // Nine voiced blocks in the last twelve tolerate small gaps between syllables.
@@ -356,7 +368,10 @@ export class VoiceClient {
     if (!this.playback?.playing && this.snap.state !== "speaking") return;
     this.playback?.flush();
     this.cancelling = this.director;
-    this.echoTailMs = 0;
+    if (provisional || !this.director) {
+      this.echoTailMs = 0;
+      this.guardedUntil = 0;
+    }
     this.clearOnset();
     this.log("cancel.send");
     this.channel?.input(provisional ? { type: "barge_in", provisional: true } : { type: "barge_in" });

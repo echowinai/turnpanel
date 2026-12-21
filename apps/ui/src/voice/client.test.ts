@@ -18,14 +18,16 @@ class FakePlaybackNode implements PlaybackNode {
   connect() {}
 }
 
-function setup(opts: { micError?: Error; startError?: ApiError; echo?: EchoFilter } = {}) {
+function setup(
+  opts: { micError?: Error; startError?: ApiError; echo?: EchoFilter; automaticInterruption?: boolean } = {},
+) {
   const sent: Uint8Array[] = [];
   const inputs: unknown[] = [];
   let handlers: ChannelHandlers | undefined;
   let closed = false;
   const nodes: FakePlaybackNode[] = [];
   const order: string[] = [];
-  let onBlock: ((b: Float32Array) => void) | undefined;
+  let onBlock: ((b: Float32Array, capturedAt?: number) => void) | undefined;
   let micStopped = false;
   const ctx = {
     currentTime: 0,
@@ -47,6 +49,7 @@ function setup(opts: { micError?: Error; startError?: ApiError; echo?: EchoFilte
   };
   const stopped: string[] = [];
   const client = new VoiceClient({
+    automaticInterruption: opts.automaticInterruption,
     open: (_topic, h) => {
       handlers = h;
       order.push("open");
@@ -63,7 +66,7 @@ function setup(opts: { micError?: Error; startError?: ApiError; echo?: EchoFilte
       if (opts.micError) throw opts.micError;
       onBlock = cb;
       return {
-        context: {} as AudioContext,
+        context: ctx as unknown as AudioContext,
         echo: opts.echo,
         sampleRate: 16_000,
         stop: () => (micStopped = true),
@@ -87,7 +90,7 @@ function setup(opts: { micError?: Error; startError?: ApiError; echo?: EchoFilte
         encodeVoiceFrame({ sub, seq: 1, sampleRate: 24_000, pcm: Int16Array.from([1, 2, 3]) }),
         sub,
       ),
-    mic: (block: Float32Array) => onBlock?.(block),
+    mic: (block: Float32Array, capturedAt?: number) => onBlock?.(block, capturedAt),
     isClosed: () => closed,
     micStopped: () => micStopped,
   };
@@ -343,7 +346,7 @@ it("rejects hazardous Director audio, duplicates and out-of-order chunks before 
   expect(t.inputs).toContainEqual(expect.objectContaining({ stage: "play.drop", reason: "order" }));
 });
 it("bars hazardous alerts and replies and cuts the queued alert and reply on sustained speech", async () => {
-  const t = setup();
+  const t = setup({ automaticInterruption: true });
   await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
   t.server({ type: "voice_debug" });
   t.server({ type: "review", route: "/inbox" });
@@ -405,7 +408,7 @@ it.each([100, 200, 300, 400, 500])(
 );
 
 it("keeps many overlapping Director turns separate through six minutes of synthetic microphone input", async () => {
-  const t = setup();
+  const t = setup({ automaticInterruption: true });
   await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
   const block = Float32Array.from({ length: 320 }, (_, i) => 0.15 * Math.sin(i / 14));
   const frame = new Int16Array(1920).fill(50);
@@ -459,7 +462,7 @@ it("flushes all speaker nodes, keeps input, and replaces written replies without
 });
 
 it("keeps a delayed copy from cutting Director and forwards the independent interruption onset", async () => {
-  const t = setup();
+  const t = setup({ automaticInterruption: true });
   await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
   const echo = new EchoFilter(16000);
   const zero = new Float32Array(320);
@@ -483,7 +486,7 @@ it("keeps a delayed copy from cutting Director and forwards the independent inte
 });
 
 it("forwards a soft first word once while counting only the last twelve blocks for interruption", async () => {
-  const t = setup({ echo: new EchoFilter(16000) });
+  const t = setup({ automaticInterruption: true, echo: new EchoFilter(16000) });
   await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
   t.frame(1, new Int16Array(1920).fill(100));
   t.ctx.currentTime += 0.13;
@@ -504,6 +507,34 @@ it("forwards a soft first word once while counting only the last twelve blocks f
   await t.client.stop();
 });
 
+it.each(["finish", "interrupt"])(
+  "blocks loud feedback through playback and its tail after %s",
+  async (action) => {
+    const t = setup({ echo: new EchoFilter(16000) });
+    await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
+    for (let i = 1; i <= 20; i++) t.frame(i, new Int16Array(1920).fill(100));
+    const loud = Float32Array.from({ length: 320 }, (_, i) => 0.2 * Math.sin(i / 9));
+    vi.advanceTimersByTime(1000);
+    t.ctx.currentTime = 1;
+    for (let i = 0; i < 40; i++) t.mic(loud, 0.2 + i * 0.02);
+    expect(t.nodes.every((node) => !node.stopped)).toBe(true);
+    expect(t.inputs).not.toContainEqual({ type: "barge_in", provisional: true });
+    if (action === "interrupt") {
+      t.client.interrupt();
+      expect(t.inputs).toContainEqual({ type: "barge_in" });
+      expect(t.nodes.every((node) => node.stopped)).toBe(true);
+    } else {
+      t.ctx.currentTime = 1.72;
+      for (const node of t.nodes) node.onended?.();
+    }
+    for (let i = -10; i < 15; i++) t.mic(loud, t.ctx.currentTime + i * 0.02);
+    expect(t.sent.every((frame) => !decodeVoiceFrame(frame)?.pcm.some(Boolean))).toBe(true);
+    t.mic(loud, t.ctx.currentTime + 0.3);
+    expect(decodeVoiceFrame(t.sent.at(-1) as Uint8Array)?.pcm.some(Boolean)).toBe(true);
+    await t.client.stop();
+  },
+);
+
 describe("Director prebuffer", () => {
   const session = { mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" } as const;
   const pcm = new Int16Array(1920).fill(100);
@@ -514,8 +545,44 @@ describe("Director prebuffer", () => {
     t.sent.map((frame) => decodeVoiceFrame(frame)?.pcm[0]).filter(Boolean);
   const provisional = { type: "barge_in", provisional: true };
 
+  it("keeps the reply when the audio clock jumps ahead 96 ms after enqueue", async () => {
+    const t = setup({ automaticInterruption: true });
+    await t.client.start(session);
+    for (let seq = 1; seq <= 57; seq++) t.frame(seq, pcm);
+    vi.advanceTimersByTime(96);
+    t.ctx.currentTime = 0.32;
+    for (let i = 0; i < 9; i++) t.mic(new Float32Array(320).fill(0.09), (120 + i * 20) / 1000);
+    expect(t.inputs).not.toContainEqual(provisional);
+    expect(t.nodes.every((n) => !n.stopped)).toBe(true);
+    vi.advanceTimersByTime(300);
+    t.ctx.currentTime = 0.5;
+    for (let i = 0; i < 9; i++) t.mic(new Float32Array(320).fill(0.09), (320 + i * 20) / 1000);
+    expect(t.inputs).toContainEqual(provisional);
+    await t.client.stop();
+  });
+
+  it("ignores a backlog captured before playback even when delivered during output", async () => {
+    const t = setup({ automaticInterruption: true });
+    await t.client.start(session);
+    t.ctx.currentTime = 1;
+    for (let seq = 1; seq <= 57; seq++) t.frame(seq, pcm);
+    vi.advanceTimersByTime(500);
+    t.ctx.currentTime = 1.5;
+    const loud = new Float32Array(320).fill(0.09);
+    for (let i = 0; i < 12; i++) t.mic(loud, (880 + i * 20) / 1000);
+    expect(t.nodes).toHaveLength(57);
+    expect(t.nodes.every((n) => !n.stopped)).toBe(true);
+    expect(t.inputs).not.toContainEqual(provisional);
+    for (let i = 0; i < 8; i++) t.mic(loud, (1120 + i * 20) / 1000);
+    expect(t.inputs).not.toContainEqual(provisional);
+    t.mic(loud, 1.28);
+    expect(t.inputs).toContainEqual(provisional);
+    expect(t.nodes.every((n) => n.stopped)).toBe(true);
+    await t.client.stop();
+  });
+
   it("keeps all 33 + 20 frames when nine loud blocks precede output and fall silent", async () => {
-    const t = setup();
+    const t = setup({ automaticInterruption: true });
     await t.client.start(session);
     for (let seq = 64; seq <= 96; seq++) t.frame(seq, pcm);
     expect(t.nodes).toHaveLength(33);
@@ -533,7 +600,7 @@ describe("Director prebuffer", () => {
   });
 
   it("keeps crossing speech once, counting only output blocks even with a delayed device", async () => {
-    const t = setup();
+    const t = setup({ automaticInterruption: true });
     await t.client.start(session);
     let output = 0.11;
     Object.assign(t.ctx, { getOutputTimestamp: () => ({ contextTime: output }) });
@@ -567,7 +634,7 @@ describe("Director prebuffer", () => {
   });
 
   it("ages the lead one block at a time through the 540 ms boundary", async () => {
-    const t = setup();
+    const t = setup({ automaticInterruption: true });
     await t.client.start(session);
     for (let seq = 1; seq <= 10; seq++) t.frame(seq, pcm);
     blocks(t, 15, 0.06);
@@ -580,7 +647,7 @@ describe("Director prebuffer", () => {
   });
 
   it.each(["silence", "mute", "flush", "stop", "disconnect"])("forgets the lead after %s", async (action) => {
-    const t = setup();
+    const t = setup({ automaticInterruption: true });
     await t.client.start(session);
     t.frame(1, pcm);
     blocks(t, 40, 0.07);
@@ -608,7 +675,7 @@ describe("Director prebuffer", () => {
   });
 
   it("honors explicit cancel before output and waits for flush before accepting a new turn", async () => {
-    const t = setup();
+    const t = setup({ automaticInterruption: true });
     await t.client.start(session);
     t.frame(1, pcm);
     t.client.interrupt();

@@ -26,7 +26,9 @@ class VoiceCapture extends AudioWorkletProcessor {
         if (this.reference) {
           const reference = this.reference;
           this.reference = new Float32Array(out.length);
-          this.port.postMessage([out, reference], [out.buffer, reference.buffer]);
+          // A block can span render quanta and arrive on the page long after capture.
+          const start = (currentFrame + at - out.length) / sampleRate;
+          this.port.postMessage([out, reference, start], [out.buffer, reference.buffer]);
         } else this.port.postMessage(out, [out.buffer]);
       }
     }

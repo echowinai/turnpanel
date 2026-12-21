@@ -137,6 +137,7 @@ it.skipIf(!existsSync(join(root, "weights/onnx/soprano_decoder.onnx")))(
       },
     };
     const client = new VoiceClient({
+      automaticInterruption: true,
       startSession: (i) => voice.sessions.start(principal, spaceId, i),
       stopSession: (id) => voice.sessions.stop(id, personId),
       open(topic, h) {
@@ -252,7 +253,11 @@ it.skipIf(!existsSync(join(root, "weights/onnx/soprano_decoder.onnx")))(
         (_, i) => goodbye[Math.floor(i * 1.5)] ?? 0,
       );
       client.interrupt();
-      await wait(20);
+      // Model the microphone blocks during the 300 ms playback tail before the next command.
+      for (let j = 0; j < 15; j++) {
+        await wait(20);
+        block(new Float32Array(320));
+      }
       for (let j = 0; j < stopSignal.length; j += 320) block(stopSignal.slice(j, j + 320));
       for (let j = 0; j < 50; j++) block(new Float32Array(320));
       await until(() => released || count > 3);

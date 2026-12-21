@@ -21,7 +21,10 @@ export interface Mic {
   stop(): void;
 }
 
-export type MicOpener = (onBlock: (block: Float32Array) => void, director?: boolean) => Promise<Mic>;
+export type MicOpener = (
+  onBlock: (block: Float32Array, capturedAt?: number) => void,
+  director?: boolean,
+) => Promise<Mic>;
 
 /** Why the microphone couldn't open, in words that say what to do. */
 export function micErrorMessage(err: unknown): string {
@@ -45,15 +48,12 @@ export function micErrorMessage(err: unknown): string {
  * Opens the microphone. Call it only from a press the person can see (voice.md section 3): the browser asks for
  * permission then, and the recording indicator is on for as long as the returned `Mic` is not stopped.
  */
-export const openMicrophone = createMicOpener();
+export const openMicrophone: MicOpener = (onBlock, director) => openCapture(onBlock, !!director);
 
-// Keep reference filtering out of normal sessions until separately released.
-// Offline tests can exercise both paths without a preference or a URL switch.
-export function createMicOpener({ renderReference = false } = {}): MicOpener {
-  return (onBlock, director) => openCapture(onBlock, renderReference && !!director);
-}
-
-async function openCapture(onBlock: (block: Float32Array) => void, reference: boolean): Promise<Mic> {
+async function openCapture(
+  onBlock: (block: Float32Array, capturedAt?: number) => void,
+  reference: boolean,
+): Promise<Mic> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use a microphone.");
   const processing = {
     channelCount: 1,
@@ -89,8 +89,8 @@ async function openCapture(onBlock: (block: Float32Array) => void, reference: bo
       processorOptions: { reference },
     });
     const echo = reference ? new EchoFilter(context.sampleRate) : undefined;
-    node.port.onmessage = ({ data }: MessageEvent<Float32Array | [Float32Array, Float32Array]>) => {
-      if (Array.isArray(data)) onBlock(echo?.process(data[0], data[1]) ?? data[0]);
+    node.port.onmessage = ({ data }: MessageEvent<Float32Array | [Float32Array, Float32Array, number]>) => {
+      if (Array.isArray(data)) onBlock(echo?.process(data[0], data[1]) ?? data[0], data[2]);
       else onBlock(data);
     };
     source.connect(node);
