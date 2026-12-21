@@ -1027,7 +1027,7 @@ export class JobService {
     }
   }
 
-  /** A spoken steer keeps the whole mixed turn behind the same permission boundary. */
+  /** Track spoken steers so forwarded messages leave pending prompts open. */
   isSpokenTurn(jobId: string): boolean {
     return this.live.get(jobId)?.turn?.spoken === true;
   }

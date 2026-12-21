@@ -135,7 +135,7 @@ export class VoiceServiceImpl implements VoiceService {
             }
           : undefined,
         trace,
-        // Spoken words go to the job as the person's own message. Nothing here can answer an approval.
+        // Send the transcript as a message. Director handles decisions through its usual tools.
         capture: () => view,
         heard: async (text, visible) => {
           if (!request.director) return bridge.send(text, { spoken: true });

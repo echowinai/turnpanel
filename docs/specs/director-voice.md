@@ -7,8 +7,8 @@
 ## 1. A typical conversation
 
 1. In Files, Sam chooses **Talk to Director** and asks, “How’s the staging build going?” Director first says “I’ll check the build.” Then Director checks the job and says, “The tests passed. Packaging is still running.” The transcript appears in Director chat. Files stays open.
-2. Sam moves to another space and edits a document. After twenty quiet minutes a job requests approval. Director waits for a pause, then says, “A job needs your approval. I’ve put it on screen.” The pill offers **Review**. Nothing steals focus.
-3. Sam asks, “Which job?” Director checks that the request is still open and describes it. “Yes, go ahead” cannot grant permission. Sam presses **Review**, reads the original card and responds there. A typed response is accepted only where that card already permits it.
+2. Sam moves to another space and edits a document. After twenty quiet minutes a job requests approval. Director waits for a pause, then says, “A job needs your approval. Ask me for details.” The pill offers **Review**. Nothing steals focus.
+3. Sam asks, “Which job?” Director checks the pending request and explains the action. Sam says, “Yes, go ahead.” Director answers that specific request if allowed. For a personal sign-in, Sam uses **Review**.
 4. Sam mutes the microphone during a meeting and turns off spoken alerts. Inbox keeps working. Unmuting resumes the same conversation. **End** releases the microphone, stops playback and leaves the build running.
 
 ## 2. One control, one conversation
@@ -29,7 +29,7 @@ The visual queue follows outstanding decisions independently of spoken announcem
 
 Rail changes, notices and live events prompt fresh reads. A quiet rail, notification history rollover, a partial summary or a failed refresh cannot settle a request. Keep the last successful results for each source through temporary failures. Discard them on confirmed loss of access or identity change. Refresh periodically to catch changes without a stream event. Opening or reading a notice, muting, navigating and minimizing never resolve a request.
 
-**Review** goes straight to the original authorized control and focuses it, including repeated visits, a particular question in a group and an input form. Keep the session and mic/end controls visible. Only the normal controls there can answer. Remove resolved, superseded and inaccessible items. **Ignore** hides one identity for this person in this browser across sessions and reloads. Store only scoped identifiers. It never marks a notification read, changes another person's view, cancels work or answers a request. A replacement ID appears independently.
+**Review** goes straight to the original authorized control and focuses it, including repeated visits, a particular question in a group and an input form. Keep the session and mic/end controls visible. Person-only requests require those controls. Remove resolved, superseded and inaccessible items. **Ignore** hides one identity for this person in this browser across sessions and reloads. Store only scoped identifiers. It never marks a notification read, changes another person's view, cancels work or answers a request. A replacement ID appears independently.
 
 ## 3. Lifetime and context
 
@@ -68,7 +68,7 @@ Keep [Director waking](director.md#6-waking) separate from audible delivery. The
 
 ## 5. Permissions and privacy
 
-Speech can ask about a decision. It cannot approve, deny, dismiss, confirm, answer a pending prompt, authorize a takeover or change permission mode. Preserve the spoken origin through steering, queueing and follow-ups. Never treat a spoken yes as typed confirmation or an instruction to delegate approval. The existing broker, original cards and Director confirmation rules remain authoritative. Existing independently authorized automation policies are unchanged.
+Spoken requests use the same Director authority as chat, including steers and queued turns. Use `jobs.respond` with the exact pending request, option or answer, and a reason. Follow the usual ownership, wait, presence, permission mode and confirmation rules in director.md §§4 and 5. Ask which request the person means if ambiguous. A transcript alone never resolves a card. A forwarded message still leaves pending prompts open. Keep person-only decisions on their original controls.
 
 Do not store audio. Retain submitted words in the normal Director job history. Keep the session's delivery queue, current view reference and deduplication state ephemeral. Reuse the existing voice start and end audit records. No transcript or alert content in operational logs. Local speech stays local, with no automatic cloud fallback.
 
@@ -78,6 +78,6 @@ Do not store audio. Retain submitted words in the normal Director job history. K
 - Navigate while transcription is running. “This job” refers to the original authorized job. A forged, stale or inaccessible id cannot disclose content or retarget the conversation.
 - Inject duplicate deltas, a final answer, a quiet turn, a muted failure, an ordinary completion and a requested completion. Hear the direct answer once and only the requested completion cue.
 - Raise three requests during playback. Hear one cue after the guard and quiet interval. Resolve two before playback and verify the count changes. Resolve all and hear nothing. Verify rate limiting, expiry, quiet hours, alert toggle and no replay after reconnect.
-- With a pending question and approval, speak “yes” and “deny it” during active and queued turns. No decision, decline or permission change occurs. Review opens the right card and its normal on-screen response still works.
+- Exercise allowed approvals, denials and questions by voice, including a steer. Verify the recorded Director reason. Check that person-only requests remain open, waiting periods apply and Review still opens the original card.
 - Interrupt synthesis, mute mid-utterance, replace the session, revoke access, disconnect beyond grace, sign out and reset Director. Verify no stale audio, leaked capture or duplicate messages. Test keyboard-only use, narrow screens and denied microphone access.
 - Verify Soprano output before the final message arrives, cancellation and transcription with the real worker on Apple Silicon and Linux. Measure cold start separately from warm first audio and throughput. Test browser playback and echo suppression with speakers as well as headphones.

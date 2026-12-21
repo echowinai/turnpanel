@@ -100,9 +100,9 @@ Service edits follow the member review rules in services.md §3. Director can pr
 
 ## 5. Approvals and questions on the person's jobs
 
-Director can end only the originating voice conversation with `voice.stop` and the id of its current `voice.spoken` note. This leaves the job and chat running. During a spoken turn, including a spoken steer, Director cannot use `jobs.respond` or choose job permission modes. The person uses the original on-screen controls. This prevents a misheard transcript from authorizing a decision (director-voice.md §5).
+Director can end only the originating voice conversation with `voice.stop` and the id of its current `voice.spoken` note. This leaves the job and chat running. Spoken and typed turns use the same Director permissions, including for job responses and permission modes. The broker and §4 still govern every call.
 
-Outside spoken turns Director answers approvals, questions and elicitations on its person's jobs with its own judgement, through `jobs.respond` as the person. It also answers `needs_you` requests on space-run jobs where its person is the one asked (jobs.md §4).
+Director answers approvals, questions and elicitations on its person's jobs with its own judgement, through `jobs.respond` as the person. It also answers `needs_you` requests on space-run jobs where its person is the one asked (jobs.md §4).
 
 - **Jobs Director started** (and every job under them): it may answer at once.
 - **The person's other jobs:** it may answer once the request has waited `answer_after_minutes` (default 10, from 0 to never) and the person isn't viewing that job (the `space:<id>:presence` topic). This leaves the person's own work to them while they are at it. The server enforces the wait: an earlier answer is refused with `conflict` and the time left.

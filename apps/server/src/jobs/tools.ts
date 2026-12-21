@@ -404,7 +404,6 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
    * is its owner's to change, or a space admin's.
    */
   const mayChooseMode = (p: Principal, spaceId: string | undefined): boolean =>
-    !spokenDirector(p) &&
     p.caller !== "job" &&
     p.caller !== "run" &&
     !p.service &&
@@ -778,8 +777,6 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     let director: { jobId: string; reason: string } | undefined;
     let directorStarted = false;
     if (ctx.principal.caller === "director") {
-      if (spokenDirector(ctx.principal))
-        throw new ApiError("forbidden", "Answer the request on screen. Voice cannot decide it.");
       const reason = input.reason?.trim();
       if (!reason)
         throw new ApiError(

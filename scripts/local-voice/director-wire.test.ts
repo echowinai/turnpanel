@@ -191,7 +191,7 @@ it.skipIf(!existsSync(join(root, "weights/onnx/soprano_decoder.onnx")))(
       expect(
         client
           .getSnapshot()
-          .lines.some((line) => line.text === "A job needs your approval. Please review it on screen."),
+          .lines.some((line) => line.text === "A job needs your approval. Ask me for details."),
       ).toBe(true);
       const signal = Float32Array.from(starts.flatMap((s) => Array.from(s.samples)));
       const mic = Float32Array.from(

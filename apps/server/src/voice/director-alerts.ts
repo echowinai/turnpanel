@@ -11,8 +11,8 @@ const key = (n: Notice) => (n.request ? `${n.request.jobId}/${n.request.requestI
 export function cue(n: Notice, directorSpace: string) {
   if (n.type === "needs_you") {
     if (n.kind === "director.needs_you") return "Director needs your input on screen.";
-    if (n.kind.endsWith("needs_approval")) return "A job needs your approval. Please review it on screen.";
-    return "A job needs your input. Please review it on screen.";
+    if (n.kind.endsWith("needs_approval")) return "A job needs your approval. Ask me for details.";
+    return "A job needs input. Ask me for details.";
   }
   if (failures.has(n.kind) && n.priority !== "info") {
     if (n.kind === "job.usage_paused") return "A job paused at its usage limit.";

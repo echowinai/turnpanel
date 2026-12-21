@@ -1477,10 +1477,10 @@ describe("a Director answering its person's job", () => {
       expect(target.events.read(job.id, before, 100).events.map((e) => e.kind)).toEqual(["steer.user"]);
       const answer = (requestId: string, input: Record<string, unknown>) =>
         target.registry.call({
-          principal: session(by.id),
+          principal: active,
           space: SPACE,
           tool: "jobs.respond",
-          input: { jobId: job.id, requestId, ...input },
+          input: { jobId: job.id, requestId, reason: "The booking specifies these details.", ...input },
         });
       await answer("apr_room", { answer: "Garden" });
       expect(pending()).toEqual(["apr_book", "apr_size"]);
@@ -1501,31 +1501,60 @@ describe("a Director answering its person's job", () => {
     },
   );
 
-  it("refuses a Director decision while the person is speaking to it", async () => {
-    const { jobs, registry, job, harness } = await waiting();
-    const by = { type: "person", id: "usr_admin" } as const;
-    const source = await jobs.start({
-      owner: "usr_admin",
-      createdBy: by,
-      message: { text: "Check the build", attachments: [] },
-    });
-    await settle();
-    harness.last.reply("The build needs approval.");
-    await settle();
-    await jobs.send(source.id, { text: "Yes, go ahead.", attachments: [] }, by, { spoken: true });
-    await settle();
-    expect(jobs.isSpokenTurn(source.id)).toBe(true);
-    const active = { ...director, jobId: source.id };
-    const respond = () =>
-      registry.call({
-        principal: active,
-        tool: "jobs.respond",
-        space: SPACE,
-        input: { jobId: job.id, requestId: "apr_1", optionId: "allow", reason: "The person said yes." },
+  it.each(["allow", "deny", "forbidden", "conflict"])(
+    "applies the usual Director rules during speech: %s",
+    async (decision) => {
+      const { jobs, registry, job, harness, events } = await waiting({
+        mayChangePermissionMode: () => true,
+        directorMayAnswer: ({ requestId, optionId }) => {
+          expect(requestId).toBe("apr_1");
+          expect(optionId).toBe(decision === "deny" ? "deny" : "allow");
+          if (decision === "forbidden" || decision === "conflict")
+            return { allowed: false, code: decision, message: "Person must answer or wait." };
+          return { allowed: true, startedByDirector: true };
+        },
       });
-    await expect(respond()).rejects.toMatchObject({ code: "forbidden" });
-    expect(jobs.get(job.id).status).toBe("waiting");
-  });
+      const by = { type: "person", id: "usr_admin" } as const;
+      const source = await jobs.start({
+        owner: "usr_admin",
+        createdBy: by,
+        message: { text: "Check the build", attachments: [] },
+      });
+      await settle();
+      harness.last.reply("The build needs approval.");
+      await settle();
+      await jobs.send(source.id, { text: "Check the request.", attachments: [] }, by, { spoken: true });
+      await settle();
+      expect(jobs.isSpokenTurn(source.id)).toBe(true);
+      const active = { ...director, jobId: source.id };
+      const optionId = decision === "deny" ? "deny" : "allow";
+      const respond = (reason?: string) =>
+        registry.call({
+          principal: active,
+          tool: "jobs.respond",
+          space: SPACE,
+          input: { jobId: job.id, requestId: "apr_1", optionId, reason },
+        });
+      await expect(respond()).rejects.toMatchObject({ code: "invalid_input" });
+      const reason = "I checked the requested cleanup.";
+      if (decision === "forbidden" || decision === "conflict") {
+        await expect(respond(reason)).rejects.toMatchObject({ code: decision });
+        expect(jobs.get(job.id).status).toBe("waiting");
+        return;
+      }
+      await expect(respond(reason)).resolves.toEqual({ ok: true });
+      const resolved = events.read(job.id, 0, 100).events.find((e) => e.kind === "approval.resolved");
+      expect(resolved?.data).toMatchObject({ optionId, director: { jobId: source.id, reason } });
+      await expect(
+        registry.call({
+          principal: active,
+          tool: "jobs.setPermissionMode",
+          space: SPACE,
+          input: { jobId: job.id, mode: "approve" },
+        }),
+      ).resolves.toMatchObject({ ok: true, permissionMode: "approve" });
+    },
+  );
 
   it("needs a reason, and records it with the answer as the person's", async () => {
     const { respond, db, job } = await waiting();

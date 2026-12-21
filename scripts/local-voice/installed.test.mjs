@@ -78,8 +78,8 @@ test("native worker streams, cancels, recognizes synthetic speech and discards u
   }
   assert.match(await recognize(6, bytes), /build passed.*(two|2) jobs are still running/i);
   for (const [id, cue] of [
-    [10, "A job needs your approval. Please review it on screen."],
-    [11, "A job needs your input. Please review it on screen."],
+    [10, "A job needs your approval. Ask me for details."],
+    [11, "A job needs input. Ask me for details."],
     [12, "The weather is clear today and the train leaves at noon. I will be away from my desk for a while."],
     [13, "Please check the status of the deployment"],
   ]) {

@@ -698,7 +698,8 @@ describe("jobs", () => {
     expect(sent).toContain("one brief sentence");
     expect(sent).toContain("Never repeat that acknowledgement");
     expect(sent).toContain("without tools, skip the acknowledgement");
-    expect(sent).toContain("Nothing can be approved by voice");
+    expect(sent).toContain("same tools and permissions as in chat");
+    expect(sent).toContain("jobs_respond with a reason");
     const recorded = events.read(job.id, 0, 1000).events;
     expect(recorded.filter((e) => e.kind === "message.user").at(-1)?.data).toMatchObject({
       text: "How is the deploy going?",

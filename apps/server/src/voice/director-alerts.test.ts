@@ -55,7 +55,7 @@ it("waits for playback, rechecks pending requests, deduplicates and limits burst
   read("ntf_2");
   alerts.playback(false);
   await vi.advanceTimersByTimeAsync(1000);
-  expect(announce).toHaveBeenCalledWith("A job needs your approval. Please review it on screen.", "/inbox");
+  expect(announce).toHaveBeenCalledWith("A job needs your approval. Ask me for details.", "/inbox");
   expect(alerts.reference).toBe("ntf_1");
   send("ntf_1");
   send("ntf_4");
