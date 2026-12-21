@@ -178,6 +178,36 @@ describe("the voice tools", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("revokes a service result awaiting registration through voice.defaults.set", async () => {
+    const t = build();
+    const start = () => call(t, sam, "voice.start", { mode: "agent" }, "spc_alpha");
+    const set = (agent: boolean) => call(t, sam, "voice.defaults.set", { modes: { agent } });
+    await start();
+    const ready = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const stop = vi.fn(async () => {});
+    const service = vi.mocked(t.voice.service.start);
+    const create = service.getMockImplementation();
+    if (!create) throw new Error("Expected the stub voice service.");
+    service.mockImplementationOnce(async (request, sink) => {
+      const session = await create(request, sink);
+      ready.resolve();
+      await release.promise;
+      return { ...session, id: "v_late", stop };
+    });
+    const pending = start();
+    await ready.promise;
+    await set(false);
+    expect(t.voice.sessions.activeCount()).toBe(0);
+    expect(t.audit.actions()).toContain("voice.session_ended");
+    await set(true);
+    release.resolve();
+    await expect(pending).rejects.toMatchObject({ code: "forbidden" });
+    expect(stop).toHaveBeenCalledOnce();
+    expect(t.voice.sessions.activeCount()).toBe(0);
+    await t.voice.stop();
+  });
+
   it("starts a session, hands back its topic and audio formats, and stops it", async () => {
     const t = build();
     const started = (await call(t, sam, "voice.start", { mode: "agent" }, "spc_alpha")) as {

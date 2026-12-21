@@ -2,7 +2,7 @@
 
 ## 1. Supported mode
 
-Product voice uses mode `agent` and local speech for the signed-in person's current Director. The organization switch gates every session. Only Director's configured harness receives the submitted words. Audio stays on the client and server and is never persisted.
+Product voice uses mode `agent` and local speech for the signed-in person's current Director. The organization switch gates every session. Turning it off ends live sessions and revokes pending starts, even if voice is enabled again before startup completes. Close late workers, detach listeners and suppress further output except the end event for a live session. Only Director's configured harness receives the submitted words. Audio stays on the client and server and is never persisted.
 
 ## 2. Service and audio
 

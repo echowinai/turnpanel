@@ -58,6 +58,7 @@ export interface StartedVoice {
  * the audit record at both ends. A person has one live session; starting another ends the first.
  */
 export class VoiceSessions {
+  private startup = new AbortController();
   private readonly live = new Map<string, Live>();
   private readonly now: () => number;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -81,9 +82,11 @@ export class VoiceSessions {
     // The session's id exists only once the service has made it, but its sink needs the id to publish: so the
     // sink looks the session up lazily, and output before registration is dropped (nothing subscribes yet).
     let current: Live | undefined;
-    const sink = this.sinkFor(() => current);
+    const { signal } = this.startup;
+    const sink = this.sinkFor(() => (signal.aborted || current?.ended ? undefined : current));
     const session = await this.o.service.start(
       {
+        startup: signal,
         principal,
         personId,
         spaceId,
@@ -95,6 +98,11 @@ export class VoiceSessions {
       },
       sink,
     );
+    // Policy can change after the service returns but before this continuation runs.
+    if (signal.aborted) {
+      await session.stop("stopped").catch(() => undefined);
+      throw signal.reason;
+    }
     const now = this.now();
     current = {
       id: session.id,
@@ -130,6 +138,7 @@ export class VoiceSessions {
       details: { mode: session.mode, engine: session.engine },
     });
     await Promise.all(replacing);
+    signal.throwIfAborted();
     return { sessionId: session.id, topic: current.topic, mode: session.mode, engine: session.engine };
   }
 
@@ -230,6 +239,9 @@ export class VoiceSessions {
   }
 
   async stopActive(): Promise<void> {
+    // A later re-enable permits fresh starts without reviving any pending ones.
+    this.startup.abort(new ApiError("forbidden", "Voice was stopped during startup."));
+    this.startup = new AbortController();
     await Promise.all([...this.live.values()].map((s) => this.end(s, "stopped")));
   }
 

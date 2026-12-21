@@ -68,11 +68,13 @@ export class VoiceServiceImpl implements VoiceService {
         throw new ApiError("forbidden", "Resume your Director to use voice.");
     };
     await validate(true);
+    request.startup?.throwIfAborted();
     const gate = engine.availability(mode);
     if (!gate.available) throw new ApiError("unavailable", gate.reason);
     // Hub topics have no space scope. Check access before opening the worker or watching replies.
     if (engine.id === "local" && request.jobId)
       await this.o.jobs.history(request.principal, spaceId, request.jobId, 1);
+    request.startup?.throwIfAborted();
     const prefs = this.o.settings.person(personId);
     const key = engine.id === "gemini" ? this.o.credentials.gemini(personId, spaceId)?.key : undefined;
     const id = (this.o.newSessionId ?? (() => newId("voiceSession")))();
@@ -167,6 +169,12 @@ export class VoiceServiceImpl implements VoiceService {
       },
     );
 
+    if (request.startup?.aborted) {
+      // The engine may already have reported its end before returning its handle.
+      if (ended) await engineSession.close().catch(() => undefined);
+      else await finish("stopped");
+      throw request.startup.reason;
+    }
     const live = engineSession;
     if (request.director && hub && registry) {
       let checking = false;

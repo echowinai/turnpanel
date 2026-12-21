@@ -270,6 +270,94 @@ describe("the voice agent", () => {
 });
 
 describe("organization voice policy", () => {
+  const request = { mode: "agent", jobId: "job_1", director: true } as const;
+
+  it("cancels startup during job access checks before opening the worker", async () => {
+    const t = build();
+    const checking = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<never[]>();
+    vi.spyOn(t.jobs, "history").mockImplementationOnce(() => {
+      checking.resolve();
+      return resume.promise;
+    });
+    const pending = t.sessions.start(sam, "spc_alpha", request);
+    await checking.promise;
+    t.settings.setModes({ agent: false });
+    await t.sessions.stopActive();
+    resume.resolve([]);
+    await expect(pending).rejects.toMatchObject({ code: "forbidden" });
+    expect(t.gemini.host).toBeUndefined();
+  });
+
+  it("closes a late worker without registering listeners even after re-enable", async () => {
+    const t = build();
+    const opening = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const open = t.gemini.open.bind(t.gemini);
+    const close = vi.fn(async () => {});
+    vi.spyOn(t.gemini, "open").mockImplementationOnce(async (init, host) => {
+      const worker = await open(init, host);
+      opening.resolve();
+      await resume.promise;
+      return { ...worker, close };
+    });
+    const pending = t.sessions.start(sam, "spc_alpha", request);
+    await opening.promise;
+    t.settings.setModes({ agent: false });
+    await t.sessions.stopActive();
+    t.settings.setModes({ agent: true });
+    const fresh = await t.sessions.start(sam, "spc_alpha", request);
+    resume.resolve();
+    await expect(pending).rejects.toMatchObject({ code: "forbidden" });
+    expect(close).toHaveBeenCalledOnce();
+    expect(t.sessions.owns(fresh.sessionId, "usr_sam")).toBe(true);
+    expect(t.audit.actions()).toEqual(["voice.session_started"]);
+    await t.sessions.stopActive();
+    expect(t.hub.subscriberCount("director:usr_sam")).toBe(0);
+    expect(t.hub.subscriberCount("workspace:notifications")).toBe(0);
+    expect(t.hub.subscriberCount("job:job_1")).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("rejects a start revoked while the replaced worker is closing", async () => {
+    const t = build();
+    const closing = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const open = t.gemini.open.bind(t.gemini);
+    vi.spyOn(t.gemini, "open").mockImplementationOnce(async (init, host) => ({
+      ...(await open(init, host)),
+      close: () => {
+        closing.resolve();
+        return release.promise;
+      },
+    }));
+    await t.sessions.start(sam, "spc_alpha", request);
+    const pending = t.sessions.start(sam, "spc_alpha", request);
+    await closing.promise;
+    t.settings.setModes({ agent: false });
+    await t.sessions.stopActive();
+    release.resolve();
+    await expect(pending).rejects.toMatchObject({ code: "forbidden" });
+    expect(t.sessions.activeCount()).toBe(0);
+  });
+
+  it("ends live voice once and drops late engine output", async () => {
+    const t = build();
+    const fresh = await t.sessions.start(sam, "spc_alpha", request);
+    t.listen(fresh.topic);
+    t.settings.setModes({ agent: false });
+    await t.sessions.stopActive();
+    t.gemini.host?.sink.transcript("assistant", "late", true);
+    t.gemini.host?.sink.audio(new Int16Array(1), 24000);
+    expect(t.events[fresh.topic]).toEqual([{ type: "ended", reason: "stopped" }]);
+    expect(t.gemini.closed).toBe(true);
+    expect(t.sessions.activeCount()).toBe(0);
+    expect(t.hub.subscriberCount("director:usr_sam")).toBe(0);
+    expect(t.hub.subscriberCount("workspace:notifications")).toBe(0);
+    expect(t.hub.subscriberCount("job:job_1")).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("honours the admin switch", async () => {
     const t = build();
     t.settings.setModes({ agent: false });

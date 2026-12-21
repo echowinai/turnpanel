@@ -10,6 +10,8 @@ import type { VoiceInput, VoiceMode, VoiceState } from "@turnpanel/api/voice-liv
 export type EngineId = "gemini" | "local";
 
 export interface VoiceStartRequest {
+  /** Revoked when the organization stops all sessions, including starts still in flight. */
+  startup?: AbortSignal;
   engine?: EngineId;
   director?: boolean;
   principal: Principal;
