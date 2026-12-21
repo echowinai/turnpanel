@@ -1,12 +1,14 @@
 import {
+  hasReasoningMarkup,
   type JobEvent,
   type Principal,
   partialTagLength,
+  splitReasoning,
   withoutQuietMarker,
   withoutReasoning,
 } from "@turnpanel/api";
 import type { JobPort } from "./job-port.js";
-import { SentenceStream, SpokenWords, toSpeakable } from "./speech-text.js";
+import { SentenceStream, SpokenWords, speechDraft, toSpeakable } from "./speech-text.js";
 
 /** Progress notes are spoken at most this often, and never the same one twice. */
 const NOTE_EVERY_MS = 8_000;
@@ -97,8 +99,9 @@ export class JobBridge {
     let first: { id: string; text: string } | undefined;
     let working = false;
     let queued: string | undefined;
-    const fresh = (id: string, text: string, final: boolean) => {
-      if (!this.ctx.director) return text;
+    const fresh = (id: string, draft: string, final: boolean) => {
+      const text = speechDraft(draft);
+      if (!this.ctx.director || !text) return text;
       if (!first || first.id === id) {
         first = { id, text: text.trim() };
         return text;
@@ -256,7 +259,20 @@ export class JobBridge {
       if (event.kind === "message.delta") {
         const s = slot(event.data.messageId);
         s.drained = false;
+        const previous = s.text;
         s.text += event.data.text;
+        // A first bare close can reclassify the entire prefix. Its offsets no longer
+        // describe the answer. Keep this message's speaker and mute generation.
+        if (
+          previous &&
+          !hasReasoningMarkup(previous) &&
+          hasReasoningMarkup(s.text) &&
+          splitReasoning(s.text).closed[0]?.at === 0
+        ) {
+          s.words = new SpokenWords();
+          s.stream.reset();
+          if (first?.id === event.data.messageId) first = undefined;
+        }
         // Drain a complete spoken line immediately, even without trailing whitespace.
         // Tool work may start before the harness finalizes this message.
         const raw = fresh(event.data.messageId, s.text, false);
@@ -304,7 +320,7 @@ export class JobBridge {
       seen.add(event.seq);
       switch (event.kind) {
         case "message.assistant":
-          answers.push(event.data.text);
+          answers.push(speechDraft(event.data.text));
           break;
         case "tool.started": {
           if (event.data.category === "think") break;

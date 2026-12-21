@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { JobEvent } from "@turnpanel/api";
 import { VOICE_UP_SAMPLE_RATE, type VoiceEvent } from "@turnpanel/api/voice-live";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AcpEventMapper } from "../harnesses/acp/map-updates.js";
 import { Database } from "../storage/database.js";
 import { Hub } from "../stream/hub.js";
 import { directorOf, MemoryAudit, session as principalOf } from "../testing/fakes.js";
@@ -666,6 +667,75 @@ async function directorStream() {
       .join(" ");
   return { ...t, session, emit, words };
 }
+it("sends only visible final text to speakPart, including prompt-opened reasoning", async () => {
+  const { emit, words } = await directorStream();
+  emit("message.assistant", { messageId: "a", text: "Private.</think>First <hidden>secret</hidden>answer." });
+  emit("message.assistant", { messageId: "b", text: "<think:opensource>Secret.</think>Next.<thi" });
+  emit("message.assistant", { messageId: "c", text: "<think>Never finished." });
+  expect(words()).toBe("First answer. Next.");
+});
+
+it("resumes the visible answer once when ACP reveals an implicit block after a plain sentence", async () => {
+  const { emit, words } = await directorStream();
+  const mapper = new AcpEventMapper({ newId: () => "a" });
+  mapper.beginTurn("turn_1");
+  const chunk = (text: string) => {
+    const drafts = mapper.map({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+    for (const draft of drafts) {
+      if (draft.kind === "message.delta") emit(draft.kind, draft.data);
+    }
+  };
+  // Until the first tag arrives this is indistinguishable from a direct reply.
+  chunk("Checking now.");
+  expect(words()).toBe("Checking now.");
+  chunk(" Unfinished</thi");
+  chunk("nk>All clear.");
+  expect(words()).toBe("Checking now. All clear.");
+  emit("message.assistant", { messageId: "a", text: "All clear." });
+  expect(words()).toBe("Checking now. All clear.");
+});
+
+it("holds a prompt-opened prefix when its closing tag is split across a flush", async () => {
+  const { emit, words } = await directorStream();
+  emit("message.delta", { messageId: "a", text: "Private words.</thi" });
+  emit("tool.started", { category: "read" });
+  expect(words()).toBe("");
+  emit("message.delta", { messageId: "a", text: "nk>Use 2 < 3." });
+  emit("message.assistant", { messageId: "a", text: "Use 2 < 3." });
+  expect(words()).toBe("Use 2 < 3.");
+});
+
+it("filters split reasoning before streaming, draining and comparing repeated openings", async () => {
+  const { emit, words } = await directorStream();
+  const delta = (messageId: string, text: string) => emit("message.delta", { messageId, text });
+  delta("a", "Checking now.<thi");
+  emit("tool.started", { category: "read" });
+  expect(words()).toBe("Checking now.");
+  delta("a", "nk:opensource>Private sentence.");
+  delta("a", "</think:open");
+  delta("a", "source>");
+  emit("message.assistant", { messageId: "a", text: "Checking now." });
+  delta("b", "<hidden>Private.<hidden>Nested.</hidden></hidden>Checking now. All ");
+  expect(words()).toBe("Checking now. All");
+  delta("b", "done.<think>Secret.");
+  delta("c", "Next step<hi");
+  emit("turn.ended", {});
+  expect(words()).toBe("Checking now. All done. Next step");
+});
+
+it("keeps reasoning out of speak across sentence boundaries and a cleaned final", async () => {
+  const t = build({ streaming: true });
+  await t.sessions.start(sam, "spc_alpha", { mode: "agent", engine: "local", jobId: "job_1" });
+  for (const text of ["Start. <thi", "nk>Private. More ", "thoughts.</th", "ink>End. "]) {
+    t.jobs.emit("job_1", "message.delta", { messageId: "a", text });
+  }
+  const words = () => t.say.mock.calls.map(([text]) => text).join(" ");
+  expect(words()).toBe("Start. End.");
+  t.jobs.emit("job_1", "message.assistant", { messageId: "a", text: "Start. End. Tail." });
+  t.jobs.emit("job_1", "message.assistant", { messageId: "b", text: "Visible <hidden>secret" });
+  expect(words()).toBe("Start. End. Tail. Visible");
+});
+
 it("flushes short acknowledgement tails at tool start once, even when the final arrives late", async () => {
   const { emit, words } = await directorStream();
   const ack = { messageId: "a", text: "I will check the build" };

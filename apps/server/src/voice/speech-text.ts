@@ -1,7 +1,20 @@
 /**
  * What gets spoken (voice.md section 5): markdown becomes plain prose, and code, tables and links are
- * summarised instead of read out. Pure, no dependencies.
+ * summarised instead of read out. Keep speech cursors on visible text.
  */
+
+import { hasReasoningMarkup, partialTagLength, splitReasoning } from "@turnpanel/api";
+
+/** Filter the full draft before slicing it. A flush can land halfway through a tag.
+ * Preserve trailing whitespace so a complete word or sentence can stream immediately. */
+export function speechDraft(raw: string): string {
+  const text = raw.slice(0, raw.length - partialTagLength(raw));
+  if (hasReasoningMarkup(text)) return splitReasoning(text).visible.trimStart();
+  // A first bare closing tag can mark everything before it as prompt-opened reasoning.
+  const partial = raw.slice(text.length);
+  if (partial.startsWith("</") && !partial.startsWith("</h")) return "";
+  return text.trimStart();
+}
 
 const ON_SCREEN_CODE = " I've put the code on screen. ";
 const ON_SCREEN_TABLE = " There's a table on screen with the details. ";
