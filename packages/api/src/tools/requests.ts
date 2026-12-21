@@ -36,3 +36,37 @@ export const requestsCleanup = defineTool({
   exposure: exposedTo("session"),
   scope: "space",
 });
+
+export const requestsPending = defineTool({
+  name: "requests.pending",
+  description:
+    "List open job and service review destinations for the signed-in person, without request contents.",
+  annotations: { readOnlyHint: true },
+  input: z.object({}),
+  output: z.object({
+    proposals: z.array(z.object({ serviceId: z.string(), proposalId: z.string() })),
+    items: z.array(
+      z.object({
+        jobId: z.string(),
+        id: z.string(),
+        lastSeq: z.number().int(),
+        kind: z.enum([
+          "approval",
+          "question",
+          "elicitation",
+          "app_install",
+          "automation_consent",
+          "job_cleanup",
+          "director_confirm",
+          "handoff",
+        ]),
+        automationId: z.string().optional(),
+      }),
+    ),
+  }),
+  access: "read",
+  exposure: exposedTo("session"),
+  scope: "space",
+});
+
+export type PendingReview = z.output<typeof requestsPending.output>["items"][number];

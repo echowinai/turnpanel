@@ -12,7 +12,10 @@ class FakeNode implements PlaybackNode {
   stop() {
     this.stopped = true;
   }
-  connect() {}
+  connections: unknown[][] = [];
+  connect(...args: unknown[]) {
+    this.connections.push(args);
+  }
 }
 
 function fakeContext() {
@@ -79,4 +82,35 @@ describe("Playback", () => {
     new Playback(ctx).enqueue(new Int16Array(0), 24_000);
     expect(nodes).toHaveLength(0);
   });
+});
+
+it("taps the scheduled source itself, so flushing also cancels future reference samples", () => {
+  const { ctx, nodes } = fakeContext();
+  const tap = {} as AudioWorkletNode;
+  const playback = new Playback(ctx, undefined, tap);
+  playback.enqueue(new Int16Array(1920), 24000);
+  playback.enqueue(new Int16Array(1920), 24000);
+  expect(nodes[0]?.startedAt).toBeCloseTo(10.12);
+  expect(nodes[1]?.startedAt).toBeCloseTo(10.2);
+  for (const node of nodes) expect(node.connections).toEqual([[ctx.destination], [tap, 0, 1]]);
+  playback.flush();
+  expect(nodes.every((node) => node.stopped)).toBe(true);
+});
+
+it("uses scheduled output time across prebuffer, underrun and flush", () => {
+  const { ctx } = fakeContext();
+  const playback = new Playback(ctx);
+  const frame = new Int16Array(1920);
+  playback.enqueue(frame, 24000);
+  expect(playback.duringOutput()).toBe(false);
+  ctx.currentTime = 10.13;
+  expect(playback.duringOutput()).toBe(true);
+  ctx.currentTime = 11;
+  expect(playback.duringOutput()).toBe(false);
+  playback.enqueue(frame, 24000);
+  expect(playback.duringOutput()).toBe(false);
+  ctx.currentTime = 11.13;
+  expect(playback.duringOutput()).toBe(true);
+  playback.flush();
+  expect(playback.duringOutput()).toBe(false);
 });

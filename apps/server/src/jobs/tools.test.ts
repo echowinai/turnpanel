@@ -9,7 +9,7 @@ import { registerFileTools } from "../files/tools.js";
 import { ToolRegistry } from "../registry/registry.js";
 import { Database } from "../storage/database.js";
 import { Hub } from "../stream/hub.js";
-import { FakeHarness, settle } from "../testing/fake-harness.js";
+import { FAKE_CAPABILITIES, FakeHarness, settle } from "../testing/fake-harness.js";
 import { FakeFacts, MemoryAudit, session } from "../testing/fakes.js";
 import { JobEventStore } from "./event-store.js";
 import { JobService, turnpanelToolName } from "./job-service.js";
@@ -27,15 +27,22 @@ function build(
     subAgents?: Parameters<typeof registerJobTools>[1]["subAgents"];
     directorMayAnswer?: Parameters<typeof registerJobTools>[1]["directorMayAnswer"];
   } = {},
+  options: {
+    steering?: boolean;
+    spaceId?: string;
+    directorSpace?: { spaceId: string; jobs: JobService; events: JobEventStore };
+  } = {},
 ) {
+  const { spaceId = SPACE, directorSpace } = options;
+  const harness = new FakeHarness("pi", { ...FAKE_CAPABILITIES, steering: options.steering ?? false });
   const db = Database.openMemory("space");
   const hub = new Hub();
-  const harness = new FakeHarness("pi");
   const codex = new FakeHarness("codex");
+  const events = new JobEventStore(db, spaceId, hub);
   const jobs = new JobService({
-    spaceId: SPACE,
+    spaceId,
     db,
-    events: new JobEventStore(db, SPACE, hub),
+    events,
     hub,
     settings: {
       defaultHarnessModel: () => ({ harness: "pi", model: null }),
@@ -45,7 +52,7 @@ function build(
     },
     adapter: (id) => (id === "pi" ? harness : id === "codex" ? codex : undefined),
     launchFor: async (job) => ({
-      spaceId: SPACE,
+      spaceId,
       jobId: job.id,
       user: "space-runner",
       workdir: job.workdir,
@@ -66,16 +73,17 @@ function build(
     .member("usr_priya", SPACE, "member")
     .person("usr_admin", "admin")
     .member("usr_admin", SPACE, "admin");
+  if (directorSpace) facts.director(directorSpace.spaceId, "usr_admin");
   const audit = new MemoryAudit();
   const registry = new ToolRegistry(new Broker(facts), audit, TOOLS);
   registerJobTools(registry, {
-    space: () => ({ jobs, events: new JobEventStore(db, SPACE, hub) }),
+    space: (id) => (directorSpace && id === directorSpace.spaceId ? directorSpace : { jobs, events }),
     mayChangePermissionMode: () => false,
     personName: (id) => (id === "usr_sam" ? "Sam Rivera" : "Someone"),
     automationOfRun: (_s, runId) => (runId === "run_1" ? "aut_nightly" : undefined),
     ...extra,
   });
-  return { jobs, registry, harness, codex, audit, db };
+  return { jobs, registry, harness, codex, audit, db, events, spaceId };
 }
 
 describe("jobs started by a job or run that acts as the space", () => {
@@ -1387,6 +1395,166 @@ describe("a Director answering its person's job", () => {
       });
     return { ...built, job, respond };
   }
+
+  it.each([undefined, false])(
+    "keeps the exact prompts open when a spoken Director steers with spoken=%s",
+    async (spoken) => {
+      const source = build({}, { steering: true, spaceId: director.directorSpaceId });
+      const target = build({}, { steering: true, directorSpace: source });
+      const by = { type: "person", id: "usr_admin" } as const;
+      const start = (jobs: JobService) =>
+        jobs.start({
+          owner: by.id,
+          createdBy: by,
+          message: { text: "Check the booking", attachments: [] },
+        });
+      const origin = await start(source.jobs);
+      const job = await start(target.jobs);
+      await settle();
+      const live = target.harness.last;
+      live.emit({
+        kind: "question.asked",
+        data: { questionId: "apr_room", text: "Which room?", allowFreeText: true },
+      });
+      live.emit({
+        kind: "elicitation.requested",
+        data: {
+          elicitationId: "apr_size",
+          server: "bookings",
+          message: "How many guests?",
+          mode: "form",
+          requestedSchema: {
+            type: "object",
+            properties: { guests: { type: "integer" } },
+            required: ["guests"],
+          },
+        },
+      });
+      live.emit({
+        kind: "approval.requested",
+        data: {
+          approvalId: "apr_book",
+          title: "Book room",
+          detail: "Reserve it",
+          options: [{ id: "allow", label: "Allow", kind: "allow_once" }],
+        },
+      });
+      await settle();
+      const pending = () =>
+        target.db
+          .all<{ id: string }>(
+            "select id from pending_requests where job_id = ? and resolved_at is null order by id",
+            [job.id],
+          )
+          .map((row) => row.id);
+      const ids = ["apr_book", "apr_room", "apr_size"];
+      expect(pending()).toEqual(ids);
+      await target.registry.call({
+        principal: session(by.id),
+        space: source.spaceId,
+        tool: "jobs.send",
+        input: { jobId: origin.id, message: { text: "Check the room again." }, spoken: true },
+      });
+      expect(source.jobs.isSpokenTurn(origin.id)).toBe(true);
+      const active = { ...director, jobId: origin.id };
+      const send = (principal: Principal) =>
+        target.registry.call({
+          principal,
+          space: SPACE,
+          tool: "jobs.send",
+          input: {
+            jobId: job.id,
+            message: { text: "Check availability." },
+            ...(spoken === undefined ? {} : { spoken }),
+          },
+        });
+      const before = target.jobs.get(job.id).lastSeq;
+      await expect(send(active)).resolves.toEqual({ delivered: "steer" });
+      expect(live.steered).toEqual([{ text: "Check availability.", attachments: [] }]);
+      expect(pending()).toEqual(ids);
+      expect(live.declined).toEqual([]);
+      expect(live.answers).toEqual([]);
+      expect(target.events.read(job.id, before, 100).events.map((e) => e.kind)).toEqual(["steer.user"]);
+      const answer = (requestId: string, input: Record<string, unknown>) =>
+        target.registry.call({
+          principal: active,
+          space: SPACE,
+          tool: "jobs.respond",
+          input: { jobId: job.id, requestId, reason: "The booking specifies these details.", ...input },
+        });
+      await answer("apr_room", { answer: "Garden" });
+      expect(pending()).toEqual(["apr_book", "apr_size"]);
+      await answer("apr_size", { action: "accept", content: { guests: 3 } });
+      expect(live.answers).toEqual([
+        { requestId: "apr_room", answer: { kind: "question", answer: "Garden" } },
+        { requestId: "apr_size", answer: { kind: "elicitation", action: "accept", content: { guests: 3 } } },
+      ]);
+      expect(pending()).toEqual(["apr_book"]);
+      live.emit({
+        kind: "question.asked",
+        data: { questionId: "apr_time", text: "When?", allowFreeText: true },
+      });
+      await settle();
+      await send(session(by.id));
+      expect(live.declined).toEqual(["apr_time"]);
+      expect(pending()).toEqual(["apr_book"]);
+    },
+  );
+
+  it.each(["allow", "deny", "forbidden", "conflict"])(
+    "applies the usual Director rules during speech: %s",
+    async (decision) => {
+      const { jobs, registry, job, harness, events } = await waiting({
+        mayChangePermissionMode: () => true,
+        directorMayAnswer: ({ requestId, optionId }) => {
+          expect(requestId).toBe("apr_1");
+          expect(optionId).toBe(decision === "deny" ? "deny" : "allow");
+          if (decision === "forbidden" || decision === "conflict")
+            return { allowed: false, code: decision, message: "Person must answer or wait." };
+          return { allowed: true, startedByDirector: true };
+        },
+      });
+      const by = { type: "person", id: "usr_admin" } as const;
+      const source = await jobs.start({
+        owner: "usr_admin",
+        createdBy: by,
+        message: { text: "Check the build", attachments: [] },
+      });
+      await settle();
+      harness.last.reply("The build needs approval.");
+      await settle();
+      await jobs.send(source.id, { text: "Check the request.", attachments: [] }, by, { spoken: true });
+      await settle();
+      expect(jobs.isSpokenTurn(source.id)).toBe(true);
+      const active = { ...director, jobId: source.id };
+      const optionId = decision === "deny" ? "deny" : "allow";
+      const respond = (reason?: string) =>
+        registry.call({
+          principal: active,
+          tool: "jobs.respond",
+          space: SPACE,
+          input: { jobId: job.id, requestId: "apr_1", optionId, reason },
+        });
+      await expect(respond()).rejects.toMatchObject({ code: "invalid_input" });
+      const reason = "I checked the requested cleanup.";
+      if (decision === "forbidden" || decision === "conflict") {
+        await expect(respond(reason)).rejects.toMatchObject({ code: decision });
+        expect(jobs.get(job.id).status).toBe("waiting");
+        return;
+      }
+      await expect(respond(reason)).resolves.toEqual({ ok: true });
+      const resolved = events.read(job.id, 0, 100).events.find((e) => e.kind === "approval.resolved");
+      expect(resolved?.data).toMatchObject({ optionId, director: { jobId: source.id, reason } });
+      await expect(
+        registry.call({
+          principal: active,
+          tool: "jobs.setPermissionMode",
+          space: SPACE,
+          input: { jobId: job.id, mode: "approve" },
+        }),
+      ).resolves.toMatchObject({ ok: true, permissionMode: "approve" });
+    },
+  );
 
   it("needs a reason, and records it with the answer as the person's", async () => {
     const { respond, db, job } = await waiting();

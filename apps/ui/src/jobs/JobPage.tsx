@@ -24,7 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useActions } from "../actions/context";
 import { useCan } from "../api/capabilities";
 import { toolKey, useApi, useTool, useToolMutation } from "../api/hooks";
@@ -55,7 +55,6 @@ import { HostBanner, onHost } from "../spaces/HostMarker";
 import { useResumedPlace } from "../spaces/resume";
 import { useSpace } from "../spaces/SpaceLayout";
 import type { SurfaceHost } from "../surfaces";
-import { useVoiceSession } from "../voice/VoicePanel";
 import { usePreferences } from "../workspace/preferences";
 import { BackgroundTasks, useJobTasks } from "./BackgroundTasks";
 import { backgroundWait } from "./background";
@@ -135,18 +134,7 @@ interface JobViewProps {
   embed?: JobEmbed | undefined;
 }
 
-export function JobView(props: JobViewProps) {
-  const voice = useVoiceSession(props.space.id, props.jobId);
-  return <JobConversation {...props} voice={voice} />;
-}
-
-// Director owns the voice session so its controls stay visible even over a narrow Work panel.
-export function JobConversation({
-  jobId,
-  space,
-  embed,
-  voice,
-}: JobViewProps & { voice: ReturnType<typeof useVoiceSession> }) {
+export function JobView({ jobId, space, embed }: JobViewProps) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const me = useSession().data;
@@ -302,8 +290,13 @@ export function JobConversation({
   const [params, setParams] = useSearchParams();
   // A notification points at an approval, a question or a message (notifications.md); a background task in the
   // job's Background tasks list points at the call that started it.
-  // Embedded, the address is the app's page, whose parameters aren't about this job.
-  const targetId = embed ? null : (params.get("request") ?? params.get("message") ?? params.get("call"));
+  // Director owns its page and accepts request links. App embeds share the host page's URL.
+  const navigation = useLocation().key;
+  const targetId = embed
+    ? embed.page
+      ? params.get("request")
+      : null
+    : (params.get("request") ?? params.get("message") ?? params.get("call"));
   const [signingIn, setSigningIn] = useState(false);
   const switchHarness = useToolMutation("jobs.switchHarness", {
     space: space.id,
@@ -466,6 +459,7 @@ export function JobConversation({
       (i) =>
         ((i.type === "approval" && i.approvalId === targetId) ||
           (i.type === "question" && i.questionId === targetId) ||
+          (i.type === "elicitation" && i.elicitationId === targetId) ||
           (i.type === "request" && i.requestId === targetId)) &&
         !i.resolved,
     );
@@ -1003,6 +997,9 @@ export function JobConversation({
   const { open: prompts, answered } = useAnswered(asked);
   // The view is keyed by the job, so this holds for this job only, and opening it again lands on the request.
   const [replying, setReplying] = useState<string | null>(null);
+  useEffect(() => {
+    if (targetWaiting) setReplying(null);
+  }, [navigation, targetWaiting]);
   if (error && embed) {
     // Deleted since the app asked, or no longer readable: a quiet line, never an error page inside an app.
     return (
@@ -1223,7 +1220,6 @@ export function JobConversation({
         turnActive={turnActive}
         archived={archived}
         canAct={can("jobs.send")}
-        voice={voice}
         onSend={sendMessage}
         onStop={() =>
           stop.mutateAsync({
@@ -1261,6 +1257,7 @@ export function JobConversation({
             />
           ) : null
         }
+        focusKey={navigation}
         focusId={targetWaiting ? targetId : null}
         limitTop={limitTop}
         onReplyInstead={mayReply ? () => setReplying(keysOf(prompts)) : undefined}
@@ -1395,7 +1392,6 @@ export function JobConversation({
         ) : null}
         {takeOverDialog}
         {previewDialog}
-        {embed.page ? null : voice.consent}
       </div>
     );
   }
@@ -1527,11 +1523,6 @@ export function JobConversation({
               {switchHarness.error.message}
             </p>
           ) : null}
-          {voice.error ? (
-            <p role="alert" className="text-ui text-error-ink">
-              {voice.error}
-            </p>
-          ) : null}
         </div>
       </header>
 
@@ -1612,9 +1603,6 @@ export function JobConversation({
           <TypingIndicator spaceId={space.id} jobId={jobId} />
         </div>
         <JobBrowserStrip spaceId={space.id} jobId={jobId} items={snapshot.items} />
-        {voice.live ? (
-          <div className="mx-auto w-full max-w-[860px] px-4 pt-1 sm:px-8">{voice.live}</div>
-        ) : null}
         {subagent ? (
           <p className="mx-auto flex w-full max-w-[860px] items-center gap-2 px-4 py-3 text-ui text-ink-muted sm:px-8">
             <HarnessLogo id={harnessId} label={harnessLabel} className="size-4 shrink-0" />
@@ -1690,7 +1678,6 @@ export function JobConversation({
       ) : null}
       {takeOverDialog}
       {previewDialog}
-      {voice.consent}
     </div>
   );
 }

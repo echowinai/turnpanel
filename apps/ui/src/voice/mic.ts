@@ -6,17 +6,25 @@ import {
   SYSTEM_DEFAULT_DEVICE_ID,
 } from "./audio-devices";
 import captureUrl from "./capture.worklet.js?url";
+import { EchoFilter } from "./echo";
 import { UP_SAMPLE_RATE } from "./pcm";
 
 /** The open microphone. The same audio context plays the reply, so echo cancellation sees both. */
 export interface Mic {
   readonly context: AudioContext;
+  readonly echo?: EchoFilter;
+  readonly renderTap?: AudioWorkletNode;
   /** The rate blocks arrive at: 16 kHz where the browser honours the request, else the device's own. */
   readonly sampleRate: number;
+  mute?(value: boolean): void;
+  onLost?(callback: () => void): void;
   stop(): void;
 }
 
-export type MicOpener = (onBlock: (block: Float32Array) => void) => Promise<Mic>;
+export type MicOpener = (
+  onBlock: (block: Float32Array, capturedAt?: number) => void,
+  director?: boolean,
+) => Promise<Mic>;
 
 /** Why the microphone couldn't open, in words that say what to do. */
 export function micErrorMessage(err: unknown): string {
@@ -40,7 +48,12 @@ export function micErrorMessage(err: unknown): string {
  * Opens the microphone. Call it only from a press the person can see (voice.md section 3): the browser asks for
  * permission then, and the recording indicator is on for as long as the returned `Mic` is not stopped.
  */
-export const openMicrophone: MicOpener = async (onBlock) => {
+export const openMicrophone: MicOpener = (onBlock, director) => openCapture(onBlock, !!director);
+
+async function openCapture(
+  onBlock: (block: Float32Array, capturedAt?: number) => void,
+  reference: boolean,
+): Promise<Mic> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use a microphone.");
   const processing = {
     channelCount: 1,
@@ -70,14 +83,45 @@ export const openMicrophone: MicOpener = async (onBlock) => {
     await applyOutputDevice(context, loadPreferredDeviceId("output"));
     await context.audioWorklet.addModule(captureUrl);
     const source = context.createMediaStreamSource(stream);
-    const node = new AudioWorkletNode(context, "voice-capture", { numberOfInputs: 1, numberOfOutputs: 0 });
-    node.port.onmessage = (e: MessageEvent<Float32Array>) => onBlock(e.data);
+    const node = new AudioWorkletNode(context, "voice-capture", {
+      numberOfInputs: reference ? 2 : 1,
+      numberOfOutputs: 0,
+      processorOptions: { reference },
+    });
+    const echo = reference ? new EchoFilter(context.sampleRate) : undefined;
+    node.port.onmessage = ({ data }: MessageEvent<Float32Array | [Float32Array, Float32Array, number]>) => {
+      if (Array.isArray(data)) onBlock(echo?.process(data[0], data[1]) ?? data[0], data[2]);
+      else onBlock(data);
+    };
     source.connect(node);
     if (context.state === "suspended") await context.resume();
+    const reset = () => echo?.reset();
+    if (reference) {
+      context.addEventListener("sinkchange", reset);
+      navigator.mediaDevices.addEventListener("devicechange", reset);
+    }
     return {
       context,
+      echo,
+      renderTap: reference ? node : undefined,
       sampleRate: context.sampleRate,
+      mute(value) {
+        for (const track of stream.getAudioTracks()) track.enabled = !value;
+      },
+      onLost(callback) {
+        context.onstatechange = () => {
+          if (context.state !== "running") callback();
+        };
+        for (const track of stream.getAudioTracks())
+          track.addEventListener("ended", callback, { once: true });
+      },
       stop() {
+        if (reference) {
+          context.removeEventListener("sinkchange", reset);
+          navigator.mediaDevices.removeEventListener("devicechange", reset);
+          reset();
+        }
+        context.onstatechange = null;
         node.port.onmessage = null;
         source.disconnect();
         node.disconnect();
@@ -90,4 +134,4 @@ export const openMicrophone: MicOpener = async (onBlock) => {
     void context.close();
     throw err;
   }
-};
+}

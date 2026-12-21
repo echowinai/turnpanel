@@ -1,4 +1,5 @@
 import type { Principal } from "@turnpanel/api";
+import type { LocalSpeech } from "@turnpanel/api/tools/voice";
 import type { VoiceInput, VoiceMode, VoiceState } from "@turnpanel/api/voice-live";
 
 /**
@@ -6,9 +7,13 @@ import type { VoiceInput, VoiceMode, VoiceState } from "@turnpanel/api/voice-liv
  * engine runs behind it (local models or Gemini Live) is decided when a session starts.
  */
 
-export type EngineId = "gemini";
+export type EngineId = "gemini" | "local";
 
 export interface VoiceStartRequest {
+  /** Revoked when the organization stops all sessions, including starts still in flight. */
+  startup?: AbortSignal;
+  engine?: EngineId;
+  director?: boolean;
   principal: Principal;
   personId: string;
   spaceId: string;
@@ -20,9 +25,11 @@ export interface VoiceStartRequest {
 
 /** Where a session's output goes: transcripts, state changes, and speech as 16 bit samples at 24 kHz. */
 export interface VoiceSink {
+  reply?(messageId: string, text: string): void;
+  review?(route: string | null): void;
   state(state: VoiceState): void;
   transcript(role: "user" | "assistant", text: string, final: boolean): void;
-  audio(pcm: Int16Array, sampleRate: number): void;
+  audio(pcm: Int16Array, sampleRate: number, sent?: (seq: number) => void): void;
   /** The person talked over the reply: drop what is queued. */
   flush(): void;
   error(code: string, message: string): void;
@@ -30,6 +37,8 @@ export interface VoiceSink {
 }
 
 export interface VoiceSession {
+  debug?: boolean;
+  ownsSpokenNote?(noteId: string): boolean;
   readonly id: string;
   readonly mode: VoiceMode;
   readonly engine: EngineId;
@@ -48,8 +57,18 @@ export interface VoiceService {
 
 /** What an engine needs from the service around it. */
 export interface EngineHost {
+  trace?: import("./trace.js").VoiceTrace;
+  speechStarted?(): void;
   sink: VoiceSink;
-  /** The person finished an utterance (local engine). The service decides what to do with the words. */
+  /**
+   * The person finished an utterance (local engine). The service sends the words to the job and answers
+   * how they were delivered; what the job says back arrives through `speak` and `turnEnded`.
+   */
+  capture?(): import("@turnpanel/api/voice-live").VoiceView | undefined;
+  heard(
+    text: string,
+    view?: import("@turnpanel/api/voice-live").VoiceView,
+  ): Promise<"turn" | "steer" | "queued">;
   /**
    * Gemini asked for work to be done (`ask_agent`). Resolves with what the job answered, for the talker to
    * say. `progress` passes short spoken notes while the job works.
@@ -64,17 +83,21 @@ export interface EngineInit {
   spaceId: string;
   /** Where Gemini's key and voice come from; unused by the local engine. */
   geminiKey?: string;
+  localSpeech?: LocalSpeech;
   geminiVoice?: string;
   preview?: boolean;
 }
 
 export interface EngineSession {
   pushAudio(pcm: Int16Array): void;
-  /** Say assistant text aloud (local engine). Gemini speaks only what it is told through `delegate`. */
-  speak(text: string): void;
+  readyForAlert?(): boolean;
+  /** Continue a Director message, or drain its remaining audio when final. */
+  speakPart?(id: string, text: string, final: boolean, model: LocalSpeech): void;
+  speak(text: string, model: LocalSpeech, alert?: boolean): void;
   /** Stop speaking now and drop queued speech. */
+  supersede?(): void;
   interrupt(): void;
-  /** End the current utterance (dictation's stop button). */
+  /** End the current utterance now instead of waiting for a pause. */
   commit(): void;
   setMuted(muted: boolean): void;
   /** The job's turn ended. Lets the session go back to listening if nothing is left to say. */

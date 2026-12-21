@@ -44,6 +44,7 @@ export const inboxTasksList = defineTool({
   description:
     "List items on the person's Inbox Kanban backlog (decisions, feedback, input, reviews and tasks collected by Director, jobs or the person).",
   input: z.object({
+    taskId: z.string().min(1).optional(),
     status: inboxTaskStatus.optional(),
     spaceId: z.string().min(1).optional(),
     includeDone: z.boolean().default(true),
@@ -119,4 +120,19 @@ export const inboxTasksDelete = defineTool({
   scope: "workspace",
   director: "allow",
   auditInput: ["taskId"],
+});
+
+export const inboxTasksPending = defineTool({
+  name: "inbox.tasks.pending",
+  description: "Page through personal Inbox items needing action, without task contents.",
+  annotations: { readOnlyHint: true },
+  input: z.object({ cursor: z.string().min(1).optional() }),
+  output: z.object({
+    items: z.array(inboxTask.pick({ id: true, kind: true, spaceId: true })),
+    next: z.string().nullable(),
+  }),
+  access: "self",
+  exposure: exposedTo("session"),
+  scope: "workspace",
+  director: "allow",
 });

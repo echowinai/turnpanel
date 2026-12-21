@@ -646,7 +646,12 @@ describe("jobs", () => {
     // Someone else's message steers, but doesn't decide the owner's question.
     await service.send(job.id, msg("hello"), priya);
     expect(harness.last.declined).toEqual([]);
-    // The owner's message declines the question, but an approval is never decided by a message.
+    // Even an apparent yes from the owner leaves both prompts open when spoken.
+    await service.send(job.id, msg("Yes, go ahead."), sam, { spoken: true });
+    expect(harness.last.declined).toEqual([]);
+    expect(harness.last.answers).toEqual([]);
+    expect(service.get(job.id).status).toBe("waiting");
+    // The owner's typed message declines the question, but an approval is never decided by a message.
     await service.send(job.id, msg("skip that"), sam);
     expect(harness.last.declined).toEqual(["apr_q1"]);
     expect(harness.last.answers).toEqual([]);
@@ -676,6 +681,49 @@ describe("jobs", () => {
       .read(job.id, 0, 1000)
       .events.find((e) => e.kind === "notice" && e.data.code === "message_queued");
     expect(queued?.kind === "notice" ? queued.data.queued : "missing").toBeUndefined();
+  });
+
+  it("tells the harness a message was spoken, without changing what the person said", async () => {
+    const { service, harness, events } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.reply("ok");
+    await settle();
+    expect(await service.send(job.id, msg("How is the deploy going?"), sam, { spoken: true })).toBe("turn");
+    await settle();
+    const sent = harness.last.sent.at(-1)?.message.text ?? "";
+    expect(sent).toContain("How is the deploy going?");
+    expect(service.isSpokenTurn(job.id)).toBe(true);
+    expect(sent).toContain("said this aloud");
+    expect(sent).toContain("Before your first tool call");
+    expect(sent).toContain("one brief sentence");
+    expect(sent).toContain("Never repeat that acknowledgement");
+    expect(sent).toContain("without tools, skip the acknowledgement");
+    expect(sent).toContain("same tools and permissions as in chat");
+    expect(sent).toContain("jobs_respond with a reason");
+    const recorded = events.read(job.id, 0, 1000).events;
+    expect(recorded.filter((e) => e.kind === "message.user").at(-1)?.data).toMatchObject({
+      text: "How is the deploy going?",
+    });
+    expect(recorded).toContainEqual(
+      expect.objectContaining({
+        kind: "system.note",
+        data: expect.objectContaining({ kind: "voice.spoken", input: "context", summary: "Spoken message" }),
+      }),
+    );
+    // A typed message carries no such note.
+    harness.last.reply("fine");
+    await settle();
+    await service.send(job.id, msg("typed"), sam);
+    await settle();
+    expect(service.isSpokenTurn(job.id)).toBe(false);
+    expect(harness.last.sent.at(-1)?.message.text).toBe("typed");
+
+    db.close();
+    const steering = setup({ harness: new FakeHarness("fake", { ...FAKE_CAPABILITIES, steering: true }) });
+    const job2 = await steering.service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    expect(await steering.service.send(job2.id, msg("and the tests?"), sam, { spoken: true })).toBe("steer");
+    expect(steering.service.isSpokenTurn(job2.id)).toBe(true);
+    expect(steering.harness.last.steered.at(-1)?.text).toContain("said this aloud");
   });
 
   it("queues messages for harnesses that can't steer, and steers those that can", async () => {

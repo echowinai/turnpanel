@@ -1,7 +1,17 @@
-import { type ActorRef, ApiError, newId, type RequestOutcome, type RequestSubject } from "@turnpanel/api";
+import {
+  type ActorRef,
+  ApiError,
+  newId,
+  type RequestOutcome,
+  type RequestSubject,
+  type requestTools,
+  type SpaceRole,
+} from "@turnpanel/api";
 import type { JobEventStore } from "../jobs/event-store.js";
 import type { JobService } from "../jobs/job-service.js";
+import { SPACE_OWNER } from "../jobs/space-owner.js";
 import type { Database } from "../storage/database.js";
+import { personalRequests } from "./personal.js";
 
 export interface RequestSpace {
   db: Database;
@@ -74,6 +84,59 @@ function wordsFor(outcome: RequestOutcome, r: RequestSubject): string {
  */
 export class RequestService {
   constructor(private readonly deps: RequestDeps) {}
+
+  reviews(spaceId: string, personId: string, role: SpaceRole, handoff: { id: string; jobId: string } | null) {
+    type Review = requestTools.PendingReview;
+    const db = this.deps.space(spaceId).db;
+    const admin = role === "admin";
+    const { from, params } = personalRequests(personId, admin);
+    const items: Review[] =
+      role === "viewer"
+        ? []
+        : db.all<Review>(
+            `select r.id, r.job_id as jobId, j.last_seq as lastSeq, r.kind ${from} order by r.created_at,r.id`,
+            params,
+          );
+    // Force a per-job seek on the two request kinds. Never walk message or tool output rows.
+    const cards = db.all<{
+      id: string;
+      jobId: string;
+      lastSeq: number;
+      owner: string;
+      kind: RequestSubject["kind"];
+      runAs: string | null;
+      automationId: string | null;
+    }>(
+      `select j.id as jobId, j.owner_id as owner, j.last_seq as lastSeq,
+          json_extract(e.data,'$.requestId') as id, json_extract(e.data,'$.request.kind') as kind,
+          json_extract(e.data,'$.request.runAs.id') as runAs, json_extract(e.data,'$.request.automationId') as automationId
+       from jobs j cross join job_events e indexed by job_events_kind_idx
+       where j.archived_at is null and e.job_id=j.id and e.kind in ('request.pending','request.resolved')
+       group by j.id, json_extract(e.data,'$.requestId')
+       having count(*) filter (where e.kind='request.resolved') = 0
+       order by e.at,e.seq,j.id`,
+    );
+    for (const { id, jobId, lastSeq, kind, owner, runAs, automationId } of cards) {
+      if (kind === "automation_consent") {
+        if (runAs === personId && automationId) items.push({ id, jobId, lastSeq, kind, automationId });
+      } else if (
+        role !== "viewer" &&
+        (kind === "app_install" ||
+          owner === personId ||
+          (admin && (kind === "job_cleanup" || owner === SPACE_OWNER)))
+      )
+        items.push({ id, jobId, lastSeq, kind });
+    }
+    if (handoff && role !== "viewer") {
+      const job = db.get<{ lastSeq: number }>(
+        `select last_seq as lastSeq from jobs where id=? and archived_at is null
+        and (owner_id=? or (owner_id=? and ?=1))`,
+        [handoff.jobId, personId, SPACE_OWNER, admin ? 1 : 0],
+      );
+      if (job) items.push({ ...handoff, ...job, kind: "handoff" });
+    }
+    return items;
+  }
 
   /**
    * Records that a job's call is waiting on a decision. A job asking again for the same thing reuses the open

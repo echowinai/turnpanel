@@ -32,7 +32,6 @@ import { ErrorBlock, Outcome, PageSkeleton, RowsSkeleton, Switch } from "../desi
 import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
 import { SpaceGlyph } from "../rail/SpaceTile";
-import type { useVoiceSession } from "../voice/VoicePanel";
 import { DirectorOutcomeInspector } from "./DirectorOutcomeInspector";
 import { lazyJobView as JobView } from "./lazy-job-view";
 import { formatSpaceTitle, spaceEmoji } from "./topology-data";
@@ -499,17 +498,6 @@ function SpaceInspectorBody({
   );
 }
 
-const INACTIVE_VOICE: ReturnType<typeof useVoiceSession> = {
-  active: false,
-  gate: undefined,
-  blocked: null,
-  label: "Voice",
-  start: () => {},
-  error: null,
-  consent: <></>,
-  live: null,
-};
-
 function JobInspectorBody({ spaceId, jobId }: { spaceId: string; jobId: string }) {
   useSpaceStream(spaceId);
   const spaceQuery = useTool("spaces.get", {}, { space: spaceId, retry: 1 });
@@ -528,7 +516,6 @@ function JobInspectorBody({ spaceId, jobId }: { spaceId: string; jobId: string }
       <Suspense fallback={<PageSkeleton label="Loading job" />}>
         <JobView
           key={`${spaceId}:${jobId}`}
-          voice={INACTIVE_VOICE}
           jobId={jobId}
           space={spaceQuery.data}
           embed={{ readOnly: false, compact: false }}

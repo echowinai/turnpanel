@@ -46,6 +46,7 @@ An **action** is one thing a person can do in TurnPanel's window: go to a page (
 | `automations.new` | The New automation form | `spaceId?` |
 | `inbox.open` | The space's inbox | `spaceId?` |
 | `activity.open` | The space's activity | `spaceId?` |
+| `director.voice` | Start local voice directly on a gesture in this window. Explain microphone use on first start. No remote activation. | |
 | `director.open` | The person's Director page (director.md §11). Needs `director.get` | |
 | `ports.open` | The space's Ports, with one forward's controls (sharing, a request to answer) in view when `port` is given (ticket #140) | `spaceId?`, `port?` |
 | `spaces.settings` | Space settings, on a page | `spaceId?`, `section?`: the space settings pages (screens.md §5) |

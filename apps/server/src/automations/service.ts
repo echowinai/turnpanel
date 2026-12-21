@@ -515,6 +515,7 @@ export class AutomationService {
       triggerKind: parsed?.triggerKind ?? null,
       actionType: def?.action.type ?? null,
       runAs: def?.run.as ?? "space",
+      ...(gate?.status === "needs_consent" && parsed ? { consentRevision: parsed.consentHash } : {}),
       consented:
         def && def.run.as !== "space"
           ? consent !== null && consent.definitionHash === parsed?.consentHash

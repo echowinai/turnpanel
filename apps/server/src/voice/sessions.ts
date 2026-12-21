@@ -27,12 +27,13 @@ interface Live {
   engine: EngineId;
   session: VoiceSession;
   startedAt: number;
+  director: boolean;
   lastActivity: number;
   /** When the last subscriber went away, or the session started and nobody has subscribed yet. */
   unwatchedSince: number | undefined;
   everWatched: boolean;
   outSeq: number;
-  lastState: VoiceEvent;
+  lastState?: VoiceEvent;
   ended: boolean;
 }
 
@@ -57,6 +58,7 @@ export interface StartedVoice {
  * the audit record at both ends. A person has one live session; starting another ends the first.
  */
 export class VoiceSessions {
+  private startup = new AbortController();
   private readonly live = new Map<string, Live>();
   private readonly now: () => number;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -72,22 +74,44 @@ export class VoiceSessions {
   async start(
     principal: Principal,
     spaceId: string,
-    input: { mode: VoiceMode; jobId?: string; language?: string },
+    input: { director?: boolean; engine?: EngineId; mode: VoiceMode; jobId?: string; language?: string },
   ): Promise<StartedVoice> {
     const personId = principal.personId;
     if (!personId) throw new ApiError("unauthenticated", "Sign in first.");
-    for (const other of [...this.live.values()]) {
-      if (other.personId === personId) await this.end(other, "replaced");
-    }
 
     // The session's id exists only once the service has made it, but its sink needs the id to publish: so the
-    // sink looks the session up lazily, and output before registration is dropped (nothing subscribes yet).
+    // sink looks the session up lazily, and only a worker failure needs to survive until the first subscription.
     let current: Live | undefined;
-    const sink = this.sinkFor(() => current);
+    const { signal } = this.startup;
+    const sink = this.sinkFor(() => (signal.aborted || current?.ended ? undefined : current));
+    let warmupError: VoiceEvent | undefined;
+    const report = sink.error;
+    sink.error = (code, message) => {
+      if (code === "worker_failed" && !signal.aborted && !current) {
+        warmupError = { type: "error", code, message };
+        return;
+      }
+      report(code, message);
+    };
     const session = await this.o.service.start(
-      { principal, personId, spaceId, mode: input.mode, jobId: input.jobId, language: input.language },
+      {
+        startup: signal,
+        principal,
+        personId,
+        spaceId,
+        director: input.director,
+        engine: input.engine,
+        mode: input.mode,
+        jobId: input.jobId,
+        language: input.language,
+      },
       sink,
     );
+    // Policy can change after the service returns but before this continuation runs.
+    if (signal.aborted) {
+      await session.stop("stopped").catch(() => undefined);
+      throw signal.reason;
+    }
     const now = this.now();
     current = {
       id: session.id,
@@ -99,14 +123,20 @@ export class VoiceSessions {
       engine: session.engine,
       session,
       startedAt: now,
+      director: input.director === true,
       lastActivity: now,
       unwatchedSince: now,
       everWatched: false,
       outSeq: 0,
       // Engines report "listening" as they open, before this record exists, so that is where a session begins.
-      lastState: { type: "state", state: "listening" },
+      lastState: warmupError ?? { type: "state", state: "listening" },
       ended: false,
     };
+    // Validate the replacement first. end removes its entry synchronously before closing the engine.
+    const replacing: Promise<void>[] = [];
+    for (const other of this.live.values()) {
+      if (other.personId === personId) replacing.push(this.end(other, "replaced"));
+    }
     this.live.set(session.id, current);
     this.o.audit.record({
       actor: { type: "person", id: personId, via: "session" },
@@ -116,6 +146,8 @@ export class VoiceSessions {
       context: { space: spaceId, ...(input.jobId ? { job: input.jobId } : {}) },
       details: { mode: session.mode, engine: session.engine },
     });
+    await Promise.all(replacing);
+    signal.throwIfAborted();
     return { sessionId: session.id, topic: current.topic, mode: session.mode, engine: session.engine };
   }
 
@@ -123,6 +155,22 @@ export class VoiceSessions {
   owns(sessionId: string, personId: string | undefined): boolean {
     const s = this.live.get(sessionId);
     return Boolean(s && personId && s.personId === personId);
+  }
+
+  /** A Director call must still belong to this exact spoken request. */
+  async stopSpoken(principal: Principal, noteId: string) {
+    const current = [...this.live.values()].find(
+      (s) =>
+        s.director &&
+        s.engine === "local" &&
+        principal.caller === "director" &&
+        principal.personId === s.personId &&
+        principal.directorSpaceId === s.spaceId &&
+        principal.jobId === s.jobId &&
+        s.session.ownsSpokenNote?.(noteId),
+    );
+    if (!current) throw new ApiError("not_found", "That spoken request is no longer active.");
+    await this.end(current, "stopped");
   }
 
   async stop(
@@ -170,7 +218,10 @@ export class VoiceSessions {
     if (!s) return;
     s.everWatched = true;
     s.unwatchedSince = undefined;
-    this.o.hub.publish(s.topic, s.lastState);
+    const initial = s.lastState;
+    if (initial?.type === "error") s.lastState = undefined;
+    if (initial) this.o.hub.publish(s.topic, initial);
+    if (s.session.debug) this.publish(s, { type: "voice_debug" });
   }
 
   /** The watchdog: ends sessions nobody listens to any more, or that have gone quiet. */
@@ -188,13 +239,20 @@ export class VoiceSessions {
         void this.end(s, "disconnected");
         continue;
       }
-      if (now - s.lastActivity >= IDLE_END_MS) void this.end(s, "idle");
+      if (!s.director && now - s.lastActivity >= IDLE_END_MS) void this.end(s, "idle");
     }
   }
 
   async stopAll(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    await this.stopActive();
+  }
+
+  async stopActive(): Promise<void> {
+    // A later re-enable permits fresh starts without reviving any pending ones.
+    this.startup.abort(new ApiError("forbidden", "Voice was stopped during startup."));
+    this.startup = new AbortController();
     await Promise.all([...this.live.values()].map((s) => this.end(s, "stopped")));
   }
 
@@ -237,6 +295,14 @@ export class VoiceSessions {
       s.lastActivity = this.now();
     };
     return {
+      reply: (messageId, text) => {
+        const s = get();
+        if (s) this.publish(s, { type: "director.reply", messageId, text });
+      },
+      review: (route) => {
+        const s = get();
+        if (s) this.publish(s, { type: "review", route });
+      },
       state: (state) => {
         const s = get();
         if (s) this.publish(s, { type: "state", state });
@@ -247,12 +313,13 @@ export class VoiceSessions {
         touch(s);
         this.publish(s, { type: "transcript", role, text, final });
       },
-      audio: (pcm, sampleRate) => {
+      audio: (pcm, sampleRate, sent) => {
         const s = get();
         if (!s) return;
         touch(s);
         const frame: VoiceAudioOut = {
           voiceAudio: true,
+          ...(sent ? { sent } : {}),
           seq: ++s.outSeq,
           sampleRate: sampleRate || VOICE_DOWN_SAMPLE_RATE,
           pcm,
@@ -265,7 +332,17 @@ export class VoiceSessions {
       },
       error: (code, message) => {
         const s = get();
-        if (s) this.publish(s, { type: "error", code, message });
+        if (!s) return;
+        const event = { type: "error" as const, code, message };
+        if (code === "worker_failed") {
+          // Never replay "listening" after a failed warmup. Deliver the error once.
+          if (!s.everWatched && !this.o.hub.subscriberCount(s.topic)) {
+            s.lastState = event;
+            return;
+          }
+          s.lastState = undefined;
+        }
+        this.publish(s, event);
       },
       ended: (reason) => {
         const s = get();

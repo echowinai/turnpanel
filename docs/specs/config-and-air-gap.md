@@ -19,6 +19,7 @@ A value from 1 or 2 is shown in the UI as **managed by the server's configuratio
 | Data folder | `TURNPANEL_DATA_DIR` | Per OS (`/data` in Docker) |
 | Node secret key file | `TURNPANEL_SECRET_KEY_FILE` | OS keychain or `$CREDENTIALS_DIRECTORY` (secrets.md §4) |
 | Distribution variant | `TURNPANEL_VARIANT` | `server`; the Personal desktop shell sets `personal` |
+| Local Director speech worker | `TURNPANEL_LOCAL_VOICE_WORKER` | Probe the installed launcher at startup (voice.md). An absolute trusted executable overrides discovery. Set `off` to disable it. |
 | Memory embedding file | `TURNPANEL_MEMORY_EMBEDDING_FILE` | None; optional 384-dimensional GGUF for memory, not chat |
 | Public URL | `TURNPANEL_PUBLIC_URL` | None |
 | Direct listener | `TURNPANEL_LISTEN` | `127.0.0.1:7337` desktop; `0.0.0.0:7337` Linux and Docker |
@@ -70,7 +71,7 @@ Every call core makes to anything outside the organization's own nodes goes thro
 | The TurnPanel add-on's manifest and binary (addon.md §2) | Set by official builds only (`addonManifest`); none in a build from source | Air-gapped mode; `addon_path` replaces it in development | No |
 | Account connection, hosted models, TurnPanel web search, the tunnel, the mail bridge | Not core's: the add-on makes these calls (addon.md §4 to §7, §9a) | Disconnect the account; `mail_transport = smtp`; air-gapped mode stops the add-on | Yes |
 | Integrations, bring-your-own providers | The provider | Remove the connection or key | No |
-| Gemini voice agent (voice.md §4) | Google's Gemini Live socket (`geminiLive`) | Remove the `voice.gemini` key; always off in air-gapped mode | No |
+| Gemini voice agent (voice.md §4) | Google's Gemini Live socket (`geminiLive`) | Dormant. Product voice never opens this socket or reads a key. Air gap also blocks the endpoint. | No |
 | Let's Encrypt | `acme-v02.api.letsencrypt.org` | HTTPS mode | No |
 | A person's GitHub sign-in (secrets.md §6) | `api.github.com` (who a token belongs to) | Air-gapped mode | No |
 | Claude Code's models for the model picker (harnesses.md §3, Models) | `api.anthropic.com/v1/models` (`claudeModels`), with the person's kept Claude Code sign-in, at most once per 10 minutes per person | Air-gapped mode; the curated list is used instead | No |

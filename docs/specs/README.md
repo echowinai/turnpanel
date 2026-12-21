@@ -40,7 +40,8 @@ These documents are the contracts TurnPanel v2 is built against. Each one is sho
 | [Actions](actions.md) | One registry of pages and dialogs: the palette, `<action>` buttons from agents, `actions.list` and `actions.run` |
 | [Director](director.md) | Each organization admin's personal agent: its principal, which tools it may call, confirmations, waking, approvals, budget |
 | [Notifications](notifications.md) | Types, channels (in app, Web Push, email), who receives what |
-| [Voice](voice.md) | Gemini Live voice agent |
+| [Voice](voice.md) | Local Director speech and per-person voice settings |
+| [Director voice across the app](director-voice.md) | Persistent local session, proactive spoken alerts and on-screen decisions |
 | [Extensions](extensions.md) | Extension packages, installing into a space, the marketplace |
 | [CLI](cli.md) | The `turnpanel` CLI: generated tool commands, host commands, sign-in, output |
 | [Distribution](distribution.md) | Linux/Mac server artifacts, installation, updates, signing and licences |
@@ -71,7 +72,7 @@ These documents are the contracts TurnPanel v2 is built against. Each one is sho
 | Super Space and local spaces | Yes | Yes |
 | Web UI and external inference | Yes | Yes |
 
-Personal is available on Apple-silicon macOS, Windows x64 and Linux x86-64/ARM64, shipped through manual Personal release dispatches only. Local voice and chat hosting are removed; vector memory and an embedding-only llama.cpp runtime remain.
+Personal is available on Apple-silicon macOS, Windows x64 and Linux x86-64/ARM64, shipped through manual Personal release dispatches only. Local Director speech is available after [worker setup](local-voice-setup.md) on supported Mac and Linux hosts. Local chat hosting is removed and vector memory and an embedding-only llama.cpp runtime remain.
 
 Intel Macs are not a target: no release is built for them. A build from source still starts on one, without VMs (`intel_mac`, space-runtime.md §6).
 

@@ -42,6 +42,10 @@ export class BrowserManager implements BrowserStreamPort {
 
   constructor(private readonly deps: BrowserManagerDeps) {}
 
+  pendingHandoff(spaceId: string) {
+    return this.services.get(spaceId)?.pendingHandoff() ?? null;
+  }
+
   service(spaceId: string): BrowserService {
     let s = this.services.get(spaceId);
     if (!s) {

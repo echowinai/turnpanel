@@ -379,6 +379,7 @@ export class StreamConnection {
           this.socket.sendBinary?.(
             encodeVoiceFrame({ sub: id, seq: ++audioSeq, sampleRate: event.sampleRate, pcm: event.pcm }),
           );
+          event.sent?.(audioSeq);
         }
         return;
       }

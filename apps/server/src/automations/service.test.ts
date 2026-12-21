@@ -206,6 +206,8 @@ describe("who a run acts as", () => {
     h.write("m.toml", member());
     h.svc.sync();
     const id = only().id;
+    const revision = only().consentRevision;
+    expect(revision).toBeTruthy();
     h.svc.consent(id, MEMBERS.sam, true);
 
     h.write("m.toml", member().replace('description = "d"', 'description = "other words"'));
@@ -215,6 +217,7 @@ describe("who a run acts as", () => {
     h.write("m.toml", member().replace('program = "sync-notes"', 'program = "something-else"'));
     h.svc.sync();
     expect(only()).toMatchObject({ status: "needs_consent", consented: false });
+    expect(only().consentRevision).not.toBe(revision);
     expect(h.notices.at(-1)).toMatchObject({ to: [MEMBERS.sam], kind: "automation.consent" });
 
     h.svc.consent(id, MEMBERS.sam, true);

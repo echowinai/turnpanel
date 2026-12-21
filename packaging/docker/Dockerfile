@@ -40,6 +40,7 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
 # this under QEMU or on a native runner) so native modules such as sqlite-vec and sharp match the image.
 RUN pnpm --filter @turnpanel/server --prod deploy /out/server \
  && pnpm --filter @turnpanel/cli --prod deploy /out/cli \
+ && node packaging/scripts/deploy-app.mjs /out --voice-only \
  && mkdir -p /out/ui && cp -r apps/ui/dist /out/ui/dist
 
 # ---------------------------------------------------------------- Go: the guest agent, both CPUs

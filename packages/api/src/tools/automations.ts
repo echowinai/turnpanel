@@ -203,6 +203,7 @@ export const automationView = z.object({
   runAs: z.string(),
   /** For a member-run automation: whether that member's consent matches the current definition. */
   consented: z.boolean().nullable(),
+  consentRevision: z.string().optional(),
   nextRunAt: z.string().nullable(),
   lastRunAt: z.string().nullable(),
   lastRunStatus: runStatus.nullable(),

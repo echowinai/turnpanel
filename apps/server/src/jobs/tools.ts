@@ -392,6 +392,12 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     return { job, events, more };
   });
 
+  const spokenDirector = (p: Principal) =>
+    p.caller === "director" &&
+    p.directorSpaceId &&
+    p.jobId &&
+    space(p.directorSpaceId).jobs.isSpokenTurn(p.jobId);
+
   /**
    * The rule for choosing a permission mode other than the space's (harnesses.md §7): a person (never a job or
    * run token, so a job can't widen its own permissions) who may start jobs in the space. A running job's mode
@@ -669,12 +675,18 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
 
   registry.implement(jobTools.jobsSend, async (input, ctx) => {
     requireOwner(ctx.principal, ctx.spaceId, input.jobId, "reply");
+    // Keep the source turn's restriction across async attachment staging, even if the turn ends.
+    const fromSpokenDirector = Boolean(spokenDirector(ctx.principal));
     const message = await stageMessage(ctx.principal, ctx.spaceId as string, input.message);
     const delivered = await space(ctx.spaceId).jobs.send(
       input.jobId,
       message,
       actorOf(ctx.principal, ctx.spaceId),
-      { background: true },
+      {
+        background: true,
+        fromSpokenDirector: fromSpokenDirector || Boolean(spokenDirector(ctx.principal)),
+        ...(input.spoken ? { spoken: true, voiceView: input.voiceView, voiceAlert: input.voiceAlert } : {}),
+      },
     );
     ctx.audit({
       action: "job.message_sent",

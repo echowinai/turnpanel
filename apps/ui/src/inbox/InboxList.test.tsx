@@ -56,7 +56,7 @@ const question = note({
   request: { kind: "question", jobId: "job_field", requestId: "q_1", summary: null, options: [] },
 });
 
-const global = (tools: Record<string, ToolHandler>) =>
+const global = (tools: Record<string, ToolHandler>, path = "/inbox") =>
   renderPage(<InboxPage />, {
     tools,
     routes: [
@@ -68,10 +68,37 @@ const global = (tools: Record<string, ToolHandler>) =>
         ],
       },
     ],
-    path: "/inbox",
+    path,
   });
 
 describe("the inbox", () => {
+  it("fetches and focuses a linked review outside the board page without changing it", async () => {
+    const { callTool } = global(
+      {
+        "notifications.list": () => ({ items: [], next: null }),
+        "inbox.tasks.list": (input) => {
+          const { taskId } = input as { taskId?: string };
+          return {
+            items: [
+              {
+                id: taskId ?? "recent",
+                title: taskId ? "Older decision" : "Recent task",
+                kind: "decision",
+                status: "needs_action",
+                priority: "normal",
+                createdBy: "person",
+                createdAt: "2026-12-14T10:00:00.000Z",
+              },
+            ],
+          };
+        },
+      },
+      "/inbox?task=older",
+    );
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("data-inbox-task", "older"));
+    expect(screen.getByText("Recent task")).toBeVisible();
+    expect(callTool.mock.calls.filter(([name]) => /update|delete|markRead/.test(name))).toEqual([]);
+  });
   it("lists every space's notifications with the space named, priority in words, unread marked", async () => {
     const { callTool } = global({
       "notifications.list": () => ({

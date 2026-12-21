@@ -181,6 +181,18 @@ const list = [
     path: () => "/",
   }),
   defineAction({
+    id: "director.voice",
+    label: "Talk to Director",
+    description: "Start a hands-free conversation with Director.",
+    icon: "director",
+    params: z.object({}),
+    kind: "dialog",
+    space: false,
+    needs: directorGet,
+    remote: false,
+    keywords: "voice microphone local speech",
+  }),
+  defineAction({
     id: "director.open",
     label: "Director",
     description: "Open the person's Director: their personal agent's conversation (director.md section 11).",

@@ -5,6 +5,7 @@ import { useTool } from "../api/hooks";
 import { Button, IconButton } from "../design/button";
 import { ConsentSheet } from "./ConsentSheet";
 import type { VoiceClient, VoiceSnapshot } from "./client";
+import { useDirectorVoice } from "./DirectorVoice";
 import { hasConsent, rememberConsent, useVoiceClient } from "./hooks";
 
 const STATE_LABEL: Record<VoiceState, string> = {
@@ -38,6 +39,7 @@ function Orb({ state }: { state: VoiceState }) {
  * (a header button) and `live` beside the conversation while a session runs.
  */
 export function useVoiceSession(spaceId: string, jobId: string, paused = false) {
+  const globalVoice = useDirectorVoice();
   const { client, snapshot } = useVoiceClient();
   const settings = useTool("voice.settings.get", { spaceId }, { staleTime: 30_000 });
   const [asking, setAsking] = useState(false);
@@ -60,9 +62,9 @@ export function useVoiceSession(spaceId: string, jobId: string, paused = false) 
     if (!hasConsent(mode)) setAsking(true);
     else begin();
   };
-
   return {
-    active,
+    active: active || globalVoice.active,
+    ...(globalVoice.start ? { localAvailable: true, startLocal: globalVoice.start } : {}),
     gate,
     blocked,
     label: "Talk to the voice agent",
@@ -81,6 +83,8 @@ export function useVoiceSession(spaceId: string, jobId: string, paused = false) 
       />
     ),
     live: active ? <VoiceLive client={client} snapshot={snapshot} /> : null,
+    /** The running session itself, for a page that draws it its own way (Director's pill). */
+    ...(active ? { session: { client, snapshot } } : {}),
   };
 }
 

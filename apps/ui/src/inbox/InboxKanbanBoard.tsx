@@ -15,12 +15,13 @@ import {
 } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import type { InboxTask, InboxTaskKind, InboxTaskPriority, InboxTaskStatus, Space } from "@turnpanel/api";
-import { useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router";
 import { toolKey, useToolMutation } from "../api/hooks";
 import { Button, field, IconButton } from "../design/button";
 import { Outcome, Select } from "../design/kit";
 import { Time } from "../design/time";
+import { useReviewTarget } from "../jobs/useReviewTarget";
 import { safeRoute } from "./notify";
 
 interface InboxKanbanBoardProps {
@@ -89,6 +90,10 @@ export function InboxKanbanBoard({
 }: InboxKanbanBoardProps) {
   const client = useQueryClient();
   const [kindFilter, setKindFilter] = useState<"all" | InboxTaskKind>("all");
+  const location = useLocation();
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has("task")) setKindFilter("all");
+  }, [location.key, location.search]);
   const [adding, setAdding] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newDesc, setNewDesc] = useState("");
@@ -361,6 +366,7 @@ function KanbanCard({
   onRespond: (response: string) => void;
   onDelete: () => void;
 }) {
+  const reviewTarget = useReviewTarget<HTMLElement>("task", task.id);
   const [responding, setResponding] = useState(false);
   const [draft, setDraft] = useState(task.response ?? "");
   const meta = KIND_META[task.kind];
@@ -383,6 +389,8 @@ function KanbanCard({
         onDragStart();
       }}
       onDragEnd={onDragEnd}
+      ref={reviewTarget}
+      tabIndex={-1}
       data-inbox-task={task.id}
       className={`group flex flex-col gap-2 rounded-md border border-line bg-well p-3 transition-colors duration-[140ms] hover:border-line-strong ${
         isDone ? "opacity-80" : ""

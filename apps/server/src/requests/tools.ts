@@ -1,9 +1,28 @@
-import { ApiError, requestTools } from "@turnpanel/api";
+import { ApiError, requestTools, type SpaceRole } from "@turnpanel/api";
 import type { ToolRegistry } from "../registry/registry.js";
 import type { RequestService } from "./request-service.js";
 
-/** requests.dismiss (api.md §7). Approving and declining go through the tools the pages use. */
-export function registerRequestTools(registry: ToolRegistry, deps: { requests: RequestService }): void {
+/** Personal review destinations and explicit dismissal (api.md §7). Only the decision tools can answer. */
+export function registerRequestTools(
+  registry: ToolRegistry,
+  deps: {
+    requests: RequestService;
+    role(personId: string, spaceId: string): SpaceRole | undefined;
+    proposals(spaceId: string, personId: string): { serviceId: string; proposalId: string }[];
+    handoff(spaceId: string): { id: string; jobId: string } | null;
+  },
+): void {
+  registry.implement(requestTools.requestsPending, (_, ctx) => {
+    const personId = ctx.principal.personId;
+    if (!personId) throw new ApiError("unauthenticated", "Sign in first.");
+    const spaceId = ctx.spaceId as string;
+    const role = deps.role(personId, spaceId);
+    if (!role) throw new ApiError("not_found", "Space unavailable.");
+    return {
+      items: deps.requests.reviews(spaceId, personId, role, deps.handoff(spaceId)),
+      proposals: role === "viewer" ? [] : deps.proposals(spaceId, personId),
+    };
+  });
   registry.implement(requestTools.requestsDismiss, async (input, ctx) => {
     if (!ctx.principal.personId) throw new ApiError("unauthenticated", "Sign in first.");
     await deps.requests.dismiss(ctx.spaceId as string, input.jobId, input.requestId, {
