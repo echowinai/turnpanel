@@ -165,7 +165,18 @@ export function take(input, final) {
   if (!cut && !final) {
     const clause = /[,;:](?=\s)/g;
     clause.lastIndex = 39;
-    cut = clause.exec(text) ? clause.lastIndex : text.length > 120 ? text.lastIndexOf(" ", 119) : 0;
+    for (let match = clause.exec(text); match && clause.lastIndex <= 120; match = clause.exec(text)) {
+      // Splitting a list here can leave a short, loop-prone last item.
+      if (
+        match[0] === "," &&
+        text.slice(0, match.index).includes(",") &&
+        /^\s+(?:and|or)\b/i.test(text.slice(clause.lastIndex))
+      )
+        continue;
+      cut = clause.lastIndex;
+      break;
+    }
+    if (!cut && text.length > 120) cut = text.lastIndexOf(" ", 119);
     if (cut <= 0) return [null, text];
   }
   if (!cut) cut = text.length;

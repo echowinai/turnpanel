@@ -96,3 +96,21 @@ it("taps the scheduled source itself, so flushing also cancels future reference 
   playback.flush();
   expect(nodes.every((node) => node.stopped)).toBe(true);
 });
+
+it("uses scheduled output time across prebuffer, underrun and flush", () => {
+  const { ctx } = fakeContext();
+  const playback = new Playback(ctx);
+  const frame = new Int16Array(1920);
+  playback.enqueue(frame, 24000);
+  expect(playback.outputActive).toBe(false);
+  ctx.currentTime = 10.13;
+  expect(playback.outputActive).toBe(true);
+  ctx.currentTime = 11;
+  expect(playback.outputActive).toBe(false);
+  playback.enqueue(frame, 24000);
+  expect(playback.outputActive).toBe(false);
+  ctx.currentTime = 11.13;
+  expect(playback.outputActive).toBe(true);
+  playback.flush();
+  expect(playback.outputActive).toBe(false);
+});

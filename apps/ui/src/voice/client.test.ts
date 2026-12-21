@@ -27,7 +27,7 @@ function setup(opts: { micError?: Error; startError?: ApiError; echo?: EchoFilte
   const order: string[] = [];
   let onBlock: ((b: Float32Array) => void) | undefined;
   let micStopped = false;
-  const ctx: PlaybackContext = {
+  const ctx = {
     currentTime: 0,
     destination: {},
     createBuffer: (_c, length) => ({ getChannelData: () => new Float32Array(length) }),
@@ -36,7 +36,7 @@ function setup(opts: { micError?: Error; startError?: ApiError; echo?: EchoFilte
       nodes.push(n);
       return n;
     },
-  };
+  } satisfies PlaybackContext;
   const channel: Channel = {
     id: "s1",
     input: (i) => void inputs.push(i),
@@ -73,6 +73,7 @@ function setup(opts: { micError?: Error; startError?: ApiError; echo?: EchoFilte
   });
   return {
     client,
+    ctx,
     sent,
     inputs,
     nodes,
@@ -356,6 +357,7 @@ it("bars hazardous alerts and replies and cuts the queued alert and reply on sus
   t.server({ type: "transcript", role: "assistant", text: "The reply.", final: true });
   t.frame(5, tone);
   t.frame(6, ok);
+  t.ctx.currentTime += 0.13;
   expect(t.nodes).toHaveLength(2);
   for (let i = 0; i < 12; i++) t.mic(Float32Array.from({ length: 320 }, (_, j) => 0.12 * Math.sin(j / 10)));
   expect(t.nodes.every((n) => n.stopped)).toBe(true);
@@ -410,6 +412,7 @@ it("keeps many overlapping Director turns separate through six minutes of synthe
   for (let turn = 0; turn < 10; turn++) {
     t.server({ type: "review", route: "/inbox" });
     for (let i = 0; i < 12; i++) t.frame(turn * 12 + i + 1, frame);
+    t.ctx.currentTime += 0.13;
     for (let i = 0; i < 1800; i++) t.mic(block);
     expect(t.nodes.every((n) => n.stopped)).toBe(true);
     t.server({ type: "flush" });
@@ -463,6 +466,7 @@ it("keeps a delayed copy from cutting Director and forwards the independent inte
   const render = Float32Array.from({ length: 320 }, (_, i) => 0.15 * Math.sin(i / 12));
   const near = Float32Array.from({ length: 320 }, (_, i) => 0.06 * Math.cos(i / 4));
   for (let seq = 1; seq <= 20; seq++) t.frame(seq, new Int16Array(1920).fill(100));
+  t.ctx.currentTime += 0.13;
   for (let i = 0; i < 50; i++) t.mic(echo.process(zero, render));
   for (let i = 0; i < 12; i++) t.mic(echo.process(render, zero));
   expect(t.nodes).toHaveLength(20);
@@ -482,6 +486,7 @@ it("forwards a soft first word once while counting only the last twelve blocks f
   const t = setup({ echo: new EchoFilter(16000) });
   await t.client.start({ mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" });
   t.frame(1, new Int16Array(1920).fill(100));
+  t.ctx.currentTime += 0.13;
   const loud = new Float32Array(320).fill(0.09);
   for (let i = 0; i < 8; i++) t.mic(loud);
   for (let i = 0; i < 18; i++) t.mic(new Float32Array(320).fill((i + 1) / 1000));
@@ -497,4 +502,124 @@ it("forwards a soft first word once while counting only the last twelve blocks f
     ...Array(9).fill(Math.round(0.09 * 32768)),
   ]);
   await t.client.stop();
+});
+
+describe("Director prebuffer", () => {
+  const session = { mode: "agent", spaceId: "spc_alpha", director: true, engine: "local" } as const;
+  const pcm = new Int16Array(1920).fill(100);
+  const blocks = (t: ReturnType<typeof setup>, n: number, value: number) => {
+    for (let i = 0; i < n; i++) t.mic(new Float32Array(320).fill(value));
+  };
+  const voiced = (t: ReturnType<typeof setup>) =>
+    t.sent.map((frame) => decodeVoiceFrame(frame)?.pcm[0]).filter(Boolean);
+  const provisional = { type: "barge_in", provisional: true };
+
+  it("keeps all 33 + 20 frames when nine loud blocks precede output and fall silent", async () => {
+    const t = setup();
+    await t.client.start(session);
+    for (let seq = 64; seq <= 96; seq++) t.frame(seq, pcm);
+    expect(t.nodes).toHaveLength(33);
+    blocks(t, 9, 0.08);
+    for (let seq = 97; seq <= 116; seq++) t.frame(seq, pcm);
+    t.ctx.currentTime = 0.13;
+    blocks(t, 30, 0);
+    expect(t.inputs).not.toContainEqual(provisional);
+    expect(voiced(t)).toEqual([]);
+    expect(t.nodes).toHaveLength(53);
+    expect(t.nodes.every((node) => !node.stopped)).toBe(true);
+    for (const node of t.nodes) node.onended?.();
+    expect(t.client.getSnapshot().playing).toBe(false);
+    await t.client.stop();
+  });
+
+  it("keeps crossing speech once, counting only output blocks even with a delayed device", async () => {
+    const t = setup();
+    await t.client.start(session);
+    let output = 0.11;
+    Object.assign(t.ctx, { getOutputTimestamp: () => ({ contextTime: output }) });
+    for (let seq = 1; seq <= 10; seq++) t.frame(seq, pcm);
+    t.ctx.currentTime = 0.4;
+    // A changing vowel with a second harmonic, as in the server speech gate tests.
+    const vowel = Float32Array.from(
+      { length: 18 * 320 },
+      (_, i) => 0.22 * (0.7 + 0.3 * Math.sin(i * 0.002)) * (Math.sin(i * 0.075) + 0.3 * Math.sin(i * 0.15)),
+    );
+    for (let i = 0; i < 18; i++) {
+      if (i === 9) output = 0.12;
+      expect(t.nodes.every((node) => !node.stopped)).toBe(true);
+      t.mic(vowel.slice(i * 320, (i + 1) * 320));
+    }
+    expect(t.nodes.every((node) => node.stopped)).toBe(true);
+    expect(t.inputs).toContainEqual(provisional);
+    const forwarded = t.sent
+      .map((frame) => decodeVoiceFrame(frame)?.pcm)
+      .filter((part) => part?.some(Boolean));
+    expect(forwarded).toHaveLength(18);
+    expect(forwarded.flatMap((part) => Array.from(part ?? []))).toEqual(
+      Array.from(vowel, (v) => Math.round(v * 32768)),
+    );
+    t.frame(11, pcm);
+    expect(t.nodes).toHaveLength(10);
+    t.server({ type: "flush" });
+    t.frame(12, pcm);
+    expect(t.nodes).toHaveLength(11);
+    await t.client.stop();
+  });
+
+  it("ages the lead one block at a time through the 540 ms boundary", async () => {
+    const t = setup();
+    await t.client.start(session);
+    for (let seq = 1; seq <= 10; seq++) t.frame(seq, pcm);
+    blocks(t, 15, 0.06);
+    blocks(t, 1, 0.07);
+    t.ctx.currentTime = 0.13;
+    blocks(t, 17, 0);
+    blocks(t, 9, 0.09);
+    expect(voiced(t)).toEqual([Math.round(0.07 * 32768), ...Array(9).fill(Math.round(0.09 * 32768))]);
+    await t.client.stop();
+  });
+
+  it.each(["silence", "mute", "flush", "stop", "disconnect"])("forgets the lead after %s", async (action) => {
+    const t = setup();
+    await t.client.start(session);
+    t.frame(1, pcm);
+    blocks(t, 40, 0.07);
+    if (action === "mute") {
+      t.client.setMuted(true);
+      blocks(t, 12, 0.06);
+      t.client.setMuted(false);
+    } else if (action === "flush") t.server({ type: "flush" });
+    else if (action === "stop") {
+      await t.client.stop();
+      await t.client.start(session);
+    } else if (action === "disconnect") {
+      t.client.connection(true);
+      t.client.connection(false);
+    }
+    for (let seq = 2; seq <= 40; seq++) t.frame(seq, pcm);
+    t.ctx.currentTime = 0.13;
+    if (action === "silence") {
+      blocks(t, 100, 0);
+      t.ctx.currentTime += 2;
+    }
+    blocks(t, 9, 0.09);
+    expect(voiced(t)).toEqual(Array(9).fill(Math.round(0.09 * 32768)));
+    await t.client.stop();
+  });
+
+  it("honors explicit cancel before output and waits for flush before accepting a new turn", async () => {
+    const t = setup();
+    await t.client.start(session);
+    t.frame(1, pcm);
+    t.client.interrupt();
+    expect(t.inputs).toContainEqual({ type: "barge_in" });
+    expect(t.nodes[0]?.stopped).toBe(true);
+    t.frame(2, pcm);
+    expect(t.nodes).toHaveLength(1);
+    t.server({ type: "flush" });
+    t.frame(3, pcm);
+    expect(t.nodes[1]?.stopped).toBe(false);
+    await t.client.stop();
+    expect(t.nodes[1]?.stopped).toBe(true);
+  });
 });

@@ -111,6 +111,14 @@ export class VoiceClient {
   private cancelling = false;
   private onset: Float32Array[] = [];
   private onsetMs = 0;
+  private lead: Float32Array[] = [];
+
+  private clearOnset(): void {
+    this.lead.length = 0;
+    this.onset.length = 0;
+    this.onsetMs = 0;
+  }
+
   private activeMic = false;
   private log(
     stage: Extract<VoiceInput, { type: "voice_debug" }>["stage"],
@@ -200,6 +208,7 @@ export class VoiceClient {
       this.playback = new Playback(
         this.deps.playbackFor?.(mic) ?? mic.context,
         (playing) => {
+          this.clearOnset();
           // Speaker sound can reach the microphone after the last scheduled sample finishes.
           this.echoTailMs = playing ? 0 : 300;
           this.set({ playing });
@@ -227,8 +236,7 @@ export class VoiceClient {
 
   connection(lost: boolean) {
     if (this.snap.phase !== "live" || !!this.snap.reconnecting === lost) return;
-    this.onset = [];
-    this.onsetMs = 0;
+    this.clearOnset();
     this.set({ reconnecting: lost });
     this.mic?.mute?.(lost || this.snap.muted);
     if (lost) {
@@ -254,8 +262,7 @@ export class VoiceClient {
   }
 
   setMuted(muted: boolean): void {
-    this.onset = [];
-    this.onsetMs = 0;
+    this.clearOnset();
     this.mic?.mute?.(muted || !!this.snap.reconnecting);
     this.set({ muted });
     this.channel?.input({ type: "mute", muted });
@@ -293,8 +300,7 @@ export class VoiceClient {
     this.channel = undefined;
     this.encoder = undefined;
     this.echoTailMs = 0;
-    this.onset = [];
-    this.onsetMs = 0;
+    this.clearOnset();
     this.sessionId = undefined;
   }
 
@@ -312,27 +318,35 @@ export class VoiceClient {
     this.echoTailMs = Math.max(0, this.echoTailMs - ms);
     // Only Director has a local speech gate. Preserve the onset until sustained
     // echo-cancelled input is distinguishable from a short click.
-    if (this.director && this.playback?.playing) {
+    if (this.director && this.playback?.playing && !this.playback.outputActive) {
+      // Preserve a word crossing the prebuffer, but never let queued audio alone arm cancellation.
+      if (this.onset.length) this.clearOnset();
+      this.lead.push(block);
+      if (this.lead.length > LEAD_BLOCKS) this.lead.shift();
+    } else if (this.director && this.playback?.playing) {
       this.onset.push(block);
       if (rms > 0.035) this.onsetMs += ms;
       // Nine voiced blocks in the last twelve tolerate small gaps between syllables.
       const old = this.onset.at(-ONSET_BLOCKS - 1);
       if (old && level(old) > 0.035) this.onsetMs -= ms;
       const echo = this.mic?.echo;
-      if (this.onset.length > ONSET_BLOCKS + (echo ? LEAD_BLOCKS : 0)) this.onset.shift();
+      // Keep a contiguous onset. Every block, including silence, ages the prebuffer lead.
+      if (this.lead.length + this.onset.length > LEAD_BLOCKS + ONSET_BLOCKS) this.lead.shift();
+      const limit = ONSET_BLOCKS + (echo || this.lead.length ? LEAD_BLOCKS : 0);
+      if (this.onset.length > limit) this.onset.splice(0, this.onset.length - limit);
       if (this.onsetMs >= 180) {
         const blocks = echo
           ? this.onset.slice(0, -ONSET_BLOCKS).concat(echo.cleanOnset(this.onset.slice(-ONSET_BLOCKS)))
           : this.onset;
         this.log("barge.detect");
+        const input = this.lead.concat(blocks);
         this.interrupt(true);
-        for (const part of blocks)
+        for (const part of input)
           for (const frame of this.encoder.encode(part)) this.channel.sendBinary(frame);
         return;
       }
     } else {
-      this.onset = [];
-      this.onsetMs = 0;
+      this.clearOnset();
     }
     const samples = guarded ? new Float32Array(block.length) : block;
     for (const frame of this.encoder.encode(samples)) this.channel.sendBinary(frame);
@@ -343,8 +357,7 @@ export class VoiceClient {
     this.playback?.flush();
     this.cancelling = this.director;
     this.echoTailMs = 0;
-    this.onset = [];
-    this.onsetMs = 0;
+    this.clearOnset();
     this.log("cancel.send");
     this.channel?.input(provisional ? { type: "barge_in", provisional: true } : { type: "barge_in" });
   }

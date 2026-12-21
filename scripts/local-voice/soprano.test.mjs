@@ -62,6 +62,19 @@ test("resampling preserves phase across odd block boundaries, rejects corrupt sa
 const weights = process.env.SOPRANO_WEIGHTS ?? join(import.meta.dirname, "weights");
 const skip = !process.env.SOPRANO_WEIGHTS && !existsSync(join(weights, "onnx/soprano_backbone_kv.onnx"));
 
+test("keep the final list item in context until close or the streaming bound", () => {
+  const prefix = "I’ll check for running jobs, queued work,";
+  for (const joiner of ["and", "or"]) {
+    const open = [prefix, joiner, "pending approvals"].join(" ");
+    assert.deepEqual(take(open, false), [null, open]);
+    assert.deepEqual(take(open, true), [open, ""]);
+    const long = open + " across all the other projects currently running in the workspace";
+    assert.ok(take(long, false)[0].length <= 120);
+  }
+  const line = prefix + " and pending approvals across your spaces.";
+  assert.deepEqual(take(line, false), [line, ""]);
+});
+
 test("pinned tokenizer reproduces reference prompt ids", { skip }, () => {
   const bpe = tokenizer(JSON.parse(readFileSync(join(weights, "soprano/tokenizer.json"), "utf8")));
   assert.deepEqual(

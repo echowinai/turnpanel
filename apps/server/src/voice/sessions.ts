@@ -33,7 +33,7 @@ interface Live {
   unwatchedSince: number | undefined;
   everWatched: boolean;
   outSeq: number;
-  lastState: VoiceEvent;
+  lastState?: VoiceEvent;
   ended: boolean;
 }
 
@@ -80,10 +80,19 @@ export class VoiceSessions {
     if (!personId) throw new ApiError("unauthenticated", "Sign in first.");
 
     // The session's id exists only once the service has made it, but its sink needs the id to publish: so the
-    // sink looks the session up lazily, and output before registration is dropped (nothing subscribes yet).
+    // sink looks the session up lazily, and only a worker failure needs to survive until the first subscription.
     let current: Live | undefined;
     const { signal } = this.startup;
     const sink = this.sinkFor(() => (signal.aborted || current?.ended ? undefined : current));
+    let warmupError: VoiceEvent | undefined;
+    const report = sink.error;
+    sink.error = (code, message) => {
+      if (code === "worker_failed" && !signal.aborted && !current) {
+        warmupError = { type: "error", code, message };
+        return;
+      }
+      report(code, message);
+    };
     const session = await this.o.service.start(
       {
         startup: signal,
@@ -120,7 +129,7 @@ export class VoiceSessions {
       everWatched: false,
       outSeq: 0,
       // Engines report "listening" as they open, before this record exists, so that is where a session begins.
-      lastState: { type: "state", state: "listening" },
+      lastState: warmupError ?? { type: "state", state: "listening" },
       ended: false,
     };
     // Validate the replacement first. end removes its entry synchronously before closing the engine.
@@ -209,7 +218,9 @@ export class VoiceSessions {
     if (!s) return;
     s.everWatched = true;
     s.unwatchedSince = undefined;
-    this.o.hub.publish(s.topic, s.lastState);
+    const initial = s.lastState;
+    if (initial?.type === "error") s.lastState = undefined;
+    if (initial) this.o.hub.publish(s.topic, initial);
     if (s.session.debug) this.publish(s, { type: "voice_debug" });
   }
 
@@ -321,7 +332,17 @@ export class VoiceSessions {
       },
       error: (code, message) => {
         const s = get();
-        if (s) this.publish(s, { type: "error", code, message });
+        if (!s) return;
+        const event = { type: "error" as const, code, message };
+        if (code === "worker_failed") {
+          // Never replay "listening" after a failed warmup. Deliver the error once.
+          if (!s.everWatched && !this.o.hub.subscriberCount(s.topic)) {
+            s.lastState = event;
+            return;
+          }
+          s.lastState = undefined;
+        }
+        this.publish(s, event);
       },
       ended: (reason) => {
         const s = get();

@@ -10,6 +10,7 @@ export interface PlaybackNode {
 }
 export interface PlaybackContext {
   readonly currentTime: number;
+  getOutputTimestamp?(): { contextTime?: number };
   readonly destination: unknown;
   createBuffer(
     channels: number,
@@ -29,6 +30,7 @@ const PREBUFFER_SECONDS = 0.12;
  */
 export class Playback {
   private nextTime = 0;
+  private startTime = 0;
   private readonly active = new Map<PlaybackNode, () => void>();
 
   constructor(
@@ -39,6 +41,13 @@ export class Playback {
 
   get playing(): boolean {
     return this.active.size > 0;
+  }
+
+  /** Queue occupancy includes the prebuffer. The output clock can lag the render clock. */
+  get outputActive(): boolean {
+    if (!this.playing) return false;
+    const time = this.ctx.getOutputTimestamp?.().contextTime ?? this.ctx.currentTime;
+    return time >= this.startTime && time < this.nextTime;
   }
 
   enqueue(
@@ -57,6 +66,7 @@ export class Playback {
     const now = this.ctx.currentTime;
     // After a pause the queue has run dry: start again slightly ahead of now.
     const when = this.nextTime > now ? this.nextTime : now + PREBUFFER_SECONDS;
+    if (!this.playing || this.nextTime <= now) this.startTime = when;
     this.nextTime = when + pcm.length / sampleRate;
     const wasIdle = this.active.size === 0;
     const timer = report

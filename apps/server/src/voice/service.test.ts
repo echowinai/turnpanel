@@ -423,6 +423,28 @@ describe("sessions", () => {
     expect(t.events[started.topic]?.[0]).toMatchObject({ type: "error", code: "bad_audio" });
   });
 
+  it.each(["open", "subscribe"])("surfaces worker failure once before %s completes", async (phase) => {
+    const t = build();
+    const open = t.gemini.open.bind(t.gemini);
+    t.gemini.open = async (init, host) => {
+      if (phase === "open") host.sink.error("worker_failed", "Worker stopped.");
+      return open(init, host);
+    };
+    const started = await t.sessions.start(sam, "spc_alpha", {
+      mode: "agent",
+      engine: "local",
+      jobId: "job_1",
+    });
+    if (phase === "subscribe") t.gemini.host?.sink.error("worker_failed", "Worker stopped.");
+    t.listen(started.topic);
+    t.sessions.subscribed(started.sessionId);
+    t.sessions.subscribed(started.sessionId);
+    expect(t.events[started.topic]).toEqual([
+      { type: "error", code: "worker_failed", message: "Worker stopped." },
+    ]);
+    await t.sessions.stopAll();
+  });
+
   it("tells a client that just subscribed where the session is", async () => {
     const t = build();
     const started = await t.sessions.start(sam, "spc_alpha", { engine: "gemini", mode: "agent" });
