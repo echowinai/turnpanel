@@ -21,7 +21,7 @@ A value from 1 or 2 is shown in the UI as **managed by the server's configuratio
 | Distribution variant | `TURNPANEL_VARIANT` | `server`; the Personal desktop shell sets `personal` |
 | Memory embedding file | `TURNPANEL_MEMORY_EMBEDDING_FILE` | None; optional 384-dimensional GGUF for memory, not chat |
 | Public URL | `TURNPANEL_PUBLIC_URL` | None |
-| Direct listener | `TURNPANEL_LISTEN` | `127.0.0.1:7337` desktop; `0.0.0.0:7337` Linux and Docker |
+| Direct listener | `TURNPANEL_LISTEN` | `127.0.0.1:7337` desktop; `0.0.0.0:7337` Linux and Docker. The Linux user service sets `TURNPANEL_LISTEN=127.0.0.1:7337`. |
 | Whether there is a direct listener at all (reaching.md §1) | `TURNPANEL_DIRECT_LISTENER` | On |
 | Node links | `TURNPANEL_CLUSTER_LISTEN` | `127.0.0.1:7338` desktop until the first invite is made, then every interface; `0.0.0.0:7338` Linux and Docker; `127.0.0.1:7339` on Windows, where 7338 is the proxy listener |
 | Proxy listener | `TURNPANEL_PROXY_SOCKET` | Per OS (reaching.md §1) |
