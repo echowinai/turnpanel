@@ -134,4 +134,5 @@ export const inboxTasksPending = defineTool({
   access: "self",
   exposure: exposedTo("session"),
   scope: "workspace",
+  director: "allow",
 });

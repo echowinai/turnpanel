@@ -120,6 +120,7 @@ describe("Director rules", () => {
 
   it("allows what the tables leave out", () => {
     for (const name of [
+      "inbox.tasks.pending",
       "tunnel.status",
       "tunnel.checkName",
       "tunnel.domains.list",
