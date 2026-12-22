@@ -500,8 +500,10 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         };
       } else {
         const name = att.name ?? posix.basename(normalizedPath);
+        const mime = att.mime ?? guessAttachmentMime(name);
         let bytes = att.bytes;
-        if (bytes === undefined) {
+        // The snapshot verifies a Pi image in a single bounded read, including its actual size.
+        if (bytes === undefined && !(harness === "pi" && mime.startsWith("image/"))) {
           const probe = (await dispatch({
             principal,
             tool: "files.read",
@@ -516,8 +518,8 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         }
         resolved = {
           name,
-          mime: att.mime ?? guessAttachmentMime(name),
-          bytes,
+          mime,
+          bytes: bytes ?? 0,
           path: att.path,
         };
       }
@@ -546,11 +548,15 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
           if (
             read &&
             !read.more &&
-            read.size === resolved.bytes &&
+            (read.size === resolved.bytes ||
+              (att.bytes === undefined && (!fromSpace || fromSpace === targetSpaceId))) &&
             read.size <= fileTools.FILE_READ_MAX_BYTES
           ) {
             const bytes = Buffer.from(read.content, read.encoding);
-            if (bytes.length === read.size) piAttachmentSnapshots.set(resolved, bytes);
+            if (bytes.length === read.size) {
+              resolved.bytes = read.size;
+              piAttachmentSnapshots.set(resolved, bytes);
+            }
           }
         }
       }

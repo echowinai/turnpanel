@@ -1531,7 +1531,7 @@ describe("cross-space attachment staging in jobs.start and jobs.send", () => {
         attachments: [
           { path, fromSpace: DIR_SPACE },
           { path: "/space/.jobs/uploads/batch_1/invoice.pdf", fromSpace: DIR_SPACE },
-          { path: "/space/.jobs/uploads/batch_1/missing.png", bytes: 12 },
+          { path: "/space/.jobs/uploads/batch_1/missing.png" },
         ],
       };
       const invoke = (tool: string, input: unknown) =>
