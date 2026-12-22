@@ -93,10 +93,12 @@ export function DirectorModelPicker({
   status,
   save,
   presentation = "row",
+  showHarnessLabel = true,
 }: {
   status: DirectorStatus;
   save: Settings;
   presentation?: "row" | "chip";
+  showHarnessLabel?: boolean;
 }) {
   const { installed } = useDirectorHarnesses(status.spaceId);
   const harness = installed.find((h) => h.id === status.harness);
@@ -115,6 +117,7 @@ export function DirectorModelPicker({
     );
   return (
     <HarnessModelPicker
+      showHarnessLabel={showHarnessLabel}
       presentation="row"
       label="Director model"
       spaceId={status.spaceId}

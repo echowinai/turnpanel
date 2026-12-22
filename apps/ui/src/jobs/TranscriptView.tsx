@@ -1271,9 +1271,9 @@ function AgentRun({
           )}
         </div>
         {showFooter ? (
-          <div className="mt-3 flex items-center gap-2">
+          <div className={`mt-3 flex items-center gap-x-2 ${ctx.mergeRuns ? "flex-wrap" : ""}`}>
             <Stats stats={turn} />
-            <span className="ml-auto flex items-center gap-0.5">
+            <span className={`ml-auto flex items-center gap-0.5 ${ctx.mergeRuns ? "shrink-0" : ""}`}>
               {lastAssistant && a.canAct ? (
                 <span className={`flex items-center ${REVEAL}`}>
                   <HistoryButton
@@ -1395,14 +1395,14 @@ function DirectorActivity({
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
-        className="group/trace-group -mx-2 flex min-h-6 w-[calc(100%+1rem)] items-center gap-2 rounded-sm px-2 text-left hover:bg-wash focus-visible:outline-2 focus-visible:outline-primary coarse:min-h-8"
+        className="group/trace-group -mx-2 flex min-h-6 w-[calc(100%+1rem)] items-center gap-2 rounded-sm px-2 text-left hover:bg-wash focus-visible:outline-2 focus-visible:outline-primary coarse:min-h-11"
       >
         <span aria-hidden="true" className={`${STEP_GLYPH} ${warning ? STEP_TONE.failed : STEP_TONE.done}`}>
           <Icon className="size-3.5" />
         </span>
         <span
           title={summary}
-          className={`min-w-0 line-clamp-2 [overflow-wrap:anywhere] ${open ? "font-medium text-ink" : "text-ink-muted group-hover/trace-group:text-ink"}`}
+          className={`min-w-0 [overflow-wrap:anywhere] ${open ? "font-medium text-ink" : "line-clamp-2 text-ink-muted group-hover/trace-group:text-ink"}`}
         >
           {summary}
         </span>

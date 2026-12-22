@@ -69,6 +69,7 @@ export function HarnessModelPicker({
   options,
   onChange,
   presentation = "chip",
+  showHarnessLabel = true,
   label = "Model",
   segmentedEffort = false,
 }: {
@@ -78,6 +79,7 @@ export function HarnessModelPicker({
   options?: ModelOptions;
   onChange: (model: string, options: ModelOptions) => void;
   presentation?: "chip" | "row" | "tiles";
+  showHarnessLabel?: boolean;
   label?: string;
   segmentedEffort?: boolean;
 }) {
@@ -259,7 +261,8 @@ export function HarnessModelPicker({
           >
             <CpuChipIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-muted" />
             <span className="min-w-0 flex-1 truncate text-left">
-              {harness.label} · {shown}
+              {showHarnessLabel ? `${harness.label} · ` : null}
+              {shown}
             </span>
             <ChevronUpIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
           </button>
