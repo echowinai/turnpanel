@@ -96,12 +96,10 @@ cp "$HERE/recipe.env" "$HERE/packages.txt" "$WORK/share/"
 printf '\nIMAGE_VERSION=%s\n' "$IMAGE_VERSION" >> "$WORK/share/recipe.env"
 cp "$CLI" "$WORK/share/turnpanel.mjs"
 cp "$GUEST" "$WORK/share/tp-guest"
-if [ -d "$REPO/packages/pi-extension/src" ]; then
-  mkdir -p "$WORK/share/pi-extension"
-  cp "$REPO/packages/pi-extension/package.json" "$WORK/share/pi-extension/"
-  (cd "$REPO/packages/pi-extension" && tar -cf - --exclude='*.test.*' src) | tar -xf - -C "$WORK/share/pi-extension"
-fi
-cp "$HERE/guest/build-inside.sh" "$HERE/guest/glibc-programs" "$HERE/guest/venus-16k-align.patch" \
+mkdir -p "$WORK/share/pi-extension"
+cp "$REPO/packages/pi-extension/package.json" "$WORK/share/pi-extension/"
+(cd "$REPO/packages/pi-extension" && tar -cf - --exclude='*.test.*' src) | tar -xf - -C "$WORK/share/pi-extension"
+cp "$HERE/guest/install-pi-extension.sh" "$HERE/guest/build-inside.sh" "$HERE/guest/glibc-programs" "$HERE/guest/venus-16k-align.patch" \
   "$HERE/guest/voxl-turnpanel.patch" "$WORK/share/"
 if $REFRESH; then
   echo "==> updating TurnPanel files on a private copy of the dev template"

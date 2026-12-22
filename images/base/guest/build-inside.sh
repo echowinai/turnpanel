@@ -174,16 +174,11 @@ chmod 0755 /target/usr/lib/turnpanel/turnpanel
 install -d /target/usr/local/bin
 ln -sf /usr/lib/turnpanel/turnpanel /target/usr/local/bin/turnpanel
 
-if [ -d "$BUILD/pi-extension" ]; then
-  say "installing TurnPanel's pi extension"
-  cp -R "$BUILD/pi-extension" /target/usr/lib/turnpanel/pi-extension
-fi
+say "installing TurnPanel's pi extension"
+sh "$BUILD/install-pi-extension.sh" "$BUILD/pi-extension" /target/usr/lib/turnpanel/pi-extension
 
 cmp "$BUILD/tp-guest" /target/usr/lib/turnpanel/tp-guest
 cmp "$BUILD/turnpanel.mjs" /target/usr/lib/turnpanel/turnpanel.mjs
-if [ -d "$BUILD/pi-extension" ]; then
-  diff -r "$BUILD/pi-extension" /target/usr/lib/turnpanel/pi-extension
-fi
 
 say "recording what is in the image"
 # Capture stdout so gh doesn't wait for terminal queries on the VM console.
