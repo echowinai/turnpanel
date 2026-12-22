@@ -5,7 +5,7 @@ How TurnPanel is built into artifacts (docs/specs/distribution.md). Run everythi
 | Path | What |
 |---|---|
 | `docker/` | `Dockerfile` (multi-stage, both CPUs), `seccomp.json`, `compose.yaml` |
-| `linux/` | `install.sh` (`--system` or `--user`, and `--personal`), the systemd unit files |
+| `linux/` | `install.sh` (`--system` or `--user`), the systemd unit files |
 | `scripts/build-cli-sea.mjs` | the CLI as one executable (Node single executable applications) |
 | `scripts/build-linux-tarball.sh` | the Linux tarball for one CPU |
 | `scripts/deploy-app.mjs` | deploys the server, CLI and UI into one prefix (used by the tarball and the desktop app) |
@@ -16,7 +16,7 @@ How TurnPanel is built into artifacts (docs/specs/distribution.md). Run everythi
 
 ## TurnPanel Personal or Server
 
-The Docker image and the Linux install set the organization up as TurnPanel Server (`variant = "server"`, the default). `install.sh --system --personal` or `install.sh --user --personal` writes `variant = "personal"` to the config file it creates (`/etc/turnpanel/turnpanel.toml`, or `~/.config/turnpanel/turnpanel.toml` for the user install), for one person running TurnPanel on a home server. It never changes a config file that already exists; edit `variant` there. The desktop app is Personal (the shell sets `TURNPANEL_VARIANT=personal` when it starts its server). The variant changes only the setup wizard.
+Use the Docker image or the Linux tarball installer for Server Edition. On Linux, `install.sh --system` installs a system service and `install.sh --user` installs a user service. For Personal on Linux, use the [desktop AppImage](../docs/specs/distribution.md#2-install) for your CPU.
 
 ## Layout of an install
 
