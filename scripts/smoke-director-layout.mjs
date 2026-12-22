@@ -12,6 +12,8 @@ const { chromium } = require("playwright");
 const root = fileURLToPath(new URL("../apps/ui", import.meta.url));
 const entry = fileURLToPath(new URL("../apps/ui/fixtures/director-layout.tsx", import.meta.url));
 const evidence = process.env.DIRECTOR_LAYOUT_EVIDENCE;
+const chromeArgument = process.argv.indexOf("--chromium");
+const chromePath = chromeArgument < 0 ? process.env.CHROMIUM_PATH : process.argv[chromeArgument + 1];
 const captureBaseline = process.argv.includes("--baseline");
 const server = await createServer({
   root,
@@ -39,7 +41,7 @@ try {
   if (evidence) await mkdir(evidence, { recursive: true });
   await server.listen();
   const { port } = server.httpServer.address();
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, headless: true });
+  browser = await chromium.launch({ executablePath: chromePath, headless: true });
   for (const theme of ["dark", "light"]) {
     for (const touch of [true, false]) {
       const widths = touch ? [390, 320, 340, 375, 430, 768, 896, 390] : [1440, 1024, 320, 1440];
