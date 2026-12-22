@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   type AnyMessage,
   type ClientConnection,
@@ -27,6 +28,7 @@ import {
   PROJECT_INSTRUCTIONS_HEADING,
   pathFlavour,
 } from "../../agent/guidance.js";
+import { cursorTarget, permissionTarget, readTarget } from "../../director/public-reads.js";
 import { claudeModelArg } from "../claude-code/models.js";
 import { expandProjectCommand, projectCommandPath } from "../claude-code/project-commands.js";
 import { recordedCodexModel } from "../codex/models.js";
@@ -1670,6 +1672,22 @@ class AcpSession implements HarnessSession {
     const view: PermissionView = planned
       ? planView(toolCall, known)
       : describePermission(toolCall, known, this.job.workdir);
+    const consistent =
+      !planned &&
+      callId &&
+      !view.command &&
+      !view.path &&
+      !view.diff &&
+      [known?.kind, toolCall?.kind].every((k) => k === undefined || k === "other" || k === "fetch") &&
+      (!known?.name || toolCall?.name === undefined || known.name === toolCall.name) &&
+      (known?.rawInput === undefined ||
+        toolCall?.rawInput === undefined ||
+        isDeepStrictEqual(known.rawInput, toolCall.rawInput));
+    const target = !consistent
+      ? undefined
+      : this.options.entry.id === "cursor" && name === undefined && view.action === "tool"
+        ? cursorTarget(toolCall?.rawInput ?? known?.rawInput, toolCall?.content)
+        : permissionTarget(name, toolCall?.rawInput);
     const always = ALWAYS_LABEL[view.action];
     const offered = approvalOptions(
       params.options,
@@ -1744,6 +1762,12 @@ class AcpSession implements HarnessSession {
               approvalId,
               ...(callId ? { callId } : {}),
               ...view,
+              ...(target ? { [readTarget]: target } : {}),
+              ...(target ||
+              permissionTarget(name, known?.rawInput) ||
+              permissionTarget(name, toolCall?.rawInput)
+                ? { delegatedRead: true as const }
+                : {}),
               options,
               ...(planned ? { plan: true } : {}),
             },

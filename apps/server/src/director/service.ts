@@ -215,6 +215,7 @@ export class DirectorService {
         periodStart: period.toISOString(),
       },
       heartbeatMinutes: s ? s.heartbeatMinutes : 60,
+      publicReads: s?.publicReads ?? [],
       answerAfterMinutes: s ? s.answerAfterMinutes : 10,
     };
     if (!s?.spaceId) return { ...base, state: "off", attention: 0 };
@@ -359,6 +360,7 @@ export class DirectorService {
       permissionMode?: string | null | undefined;
       budgetUsdMonth?: number | null | undefined;
       heartbeatMinutes?: number | null | undefined;
+      publicReads?: directorTools.PublicReads | undefined;
       answerAfterMinutes?: number | null | undefined;
     },
   ): Promise<DirectorStatus> {
@@ -401,6 +403,7 @@ export class DirectorService {
       ...(input.permissionMode !== undefined ? { permissionMode: input.permissionMode } : {}),
       ...(input.budgetUsdMonth !== undefined ? { budgetUsdMonth: input.budgetUsdMonth } : {}),
       ...(input.heartbeatMinutes !== undefined ? { heartbeatMinutes: input.heartbeatMinutes } : {}),
+      ...(input.publicReads !== undefined ? { publicReads: input.publicReads } : {}),
       ...(input.answerAfterMinutes !== undefined ? { answerAfterMinutes: input.answerAfterMinutes } : {}),
     });
     // A raised budget lets a Director paused at its cap carry on; a lowered cap pauses immediately if exceeded.

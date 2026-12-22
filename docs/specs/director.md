@@ -75,6 +75,7 @@ These hold a credential, prove the person, give consent or change Director itsel
 |---|---|
 | `harnesses.login`, `github.useToken`, `github.cancelConnect`, `people.turnpanelLink`, `account.connect` | Signing in proves the person, in their browser |
 | `secrets.set`, `automations.setWebhookSecret`, `providers.set`, `backups.targets.add`, and any call whose input carries a secret value (`integrations.connect` and `.update`, `providers.discover` and `.test`, `web.defaults.set`, `web.settings.set`, `backups.targets.update` when they carry one) | A secret never passes through a model (secrets.md) |
+| `integrations.authorize` with a callback, `integrations.linkSpace`, `integrations.setSpaceGrant` | Finish OAuth only in the person's browser. A dual admin can approve a standing grant while linking spaces. Both grant changes and linking require the person. |
 | `keys.create` | A key outlives the conversation and acts without Director's limits |
 | `automations.consent`, `services.consent`, `services.reviewUpdate`, `ports.confirm` with `share` | Consent is only ever given in the app (automations.md §4) |
 | `people.transferOwnership` | Ownership is a person's decision |
@@ -87,6 +88,7 @@ These are hard to undo, lock people out, reach outside the organization or widen
 
 | Tools | |
 |---|---|
+| `integrations.copy` | A copy can carry stored credentials to another space. Confirm the exact destinations. |
 | `services.create` with `runAs: "space"` | Creating a persistent process without member consent |
 | `services.delete`, `spaces.delete`, `spaces.archive`, `jobs.delete`, `apps.uninstall`, `skills.remove`, `secrets.delete`, `env.delete`, `integrations.disconnect` | Deleting |
 | `people.invite`, `people.remove`, `people.setRole`, `people.revokeInvite`, `keys.revoke`, `harnesses.logout`, `github.signOut`, `accounts.remove` | People and their accounts |
@@ -105,6 +107,7 @@ Director answers approvals, questions and elicitations on its person's jobs with
 - **Jobs Director started** (and every job under them): it may answer at once.
 - **The person's other jobs:** it may answer once the request has waited `answer_after_minutes` (default 10, from 0 to never) and the person isn't viewing that job (the `space:<id>:presence` topic). This leaves the person's own work to them while they are at it. The server enforces the wait: an earlier answer is refused with `conflict` and the time left.
 - **Never Director's** (refused as `director_never`, and left for the person):
+  - remembered harness decisions, including per-job command allowances, or an explicit delegated read still waiting after verification;
   - an approval marked `forPerson`, which involves the person's own secrets or logins;
   - an elicitation that opens a page outside TurnPanel;
   - a request to switch to a mode with `risk: "high"`: a plan approval answered with an option that carries on in such a mode;
@@ -112,6 +115,14 @@ Director answers approvals, questions and elicitations on its person's jobs with
 
   `jobs.respond` refuses these with `forbidden` and `details.reason: "director_never"`, so Director tells the person instead.
 - **Recorded.** The answer is `approval.resolved` or `question.answered` with `by` the person and `director: { jobId, reason }`, where `reason` is one short sentence Director gives in `jobs.respond`'s new `reason` field (required for the Director caller). The job view shows "Answered by Director" with the reason. Each answer Director gives on a job it didn't start also sends an info notification, `director.answered` (§9), so the person can see and review it.
+
+### 5.1 Public web reads
+
+A person can add or revoke up to 32 exact (space, HTTPS origin) pairs in Director settings. The session-only settings tool replaces the person's list. It defaults to empty. Rules persist across restarts. Edits use the same audited settings path as the answer delay. No job, Director, key or app can edit them.
+
+A job started by the current active Director or its descendants may request `web.fetch` with `delegated: true`. Follow links with separate requests. The broker checks the current person, job ancestry, space and exact origin on every call, including through `tools.call`. Losing access, pausing Director, resetting its job or revoking a rule prevents the next delegated fetch. A rule grants no space access. It doesn't restrict ordinary tool availability or change unrelated one-time approvals.
+
+Only a verified live ACP permission request can receive a single `allow_once` through this rule. The recorded Director reason names the origin and space. An unresolved delegated request goes to the person. No matching by prose, titles or command strings. The normal wait and presence rules still govern unrelated requests. A URL elicitation is a handoff that could finish a login or payment, even on an allowed site. It is never a read. Shared browser tabs may carry credentials and execute scripts, so use anonymous fetches for public navigation. Search, interactive browsing, shell commands, credential grants, integration actions, payments, destructive actions and initial service or automation consent receive no new authority.
 
 ## 6. Waking
 

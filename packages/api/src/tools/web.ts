@@ -49,11 +49,18 @@ export const webSearch = defineTool({
 export const webFetch = defineTool({
   name: "web.fetch",
   description: `Fetch a web page and return its main content as Markdown (or text or HTML). Pages that need JavaScript to show their content aren't supported. ${outsideNote}`,
-  input: z.object({
+  input: z.strictObject({
+    delegated: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Use a matching Director public read rule. Only for anonymous HTTPS documentation or directory pages, without queries or redirects.",
+      ),
     url: z.string().url().max(2048),
     format: z.enum(["markdown", "text", "html"]).default("markdown"),
     maxBytes: z.number().int().min(1024).max(WEB_FETCH_DEFAULT_MAX_BYTES).optional(),
   }),
+  auditInput: ["delegated"],
   output: z.object({
     url: z.string(),
     finalUrl: z.string(),

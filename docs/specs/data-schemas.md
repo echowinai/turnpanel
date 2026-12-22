@@ -215,3 +215,7 @@ The storage layer moves a settled job tree with an attached-database transaction
 use rollback journals so SQLite's super-journal commits them atomically; ordinary operation remains WAL.
 Job ids and event sequences are retained. Harness sessions and background task state are cleared in the
 destination. See jobs.md §10.
+
+## Director public reads
+
+`director_settings.public_reads` stores a JSON array of up to 32 exact spaceId and origin pairs per person, defaulting to an empty array. Invalid stored data grants nothing (director.md §5.1).

@@ -1,4 +1,4 @@
-import { DIRECTOR_DEFAULTS, type DirectorPauseReason } from "@turnpanel/api";
+import { DIRECTOR_DEFAULTS, type DirectorPauseReason, directorTools } from "@turnpanel/api";
 import type { Database, Params } from "../storage/database.js";
 
 /** One organization admin's Director (director.md section 10, `director_settings` in section 14). */
@@ -14,6 +14,7 @@ export interface DirectorSettings {
   permissionMode: string | null;
   budgetUsdMonth: number | null;
   heartbeatMinutes: number | null;
+  publicReads: directorTools.PublicReads;
   answerAfterMinutes: number | null;
   /** The month (`YYYY-MM`) the 80% budget warning was last sent for. */
   budgetWarnedPeriod: string | null;
@@ -37,6 +38,7 @@ interface Row {
   permission_mode: string | null;
   budget_usd_month: number | null;
   heartbeat_minutes: number | null;
+  public_reads: string;
   answer_after_minutes: number | null;
   budget_warned_period: string | null;
   set_up_at: string | null;
@@ -56,6 +58,7 @@ const COLUMNS: Record<keyof Omit<DirectorSettings, "personId" | "createdAt" | "u
   permissionMode: "permission_mode",
   budgetUsdMonth: "budget_usd_month",
   heartbeatMinutes: "heartbeat_minutes",
+  publicReads: "public_reads",
   answerAfterMinutes: "answer_after_minutes",
   budgetWarnedPeriod: "budget_warned_period",
   setUpAt: "set_up_at",
@@ -108,7 +111,7 @@ export class DirectorStore {
           ? value
             ? 1
             : 0
-          : key === "modelOptions"
+          : key === "modelOptions" || key === "publicReads"
             ? JSON.stringify(value ?? {})
             : (value as string | number | null),
       );
@@ -121,6 +124,14 @@ export class DirectorStore {
 
   remove(personId: string): void {
     this.db.run("delete from director_settings where person_id = ?", [personId]);
+  }
+}
+
+function readRules(raw: string): directorTools.PublicReads {
+  try {
+    return directorTools.publicReads.parse(JSON.parse(raw));
+  } catch {
+    return [];
   }
 }
 
@@ -143,6 +154,7 @@ function toSettings(r: Row): DirectorSettings {
     permissionMode: r.permission_mode,
     budgetUsdMonth: r.budget_usd_month,
     heartbeatMinutes: r.heartbeat_minutes,
+    publicReads: readRules(r.public_reads),
     answerAfterMinutes: r.answer_after_minutes,
     budgetWarnedPeriod: r.budget_warned_period,
     setUpAt: r.set_up_at ?? null,
