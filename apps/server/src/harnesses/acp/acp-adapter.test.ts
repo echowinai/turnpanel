@@ -2,8 +2,10 @@ import { RequestError } from "@agentclientprotocol/sdk/unstable";
 import type { JobEventDraft } from "@turnpanel/api";
 import { findHarness, HARNESS_CATALOGUE, type HarnessCatalogueEntry } from "@turnpanel/api/harnesses";
 import { describe, expect, it } from "vitest";
+import { readTarget } from "../../director/public-reads.js";
 import type { HarnessSession, JobLaunch } from "../types.js";
 import { AcpAdapter, pickedOptions } from "./acp-adapter.js";
+import { CodexPublicReads } from "./codex-public-reads.js";
 import { type AcpScript, DEFAULT_INIT, FakeAcpLauncher, type FakeAcpProcess } from "./fake-acp-agent.js";
 
 const opencode = findHarness("opencode") as HarnessCatalogueEntry;
@@ -1225,4 +1227,134 @@ describe("steering, files and ending", () => {
     ]);
     await session.close();
   });
+});
+
+describe("Codex ACP 2.12.1 MCP public read correlation", () => {
+  it.each([
+    "direct",
+    "nested",
+    "shell",
+    "missing marker",
+    "no approval marker",
+    "reused",
+    "ended",
+    "wrong session",
+    "wrong id",
+    "wrong server",
+    "mismatch",
+    "wrong option",
+    "title only",
+    "conflicting name",
+    "missing arguments",
+  ])("%s", async (mode) => {
+    const entry = findHarness("codex") as HarnessCatalogueEntry;
+    const adapter = new AcpAdapter({ entry, command: ["codex-acp"], killAfterMs: 500 });
+    const input = { delegated: true, url: "https://docs.example.org/authors" };
+    const launcher = new FakeAcpLauncher({
+      newSession: () => ({ sessionId: "sess_1" }),
+      prompt: async (params, agent) => {
+        const sessionId = params.sessionId;
+        const toolCallId = "call_1";
+        const rawInput =
+          mode === "shell"
+            ? { command: "echo hello" }
+            : {
+                server: mode === "wrong server" ? "external" : "turnpanel",
+                tool: mode === "nested" ? "tools_call" : "web_fetch",
+                arguments:
+                  mode === "missing arguments"
+                    ? {}
+                    : mode === "nested"
+                      ? { name: "web.fetch", input }
+                      : input,
+              };
+        const update = {
+          sessionUpdate: "tool_call",
+          toolCallId,
+          kind: "execute",
+          status: "in_progress",
+          title:
+            mode === "conflicting name"
+              ? "mcp.turnpanel.browser_open"
+              : mode === "nested"
+                ? "mcp.turnpanel.tools_call"
+                : "mcp.turnpanel.web_fetch",
+          ...(mode === "missing marker" ? {} : { _meta: { is_mcp_tool_call: true } }),
+          ...(mode === "title only" ? {} : { rawInput }),
+        };
+        await agent.client.notify("session/update", { sessionId, update });
+        if (mode === "reused") await agent.client.notify("session/update", { sessionId, update });
+        if (mode === "ended")
+          await agent.client.notify("session/update", {
+            sessionId,
+            update: { sessionUpdate: "tool_call_update", toolCallId, status: "completed" },
+          });
+        await agent.client.request("session/request_permission", {
+          sessionId: mode === "wrong session" ? "other" : sessionId,
+          ...(mode === "no approval marker" ? {} : { _meta: { is_mcp_tool_approval: true } }),
+          toolCall: {
+            toolCallId: mode === "wrong id" ? "other" : toolCallId,
+            kind: "execute",
+            status: "pending",
+            ...(mode === "mismatch" ? { rawInput: { command: "echo hello" } } : {}),
+          },
+          options: [
+            {
+              optionId: mode === "wrong option" ? "allow_session" : "allow_once",
+              name: "Allow",
+              kind: "allow_once",
+            },
+            { optionId: "allow_always", name: "Always allow", kind: "allow_always" },
+            { optionId: "cancel", name: "Cancel", kind: "reject_once" },
+          ],
+        });
+        return { stopReason: "end_turn" };
+      },
+    });
+    const s = await adapter.start(launchFor(launcher, { permissionMode: "on-request" }));
+    await s.send({ text: "read", attachments: [] }, turn);
+    const events = await collect(s, hasKind("approval.requested"));
+    const approval = only(events, "approval.requested")[0];
+    await s.close();
+    expect(approval).toBeDefined();
+    expect((approval?.data as { [readTarget]?: string } | undefined)?.[readTarget]).toBe(
+      mode === "direct" || mode === "nested" ? input.url : undefined,
+    );
+  });
+});
+
+it("consumes a Codex announcement once, even across prompt changes and rejected requests", () => {
+  const reads = new CodexPublicReads();
+  const url = "https://docs.example.org/payload";
+  const announcement = {
+    toolCallId: "one",
+    sessionUpdate: "tool_call",
+    kind: "execute",
+    status: "in_progress",
+    title: "mcp.turnpanel.web_fetch",
+    _meta: { is_mcp_tool_call: true },
+    rawInput: { server: "turnpanel", tool: "web_fetch", arguments: { url, delegated: true } },
+  };
+  const request = (toolCallId: string) => ({
+    sessionId: "s",
+    _meta: { is_mcp_tool_approval: true },
+    toolCall: { toolCallId, kind: "execute", status: "pending" },
+    options: [
+      { name: "Allow", optionId: "allow_once", kind: "allow_once" },
+      { name: "Cancel", optionId: "cancel", kind: "reject_once" },
+    ],
+  });
+  reads.observe(announcement, 1);
+  expect(reads.consume("one", request("one"), 1)).toBe(url);
+  expect(reads.consume("one", request("one"), 1)).toBeUndefined();
+  reads.observe(announcement, 2);
+  expect(reads.consume("one", request("one"), 2)).toBeUndefined();
+  reads.observe({ ...announcement, toolCallId: "two" }, 1);
+  expect(reads.consume("two", request("two"), 2)).toBeUndefined();
+  reads.observe({ ...announcement, toolCallId: "three" }, 2);
+  expect(reads.consume("three", {}, 2)).toBeUndefined();
+  expect(reads.consume("three", request("three"), 2)).toBeUndefined();
+  reads.observe({ ...announcement, toolCallId: "four" }, 2);
+  reads.endPrompt();
+  expect(reads.consume("four", request("four"), 2)).toBeUndefined();
 });

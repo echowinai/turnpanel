@@ -214,6 +214,26 @@ describe("DirectorService", () => {
     expect(t.service.current(PERSON, "job_1")).toBeNull();
   });
 
+  it("keeps public reads through unrelated updates and removes them on revocation", async () => {
+    const t = setup();
+    const publicReads = [{ spaceId: "spc_alpha", origin: "https://docs.example.org" }];
+    expect(t.service.status(PERSON).publicReads).toEqual([]);
+    await t.service.setSettings(PERSON, { publicReads: { revision: 0, rules: publicReads } });
+    expect((await t.service.setSettings(PERSON, { heartbeatMinutes: 30 })).publicReads).toEqual(publicReads);
+    expect(t.service.status("usr_other").publicReads).toEqual([]);
+    await t.service.setSettings(PERSON, { publicReads: { revision: 1, rules: [] } });
+    await expect(
+      t.service.setSettings(PERSON, {
+        publicReads: {
+          revision: 1,
+          rules: [...publicReads, { spaceId: "spc_beta", origin: "https://other.example.org" }],
+        },
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(t.service.status(PERSON).publicReadsRevision).toBe(2);
+    expect(t.service.settings(PERSON)?.publicReads).toEqual([]);
+  });
+
   it("changes harness, model, mode and limits", async () => {
     const t = setup();
     await t.service.enable(PERSON);

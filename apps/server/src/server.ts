@@ -889,6 +889,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     spaceName: (id) => store.get(id)?.name,
   });
   const director = directorParts;
+  broker.publicRead = director.launch.publicRead;
   const { models } = composeModels({
     registry,
     broker,

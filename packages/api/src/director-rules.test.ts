@@ -30,6 +30,8 @@ const NEVER = [
   "github.cancelConnect",
   "github.useToken",
   "harnesses.login",
+  "integrations.linkSpace",
+  "integrations.setSpaceGrant",
   "keys.create",
   "outcomes.checkNow",
   "people.transferOwnership",
@@ -61,6 +63,7 @@ const CONFIRM = [
   "harnesses.logout",
   "harnesses.remove",
   "import.start",
+  "integrations.copy",
   "integrations.disconnect",
   "jobs.delete",
   "jobs.takeOver",
@@ -186,6 +189,7 @@ describe("Director rules", () => {
 
   it("refuses a call that carries a secret value and allows the same call without one", () => {
     const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+      ["integrations.authorize", { callback: { code: "x", state: "y" } }, {}],
       ["integrations.connect", { credential: "k" }, { target: "x" }],
       ["integrations.connect", { secretHeaders: { "X-Api-Key": "k" } }, {}],
       ["integrations.connect", { oauthClientSecret: "k" }, {}],

@@ -48,6 +48,7 @@ import {
   SUBAGENT_GUIDANCE,
   SURFACES_GUIDANCE,
 } from "../agent/guidance.js";
+import { readTarget } from "../director/public-reads.js";
 import type {
   HarnessAdapter,
   HarnessEvent,
@@ -224,6 +225,7 @@ export interface JobServiceDeps {
    * The current Director job gets conversational guidance and pre-approved TurnPanel tools
    * (director.md sections 10 and 12). Absent for ordinary jobs.
    */
+  publicRead?(person: string, space: string, job: string, url: string): DirectorAnswer | undefined;
   isDirectorJob?(job: Job): boolean;
   /**
    * Whether a job's model is one this space has, for harnesses that take any model (pi), and what stands in
@@ -1683,8 +1685,26 @@ export class JobService {
     if (tagged.kind === "job.title" && !["first_line", "harness"].includes(this.titleSource(job.id))) return;
     const limit = tagged.kind === "approval.requested" ? this.deps.approvalTimeoutMs?.(job) : undefined;
     // Decided before the request is published, so whoever hears of it (notifications) knows nobody is asked.
-    const auto =
-      tagged.kind === "approval.requested" ? this.autoAllowOption(this.get(job.id), tagged.data) : undefined;
+    const request = tagged.kind === "approval.requested" ? tagged.data : undefined;
+    const target = (request as { [readTarget]?: string } | undefined)?.[readTarget];
+    const once = request?.options.filter((o) => o.kind === "allow_once");
+    const option = once?.length === 1 ? once[0]?.id : undefined;
+    const grant =
+      target &&
+      request &&
+      !request.plan &&
+      !request.forPerson &&
+      option &&
+      request.options.filter((o) => o.id === option).length === 1
+        ? this.deps.publicRead?.(job.ownerId, job.spaceId, job.id, target)
+        : undefined;
+    const auto = grant
+      ? option
+      : request?.delegatedRead
+        ? undefined
+        : request
+          ? this.autoAllowOption(this.get(job.id), request)
+          : undefined;
     let settleAuto: ((allowed: boolean) => void) | undefined;
     if (tagged.kind === "approval.requested" && auto) {
       const key = `${job.id}:${tagged.data.approvalId}`;
@@ -1728,7 +1748,7 @@ export class JobService {
         "insert into pending_requests (id, job_id, kind, for_person, created_at) values (?, ?, ?, ?, ?)",
         [id, job.id, kind, forPerson, this.now()],
       );
-      if (auto) void this.autoAllow(job.id, id, auto).then((allowed) => settleAuto?.(allowed));
+      if (auto) void this.autoAllow(job.id, id, auto, grant).then((allowed) => settleAuto?.(allowed));
       else {
         this.setStatus(job, "waiting");
         this.reportNeedsInput(job, tagged);
@@ -4747,6 +4767,7 @@ export class JobService {
   private autoAllowOption(job: Job, data: JobEventData<"approval.requested">): string | undefined {
     if (
       !data.plan &&
+      !data.delegatedRead &&
       !data.forPerson &&
       this.callsTurnpanelTool(job, data.callId) &&
       this.deps.isDirectorJob?.(job)
@@ -4764,7 +4785,12 @@ export class JobService {
    * Answers an approval in the job's mode, recorded as `approval.resolved` with `auto` in the name of whoever chose
    * the mode, so its tool row says "Auto-allowed". If the harness won't take the answer it waits for a person.
    */
-  private async autoAllow(jobId: string, approvalId: string, optionId: string): Promise<boolean> {
+  private async autoAllow(
+    jobId: string,
+    approvalId: string,
+    optionId: string,
+    grant?: DirectorAnswer,
+  ): Promise<boolean> {
     const live = this.live.get(jobId);
     try {
       if (!live) throw new Error("no harness");
@@ -4780,7 +4806,13 @@ export class JobService {
       {
         kind: "approval.resolved",
         ...(live.turn ? { turnId: live.turn.turnId } : {}),
-        data: { approvalId, optionId, by: this.modeChooser(job), auto: true },
+        data: {
+          approvalId,
+          optionId,
+          ...(grant
+            ? { by: { type: "person" as const, id: job.ownerId }, director: grant }
+            : { by: this.modeChooser(job), auto: true as const }),
+        },
       },
     ]);
     return true;
