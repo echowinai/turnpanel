@@ -1,6 +1,7 @@
 import type { JobEventDraft } from "@turnpanel/api";
 import { findHarness, type HarnessCatalogueEntry } from "@turnpanel/api/harnesses";
 import { describe, expect, it } from "vitest";
+import { readTarget } from "../../director/public-reads.js";
 import type { HarnessSession, JobLaunch } from "../types.js";
 import { AcpAdapter } from "./acp-adapter.js";
 import { type AcpScript, FakeAcpLauncher } from "./fake-acp-agent.js";
@@ -217,6 +218,47 @@ function cursorTurn(call: Record<string, unknown>, request: Record<string, unkno
 }
 
 describe("a Cursor approval", () => {
+  it.each(["direct", "nested", "mismatch", "title only", "command"])(
+    "binds public reads to the actual Cursor call: %s",
+    async (mode) => {
+      const input = { url: "https://docs.example.org/guide", delegated: true };
+      const nested = mode === "nested";
+      const toolName = nested ? "tools_call" : "web_fetch";
+      const args = nested ? { name: "web.fetch", input } : input;
+      const rawInput = { providerIdentifier: "turnpanel", toolName, args };
+      const launcher = new FakeAcpLauncher(
+        cursorTurn(
+          {
+            title: `turnpanel: ${toolName}`,
+            kind: mode === "command" ? "execute" : "other",
+            ...(mode === "title only" ? {} : { rawInput }),
+          },
+          {
+            title: `turnpanel-${toolName}: ${toolName}`,
+            kind: "other",
+            content: [
+              {
+                type: "content",
+                content: {
+                  type: "text",
+                  text: `\x60\x60\x60json\n${JSON.stringify(mode === "mismatch" ? {} : args)}\n\x60\x60\x60`,
+                },
+              },
+            ],
+          },
+        ),
+      );
+      const session = await cursorAdapter.start(launchFor(launcher));
+      await session.send({ text: "read", attachments: [] }, { turnId: "trn_1", messageId: "msg_1" });
+      const events = await collect(session, (e) => e.some((d) => d.kind === "approval.requested"));
+      const request = events.find((e) => e.kind === "approval.requested");
+      await session.close();
+      expect((request?.data as { [readTarget]?: string } | undefined)?.[readTarget]).toBe(
+        mode === "direct" || nested ? input.url : undefined,
+      );
+    },
+  );
+
   it("asks to run the exact command, with every option Cursor offers", async () => {
     const launcher = new FakeAcpLauncher(
       cursorTurn(

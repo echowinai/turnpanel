@@ -248,3 +248,7 @@ immutable source events. See [Usage observability](usage.md).
 
 
 Terminal handoff elicitations may carry `terminalSessionId`. The request panel and transcript draw an Open terminal link within the current space. The request asks for no fields: the panel shows Open terminal, Can't do it (decline) and one primary I'm done (accept); passwords and other human terminal input never enter job events. See [Interactive terminals](terminal.md).
+
+## Director public reads
+
+An approval marked `delegatedRead: true` that remains pending needs the person. The flag cannot authorize an action. A verified automatic public read records `director` and its reason on `approval.resolved` (director.md §5.1).

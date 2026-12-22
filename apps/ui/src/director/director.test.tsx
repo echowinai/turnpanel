@@ -1,11 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DirectorStatus } from "@turnpanel/api";
+import { ApiError, type DirectorStatus } from "@turnpanel/api";
 import { Outlet } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage, type ToolHandler } from "../testing/harness";
 import { SettingsHub } from "../workspace/SettingsHub";
 import { DirectorPage } from "./DirectorPage";
+import { DirectorSettings } from "./DirectorSettings";
 
 vi.mock("./lazy-job-view", () => ({
   lazyJobView: ({ jobId }: { jobId: string }) => <div>Director chat {jobId}</div>,
@@ -873,4 +874,23 @@ describe("Settings, Director", () => {
     await userEvent.click(screen.getByRole("switch", { name: "Director" }));
     expect(calls).toContainEqual(["director.disable", {}]);
   });
+});
+
+it("refreshes conflicting public read rules without retrying a stale write", async () => {
+  const current = {
+    value: status({
+      publicReads: [{ spaceId: "spc_docs", origin: "https://docs.example.org" }],
+      publicReadsRevision: 3,
+    }),
+  };
+  const edit = vi.fn((_input: unknown) => {
+    current.value = status({ publicReads: [], publicReadsRevision: 4 });
+    return new ApiError("conflict", "Public read rules changed. Review the latest rules and try again.");
+  });
+  renderPage(<DirectorSettings />, { tools: { ...tools(current), "director.settings.set": edit } });
+  await userEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+  expect(await screen.findByText("No sites allowed yet.")).toBeInTheDocument();
+  expect(await screen.findByText(/Public read rules changed/)).toBeInTheDocument();
+  expect(edit).toHaveBeenCalledTimes(1);
+  expect(edit.mock.calls[0]?.[0]).toEqual({ publicReads: { rules: [], revision: 3 } });
 });

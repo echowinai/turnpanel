@@ -113,6 +113,13 @@ export interface SpaceContextsDeps {
    * TurnPanel at `/mcp` with the short tool list, and it gets the Director's guidance. Absent: no job is one.
    */
   director?: {
+    readGuidance?(job: Job): string[];
+    publicRead?(
+      person: string,
+      space: string,
+      job: string,
+      url: string,
+    ): import("@turnpanel/api").DirectorAnswer | undefined;
     isDirectorJob(spaceId: string, jobId: string): boolean;
     guidance(personId: string): string[];
   };
@@ -240,7 +247,9 @@ export class SpaceContexts {
           files: [],
           // Every harness gets the space's instruction files at the start, whether or not it calls context_get.
           guidance: [
-            ...(director ? (this.deps.director?.guidance(job.ownerId) ?? []) : []),
+            ...(director
+              ? (this.deps.director?.guidance(job.ownerId) ?? [])
+              : (this.deps.director?.readGuidance?.(job) ?? [])),
             ...spaceGuidance(this.deps.instructions?.(spaceId) ?? []),
             ...(prepared?.guidance ?? []),
           ],
@@ -265,6 +274,7 @@ export class SpaceContexts {
         },
       },
       // A takeover ends whatever of the job still runs as its previous owner (jobs.md section 9).
+      publicRead: (...args) => this.deps.director?.publicRead?.(...args),
       isDirectorJob: (job) => this.deps.director?.isDirectorJob(spaceId, job.id) === true,
       endProcesses: async (job) => {
         await this.deps.launcher(spaceId).endJobProcesses?.(job.id);
