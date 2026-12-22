@@ -118,7 +118,7 @@ Director answers approvals, questions and elicitations on its person's jobs with
 
 ### 5.1 Public web reads
 
-A person can add or revoke up to 32 exact (space, HTTPS origin) pairs in Director settings. The session-only settings tool replaces the person's list. It defaults to empty. Rules persist across restarts. Edits use the same audited settings path as the answer delay. No job, Director, key or app can edit them.
+A person can add or revoke up to 32 exact (space, HTTPS origin) pairs in Director settings. The session-only settings tool accepts publicReads as a separate edit containing rules and the publicReadsRevision from the last status as revision. The directory compares and increments that revision atomically. On conflict the UI refreshes and asks the person to review before retrying. A stale tab cannot restore a revoked site. It defaults to empty. Rules persist across restarts. Edits use the same audited settings path as the answer delay. No job, Director, key or app can edit them.
 
 A job started by the current active Director or its descendants may request `web.fetch` with `delegated: true`. Follow links with separate requests. The broker checks the current person, job ancestry, space and exact origin on every call, including through `tools.call`. Losing access, pausing Director, resetting its job or revoking a rule prevents the next delegated fetch. A rule grants no space access. It doesn't restrict ordinary tool availability or change unrelated one-time approvals.
 

@@ -1,9 +1,16 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { directorTools, type Job, webTools } from "@turnpanel/api";
 import { expect, it } from "vitest";
+import { registerAgentTools } from "../agent/tools.js";
 import { Broker } from "../broker/broker.js";
-import { FakeFacts, jobToken, session } from "../testing/fakes.js";
+import { ToolRegistry } from "../registry/registry.js";
+import { Database } from "../storage/database.js";
+import { FakeFacts, jobToken, MemoryAudit, session } from "../testing/fakes.js";
 import { WebFetcher } from "../web/fetch.js";
 import { permissionTarget, readGrant } from "./public-reads.js";
+import { DirectorStore } from "./store.js";
 
 const space = "spc_alpha",
   person = "usr_avery",
@@ -53,6 +60,15 @@ it.each([
   ".evil.org",
   "@evil.org",
   "/login",
+  "/login.html",
+  "/oauth2/authorize",
+  "/remove-account",
+  "/auth/callback",
+  "/password-reset",
+  "/payments",
+  "/sign-in",
+  "/account/delete",
+  "/billing/checkout",
   "/oauth",
   "/callback",
   "/logout",
@@ -66,6 +82,9 @@ it.each([
   ":1234",
 ])("refuses ambiguous or sensitive target %s", (suffix) => {
   expect(readGrant(active, person, space, child.id, origin + suffix, find)).toBeUndefined();
+});
+it.each(["/authors", "/payload", "/guides/remove-duplicates"])("allows ordinary page %s", (path) => {
+  expect(readGrant(active, person, space, child.id, origin + path, find)?.jobId).toBe(active.jobId);
 });
 it("binds every ancestor, person, space and active Director, including after reset", () => {
   expect(readGrant(active, person, space, child.id, input.url, find)?.reason).toContain(origin);
@@ -102,6 +121,60 @@ it("checks current rules again at execution, leaving ordinary reads unchanged", 
   rules = [];
   expect(decide()).toMatchObject({ allowed: false, reason: "director_public_read" });
   expect(broker.decide(p, webTools.webFetch, space, { url: input.url }).allowed).toBe(true);
+});
+it("reopens the directory and rechecks the persisted rule for proxy execution and revocation", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "director-read-"));
+  const open = () => Database.open(join(directory, "cluster.db"), { kind: "cluster" });
+  let db = open();
+  try {
+    const first = new DirectorStore(db);
+    first.ensure(person);
+    first.update(
+      person,
+      { enabled: true, jobId: active.jobId, spaceId: "spc_director" },
+      { revision: 0, rules: [rule] },
+    );
+    db.close();
+    db = open();
+    const reopened = new DirectorStore(db);
+    const broker = new Broker(
+      new FakeFacts().person(person, "admin").space(space).member(person, space, "admin"),
+    );
+    broker.publicRead = (who, where, id, url) => readGrant(reopened.get(who), who, where, id, url, find);
+    const audit = new MemoryAudit();
+    const registry = new ToolRegistry(broker, audit);
+    registerAgentTools(registry, {
+      spaceName: () => "",
+      personName: () => "",
+      jobHarness: () => undefined,
+      instructions: () => [],
+      pinnedMemories: () => [],
+    });
+    const sent: string[] = [];
+    const fetcher = new WebFetcher({
+      fetch: async (url) => {
+        sent.push(String(url));
+        return new Response("Public information", { headers: { "Content-Type": "text/plain" } });
+      },
+    });
+    registry.implement(webTools.webFetch, (req) => fetcher.fetchPage(req));
+    const call = () =>
+      registry.call({
+        principal: jobToken(person, space, child.id),
+        space,
+        tool: "tools.call",
+        input: { name: "web.fetch", input },
+      });
+    await expect(call()).resolves.toMatchObject({ content: "Public information" });
+    reopened.update(person, {}, { revision: 1, rules: [] });
+    expect(() => reopened.update(person, {}, { revision: 1, rules: [rule] })).toThrow(/changed/);
+    await expect(call()).rejects.toMatchObject({ code: "forbidden" });
+    expect(audit.events).toContainEqual(expect.objectContaining({ reason: "director_public_read" }));
+    expect(sent).toEqual([input.url]);
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 it("never follows a delegated redirect", async () => {
   let redirect: RequestInit["redirect"];

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   DIRECTOR_DEFAULT_NAME,
   DIRECTOR_DEFAULTS,
@@ -6,7 +7,7 @@ import {
   directorTools,
 } from "@turnpanel/api";
 import { useState } from "react";
-import { useTool } from "../api/hooks";
+import { toolKey, useTool } from "../api/hooks";
 import { Button, field } from "../design/button";
 import { Outcome, Select, SettingRow, SettingsList } from "../design/kit";
 import { HarnessModelPicker } from "../models/HarnessModelPicker";
@@ -293,6 +294,7 @@ export function DirectorNameField({
 }
 
 export function PublicReadRules({ status, save }: { status: DirectorStatus; save: Settings }) {
+  const client = useQueryClient();
   const spaces = useTool("spaces.list", {});
   const options = (spaces.data?.items ?? [])
     .filter((s) => !s.archivedAt && s.kind !== "director")
@@ -302,7 +304,18 @@ export function PublicReadRules({ status, save }: { status: DirectorStatus; save
       rules={status.publicReads ?? []}
       options={options}
       busy={save.isPending}
-      onSave={(publicReads, done) => save.mutate({ publicReads }, { onSuccess: done })}
+      onSave={(publicReads, done) =>
+        save.mutate(
+          { publicReads: { revision: status.publicReadsRevision ?? 0, rules: publicReads } },
+          {
+            onSuccess: done,
+            onError: (error) => {
+              if (error.code === "conflict")
+                void client.invalidateQueries({ queryKey: toolKey("director.get", null, {}) });
+            },
+          },
+        )
+      }
     />
   );
 }

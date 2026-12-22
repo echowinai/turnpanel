@@ -70,9 +70,17 @@ export function readGrant(
     !directorTools.publicReadOrigin.safeParse(target.origin).success ||
     (url !== target.origin + target.pathname && url !== target.origin) ||
     !/^\/[a-zA-Z0-9._~/-]*$/.test(target.pathname) ||
-    /(?:log[-_]?in|logout|sign[-_]?(?:in|out|up)|oauth|auth|token|password|reset|consent|confirm|approve|grant|callback|invite|verify|checkout|billing|purchase|transfer|pay|unsubscribe|delete|remove|destroy)/i.test(
-      target.pathname,
-    ) ||
+    target.pathname
+      .split("/")
+      .some(
+        (segment) =>
+          /(?:^|[-_.])(?:log[-_]?(?:in|out)|oauth2?|auth|authorize|authorization|token|password|reset|consent|confirm|approve|grant|callback|invite|verify|checkout|billing|purchase|transfer|pay|payments?|unsubscribe|delete|destroy|sign[-_]?(?:in|out|up))(?:[-_.]|$)/i.test(
+            segment,
+          ) ||
+          /^remove(?:$|\.|[-_](?:user|account|access|member|key|permission|grant|project|space)s?(?:[-_.]|$))/i.test(
+            segment,
+          ),
+      ) ||
     !active.publicReads.some((r) => r.spaceId === spaceId && r.origin === target.origin)
   )
     return;

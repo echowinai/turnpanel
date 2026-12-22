@@ -22,6 +22,7 @@ function settings(over: Partial<DirectorSettings> = {}): DirectorSettings {
     permissionMode: null,
     budgetUsdMonth: null,
     heartbeatMinutes: 60,
+    publicReadsRevision: 0,
     publicReads: [],
     answerAfterMinutes: 10,
     budgetWarnedPeriod: null,

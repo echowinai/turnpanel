@@ -69,6 +69,7 @@ import {
   rejectedResetsAt,
   STOP_TASK_SCRIPT,
 } from "./claude-sdk.js";
+import { CodexPublicReads } from "./codex-public-reads.js";
 import { acpCommands } from "./commands.js";
 import { type FormQuestion, formAnswer, questionsOfForm } from "./form-questions.js";
 import {
@@ -613,6 +614,19 @@ class AcpSession implements HarnessSession {
   private readonly forms = new Map<string, PendingForm>();
   /** Cursor's questions waiting for a person, by each question's id (several share one request). */
   private readonly questions = new Map<string, PendingQuestions>();
+  private readonly codexReads = new CodexPublicReads();
+  private readGeneration(params: Json) {
+    return this.sessionId &&
+      params.sessionId === this.sessionId &&
+      this.current &&
+      this.promptInFlight &&
+      this.mapper.turnActive &&
+      !this.quiet &&
+      !this.closing &&
+      !this.cancelAfterPrompt
+      ? this.promptGen
+      : undefined;
+  }
   private sessionId = "";
   private closing = false;
   /**
@@ -1231,6 +1245,7 @@ class AcpSession implements HarnessSession {
   private update(params: Json): void {
     const update = obj(params, "update");
     if (!update) return;
+    if (this.options.entry.id === "codex") this.codexReads.observe(update, this.readGeneration(params));
     // The job service already records a deliberate switch. Retain all other Codex notices.
     if (
       this.options.entry.id === "codex" &&
@@ -1683,11 +1698,14 @@ class AcpSession implements HarnessSession {
       (known?.rawInput === undefined ||
         toolCall?.rawInput === undefined ||
         isDeepStrictEqual(known.rawInput, toolCall.rawInput));
-    const target = !consistent
-      ? undefined
-      : this.options.entry.id === "cursor" && name === undefined && view.action === "tool"
-        ? cursorTarget(toolCall?.rawInput ?? known?.rawInput, toolCall?.content)
-        : permissionTarget(name, toolCall?.rawInput);
+    const target =
+      this.options.entry.id === "codex"
+        ? this.codexReads.consume(callId, params, this.readGeneration(params))
+        : !consistent
+          ? undefined
+          : this.options.entry.id === "cursor" && name === undefined && view.action === "tool"
+            ? cursorTarget(toolCall?.rawInput ?? known?.rawInput, toolCall?.content)
+            : permissionTarget(name, toolCall?.rawInput);
     const always = ALWAYS_LABEL[view.action];
     const offered = approvalOptions(
       params.options,
@@ -2126,6 +2144,7 @@ class AcpSession implements HarnessSession {
   }
 
   private promptEnded(result: Parameters<AcpEventMapper["finish"]>[0]): void {
+    this.codexReads.endPrompt();
     this.promptInFlight = false;
     this.current = undefined;
     this.retryAfterReconnect = undefined;
@@ -2533,6 +2552,7 @@ class AcpSession implements HarnessSession {
   }
 
   async stop(): Promise<void> {
+    this.codexReads.endPrompt();
     this.mapper.noteStopRequested();
     this.steered = [];
     this.retryAfterReconnect = undefined;

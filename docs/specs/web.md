@@ -54,4 +54,4 @@ Agent guidance and unavailable or exhausted search errors direct agents to their
 
 ## Director public reads
 
-For `web.fetch` with `delegated: true` (director.md §5.1), only canonical anonymous HTTPS GETs to an exact trusted origin qualify. No wildcard, credentials, IP literals, custom ports, query, fragment, escaped or ambiguous paths. Reject sensitive path markers and all redirects before the next request. Existing public-address checks and air-gap policy still apply. Trust only origins intended for public reading. A server controls the semantics of its paths.
+For `web.fetch` with `delegated: true` (director.md §5.1), only canonical anonymous HTTPS GETs to an exact trusted origin qualify. No wildcard, credentials, IP literals, custom ports, query, fragment, escaped or ambiguous paths. Check path segments and delimited words so /authors, /payload and /guides/remove-duplicates are readable. Reject sensitive path markers and all redirects before the next request. Existing public-address checks and air-gap policy still apply. Trust only origins intended for public reading. A server controls the semantics of its paths.

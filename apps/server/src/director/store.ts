@@ -1,4 +1,4 @@
-import { DIRECTOR_DEFAULTS, type DirectorPauseReason, directorTools } from "@turnpanel/api";
+import { ApiError, DIRECTOR_DEFAULTS, type DirectorPauseReason, directorTools } from "@turnpanel/api";
 import type { Database, Params } from "../storage/database.js";
 
 /** One organization admin's Director (director.md section 10, `director_settings` in section 14). */
@@ -14,6 +14,7 @@ export interface DirectorSettings {
   permissionMode: string | null;
   budgetUsdMonth: number | null;
   heartbeatMinutes: number | null;
+  publicReadsRevision: number;
   publicReads: directorTools.PublicReads;
   answerAfterMinutes: number | null;
   /** The month (`YYYY-MM`) the 80% budget warning was last sent for. */
@@ -38,6 +39,7 @@ interface Row {
   permission_mode: string | null;
   budget_usd_month: number | null;
   heartbeat_minutes: number | null;
+  public_reads_revision: number;
   public_reads: string;
   answer_after_minutes: number | null;
   budget_warned_period: string | null;
@@ -58,6 +60,7 @@ const COLUMNS: Record<keyof Omit<DirectorSettings, "personId" | "createdAt" | "u
   permissionMode: "permission_mode",
   budgetUsdMonth: "budget_usd_month",
   heartbeatMinutes: "heartbeat_minutes",
+  publicReadsRevision: "public_reads_revision",
   publicReads: "public_reads",
   answerAfterMinutes: "answer_after_minutes",
   budgetWarnedPeriod: "budget_warned_period",
@@ -100,7 +103,13 @@ export class DirectorStore {
     return this.get(personId) as DirectorSettings;
   }
 
-  update(personId: string, patch: Partial<Omit<DirectorSettings, "personId" | "createdAt" | "updatedAt">>) {
+  update(
+    personId: string,
+    patch: Partial<
+      Omit<DirectorSettings, "personId" | "createdAt" | "updatedAt" | "publicReadsRevision" | "publicReads">
+    >,
+    reads?: { revision: number; rules: directorTools.PublicReads },
+  ) {
     const sets: string[] = [];
     const values: (string | number | null)[] = [];
     for (const [key, value] of Object.entries(patch) as [keyof typeof COLUMNS, unknown][]) {
@@ -111,14 +120,25 @@ export class DirectorStore {
           ? value
             ? 1
             : 0
-          : key === "modelOptions" || key === "publicReads"
+          : key === "modelOptions"
             ? JSON.stringify(value ?? {})
             : (value as string | number | null),
       );
     }
+    if (reads) {
+      sets.push("public_reads = ?", "public_reads_revision = public_reads_revision + 1");
+      values.push(JSON.stringify(reads.rules));
+    }
     sets.push("updated_at = ?");
     values.push(this.clock().toISOString(), personId);
-    this.db.run(`update director_settings set ${sets.join(", ")} where person_id = ?`, values as Params);
+    const predicate = reads ? " and public_reads_revision = ?" : "";
+    if (reads) values.push(reads.revision);
+    const result = this.db.run(
+      `update director_settings set ${sets.join(", ")} where person_id = ?${predicate}`,
+      values as Params,
+    );
+    if (reads && !result.changes)
+      throw new ApiError("conflict", "Public read rules changed. Review the latest rules and try again.");
     return this.get(personId) as DirectorSettings;
   }
 
@@ -154,6 +174,7 @@ function toSettings(r: Row): DirectorSettings {
     permissionMode: r.permission_mode,
     budgetUsdMonth: r.budget_usd_month,
     heartbeatMinutes: r.heartbeat_minutes,
+    publicReadsRevision: r.public_reads_revision,
     publicReads: readRules(r.public_reads),
     answerAfterMinutes: r.answer_after_minutes,
     budgetWarnedPeriod: r.budget_warned_period,
