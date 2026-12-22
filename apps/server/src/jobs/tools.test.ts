@@ -1518,7 +1518,7 @@ describe("cross-space attachment staging in jobs.start and jobs.send", () => {
       process.onWrite = (record) =>
         process.emit({ type: "response", id: record.id, command: record.type, success: true, data: {} });
     };
-    const { registry, folders, director, jobs } = setupStaging(launcher);
+    const { registry, folders, director, jobs, events } = setupStaging(launcher);
     try {
       const path = "/space/.jobs/uploads/batch_1/photo.png";
       const png = Buffer.from(
@@ -1526,18 +1526,28 @@ describe("cross-space attachment staging in jobs.start and jobs.send", () => {
         "base64",
       );
       writeFileSync(join(folders[DIR_SPACE], ".jobs/uploads/batch_1/photo.png"), png);
+      writeFileSync(join(folders[DEV_SPACE], "ordinary.png"), png);
       const message = {
         text: "Describe",
         attachments: [
           { path, fromSpace: DIR_SPACE },
           { path: "/space/.jobs/uploads/batch_1/invoice.pdf", fromSpace: DIR_SPACE },
           { path: "/space/.jobs/uploads/batch_1/missing.png" },
+          { path: "/space/ordinary.png" },
         ],
       };
       const invoke = (tool: string, input: unknown) =>
         registry.call({ tool, input, principal: director, space: DEV_SPACE });
       const job = (await invoke("jobs.start", { harness: "pi", message })) as { id: string };
       await settle();
+      const started = events.read(job.id, 0, 50).events.find((e) => e.kind === "message.user");
+      expect(started?.data.attachments.find((a) => a.path === "/space/ordinary.png")?.bytes).toBe(png.length);
+      await expect(
+        invoke("jobs.send", {
+          jobId: job.id,
+          message: { text: "Describe", attachments: [{ path: "/space/.system/test.png" }] },
+        }),
+      ).rejects.toMatchObject({ code: "forbidden" });
       expect(launcher.starts[0]?.argv[0]).toBe("pi");
       expect(await invoke("jobs.send", { jobId: job.id, message })).toEqual({ delivered: "steer" });
       for (const type of ["prompt", "steer"]) {

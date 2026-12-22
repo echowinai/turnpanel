@@ -420,6 +420,13 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     jobId?: string,
   ): Promise<UserMessage> => {
     if (message.attachments.length === 0) return { text: message.text, attachments: [] };
+    const isPiImagePath = (path: string, mime: string) =>
+      harness === "pi" &&
+      mime.startsWith("image/") &&
+      (isUploadBatchPath(path) ||
+        (jobId &&
+          posix.normalize(path) === path &&
+          posix.dirname(path) === `/space/.jobs/${jobId}/attachments`));
     const staged: Attachment[] = [];
     const seen = new Set<string>();
     for (const att of message.attachments) {
@@ -503,7 +510,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         const mime = att.mime ?? guessAttachmentMime(name);
         let bytes = att.bytes;
         // The snapshot verifies a Pi image in a single bounded read, including its actual size.
-        if (bytes === undefined && !(harness === "pi" && mime.startsWith("image/"))) {
+        if (bytes === undefined && !isPiImagePath(att.path, mime)) {
           const probe = (await dispatch({
             principal,
             tool: "files.read",
@@ -527,13 +534,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
       if (!seen.has(resolved.path)) {
         seen.add(resolved.path);
         staged.push(resolved);
-        if (
-          harness === "pi" &&
-          resolved.mime.startsWith("image/") &&
-          (isUploadBatchPath(resolved.path) ||
-            (jobId && posix.dirname(resolved.path) === `/space/.jobs/${jobId}/attachments`)) &&
-          resolved.bytes <= fileTools.FILE_READ_MAX_BYTES
-        ) {
+        if (isPiImagePath(resolved.path, resolved.mime) && resolved.bytes <= fileTools.FILE_READ_MAX_BYTES) {
           // A denied or unavailable snapshot leaves the normal named attachment.
           const read = (await registry
             .call({
