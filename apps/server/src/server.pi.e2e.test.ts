@@ -37,7 +37,8 @@ const problem = piProblem();
 if (problem) console.warn(`Skipping the pi end-to-end test: ${problem}`);
 
 const PROVIDER_KEY = "sk-fake-provider-key-123456";
-const seen: { auth: string | undefined; model: string; system: string }[] = [];
+const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGZkAAAAASUVORK5CYII=";
+const seen: { auth: string | undefined; model: string; system: string; messages: string }[] = [];
 let fake: Server;
 let fakeUrl = "";
 let server: RunningServer;
@@ -71,6 +72,7 @@ describe.skipIf(problem)("pi in the Super Space", () => {
         const body = JSON.parse(raw) as { model: string; messages: { role: string; content: unknown }[] };
         const text = (c: unknown) => (typeof c === "string" ? c : JSON.stringify(c));
         seen.push({
+          messages: JSON.stringify(body.messages),
           auth: req.headers.authorization,
           model: body.model,
           system: body.messages
@@ -134,14 +136,22 @@ describe.skipIf(problem)("pi in the Super Space", () => {
       kind: "openai_compatible",
       baseUrl: `${fakeUrl}/v1`,
       apiKey: PROVIDER_KEY,
-      models: ["fake-model"],
+      models: [{ id: "fake-model", vision: true }],
     });
     expect(added.status).toBe(200);
     expect(JSON.stringify(added.body)).not.toContain(PROVIDER_KEY);
 
     const space = server.superSpaceId;
+    const path = "/space/.jobs/uploads/test/image.png";
+    const folder = join(dataDir, "super", server.nodeId, "folder", ".jobs/uploads/test");
+    mkdirSync(folder, { recursive: true });
+    const bytes = Buffer.from(png, "base64");
+    writeFileSync(join(folder, "image.png"), bytes);
     const started = await call(`/api/v1/spaces/${space}/tools/jobs.start`, {
-      message: { text: "Say hello" },
+      message: {
+        text: "Say hello",
+        attachments: [{ path, name: "image.png", bytes: bytes.length, mime: "image/png" }],
+      },
       harness: "pi",
       model: "fakeai/fake-model",
       permissionMode: "auto",
@@ -165,6 +175,8 @@ describe.skipIf(problem)("pi in the Super Space", () => {
     // system prompt (the title suggestion after the turn has none).
     const turn = seen.find((s) => s.system);
     expect(turn?.auth).toBe(`Bearer ${PROVIDER_KEY}`);
+    expect(turn?.messages).toContain(`data:image/png;base64,${png}`);
+    expect(JSON.stringify(events)).not.toContain(png);
     expect(turn?.model).toBe("fake-model");
     expect(turn?.system).toContain("Always answer in haiku.");
   }, 120_000);

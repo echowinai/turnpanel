@@ -121,6 +121,33 @@ const sam = jobToken("usr_sam", "spc_alpha");
 const S = "spc_alpha";
 const w = (path: string, content: string) => ({ path, content, encoding: "utf8" as const, makeDirs: true });
 
+describe("staged attachment snapshots", () => {
+  it("reads up to the Pi limit, refuses symlinks and leaves ordinary reads alone", async () => {
+    const { files, root, folder } = setup();
+    try {
+      const path = "/space/.jobs/uploads/batch/photo.png";
+      const dir = join(folder, ".jobs/uploads/batch");
+      mkdirSync(dir, { recursive: true });
+      const bytes = Buffer.alloc(fileTools.FILE_READ_MAX_BYTES, 127);
+      writeFileSync(join(dir, "photo.png"), bytes);
+      const read = (path: string) => files.read(sam, S, path, { offset: 0, attachmentSnapshot: true });
+      expect((await read(path)).content).toBe(bytes.toString("base64"));
+      symlinkSync("photo.png", join(dir, "link.png"));
+      await expect(read(path.replace("photo.png", "link.png"))).rejects.toThrow();
+      symlinkSync("batch", join(dir, "../alias"));
+      await expect(read(path.replace("batch", "alias"))).rejects.toThrow();
+      expect((await files.read(sam, S, path.replace("batch", "alias"), { offset: 0 })).size).toBe(
+        bytes.length,
+      );
+      writeFileSync(join(dir, "photo.png"), Buffer.alloc(bytes.length + 1));
+      await expect(read(path)).rejects.toThrow();
+      await expect(read("/work/photo.png")).rejects.toThrow();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("paths", () => {
   it("refuses traversal and relative paths while allowing the VM's own paths", async () => {
     const { files, work } = setup();

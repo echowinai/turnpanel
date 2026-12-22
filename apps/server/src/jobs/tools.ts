@@ -4,6 +4,7 @@ import {
   type ActorRef,
   ApiError,
   type Attachment,
+  fileTools,
   findHarness,
   HARNESS_CATALOGUE,
   type HarnessCommand,
@@ -16,6 +17,7 @@ import {
   type spaceTools,
   type UserMessage,
 } from "@turnpanel/api";
+import { piAttachmentSnapshots } from "../harnesses/pi/attachment-snapshots.js";
 import type { RequestAnswer } from "../harnesses/types.js";
 import { chooseJobModel } from "../models/job-model.js";
 import type { CallRequest, ToolRegistry } from "../registry/registry.js";
@@ -414,6 +416,8 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     principal: Principal,
     targetSpaceId: string,
     message: jobTools.JobMessageInput,
+    harness: string | undefined,
+    jobId?: string,
   ): Promise<UserMessage> => {
     if (message.attachments.length === 0) return { text: message.text, attachments: [] };
     const staged: Attachment[] = [];
@@ -521,6 +525,34 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
       if (!seen.has(resolved.path)) {
         seen.add(resolved.path);
         staged.push(resolved);
+        if (
+          harness === "pi" &&
+          resolved.mime.startsWith("image/") &&
+          (isUploadBatchPath(resolved.path) ||
+            (jobId && posix.dirname(resolved.path) === `/space/.jobs/${jobId}/attachments`)) &&
+          resolved.bytes <= fileTools.FILE_READ_MAX_BYTES
+        ) {
+          // A denied or unavailable snapshot leaves the normal named attachment.
+          const read = (await registry
+            .call({
+              principal,
+              tool: "files.read",
+              space: targetSpaceId,
+              input: { path: resolved.path, offset: 0, attachmentSnapshot: true },
+            })
+            .catch(() => undefined)) as
+            | { content: string; encoding: "utf8" | "base64"; size: number; more: boolean }
+            | undefined;
+          if (
+            read &&
+            !read.more &&
+            read.size === resolved.bytes &&
+            read.size <= fileTools.FILE_READ_MAX_BYTES
+          ) {
+            const bytes = Buffer.from(read.content, read.encoding);
+            if (bytes.length === read.size) piAttachmentSnapshots.set(resolved, bytes);
+          }
+        }
       }
     }
     return { text: message.text, attachments: staged };
@@ -593,7 +625,12 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         : p.caller === "director" && p.jobId
           ? { kind: "director", directorJobId: p.jobId }
           : undefined;
-    const message = await stageMessage(p, ctx.spaceId as string, input.message);
+    const message = await stageMessage(
+      p,
+      ctx.spaceId as string,
+      input.message,
+      pick.harness ?? sub?.defaultHarnessModel(ctx.spaceId as string).harness,
+    );
     const job = await space(ctx.spaceId).jobs.start(
       {
         ...input,
@@ -668,8 +705,14 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
   });
 
   registry.implement(jobTools.jobsSend, async (input, ctx) => {
-    requireOwner(ctx.principal, ctx.spaceId, input.jobId, "reply");
-    const message = await stageMessage(ctx.principal, ctx.spaceId as string, input.message);
+    const job = requireOwner(ctx.principal, ctx.spaceId, input.jobId, "reply");
+    const message = await stageMessage(
+      ctx.principal,
+      ctx.spaceId as string,
+      input.message,
+      job.harness,
+      job.id,
+    );
     const delivered = await space(ctx.spaceId).jobs.send(
       input.jobId,
       message,
