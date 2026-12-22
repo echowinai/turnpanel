@@ -61,6 +61,13 @@ export function directorMayAnswer(
       return never("Only your person can approve your terminal command.");
     return never("Only your person can answer your own approvals and questions.");
   }
+  if (pending.kind === "approval" && pending.data?.delegatedRead === true)
+    return never("This approval was not verified as an allowed public read. Leave it for your person.");
+  if (pending.kind === "approval" && call.optionId && Array.isArray(pending.data?.options)) {
+    const selected = pending.data.options.filter((o) => o?.id === call.optionId);
+    if (selected.length !== 1 || !["allow_once", "reject_once"].includes(selected[0].kind))
+      return never("Only your person can remember an approval or choose an unrecognized option.");
+  }
   if (pending.forPerson)
     return never(
       "This request is about your person's own secrets or sign-ins, so only they can answer it. Tell them it is waiting.",
