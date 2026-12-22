@@ -37,7 +37,11 @@ const problem = piProblem();
 if (problem) console.warn(`Skipping the pi end-to-end test: ${problem}`);
 
 const PROVIDER_KEY = "sk-fake-provider-key-123456";
-const seen: { auth: string | undefined; model: string; system: string }[] = [];
+const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+const blue = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC";
+const firstRequest = Promise.withResolvers<void>();
+const finishFirst = Promise.withResolvers<void>();
+const seen: { auth: string | undefined; model: string; system: string; messages: string }[] = [];
 let fake: Server;
 let fakeUrl = "";
 let server: RunningServer;
@@ -62,7 +66,7 @@ describe.skipIf(problem)("pi in the Super Space", () => {
       req.on("data", (c) => {
         raw += c;
       });
-      req.on("end", () => {
+      req.on("end", async () => {
         if (!req.url?.endsWith("/chat/completions")) {
           res.setHeader("content-type", "application/json");
           res.end('{"data":[]}');
@@ -71,6 +75,7 @@ describe.skipIf(problem)("pi in the Super Space", () => {
         const body = JSON.parse(raw) as { model: string; messages: { role: string; content: unknown }[] };
         const text = (c: unknown) => (typeof c === "string" ? c : JSON.stringify(c));
         seen.push({
+          messages: JSON.stringify(body.messages),
           auth: req.headers.authorization,
           model: body.model,
           system: body.messages
@@ -78,6 +83,13 @@ describe.skipIf(problem)("pi in the Super Space", () => {
             .map((m) => text(m.content))
             .join("\n"),
         });
+        if (
+          body.messages.some((m) => text(m.content).includes("Say hello")) &&
+          seen.filter((s) => s.system).length === 1
+        ) {
+          firstRequest.resolve();
+          await finishFirst.promise;
+        }
         const base = { id: "c1", object: "chat.completion.chunk", created: 1, model: body.model };
         res.setHeader("content-type", "text/event-stream");
         for (const choice of [
@@ -121,6 +133,7 @@ describe.skipIf(problem)("pi in the Super Space", () => {
   }, 60_000);
 
   afterAll(async () => {
+    finishFirst.resolve();
     await server?.stop();
     await new Promise<void>((resolve) => {
       fake?.closeAllConnections();
@@ -134,14 +147,22 @@ describe.skipIf(problem)("pi in the Super Space", () => {
       kind: "openai_compatible",
       baseUrl: `${fakeUrl}/v1`,
       apiKey: PROVIDER_KEY,
-      models: ["fake-model"],
+      models: [{ id: "fake-model", vision: true }],
     });
     expect(added.status).toBe(200);
     expect(JSON.stringify(added.body)).not.toContain(PROVIDER_KEY);
 
     const space = server.superSpaceId;
+    const path = "/space/.jobs/uploads/test/image.png";
+    const folder = join(dataDir, "super", server.nodeId, "folder", ".jobs/uploads/test");
+    mkdirSync(folder, { recursive: true });
+    const bytes = Buffer.from(png, "base64");
+    writeFileSync(join(folder, "image.png"), bytes);
     const started = await call(`/api/v1/spaces/${space}/tools/jobs.start`, {
-      message: { text: "Say hello" },
+      message: {
+        text: "Say hello",
+        attachments: [{ path, name: "image.png", bytes: bytes.length, mime: "image/png" }],
+      },
       harness: "pi",
       model: "fakeai/fake-model",
       permissionMode: "auto",
@@ -149,12 +170,25 @@ describe.skipIf(problem)("pi in the Super Space", () => {
     expect(started.status, JSON.stringify(started.body)).toBe(200);
     const jobId = started.body.id as string;
 
+    const sendImage = (text: string) =>
+      call(`/api/v1/spaces/${space}/tools/jobs.send`, {
+        jobId,
+        message: { text, attachments: [{ path, mime: "image/png" }] },
+      });
+    writeFileSync(join(folder, "image.png"), Buffer.from(blue, "base64"));
+    const queued = await sendImage("Check the queued image");
+    expect(queued.body.delivered).toBe("queued");
+    await firstRequest.promise;
+    const steered = await sendImage("Check the steering image");
+    expect(steered.body.delivered).toBe("steer");
+    writeFileSync(join(folder, "image.png"), bytes);
+    finishFirst.resolve();
     const deadline = Date.now() + 90_000;
     let events: { kind: string; data: { text?: string; outcome?: string } }[] = [];
     while (Date.now() < deadline) {
       const job = await call(`/api/v1/spaces/${space}/tools/jobs.get`, { jobId });
       events = job.body.events;
-      if (events.some((e) => e.kind === "turn.ended")) break;
+      if (events.filter((e) => e.kind === "turn.ended").length >= 2) break;
       await new Promise((r) => setTimeout(r, 200));
     }
     expect(events.find((e) => e.kind === "turn.ended")?.data.outcome).toBe("done");
@@ -165,6 +199,20 @@ describe.skipIf(problem)("pi in the Super Space", () => {
     // system prompt (the title suggestion after the turn has none).
     const turn = seen.find((s) => s.system);
     expect(turn?.auth).toBe(`Bearer ${PROVIDER_KEY}`);
+    expect(turn?.messages).toContain(`data:image/png;base64,${png}`);
+    for (const label of ["Check the queued image", "Check the steering image"]) {
+      const messages = seen.flatMap((s) => JSON.parse(s.messages) as { role: string; content: unknown }[]);
+      expect(
+        messages.some(
+          (m) =>
+            m.role === "user" &&
+            JSON.stringify(m.content).includes(label) &&
+            JSON.stringify(m.content).includes(`data:image/png;base64,${blue}`),
+        ),
+      ).toBe(true);
+    }
+    expect(JSON.stringify(events)).not.toContain(png);
+    expect(JSON.stringify(events)).not.toContain(blue);
     expect(turn?.model).toBe("fake-model");
     expect(turn?.system).toContain("Always answer in haiku.");
   }, 120_000);

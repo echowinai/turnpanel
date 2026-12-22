@@ -12,6 +12,7 @@ import type {
   PermissionSwitch,
   RequestAnswer,
 } from "../types.js";
+import { piAttachmentSnapshots } from "./attachment-snapshots.js";
 import { piCommands } from "./commands.js";
 import { CONFIRM_CHOICES, PiEventMapper } from "./map-events.js";
 import { AsyncQueue, RpcChannel, RpcCommandError } from "./rpc.js";
@@ -379,8 +380,10 @@ class PiSession implements HarnessSession {
     const named: string[] = [];
     for (const a of message.attachments) {
       named.push(`- ${a.path} (${a.name}, ${a.mime})`);
-      if (a.mime.startsWith("image/") && a.bytes <= fileTools.FILE_READ_MAX_BYTES && this.options.readFile) {
-        const bytes = await this.options.readFile(a.path);
+      if (a.mime.startsWith("image/") && a.bytes <= fileTools.FILE_READ_MAX_BYTES) {
+        const bytes = piAttachmentSnapshots.get(a) ?? (await this.options.readFile?.(a.path));
+        if (!bytes) continue;
+        piAttachmentSnapshots.delete(a);
         images.push({ type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: a.mime });
       }
     }

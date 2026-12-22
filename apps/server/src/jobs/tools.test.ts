@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { fileTools, type Principal, TOOLS } from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import { Broker } from "../broker/broker.js";
+import { composeHarnesses } from "../compose/harnesses.js";
 import { SpaceFiles } from "../files/space-files.js";
 import { registerFileTools } from "../files/tools.js";
+import { FakeLauncher } from "../harnesses/fake-process.js";
 import { ToolRegistry } from "../registry/registry.js";
 import { Database } from "../storage/database.js";
 import { Hub } from "../stream/hub.js";
@@ -1418,7 +1420,7 @@ describe("cross-space attachment staging in jobs.start and jobs.send", () => {
   const DIR_SPACE = "spc_director";
   const DEV_SPACE = "spc_dev";
 
-  function setupStaging() {
+  function setupStaging(vmLauncher?: FakeLauncher) {
     const root = mkdtempSync(join(tmpdir(), "tp-job-attach-"));
     const folders = {
       [DIR_SPACE]: join(root, "director"),
@@ -1446,7 +1448,8 @@ describe("cross-space attachment staging in jobs.start and jobs.send", () => {
         concurrentLimit: () => 4,
         idleTimeoutMs: () => 600_000,
       },
-      adapter: (id) => (id === "pi" ? harness : undefined),
+      adapter: (id) =>
+        vmHarnesses ? vmHarnesses.adapters(DEV_SPACE).get(id) : id === "pi" ? harness : undefined,
       launchFor: async (job) => ({
         spaceId: DEV_SPACE,
         jobId: job.id,
@@ -1456,7 +1459,11 @@ describe("cross-space attachment staging in jobs.start and jobs.send", () => {
         env: {},
         files: [],
         mcp: { url: "http://turnpanel.internal/mcp", token: "tp_job_x" },
-        launcher: { start: async () => Promise.reject(new Error("unused")), writeFile: async () => {} },
+        spaceRuntime: "vm",
+        launcher: vmLauncher ?? {
+          start: async () => Promise.reject(new Error("unused")),
+          writeFile: async () => {},
+        },
         home: "/home/x",
       }),
       isSpaceAdmin: () => false,
@@ -1469,6 +1476,16 @@ describe("cross-space attachment staging in jobs.start and jobs.send", () => {
       .member("usr_admin", DEV_SPACE, "admin");
     const broker = new Broker(facts);
     const registry = new ToolRegistry(broker, new MemoryAudit(), TOOLS);
+    const vmHarnesses = vmLauncher
+      ? composeHarnesses({
+          registry,
+          onHost: () => false,
+          space: () => ({ db, jobs }),
+          modelsUrl: () => "http://models.turnpanel.internal",
+          models: { piModels: () => () => [] },
+          layout: {},
+        } as unknown as Parameters<typeof composeHarnesses>[0])
+      : undefined;
     const files = new SpaceFiles({
       folder: (id) => (folders as Record<string, string>)[id] as string,
       mounts: () => [],
@@ -1494,6 +1511,55 @@ describe("cross-space attachment staging in jobs.start and jobs.send", () => {
     };
     return { registry, folders, pdfBytes, director, events, jobs };
   }
+
+  it("sends staged image bytes on the composed VM Pi prompt and steer RPCs", async () => {
+    const launcher = new FakeLauncher();
+    launcher.prepare = (process) => {
+      process.onWrite = (record) =>
+        process.emit({ type: "response", id: record.id, command: record.type, success: true, data: {} });
+    };
+    const { registry, folders, director, jobs, events } = setupStaging(launcher);
+    try {
+      const path = "/space/.jobs/uploads/batch_1/photo.png";
+      const png = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+        "base64",
+      );
+      writeFileSync(join(folders[DIR_SPACE], ".jobs/uploads/batch_1/photo.png"), png);
+      writeFileSync(join(folders[DEV_SPACE], "ordinary.png"), png);
+      const message = {
+        text: "Describe",
+        attachments: [
+          { path, fromSpace: DIR_SPACE },
+          { path: "/space/.jobs/uploads/batch_1/invoice.pdf", fromSpace: DIR_SPACE },
+          { path: "/space/.jobs/uploads/batch_1/missing.png" },
+          { path: "/space/ordinary.png" },
+        ],
+      };
+      const invoke = (tool: string, input: unknown) =>
+        registry.call({ tool, input, principal: director, space: DEV_SPACE });
+      const job = (await invoke("jobs.start", { harness: "pi", message })) as { id: string };
+      await settle();
+      const started = events.read(job.id, 0, 50).events.find((e) => e.kind === "message.user");
+      expect(started?.data.attachments.find((a) => a.path === "/space/ordinary.png")?.bytes).toBe(png.length);
+      await expect(
+        invoke("jobs.send", {
+          jobId: job.id,
+          message: { text: "Describe", attachments: [{ path: "/space/.system/test.png" }] },
+        }),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      expect(launcher.starts[0]?.argv[0]).toBe("pi");
+      expect(await invoke("jobs.send", { jobId: job.id, message })).toEqual({ delivered: "steer" });
+      for (const type of ["prompt", "steer"]) {
+        const rpc = launcher.processes[0]?.written.find((r) => r.type === type);
+        expect(rpc?.images).toEqual([{ type: "image", data: png.toString("base64"), mimeType: "image/png" }]);
+        expect(rpc?.message).toContain("invoice.pdf");
+        expect(rpc?.message).toContain("missing.png");
+      }
+    } finally {
+      await jobs.closeAll();
+    }
+  });
 
   it("auto-stages Director chat uploads into the target space, keeps Director's copy intact, and reuses identical files without duplicates", async () => {
     const { registry, folders, pdfBytes, director, events } = setupStaging();
