@@ -133,6 +133,11 @@ beforeEach(() => {
   logged = [];
   runningJobs = 0;
   newest = {};
+  for (const id of ["codex", "claude-code", "opencode"]) {
+    const entry = findHarness(id);
+    if (entry?.install.kind === "npm") newest[entry.install.package] = entry.install.version;
+    if (entry?.acp?.wrapper) newest[entry.acp.wrapper.package] = entry.acp.wrapper.version;
+  }
   lookedUp = [];
   modelReports = new HarnessModelReports(() => clockAt.getTime());
   fetched = [];
@@ -438,11 +443,13 @@ describe("installing", () => {
 });
 
 describe("updating and removing", () => {
-  it("offers an update when the catalogue's pin moved, and update moves to it", async () => {
+  it("offers the newest release and upgrades manually with automatic updates off", async () => {
     db.run(
       "insert into harness_installs (harness, version, installed_at, installed_by) values ('codex', '0.150.0', 'x', 'usr_sam')",
     );
-    const list = (await call("usr_sam", "harnesses.list", {})) as { items: harnessTools.HarnessInfo[] };
+    const list = (await call("usr_sam", "harnesses.list", { checkUpdates: true })) as {
+      items: harnessTools.HarnessInfo[];
+    };
     expect(list.items.find((i) => i.id === "codex")).toMatchObject({
       installed: true,
       version: "0.150.0",
@@ -509,6 +516,7 @@ describe("updating and removing", () => {
   });
 
   it("brings an install that never had its ACP package up to date by itself, once for a space start and a job start", async () => {
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "claude-code", enabled: true });
     const entry = findHarness("claude-code");
     const pin = entry?.install.kind === "npm" ? entry.install.version : "";
     db.run(
@@ -533,6 +541,7 @@ describe("updating and removing", () => {
   });
 
   it("waits to update a harness until no job runs it, so a running process keeps the version it started with", async () => {
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "claude-code", enabled: true });
     const entry = findHarness("claude-code");
     const pin = entry?.install.kind === "npm" ? entry.install.version : "";
     db.run(
@@ -557,6 +566,7 @@ describe("updating and removing", () => {
   });
 
   it("leaves current installs and a vendor's own latest alone, and says when an update fails", async () => {
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled: true });
     db.run(
       "insert into harness_installs (harness, version, installed_at, installed_by) values ('cursor', '2026.12.04-0a1b2c3', 'x', 'usr_sam')",
     );
@@ -662,6 +672,8 @@ describe("models after an install changes", () => {
   });
 
   it("forgets the list when the harness is updated by itself, reinstalled or removed", async () => {
+    restart((_spaceId, harness) => join(dir, "harnesses", harness));
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled: true });
     prepareCodex("0.172.0");
     modelReports.report(SPACE, "codex", {
       items: [{ id: "old", label: "Old", options: [] }],
@@ -699,52 +711,42 @@ describe("models after an install changes", () => {
   });
 });
 
-describe("the latest channel", () => {
+describe("automatic harness upgrades", () => {
   const CODEX = "@openai/codex";
   const CODEX_ACP = "@agentclientprotocol/codex-acp";
   const codexInfo = async () =>
-    ((await call("usr_sam", "harnesses.list", {})) as { items: harnessTools.HarnessInfo[] }).items.find(
-      (i) => i.id === "codex",
-    );
+    (
+      (await call("usr_sam", "harnesses.list", { checkUpdates: true })) as {
+        items: harnessTools.HarnessInfo[];
+      }
+    ).items.find((i) => i.id === "codex");
   const installCodexAtPin = () =>
     db.run(
       "insert into harness_installs (harness, version, installed_at, installed_by, acp_version) values ('codex', '0.172.0', 'x', 'usr_sam', '2.12.1')",
     );
   const npmTargets = () => launcher.starts.filter((s) => s.argv[0] === "npm").map((s) => s.argv.at(-1));
 
-  it("starts on the pinned channel, offered only to harnesses installed with npm", async () => {
-    const list = (await call("usr_sam", "harnesses.list", {})) as { items: harnessTools.HarnessInfo[] };
-    expect(Object.fromEntries(list.items.map((i) => [i.id, [i.channel, i.offersLatest]]))).toEqual({
-      pi: ["pinned", false],
-      "claude-code": ["pinned", true],
-      codex: ["pinned", true],
-      opencode: ["pinned", true],
-      cursor: ["pinned", false],
-      grok: ["pinned", false],
-      antigravity: ["pinned", false],
-    });
-    // Nobody is on the latest channel, so nothing is looked up.
-    expect(lookedUp).toEqual([]);
+  it("defaults off, preserves previous latest opt-ins and restricts edits to admins", async () => {
+    expect((await codexInfo())?.autoUpdate).toBe(false);
+    db.run(`insert into space_settings (key, value) values ('harness_channels', '{"codex":"latest"}')`);
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "cursor", enabled: true });
+    restart();
+    expect((await codexInfo())?.autoUpdate).toBe(true);
     await expect(
-      call("usr_sam", "harnesses.setChannel", { harness: "cursor", channel: "latest" }),
-    ).rejects.toThrow(/vendor's script/);
-    await expect(
-      call("usr_sam", "harnesses.setChannel", { harness: "pi", channel: "latest" }),
+      call("usr_sam", "harnesses.setAutoUpdate", { harness: "pi", enabled: true }),
     ).rejects.toThrow(/comes with TurnPanel/);
     await expect(
-      call("usr_priya", "harnesses.setChannel", { harness: "codex", channel: "latest" }),
+      call("usr_priya", "harnesses.setAutoUpdate", { harness: "codex", enabled: false }),
     ).rejects.toThrow();
   });
 
   it("moves the harness and its ACP package to their newest releases together", async () => {
     installCodexAtPin();
     newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
-    const chosen = (await call("usr_sam", "harnesses.setChannel", {
-      harness: "codex",
-      channel: "latest",
-    })) as harnessTools.HarnessInfo;
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled: true });
+    const chosen = await codexInfo();
     expect(chosen).toMatchObject({
-      channel: "latest",
+      autoUpdate: true,
       version: "0.172.0",
       pinnedVersion: "0.172.0",
       latestVersion: "0.180.0",
@@ -769,7 +771,7 @@ describe("the latest channel", () => {
       "insert into harness_installs (harness, version, installed_at, installed_by, acp_version) values ('codex', '0.180.0', 'x', 'usr_sam', '2.12.1')",
     );
     newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
-    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled: true });
     expect(await codexInfo()).toMatchObject({ updateAvailable: true });
   });
 
@@ -777,11 +779,9 @@ describe("the latest channel", () => {
     installCodexAtPin();
     // The harness answers but its ACP package doesn't: never paired with one that wasn't looked up with it.
     newest = { [CODEX]: "0.180.0" };
-    const chosen = (await call("usr_sam", "harnesses.setChannel", {
-      harness: "codex",
-      channel: "latest",
-    })) as harnessTools.HarnessInfo;
-    expect(chosen).toMatchObject({ channel: "latest", latestVersion: null, updateAvailable: false });
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled: true });
+    const chosen = await codexInfo();
+    expect(chosen).toMatchObject({ autoUpdate: true, latestVersion: null, updateAvailable: false });
     await updates.bringCurrent(SPACE, "codex");
     expect(launcher.starts).toEqual([]);
     await expect(call("usr_sam", "harnesses.update", { harness: "codex" })).rejects.toThrow(
@@ -790,9 +790,10 @@ describe("the latest channel", () => {
     expect(db.get<{ version: string }>("select version from harness_installs")?.version).toBe("0.172.0");
   });
 
-  it("installs the newest releases on the latest channel, and the pins when they can't be looked up", async () => {
+  it("installs the newest releases, and the pins when they can't be looked up", async () => {
+    restart((_spaceId, harness) => join(dir, "harnesses", harness));
     newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
-    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled: true });
     script = installScript("0.180.0");
     await call("usr_sam", "harnesses.install", { harness: "codex" });
     expect(npmTargets()).toEqual([`${CODEX}@0.180.0`, `${CODEX_ACP}@2.13.0`]);
@@ -807,9 +808,18 @@ describe("the latest channel", () => {
     expect(npmTargets()).toEqual([`${CODEX}@0.172.0`, `${CODEX_ACP}@2.12.1`]);
   });
 
+  it("keeps ordinary harness lists local until an update check is requested", async () => {
+    installCodexAtPin();
+    await call("usr_sam", "harnesses.list", {});
+    expect(lookedUp).toEqual([]);
+    await codexInfo();
+    expect(lookedUp.sort()).toEqual([CODEX_ACP, CODEX]);
+  });
+
   it("asks the registry at most once per package every ten minutes", async () => {
+    installCodexAtPin();
     newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
-    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled: true });
     await Promise.all([codexInfo(), codexInfo(), updates.bringCurrent(SPACE)]);
     expect(lookedUp.sort()).toEqual([CODEX_ACP, CODEX]);
     clockAt = new Date(clockAt.getTime() + 11 * 60_000);
@@ -820,7 +830,7 @@ describe("the latest channel", () => {
   it("says an update failed when the installed version isn't the newest release", async () => {
     installCodexAtPin();
     newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
-    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled: true });
     script = installScript("0.172.0");
     await expect(call("usr_sam", "harnesses.update", { harness: "codex" })).rejects.toThrow(
       /reports version 0\.172\.0, not the newest release, 0\.180\.0/,
@@ -828,22 +838,33 @@ describe("the latest channel", () => {
     expect(db.get<{ version: string }>("select version from harness_installs")?.version).toBe("0.172.0");
   });
 
-  it("goes back to the tested version when switched back to pinned", async () => {
-    db.run(
-      "insert into harness_installs (harness, version, installed_at, installed_by, acp_version) values ('codex', '0.180.0', 'x', 'usr_sam', '2.13.0')",
-    );
+  it("does not downgrade either package when a release tag moves backwards", async () => {
+    installCodexAtPin();
+    newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.11.0" };
+    await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled: true });
+    await updates.bringCurrent(SPACE);
+    expect((await codexInfo())?.updateAvailable).toBe(false);
+    await call("usr_sam", "harnesses.update", { harness: "codex" });
+    expect(npmTargets()).toEqual([]);
+  });
+
+  it("disabling persists across starts and manual upgrade waits for idle jobs", async () => {
+    installCodexAtPin();
     newest = { [CODEX]: "0.180.0", [CODEX_ACP]: "2.13.0" };
-    await call("usr_sam", "harnesses.setChannel", { harness: "codex", channel: "latest" });
-    expect(await codexInfo()).toMatchObject({ updateAvailable: false });
-    const back = (await call("usr_sam", "harnesses.setChannel", {
-      harness: "codex",
-      channel: "pinned",
-    })) as harnessTools.HarnessInfo;
-    expect(back).toMatchObject({ channel: "pinned", latestVersion: null, updateAvailable: true });
-    script = installScript("0.172.0");
+    for (const enabled of [true, false])
+      await call("usr_sam", "harnesses.setAutoUpdate", { harness: "codex", enabled });
+    restart();
+    await updates.bringCurrent(SPACE);
     await updates.bringCurrent(SPACE, "codex");
-    expect(npmTargets()).toEqual([`${CODEX}@0.172.0`, `${CODEX_ACP}@2.12.1`]);
-    expect(await codexInfo()).toMatchObject({ version: "0.172.0", updateAvailable: false });
+    expect(lookedUp).toEqual([]);
+    runningJobs = 1;
+    await expect(call("usr_sam", "harnesses.update", { harness: "codex" })).rejects.toThrow(/in use/);
+    expect(npmTargets()).toEqual([]);
+    runningJobs = 0;
+    script = installScript("0.180.0");
+    await call("usr_sam", "harnesses.update", { harness: "codex" });
+    expect(npmTargets()).toEqual([`${CODEX}@0.180.0`, `${CODEX_ACP}@2.13.0`]);
+    expect((await codexInfo())?.autoUpdate).toBe(false);
   });
 });
 

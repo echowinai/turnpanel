@@ -238,7 +238,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `skills.remove`, `skills.rollback` | manage | ✔ | | | | |
 | `skills.copy` (a skill and all its files into another space; the broker also decides `skills.edit` in that space, so it needs a member's rights there and a credential that covers it; a taken name answers `conflict` until the call says replace or keep both) | read | ✔ | ✔ | | | |
 | `skills.install`, `skills.review`, `skills.configure` (whether agents' changes apply at once) | space_admin | ✔ | | | | |
-| `harnesses.setChannel` (`{ harness, channel: "pinned" \| "latest" }`, per space; latest is available for npm-managed harnesses, [harnesses.md §6](harnesses.md)) | space_admin | ✔ | | | | |
+| `harnesses.setAutoUpdate` (`{ harness, enabled: boolean }` per space, [harnesses.md §6](harnesses.md)) | space_admin | ✔ | | | | |
 | `harnesses.sync.get` (the harness sync setting, the native folders read and the last sync's summary, memory-and-skills.md §10) | read | ✔ | | | | |
 | `harnesses.sync.set` (skills, memory, which harnesses, project instruction files) | space_admin | ✔ | | | | |
 | `harnesses.sync.run` (Import now: the caller's own harness folders once; answers what was imported, skipped and flagged) | manage | ✔ | | | | |

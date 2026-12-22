@@ -70,7 +70,7 @@ export function composeHarnesses(o: {
   broker: CredentialBroker;
   /** Reads Claude Code limits from Claude's usage endpoint for the Usage widget (harnesses.md §9). */
   claudeUsage?: ClaudeUsageApi;
-  /** The newest npm releases, for harnesses a space installs from the latest channel (harnesses.md §6). */
+  /** The newest npm releases, for harness upgrades (harnesses.md §6). */
   latestReleases?: LatestReleases;
   /** Reads Antigravity limits from Google's quota service with a person's kept sign-in file (harnesses.md §9). */
   antigravityUsage?(file: string | undefined): Promise<AntigravityUsageReading>;

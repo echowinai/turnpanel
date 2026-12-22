@@ -48,8 +48,11 @@ const toStored = (o: Record<string, string | boolean>): Record<string, string> =
   Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)]));
 
 /** The harnesses installed in the Director space, which is where Director runs (director.md section 2). */
-export function useDirectorHarnesses(spaceId: string | undefined) {
-  const list = useTool("harnesses.list", {}, { space: spaceId ?? "", enabled: Boolean(spaceId) });
+export function useDirectorHarnesses(spaceId: string | undefined, checkUpdates = false) {
+  const list = useTool("harnesses.list", checkUpdates ? { checkUpdates } : {}, {
+    space: spaceId ?? "",
+    enabled: Boolean(spaceId),
+  });
   return { ...list, installed: (list.data?.items ?? []).filter((h) => h.installed) };
 }
 

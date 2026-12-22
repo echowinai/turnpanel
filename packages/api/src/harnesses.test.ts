@@ -256,7 +256,7 @@ describe("the harness tools", () => {
     expect(harnessTools.harnessesUpdate.access).toBe("space_admin");
     expect(harnessTools.harnessesRemove.access).toBe("space_admin");
     expect(harnessTools.harnessesSetPermissionMode.access).toBe("space_admin");
-    expect(harnessTools.harnessesSetChannel.access).toBe("space_admin");
+    expect(harnessTools.harnessesSetAutoUpdate.access).toBe("space_admin");
     expect(harnessTools.harnessesLogin.access).toBe("self");
     expect(harnessTools.harnessesLoginStatus.access).toBe("self");
     // Signing out and listing accounts are the person's own; another person's needs a workspace admin.
@@ -272,7 +272,7 @@ describe("the harness tools", () => {
       harnessTools.harnessesLogin,
       harnessTools.harnessesLoginStatus,
       harnessTools.harnessesSetPermissionMode,
-      harnessTools.harnessesSetChannel,
+      harnessTools.harnessesSetAutoUpdate,
       harnessTools.harnessesLogout,
       harnessTools.harnessesAccounts,
     ]) {
@@ -284,7 +284,7 @@ describe("the harness tools", () => {
 });
 
 describe("offersLatest", () => {
-  it("offers the latest channel only to harnesses installed with npm", () => {
+  it("looks up the latest release only for npm installs", () => {
     const offered = HARNESS_CATALOGUE.filter(offersLatest).map((h) => h.id);
     expect(offered).toEqual(["claude-code", "codex", "opencode"]);
   });
