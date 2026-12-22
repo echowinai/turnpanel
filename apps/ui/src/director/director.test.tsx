@@ -827,6 +827,12 @@ describe("Settings, Director", () => {
     const calls: [string, unknown][] = [];
     open({ value: status() }, calls);
     expect(await screen.findByText(/Spent this month: \$12\.50/)).toBeInTheDocument();
+    const delegation = screen.getByRole("switch", { name: "Delegate job decisions" });
+    expect(delegation).not.toBeChecked();
+    await userEvent.click(delegation);
+    await waitFor(() =>
+      expect(calls).toContainEqual(["director.settings.set", { delegateJobDecisions: true }]),
+    );
     await userEvent.type(screen.getByLabelText("Monthly budget in dollars"), "200");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls).toContainEqual(["director.settings.set", { budgetUsdMonth: 200 }]));

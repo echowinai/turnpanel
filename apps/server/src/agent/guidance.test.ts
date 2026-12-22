@@ -19,6 +19,20 @@ describe("agent guidance", () => {
     expect(agentGuidance(tools).join(" ")).toContain("Use a built-in sub-agent tool");
   });
 
+  it("explains both choices for a local script whose client handles its own credential", () => {
+    const guidance = directorGuidance("Avery Orchard").find((line) => line.includes("orchard-report.ts"));
+    expect(guidance).toContain(
+      "existing credential internally for an authorized local request without showing you the secret",
+    );
+    expect(guidance).toContain("With delegateJobDecisions enabled, judge that one-time script approval");
+    expect(guidance).toContain(
+      "With the setting off or unavailable, leave that credential-use decision to the person",
+    );
+    expect(guidance).toContain(
+      "In either case, secret entry, inspection and disclosure are outside delegation",
+    );
+  });
+
   it("teaches Director quick checks and delegates longer work", () => {
     const instructions = agentGuidance(["terminal.run", "terminal.start"], true).join(" ");
     expect(instructions).toMatch(/terminal_run.*target VM.*exitCode.*Delegate execution/);

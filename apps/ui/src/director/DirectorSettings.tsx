@@ -195,6 +195,17 @@ function Body({ status }: { status: DirectorStatus }) {
       </Group>
       <Group title="Waking and answering">
         <SettingsList label="Waking and answering">
+          <SettingRow
+            label="Delegate job decisions"
+            hint="Let Director decide one-time commands that use an existing signed-in client on your jobs. Turn off to return those decisions to you."
+          >
+            <Switch
+              label="Delegate job decisions"
+              checked={status.delegateJobDecisions === true}
+              disabled={save.isPending}
+              onCheckedChange={(on) => save.mutate({ delegateJobDecisions: on })}
+            />
+          </SettingRow>
           <SettingRow label="Heartbeat" hint="How often Director wakes by itself to look around.">
             <HeartbeatSelect status={status} save={save} className={rowSelect} />
           </SettingRow>
