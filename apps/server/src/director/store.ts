@@ -16,6 +16,7 @@ export interface DirectorSettings {
   heartbeatMinutes: number | null;
   publicReadsRevision: number;
   publicReads: directorTools.PublicReads;
+  delegateJobDecisions: boolean;
   answerAfterMinutes: number | null;
   /** The month (`YYYY-MM`) the 80% budget warning was last sent for. */
   budgetWarnedPeriod: string | null;
@@ -41,6 +42,7 @@ interface Row {
   heartbeat_minutes: number | null;
   public_reads_revision: number;
   public_reads: string;
+  delegate_job_decisions: number;
   answer_after_minutes: number | null;
   budget_warned_period: string | null;
   set_up_at: string | null;
@@ -62,6 +64,7 @@ const COLUMNS: Record<keyof Omit<DirectorSettings, "personId" | "createdAt" | "u
   heartbeatMinutes: "heartbeat_minutes",
   publicReadsRevision: "public_reads_revision",
   publicReads: "public_reads",
+  delegateJobDecisions: "delegate_job_decisions",
   answerAfterMinutes: "answer_after_minutes",
   budgetWarnedPeriod: "budget_warned_period",
   setUpAt: "set_up_at",
@@ -116,7 +119,7 @@ export class DirectorStore {
       if (value === undefined) continue;
       sets.push(`${COLUMNS[key]} = ?`);
       values.push(
-        key === "enabled"
+        key === "enabled" || key === "delegateJobDecisions"
           ? value
             ? 1
             : 0
@@ -176,6 +179,7 @@ function toSettings(r: Row): DirectorSettings {
     heartbeatMinutes: r.heartbeat_minutes,
     publicReadsRevision: r.public_reads_revision,
     publicReads: readRules(r.public_reads),
+    delegateJobDecisions: r.delegate_job_decisions === 1,
     answerAfterMinutes: r.answer_after_minutes,
     budgetWarnedPeriod: r.budget_warned_period,
     setUpAt: r.set_up_at ?? null,

@@ -113,6 +113,7 @@ export const directorStatus = z.object({
   heartbeatMinutes: z.number().int().nullable(),
   /** Null when Director never answers the person's other jobs. */
   publicReads: publicReads.optional(),
+  delegateJobDecisions: z.boolean().optional(),
   publicReadsRevision: z.number().int().nonnegative().optional(),
   answerAfterMinutes: z.number().int().nullable(),
   /** Private references only. The signed-in reviewer reads the diff through services.get. */
@@ -239,6 +240,7 @@ export const directorSettingsSet = defineTool({
       .max(DIRECTOR_LIMITS.heartbeatMinutes.max)
       .nullable()
       .optional(),
+    delegateJobDecisions: z.boolean().optional(),
     publicReads: z.strictObject({ revision: z.number().int().nonnegative(), rules: publicReads }).optional(),
     answerAfterMinutes: z
       .number()
@@ -257,6 +259,7 @@ export const directorSettingsSet = defineTool({
     "permissionMode",
     "budgetUsdMonth",
     "heartbeatMinutes",
+    "delegateJobDecisions",
     "publicReads",
     "answerAfterMinutes",
   ],
@@ -347,7 +350,7 @@ export const directorWork = defineTool({
   input: z.object({
     limit: z.number().int().min(1).max(200).default(50),
   }),
-  output: z.object({ items: z.array(directorWorkItem) }),
+  output: z.object({ items: z.array(directorWorkItem), delegateJobDecisions: z.boolean() }),
   ...own,
   // Director reads its own work list; it changes nothing.
   director: "allow",

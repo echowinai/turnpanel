@@ -81,6 +81,21 @@ describe("directorMayAnswer", () => {
     ).toMatchObject({ allowed: false, code: "forbidden" });
   });
 
+  it("judges a one-time client command by its pending request and keeps person-addressed requests private", () => {
+    const request = {
+      kind: "approval" as const,
+      createdAt: new Date(NOW).toISOString(),
+      forPerson: null,
+      data: {
+        action: "command",
+        command: "fictional-client reports list",
+        options: [{ id: "once", kind: "allow_once" }],
+      },
+    };
+    expect(ask(deps({ pending: request }), started, "once").allowed).toBe(true);
+    expect(ask(deps({ pending: { ...request, forPerson: PERSON } }), started, "once").allowed).toBe(false);
+  });
+
   it("answers at once on jobs it started and the jobs under them", () => {
     const d = deps({ jobs: [started, child] });
     expect(ask(d, started)).toEqual({ allowed: true, startedByDirector: true });

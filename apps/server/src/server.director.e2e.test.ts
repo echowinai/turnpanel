@@ -288,6 +288,27 @@ describe("Director", () => {
     };
   };
 
+  it("requires the member session to delegate job decisions and exposes revocation to Director", async () => {
+    const director = await asDirector();
+    expect((await director("director.work")).body.delegateJobDecisions).toBe(false);
+    expect((await director("director.settings.set", { delegateJobDecisions: true })).status).toBe(403);
+    for (const delegateJobDecisions of [true, false]) {
+      const changed = await owner.tool<ToolBody>("director.settings.set", { delegateJobDecisions });
+      expect((await as(noor.cookie)("director.get")).body.delegateJobDecisions).toBe(false);
+      expect(changed.body.delegateJobDecisions).toBe(delegateJobDecisions);
+      expect((await director("director.work")).body.delegateJobDecisions).toBe(delegateJobDecisions);
+    }
+    const audit = await owner.tool<{ items: { details?: { delegateJobDecisions?: boolean } }[] }>(
+      "audit.query",
+      {
+        action: "director.settings_changed",
+      },
+    );
+    expect(audit.body.items.map((event) => event.details?.delegateJobDecisions)).toEqual(
+      expect.arrayContaining([true, false]),
+    );
+  });
+
   it("reads the coordination guide privately and discovers the target space through the proxy", async () => {
     const current = (await owner.tool<ToolBody>("director.get", {})).body.jobId;
     const launch = harness.sessions.find((s) => s.launch.jobId === current)?.launch;
