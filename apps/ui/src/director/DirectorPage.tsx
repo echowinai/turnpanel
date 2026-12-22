@@ -346,24 +346,23 @@ function DirectorStudio({ status }: { status: Located }) {
         {/* PRIMARY PANE: Director Chat (always mounted so drafts and voice sessions never reset) */}
         <div
           hidden={panelFullWidth}
-          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-sheet"
+          className="@container/director-chat relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-sheet"
           inert={overlayPanel}
         >
-          {/* Unified 48px Main Chat Header (aligned cleanly with the right Operations panel header) */}
-          <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-sheet px-4">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+          <header className="grid h-12 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-line bg-sheet px-4 [reading-flow:grid-rows] @max-[40rem]/director-chat:h-auto @max-[40rem]/director-chat:grid-cols-[minmax(0,1fr)_auto] @max-[40rem]/director-chat:gap-y-1 @max-[40rem]/director-chat:px-3 @max-[40rem]/director-chat:py-1.5">
+            <div className="min-w-0">
               <Popover.Root>
                 <Popover.Trigger asChild>
                   <button
                     type="button"
                     aria-label={`${status.name} status and usage`}
-                    className="inline-flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-ui transition-colors duration-[140ms] hover:bg-wash coarse:h-10"
+                    className="inline-flex h-8 max-w-full items-center gap-2 rounded-sm px-2 text-ui transition-colors duration-[140ms] hover:bg-wash coarse:h-11 coarse:min-w-11"
                   >
                     <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${stateDot}`} />
-                    <span className="max-w-32 truncate font-display font-semibold text-ink">
+                    <span className="min-w-0 max-w-32 truncate font-display font-semibold text-ink">
                       {status.name}
                     </span>
-                    <span className="hidden text-micro text-ink-subtle sm:inline">
+                    <span className="hidden shrink-0 text-micro text-ink-subtle sm:inline @max-[40rem]/director-chat:!hidden">
                       {directorStateWords(status)}
                     </span>
                   </button>
@@ -372,10 +371,12 @@ function DirectorStudio({ status }: { status: Located }) {
                   <Popover.Content
                     align="start"
                     sideOffset={8}
-                    className={`${floatLayer} pop-in z-50 w-72 rounded-md p-3`}
+                    className={`${floatLayer} pop-in z-50 w-[min(18rem,var(--radix-popover-content-available-width))] rounded-md p-3`}
                   >
                     <div className="flex items-center justify-between gap-2 pb-1">
-                      <span className="font-display text-ui font-semibold text-ink">{status.name}</span>
+                      <span className="min-w-0 font-display text-ui font-semibold text-ink [overflow-wrap:anywhere]">
+                        {status.name}
+                      </span>
                       <span className="text-micro text-ink-muted">{directorStateWords(status)}</span>
                     </div>
                     <DirectorUsageCompact status={status} />
@@ -387,23 +388,26 @@ function DirectorStudio({ status }: { status: Located }) {
                   </Popover.Content>
                 </Popover.Portal>
               </Popover.Root>
+            </div>
 
-              <span aria-hidden="true" className="h-4 w-px bg-line" />
-
-              {/* Single mounted Harness & Model pickers right beside Director's chat */}
-              <div className="w-28 shrink-0 sm:w-32">
+            <div className="flex min-w-0 items-center gap-2 @max-[40rem]/director-chat:col-span-2 @max-[40rem]/director-chat:col-start-1 @max-[40rem]/director-chat:row-start-2">
+              <span
+                aria-hidden="true"
+                className="h-4 w-px shrink-0 bg-line @max-[40rem]/director-chat:hidden"
+              />
+              <div className="w-28 shrink-0 sm:w-32 @max-[40rem]/director-chat:w-24">
                 <DirectorHarnessSelect status={status} save={save} size="sm" className="!bg-well" />
               </div>
-              <div className="min-w-0 max-w-60 flex-1">
-                <DirectorModelPicker status={status} save={save} />
+              <div className="min-w-0 max-w-60 flex-1 @max-[40rem]/director-chat:max-w-none">
+                <DirectorModelPicker status={status} save={save} showHarnessLabel={false} />
               </div>
             </div>
 
             {/* Right: Voice, Toggleable Work/Systems Panel button, Actions overflow */}
-            <div className="inline-flex shrink-0 items-center gap-1">
+            <div className="inline-flex shrink-0 items-center gap-1 @max-[40rem]/director-chat:col-start-2 @max-[40rem]/director-chat:row-start-1">
               <button
                 type="button"
-                className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40 coarse:size-10"
+                className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40 coarse:size-11"
                 title={voice.blocked ?? voice.label}
                 aria-label={voice.label}
                 disabled={voice.active || !!voice.blocked || !voice.gate}
@@ -426,8 +430,8 @@ function DirectorStudio({ status }: { status: Located }) {
                     setPanelOpen(true);
                   }
                 }}
-                className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-sm transition-colors duration-[140ms] coarse:h-10 ${
-                  !showPanel && activeWorkCount > 0 ? "px-2" : "w-8 coarse:w-10"
+                className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-sm transition-colors duration-[140ms] coarse:h-11 coarse:min-w-11 ${
+                  !showPanel && activeWorkCount > 0 ? "px-2" : "w-8 coarse:w-11"
                 } ${showPanel ? "bg-well text-ink" : "text-ink-muted hover:bg-wash hover:text-ink"}`}
               >
                 <svg
@@ -454,7 +458,7 @@ function DirectorStudio({ status }: { status: Located }) {
 
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
-                  <IconButton label="Director actions" className="!size-8 coarse:!size-10">
+                  <IconButton label="Director actions" className="!size-8 coarse:!size-11">
                     <EllipsisHorizontalIcon aria-hidden="true" className="size-4.5" />
                   </IconButton>
                 </DropdownMenu.Trigger>
@@ -609,10 +613,10 @@ function DirectorStudio({ status }: { status: Located }) {
             data-panel-expanded={panelFullWidth ? "true" : "false"}
             className={
               panelFullWidth
-                ? "flex min-h-0 min-w-0 flex-1 flex-col bg-sheet"
+                ? "@container/director-ops flex min-h-0 min-w-0 flex-1 flex-col bg-sheet"
                 : sideBySide
-                  ? "flex min-h-0 w-[min(40%,500px)] min-w-[360px] shrink-0 flex-col border-l border-line bg-sheet"
-                  : "absolute inset-y-0 right-0 z-30 flex min-h-0 w-[min(500px,100%)] flex-col bg-sheet shadow-float"
+                  ? "@container/director-ops flex min-h-0 w-[min(40%,500px)] min-w-[360px] shrink-0 flex-col border-l border-line bg-sheet"
+                  : "@container/director-ops absolute inset-y-0 right-0 z-30 flex min-h-0 w-[min(500px,100%)] flex-col bg-sheet shadow-float"
             }
           >
             {inspectTarget ? (
@@ -639,7 +643,7 @@ function DirectorStudio({ status }: { status: Located }) {
             ) : (
               <>
                 {/* Aligned 48px Panel Header: flat two-tab switcher (Work · Systems) + Expand & Close */}
-                <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-sheet px-3">
+                <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-line bg-sheet px-3 @max-[25rem]/director-ops:px-2">
                   <nav aria-label="Director views" className="inline-flex items-center gap-1">
                     {PANEL_TABS.map((t) => {
                       const Icon = t.icon;
@@ -650,13 +654,16 @@ function DirectorStudio({ status }: { status: Located }) {
                           type="button"
                           aria-pressed={active}
                           onClick={() => setPanelTab(t.id)}
-                          className={`inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-ui transition-colors duration-[140ms] coarse:h-10 ${
+                          className={`inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-ui transition-colors duration-[140ms] coarse:h-11 coarse:min-w-11 @max-[25rem]/director-ops:px-1.5 ${
                             active
                               ? "bg-well font-medium text-ink"
                               : "text-ink-muted hover:bg-wash hover:text-ink"
                           }`}
                         >
-                          <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                          <Icon
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 @max-[25rem]/director-ops:hidden"
+                          />
                           <span>{t.label}</span>
                           {t.id === "work" && activeWorkCount > 0 ? (
                             <span className="font-mono text-micro text-ink-subtle">{activeWorkCount}</span>
@@ -674,7 +681,7 @@ function DirectorStudio({ status }: { status: Located }) {
                       label={panelFullWidth ? "Exit full-width panel" : "Expand panel to full width"}
                       aria-pressed={panelFullWidth}
                       onClick={() => setPanelExpanded((v) => !v)}
-                      className="!size-8 coarse:!size-10"
+                      className="!size-8 coarse:!size-11"
                     >
                       {panelFullWidth ? (
                         <ArrowsPointingInIcon aria-hidden="true" className="size-4" />
@@ -688,7 +695,7 @@ function DirectorStudio({ status }: { status: Located }) {
                         setPanelExpanded(false);
                         setPanelOpen(false);
                       }}
-                      className="!size-8 coarse:!size-10"
+                      className="!size-8 coarse:!size-11"
                     >
                       <XMarkIcon aria-hidden="true" className="size-4" />
                     </IconButton>
