@@ -309,7 +309,8 @@ export class DirectorWaker {
         return;
       }
       const request = describeRequest(opened.kind, job.id, requestId, event.data);
-      const forPerson = Boolean(event.data?.forPerson) || event.data?.mode === "url";
+      const forPerson =
+        Boolean(event.data?.forPerson) || event.data?.mode === "url" || event.data?.delegatedRead === true;
       this.add(job.ownerId, requestLine(title, this.where(spaceId, job.id), spaceId, request, forPerson), {
         headline: this.headline(
           spaceId,

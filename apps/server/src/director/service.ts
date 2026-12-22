@@ -215,6 +215,8 @@ export class DirectorService {
         periodStart: period.toISOString(),
       },
       heartbeatMinutes: s ? s.heartbeatMinutes : 60,
+      publicReads: s?.publicReads ?? [],
+      publicReadsRevision: s?.publicReadsRevision ?? 0,
       answerAfterMinutes: s ? s.answerAfterMinutes : 10,
     };
     if (!s?.spaceId) return { ...base, state: "off", attention: 0 };
@@ -359,6 +361,7 @@ export class DirectorService {
       permissionMode?: string | null | undefined;
       budgetUsdMonth?: number | null | undefined;
       heartbeatMinutes?: number | null | undefined;
+      publicReads?: { revision: number; rules: directorTools.PublicReads } | undefined;
       answerAfterMinutes?: number | null | undefined;
     },
   ): Promise<DirectorStatus> {
@@ -369,6 +372,8 @@ export class DirectorService {
     const job = s.spaceId && s.jobId ? this.tryJob(s.spaceId, s.jobId) : undefined;
     const live = job && !job.archivedAt ? job : undefined;
     const jobs = s.spaceId ? this.d.jobs(s.spaceId) : undefined;
+    if (input.publicReads && Object.keys(input).some((key) => key !== "publicReads"))
+      throw new ApiError("invalid_input", "Save public read rules separately from other settings.");
     const harnessChanged = input.harness !== undefined && input.harness !== s.harness;
     const name = input.name !== undefined ? input.name?.trim() || null : s.name;
     if (harnessChanged && s.spaceId && !this.d.installed(s.spaceId, input.harness as string))
@@ -393,16 +398,20 @@ export class DirectorService {
       await jobs.setModel(live.id, model, by, modelOptions);
     if (input.permissionMode !== undefined && input.permissionMode !== null && live && jobs)
       await jobs.setPermissionMode(live.id, input.permissionMode, by, { label: input.permissionMode });
-    this.d.store.update(personId, {
-      ...(input.name !== undefined ? { name: input.name?.trim() || null } : {}),
-      harness,
-      model,
-      modelOptions,
-      ...(input.permissionMode !== undefined ? { permissionMode: input.permissionMode } : {}),
-      ...(input.budgetUsdMonth !== undefined ? { budgetUsdMonth: input.budgetUsdMonth } : {}),
-      ...(input.heartbeatMinutes !== undefined ? { heartbeatMinutes: input.heartbeatMinutes } : {}),
-      ...(input.answerAfterMinutes !== undefined ? { answerAfterMinutes: input.answerAfterMinutes } : {}),
-    });
+    this.d.store.update(
+      personId,
+      {
+        ...(input.name !== undefined ? { name: input.name?.trim() || null } : {}),
+        harness,
+        model,
+        modelOptions,
+        ...(input.permissionMode !== undefined ? { permissionMode: input.permissionMode } : {}),
+        ...(input.budgetUsdMonth !== undefined ? { budgetUsdMonth: input.budgetUsdMonth } : {}),
+        ...(input.heartbeatMinutes !== undefined ? { heartbeatMinutes: input.heartbeatMinutes } : {}),
+        ...(input.answerAfterMinutes !== undefined ? { answerAfterMinutes: input.answerAfterMinutes } : {}),
+      },
+      input.publicReads,
+    );
     // A raised budget lets a Director paused at its cap carry on; a lowered cap pauses immediately if exceeded.
     const after = this.d.store.get(personId) as DirectorSettings;
     if (input.budgetUsdMonth !== undefined) {

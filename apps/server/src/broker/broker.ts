@@ -55,6 +55,7 @@ function deny(code: ErrorCode, reason: string, message: string): Decision {
  * and the target space, never at the network address.
  */
 export class Broker {
+  publicRead?: (person: string, space: string, job: string, url: string) => unknown;
   private appNarrowing: AppNarrowing | undefined;
 
   constructor(
@@ -191,6 +192,22 @@ export class Broker {
     if (principal.caller === "app" && principal.appId && this.appNarrowing) {
       const narrowed = this.appNarrowing(principal, spaceId, tool, input);
       if (!narrowed.allowed) return deny("forbidden", "not_declared", narrowed.message);
+    }
+    if (tool.name === "web.fetch" && (input as { delegated?: boolean } | undefined)?.delegated) {
+      if (
+        principal.caller !== "job" ||
+        !principal.personId ||
+        !principal.jobId ||
+        !spaceId ||
+        principal.spaces === "all" ||
+        !principal.spaces.includes(spaceId) ||
+        !this.publicRead?.(principal.personId, spaceId, principal.jobId, (input as { url: string }).url)
+      )
+        return deny(
+          "forbidden",
+          "director_public_read",
+          "No active Director rule covers this job, space and public URL. Leave this request for the person.",
+        );
     }
     if (tool.needsOutside && this.facts.airGapped()) {
       return deny(

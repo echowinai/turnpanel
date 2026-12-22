@@ -145,6 +145,30 @@ describe("directorMayAnswer", () => {
     ).toMatchObject({ allowed: true });
   });
 
+  it("preserves routine choices and leaves failed delegated reads and persistent permissions for a person", () => {
+    const options = [
+      { id: "yes", kind: "allow_once" },
+      { id: "remember", kind: "allow_always" },
+    ];
+    const pending = {
+      kind: "approval" as const,
+      forPerson: null,
+      createdAt: new Date(NOW).toISOString(),
+      data: { options },
+    };
+    const normal = deps({ jobs: [started, child], pending });
+    expect(ask(normal, child, "yes").allowed).toBe(true);
+    expect(ask(normal, child, "remember").allowed).toBe(false);
+    expect(ask(normal, child, "missing").allowed).toBe(false);
+    expect(
+      ask(
+        deps({ jobs: [started, child], pending: { ...pending, data: { options, delegatedRead: true } } }),
+        child,
+        "yes",
+      ).allowed,
+    ).toBe(false);
+  });
+
   it("leaves a request that is no longer open to the job service", () => {
     expect(ask(deps({ jobs: [mine], pending: undefined }), mine)).toMatchObject({ allowed: true });
   });

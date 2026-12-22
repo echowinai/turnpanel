@@ -22,6 +22,8 @@ function settings(over: Partial<DirectorSettings> = {}): DirectorSettings {
     permissionMode: null,
     budgetUsdMonth: null,
     heartbeatMinutes: 60,
+    publicReadsRevision: 0,
+    publicReads: [],
     answerAfterMinutes: 10,
     budgetWarnedPeriod: null,
     setUpAt: "2026-12-01T00:00:00.000Z",
@@ -360,6 +362,27 @@ describe("DirectorWaker", () => {
     expect(text).toContain("jobId job_sub, requestId a_1, optionId");
     expect(text).not.toContain("Not for Director");
   });
+
+  it.each([true, false])(
+    "with a rule enabled, only an unresolved delegated read needs the person: %s",
+    (delegatedRead) => {
+      const started = job("job_started", { origin: { kind: "director", directorJobId: DJOB } });
+      const t = setup({
+        jobs: [started],
+        settings: settings({ publicReads: [{ spaceId: WORK, origin: "https://docs.example.org" }] }),
+      });
+      t.event(started.id, "approval.requested", {
+        approvalId: "approval",
+        title: delegatedRead ? "Read docs" : "Read a project file",
+        ...(delegatedRead ? { delegatedRead: true } : {}),
+        options: [{ id: "once", kind: "allow_once", label: "Allow once" }],
+      });
+      t.advance(GATHER_MS);
+      const text = t.delivered[0]?.note.agentText ?? "";
+      expect(text).toContain(delegatedRead ? "Only your person" : "Answer with jobs_respond");
+      expect(text.includes("jobs_respond")).toBe(!delegatedRead);
+    },
+  );
 
   it("leaves a request only its person can answer to them", () => {
     const started = job("job_started", { origin: { kind: "director", directorJobId: DJOB } });

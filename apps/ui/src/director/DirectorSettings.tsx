@@ -24,6 +24,7 @@ import {
   DirectorModelPicker,
   DirectorNameField,
   HeartbeatSelect,
+  PublicReadRules,
   useDirectorHarnesses,
 } from "./DirectorControls";
 import { DirectorVoiceSettings } from "./DirectorVoice";
@@ -185,6 +186,12 @@ function Body({ status }: { status: DirectorStatus }) {
         note="Director pauses when the month's estimated cost, its jobs included, reaches the budget."
       >
         <Budget status={status} save={save} />
+      </Group>
+      <Group
+        title="Public web reads"
+        note="Let jobs Director starts and their sub-jobs read public pages without asking each time. Choose only sites you trust with anonymous requests."
+      >
+        <PublicReadRules status={status} save={save} />
       </Group>
       <Group title="Waking and answering">
         <SettingsList label="Waking and answering">

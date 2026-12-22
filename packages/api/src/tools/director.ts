@@ -52,6 +52,32 @@ export const DIRECTOR_LIMITS = {
   budgetUsdMonth: { min: 1, max: 100_000 },
 } as const;
 
+export const publicReadOrigin = z
+  .string()
+  .max(253)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return (
+        value === url.origin &&
+        /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value) &&
+        !/\.(local|internal|localhost|invalid|home|lan)$/.test(url.hostname)
+      );
+    } catch {
+      return false;
+    }
+  }, "Use an exact HTTPS origin such as https://docs.example.org");
+
+export const publicReads = z
+  .array(
+    z.strictObject({
+      spaceId: z.string().regex(/^spc_[a-zA-Z0-9_-]{1,100}$/),
+      origin: publicReadOrigin,
+    }),
+  )
+  .max(32);
+export type PublicReads = z.infer<typeof publicReads>;
+
 export const directorStatus = z.object({
   /** Whether this person may have a Director here (director.md §1). */
   available: z.boolean(),
@@ -86,6 +112,8 @@ export const directorStatus = z.object({
   /** Null when the heartbeat is off. */
   heartbeatMinutes: z.number().int().nullable(),
   /** Null when Director never answers the person's other jobs. */
+  publicReads: publicReads.optional(),
+  publicReadsRevision: z.number().int().nonnegative().optional(),
   answerAfterMinutes: z.number().int().nullable(),
   /** Private references only. The signed-in reviewer reads the diff through services.get. */
   serviceReviews: z
@@ -211,6 +239,7 @@ export const directorSettingsSet = defineTool({
       .max(DIRECTOR_LIMITS.heartbeatMinutes.max)
       .nullable()
       .optional(),
+    publicReads: z.strictObject({ revision: z.number().int().nonnegative(), rules: publicReads }).optional(),
     answerAfterMinutes: z
       .number()
       .int()
@@ -228,6 +257,7 @@ export const directorSettingsSet = defineTool({
     "permissionMode",
     "budgetUsdMonth",
     "heartbeatMinutes",
+    "publicReads",
     "answerAfterMinutes",
   ],
 });

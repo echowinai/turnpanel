@@ -1,11 +1,13 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   DIRECTOR_DEFAULT_NAME,
   DIRECTOR_DEFAULTS,
   DIRECTOR_LIMITS,
   type DirectorStatus,
+  directorTools,
 } from "@turnpanel/api";
 import { useState } from "react";
-import { useTool } from "../api/hooks";
+import { toolKey, useTool } from "../api/hooks";
 import { Button, field } from "../design/button";
 import { Outcome, Select, SettingRow, SettingsList } from "../design/kit";
 import { HarnessModelPicker } from "../models/HarnessModelPicker";
@@ -288,5 +290,116 @@ export function DirectorNameField({
         {submitLabel}
       </Button>
     </form>
+  );
+}
+
+export function PublicReadRules({ status, save }: { status: DirectorStatus; save: Settings }) {
+  const client = useQueryClient();
+  const spaces = useTool("spaces.list", {});
+  const options = (spaces.data?.items ?? [])
+    .filter((s) => !s.archivedAt && s.kind !== "director")
+    .map((s) => ({ label: s.name, value: s.id }));
+  return (
+    <PublicReadEditor
+      rules={status.publicReads ?? []}
+      options={options}
+      busy={save.isPending}
+      onSave={(publicReads, done) =>
+        save.mutate(
+          { publicReads: { revision: status.publicReadsRevision ?? 0, rules: publicReads } },
+          {
+            onSuccess: done,
+            onError: (error) => {
+              if (error.code === "conflict")
+                void client.invalidateQueries({ queryKey: toolKey("director.get", null, {}) });
+            },
+          },
+        )
+      }
+    />
+  );
+}
+
+export function PublicReadEditor({
+  rules,
+  options,
+  busy,
+  onSave,
+}: {
+  rules: directorTools.PublicReads;
+  options: { value: string; label: string }[];
+  busy: boolean;
+  onSave: (rules: directorTools.PublicReads, done: () => void) => void;
+}) {
+  const [spaceId, setSpace] = useState("");
+  const [url, setUrl] = useState("");
+  const origin = url.trim();
+  const valid = directorTools.publicReadOrigin.safeParse(origin).success;
+  const duplicate = rules.some((r) => r.origin === origin && r.spaceId === spaceId);
+  const ready = valid && options.some((o) => o.value === spaceId) && !duplicate && !busy && rules.length < 32;
+  return (
+    <div className="flex flex-col gap-3">
+      {rules.length ? (
+        <SettingsList label="Allowed sites">
+          {rules.map((rule, i) => (
+            <SettingRow
+              key={rule.spaceId + rule.origin}
+              label={<span className="break-all">{rule.origin}</span>}
+              hint={options.find((o) => o.value === rule.spaceId)?.label ?? rule.spaceId}
+            >
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  onSave(
+                    rules.filter((_, j) => j !== i),
+                    () => {},
+                  )
+                }
+              >
+                Revoke
+              </Button>
+            </SettingRow>
+          ))}
+        </SettingsList>
+      ) : (
+        <p className="text-ui text-ink-muted">No sites allowed yet.</p>
+      )}
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready) onSave([...rules, { spaceId, origin }], () => setUrl(""));
+        }}
+      >
+        <Select
+          label="Space"
+          value={spaceId}
+          options={[{ value: "", label: "Choose a space" }, ...options]}
+          onValueChange={setSpace}
+          disabled={busy}
+        />
+        <input
+          aria-label="HTTPS origin"
+          className={`${field} min-w-0 flex-1 basis-52`}
+          value={url}
+          placeholder="https://docs.example.org"
+          onChange={(e) => setUrl(e.target.value)}
+          disabled={busy}
+        />
+        <Button size="sm" type="submit" variant="primary" disabled={!ready}>
+          Allow reads
+        </Button>
+      </form>
+      <p role="status" className="text-ui text-ink-muted">
+        {rules.length >= 32
+          ? "Revoke a site to add another."
+          : duplicate
+            ? "Already allowed in this space."
+            : origin && !valid
+              ? "Enter a lowercase HTTPS origin without a path, port or wildcard."
+              : "Each rule stays on until revoked. It covers anonymous web fetches only. Redirects, queries and signed-in browser tabs are excluded."}
+      </p>
+    </div>
   );
 }

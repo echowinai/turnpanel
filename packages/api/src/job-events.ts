@@ -412,6 +412,8 @@ export const JOB_EVENT_DATA = {
     detail: z.string(),
     options: z.array(approvalOption),
     forPerson: personRef.optional(),
+    /** An explicit delegated read still pending needs a person. Never authorizes a call. */
+    delegatedRead: z.literal(true).optional(),
     expiresAt: z.string().optional(),
     /** The harness asks to leave planning and carry out a plan; `detail` is the plan in markdown. */
     plan: z.boolean().optional(),
