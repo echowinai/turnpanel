@@ -6,7 +6,7 @@ How people and clients reach an organization: listeners, HTTPS, the front door, 
 
 | Listener | Where | Treated as |
 |---|---|---|
-| **Direct** | TCP, default port 7337, on the addresses the admin chooses (loopback only by default on desktops; all interfaces on the Linux service and Docker) | Loopback is local; private addresses are the local network, as are Tailscale's (`100.64.0.0/10`, and `fd7a:115c:a1e0::/48` inside `fc00::/7`), so a tailnet works like a home network; anything else is outside |
+| **Direct** | TCP, default port 7337, on the addresses the admin chooses (loopback only by default on desktops and in the Linux user service; all interfaces by default in the Linux system service and Docker) | Loopback is local; private addresses are the local network, as are Tailscale's (`100.64.0.0/10`, and `fd7a:115c:a1e0::/48` inside `fc00::/7`), so a tailnet works like a home network; anything else is outside |
 | **Proxy** | A Unix socket on macOS and Linux, a loopback port on Windows, or a port published only to the Docker network | **Always outside.** The only listener where `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` are read |
 | **Internal** | One per space, reached through its gvproxy | Job and run tokens only (vm-networking.md §2) |
 | **Node link** | TCP with mutual TLS (cluster.md §4) | Other nodes only |
