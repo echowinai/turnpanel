@@ -102,6 +102,8 @@ Service edits follow the member review rules in services.md §3. Director can pr
 
 ## 5. Approvals and questions on the person's jobs
 
+Director settings include **Delegate job decisions**, off by default and revocable by the signed-in member. It directs Director to review ordinary one-time job commands it would otherwise hand off because they use an existing authenticated client. Director reads its member’s current preference before each such decision and records its reason through the existing jobs.respond path. Routine authorized PR and merge decisions retain their existing behavior. The preference changes guidance. The server independently enforces its existing authority and person-only restrictions.
+
 Director answers approvals, questions and elicitations on its person's jobs with its own judgement, through `jobs.respond` as the person. It also answers `needs_you` requests on space-run jobs where its person is the one asked (jobs.md §4).
 
 - **Jobs Director started** (and every job under them): it may answer at once.

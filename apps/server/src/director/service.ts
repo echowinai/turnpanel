@@ -215,6 +215,7 @@ export class DirectorService {
         periodStart: period.toISOString(),
       },
       heartbeatMinutes: s ? s.heartbeatMinutes : 60,
+      delegateJobDecisions: s?.delegateJobDecisions ?? false,
       publicReads: s?.publicReads ?? [],
       publicReadsRevision: s?.publicReadsRevision ?? 0,
       answerAfterMinutes: s ? s.answerAfterMinutes : 10,
@@ -361,6 +362,7 @@ export class DirectorService {
       permissionMode?: string | null | undefined;
       budgetUsdMonth?: number | null | undefined;
       heartbeatMinutes?: number | null | undefined;
+      delegateJobDecisions?: boolean | undefined;
       publicReads?: { revision: number; rules: directorTools.PublicReads } | undefined;
       answerAfterMinutes?: number | null | undefined;
     },
@@ -408,6 +410,9 @@ export class DirectorService {
         ...(input.permissionMode !== undefined ? { permissionMode: input.permissionMode } : {}),
         ...(input.budgetUsdMonth !== undefined ? { budgetUsdMonth: input.budgetUsdMonth } : {}),
         ...(input.heartbeatMinutes !== undefined ? { heartbeatMinutes: input.heartbeatMinutes } : {}),
+        ...(input.delegateJobDecisions !== undefined
+          ? { delegateJobDecisions: input.delegateJobDecisions }
+          : {}),
         ...(input.answerAfterMinutes !== undefined ? { answerAfterMinutes: input.answerAfterMinutes } : {}),
       },
       input.publicReads,

@@ -2,6 +2,8 @@
 
 The new and changed screens of v2. Visual rules come from TurnPanel's `design.md` (Prism Substrate: Obsidian dark by default with Luminous Pearl in light, tone-separated surfaces with hairlines and a 1px specular prism edge, one prismatic primary action, the space's own splash colour, the motion kit, the UX psychology review gate); this spec says what each screen contains and how it behaves. Every screen works at phone width, and every new page or dialog is registered as an action (actions.md), which puts it in the command palette and lets agents link to it.
 
+Director settings include **Delegate job decisions**, off by default and revocable by the signed-in member. It directs Director to review ordinary one-time job commands it would otherwise hand off because they use an existing authenticated client. Director reads its member’s current preference before each such decision and records its reason through the existing jobs.respond path. Routine authorized PR and merge decisions retain their existing behavior. The preference changes guidance. The server independently enforces its existing authority and person-only restrictions.
+
 ## 1. The rail of spaces
 
 The frame keeps v1's structure (title bar, rail, panel, sheet), but the rail now holds **spaces**.

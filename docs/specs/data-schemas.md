@@ -218,4 +218,6 @@ destination. See jobs.md §10.
 
 ## Director public reads
 
+`director_settings.delegate_job_decisions` is a member-specific boolean stored as 0 or 1, default 0.
+
 `director_settings.public_reads` stores a JSON array of up to 32 exact spaceId and origin pairs per person, defaulting to an empty array. The public_reads_revision integer starts at zero and increments in the same conditional update as the list. Invalid stored data grants nothing (director.md §5.1).
