@@ -119,7 +119,7 @@ export function TableUnit({ props }: { props: Props }) {
                 key={val}
                 type="button"
                 onClick={() => setFilterVal(val)}
-                className={`h-8 rounded-sm px-2.5 text-micro font-medium transition-colors ${
+                className={`min-h-8 max-w-full rounded-sm px-2.5 py-1 text-micro font-medium transition-colors ${
                   filterVal === val
                     ? "bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))] text-splash-ink"
                     : "text-ink-muted hover:bg-wash hover:text-ink"
@@ -171,7 +171,12 @@ export function TableUnit({ props }: { props: Props }) {
         </div>
       ) : null}
 
-      <div className="min-w-0 overflow-x-auto rounded-md border border-line bg-well">
+      <section
+        aria-label="Table data"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll the table.
+        tabIndex={0}
+        className="min-w-0 overflow-x-auto overscroll-x-contain rounded-md border border-line bg-well focus-visible:outline-2 focus-visible:outline-splash"
+      >
         <table className="w-full text-left text-ui">
           {props.caption ? (
             <caption className="px-3 pt-3 text-left text-micro text-ink-subtle">{str(props.caption)}</caption>
@@ -198,7 +203,7 @@ export function TableUnit({ props }: { props: Props }) {
                   onClick={() => onSort(c.key)}
                   className={`px-3 py-2.5 text-micro font-semibold text-ink-subtle ${c.align === "end" ? "text-right" : ""} ${sortable ? "cursor-pointer select-none hover:text-ink" : ""}`}
                 >
-                  {c.label}
+                  <span className="inline-block max-w-[20ch] wrap-break-word">{c.label}</span>
                   {sortKey === c.key ? (
                     <span aria-hidden="true" className="ml-1">
                       {sortDir === "asc" ? "▲" : "▼"}
@@ -244,11 +249,21 @@ export function TableUnit({ props }: { props: Props }) {
                         className={`px-3 py-2 align-top ${c.align === "end" ? "text-right" : ""} ${c.mono ? "font-mono tabular-nums" : ""}`}
                       >
                         {c.badge && val ? (
-                          <span className="inline-flex h-6 items-center rounded-full bg-sheet px-2.5 text-micro font-medium text-ink">
+                          <span className="inline-block min-h-6 max-w-[24ch] rounded-full wrap-break-word bg-sheet px-2.5 py-1 text-micro font-medium text-ink">
+                            {val}
+                          </span>
+                        ) : c.mono ? (
+                          <span
+                            className={
+                              val.length <= 24
+                                ? "whitespace-nowrap"
+                                : "inline-block max-w-[24ch] wrap-break-word"
+                            }
+                          >
                             {val}
                           </span>
                         ) : (
-                          val
+                          <div className="min-w-20">{val}</div>
                         )}
                       </td>
                     );
@@ -268,7 +283,7 @@ export function TableUnit({ props }: { props: Props }) {
             })}
           </tbody>
         </table>
-      </div>
+      </section>
     </div>
   );
 }
@@ -491,7 +506,7 @@ export function BoardUnit({ props }: { props: Props }) {
 
         {allowAdd && !surface.disabled ? (
           <form
-            className="flex items-center gap-1.5"
+            className="flex min-w-0 items-center gap-1.5"
             onSubmit={(e) => {
               e.preventDefault();
               addTask();
@@ -503,7 +518,7 @@ export function BoardUnit({ props }: { props: Props }) {
               onChange={(e) => setDraft(e.target.value)}
               placeholder="Add task..."
               aria-label="New task title"
-              className={`${field} !h-8 w-44 text-micro`}
+              className={`${field} !h-8 w-44 min-w-0 text-micro`}
             />
             <Button type="submit" size="sm" variant="tonal" className="shrink-0 whitespace-nowrap">
               Add
@@ -535,7 +550,7 @@ export function BoardUnit({ props }: { props: Props }) {
                     disabled={surface.disabled}
                     onChange={() => move(t.id, done ? "todo" : "done")}
                   />
-                  <span className={`text-ui ${done ? "text-ink-subtle line-through" : "text-ink"}`}>
+                  <span className={`min-w-0 text-ui ${done ? "text-ink-subtle line-through" : "text-ink"}`}>
                     {t.title}
                   </span>
                 </label>

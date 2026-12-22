@@ -72,6 +72,8 @@ A string prop matching `$key` or `$rows.0.name` reads from `data` (currency stri
 
 Styling is not part of the document: units render in the organization's design language (`@turnpanel/tokens`), so a surface can't be off-brand, and there is no colour or CSS property to set. `packages/ui-schema` validates the document (unknown units, depth over 12, more than 500 units, or bound paths that don't exist are errors returned to the agent).
 
+In chat and Canvas, surface text wraps at word boundaries, with emergency breaks for tokens wider than their available space. Badges grow to contain wrapped labels. Tables reserve space for compact headers, badges and monospaced values, cap the width of unusually long compact values, and keep the toolbar outside the keyboard-focusable horizontal scroll region. Prose cells wrap within their columns.
+
 ## 3. Results: what the agent gets back
 
 Input units report **declared outcomes**, never the DOM or form state at large.
