@@ -5,6 +5,7 @@ How TurnPanel is built into artifacts (docs/specs/distribution.md). Run everythi
 | Path | What |
 |---|---|
 | `docker/` | `Dockerfile` (multi-stage, both CPUs), `seccomp.json`, `compose.yaml` |
+| `macos/` | `install.sh` for the Apple-silicon Server Edition launchd user service |
 | `linux/` | `install.sh` (`--system` or `--user`), the systemd unit files |
 | `scripts/build-cli-sea.mjs` | the CLI as one executable (Node single executable applications) |
 | `scripts/build-linux-tarball.sh` | the Linux tarball for one CPU |
@@ -16,7 +17,11 @@ How TurnPanel is built into artifacts (docs/specs/distribution.md). Run everythi
 
 ## TurnPanel Personal or Server
 
-Use the Docker image or the Linux tarball installer for Server Edition. On Linux, `install.sh --system` installs a system service and `install.sh --user` installs a user service. For Personal on Linux, use the [desktop AppImage](../docs/specs/distribution.md#2-install) for your CPU.
+For Server Edition on Linux, use the Docker image or the tarball for your CPU. The Linux tarball installer supports `install.sh --system` for a system service and `install.sh --user` for a user service.
+
+On Apple-silicon macOS, use the `darwin-arm64` Server Edition tarball. Verify it against the release checksum and extract it. From the extracted directory, verify its files with `shasum -a 256 -c SHA256SUMS`, then run `./install.sh --user` as your own account. The installer starts a launchd user service. Open <http://127.0.0.1:7337> on the Mac to set up your account. Service output goes to `~/Library/Logs/TurnPanel/server.log`.
+
+For Personal on Linux, use the [desktop AppImage](../docs/specs/distribution.md#2-install) for your CPU.
 
 ## Layout of an install
 
@@ -28,7 +33,7 @@ The server finds the UI at `../../ui/dist` from `server/dist/main.js`, so every 
 <prefix>/lib/                  libkrun, libkrunfw
 ```
 
-Docker uses `/opt/turnpanel`, the Linux system install `/opt/turnpanel`, the user install `~/.local/share/turnpanel`.
+Docker uses `/opt/turnpanel`, the Linux system install uses `/opt/turnpanel`, and the Linux and macOS user installs use `~/.local/share/turnpanel`.
 
 The server finds `turnpanel-vmm`, `gvproxy`, `llama-server` and `tp-guest-linux-<cpu>` in `<prefix>/bin` by itself (packages/config, `binaries.ts`); a setting or environment variable overrides each.
 
