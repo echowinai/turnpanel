@@ -153,7 +153,6 @@ export default function App() {
         {
           path: "main.jsx",
           content: `export default function App() {
-  // Measured on a click, so it runs after apps.test applies the touch-screen rules at phone width.
   const check = () => {
     const root = document.documentElement;
     const wrap = document.getElementById("wrap");
@@ -196,6 +195,74 @@ export default function App() {
       // A phone gets 16px fields, so iOS doesn't zoom in on focus and leave the page loose sideways.
       expect(s.fieldText).toBe(s.width < 500 ? "16px" : "13px");
     }
+  }, 60_000);
+
+  it("fits board filters in a narrow pane and uses touch targets only for the phone preview", async () => {
+    const { appId } = await kit.installed();
+    await kit.call(session(SAM), "apps.write", {
+      appId,
+      files: [
+        {
+          path: "main.jsx",
+          content: `export default function App() {
+  const touch = matchMedia("(pointer: coarse)").matches;
+  const check = () => {
+    const pane = document.querySelector("main");
+    const tab = document.querySelector(".tp-segmented button");
+    const filter = document.querySelector("button.tp-chip");
+    console.log(JSON.stringify({
+      width: innerWidth,
+      touch,
+      fits: pane.scrollWidth <= pane.clientWidth,
+      tab: tab.offsetHeight,
+      filter: filter.offsetHeight,
+      link: document.querySelector("a.tp-chip").offsetHeight,
+      label: document.querySelector("span.tp-chip").offsetHeight,
+    }));
+  };
+  return (
+    <main className="tp-stack" style={{ maxWidth: 232 }}>
+      <div className="tp-segmented" role="group" aria-label="Status">
+        <button aria-pressed="true">Todo</button>
+        <button aria-pressed="false">In progress</button>
+        <button aria-pressed="false">Cancelled</button>
+        <button aria-pressed="false">Done</button>
+      </div>
+      <button className="tp-chip" id="check" onClick={check}>Show pending releases</button>
+      <a className="tp-chip" href="#check">View filters</a>
+      <span className="tp-chip">Running</span>
+      <span className="tp-chip">gardenprojectwithaverylongrepositoryname</span>
+    </main>
+  );
+}
+`,
+        },
+      ],
+    });
+    const r = await test(appId, [{ action: "click", selector: "#check" }]);
+    expect(r.errors).toEqual([]);
+    expect(r.lint.filter((f) => f.blocking)).toEqual([]);
+    const seen = r.console
+      .filter((line) => line.startsWith("[log] {"))
+      .map((line) => JSON.parse(line.slice("[log] ".length)));
+    expect(seen).toContainEqual({
+      width: 390,
+      touch: true,
+      fits: true,
+      tab: 44,
+      filter: 44,
+      link: 44,
+      label: 24,
+    });
+    expect(seen).toContainEqual({
+      width: 1280,
+      touch: false,
+      fits: true,
+      tab: 32,
+      filter: 24,
+      link: 24,
+      label: 24,
+    });
   }, 60_000);
 
   it("updates a polling list without a flash, keeping the field, its focus and what was typed", async () => {
