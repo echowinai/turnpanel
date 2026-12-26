@@ -39,6 +39,7 @@ function setup(path: string) {
     if (name === "jobs.list" || name === "jobs.recent") return { next: null, items: [] };
     if (name === "apps.list") return { items: APPS };
     if (name === "apps.home") return { appId: null };
+    if (name === "space.settings.get") return {};
     throw new ApiError("not_found", `unexpected tool ${name}`);
   });
   const postJson = vi.fn(async (path: string): Promise<unknown> => {
@@ -115,6 +116,20 @@ describe("app pages kept warm", () => {
     expect(holderOf("app_1")).not.toHaveAttribute("inert");
     expect(holderOf("app_1")).not.toHaveClass("invisible");
     expect(sessions("app_1")).toBe(1);
+  });
+
+  it("fits the frame below space notices and restores page scrolling on other routes", async () => {
+    const { router } = setup(appPath("app_1"));
+    await screen.findByTitle("Frame app_1");
+    const link = await screen.findByRole("link", { name: "Set up background agent" });
+    const notices = link.closest(".overflow-y-auto");
+    expect(notices).toHaveClass("max-h-1/2", "shrink-0");
+    expect(holderOf("app_1")).toHaveClass("h-full", "min-h-0");
+    expect(holderOf("app_1")?.parentElement).toHaveClass("flex-1", "min-h-0");
+
+    await act(() => router.navigate(`/spaces/${fieldNotes.id}/jobs`));
+    expect(notices).toHaveClass("contents");
+    expect(holderOf("app_1")?.parentElement).toHaveClass("h-full");
   });
 
   it("switches between apps without reloading either", async () => {

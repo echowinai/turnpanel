@@ -83,12 +83,17 @@ export function SpaceLayout() {
         <PresenceReporter spaceId={space.id} />
         <PortWatcher space={space} />
         {me ? <PlaceKeeper personId={me.id} spaceId={space.id} /> : null}
-        <OfflineBanner space={space} />
-        <BackgroundAgentBanner space={space} />
-        <PreparingBanner space={space} />
-        <ResourceBanner space={space} />
-        {/* App pages opened in any space stay warm here, beside the routes, while the person is elsewhere. */}
-        <WarmAppPages>
+        {/* App pages stay warm beside the routes while the person is elsewhere. */}
+        <WarmAppPages
+          banners={
+            <>
+              <OfflineBanner space={space} />
+              <BackgroundAgentBanner space={space} />
+              <PreparingBanner space={space} />
+              <ResourceBanner space={space} />
+            </>
+          }
+        >
           <Outlet context={space} />
         </WarmAppPages>
       </Sheet>

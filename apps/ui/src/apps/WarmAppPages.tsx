@@ -22,8 +22,8 @@ import { useAppsSubscribe } from "./live";
 import { presentClass, usePresent } from "./present";
 import { AppVisibility, useWarm, type WarmApps, warmApps } from "./warm";
 
-/** The box an app page fills in the main area. */
-export const APP_PAGE_CLASS = "h-full min-h-[480px]";
+/** The app owns scrolling. Keep its viewport inside the sheet, even in landscape or above a keyboard. */
+export const APP_PAGE_CLASS = "h-full min-h-0";
 
 /** One app to show as the page. `asHome` when the space opened on it as the person's Home app (apps.md section 3a). */
 export interface WarmAppTarget {
@@ -67,7 +67,15 @@ export function useShowWarmApp(target: WarmAppTarget | null): boolean {
  * focus and keys, and told they are hidden) until the person comes back or `warmApps` lets them go. The frames are
  * drawn in the order they were first opened and never reordered, since moving an iframe in the document reloads it.
  */
-export function WarmAppPages({ children, store = warmApps }: { children: ReactNode; store?: WarmApps }) {
+export function WarmAppPages({
+  children,
+  banners,
+  store = warmApps,
+}: {
+  children: ReactNode;
+  banners: ReactNode;
+  store?: WarmApps;
+}) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [active, setActive] = useState<string | null>(null);
   // Read by the pruning below, which may run from an earlier render's effect after a page was shown.
@@ -99,13 +107,19 @@ export function WarmAppPages({ children, store = warmApps }: { children: ReactNo
     });
   }, [version, active, store]);
 
+  // Normal routes scroll with the banners. An app scrolls inside its own frame, so give it
+  // the space left below the banners. A long warning can scroll without covering the app.
+  const showingApp = active !== null;
   return (
     <PoolContext.Provider value={pool}>
-      <div className="relative h-full">
-        {children}
-        {kept.map((e) => (
-          <WarmAppPage key={e.key} entry={e} shown={e.key === active} store={store} />
-        ))}
+      <div className={showingApp ? "flex h-full flex-col" : "contents"}>
+        <div className={showingApp ? "max-h-1/2 shrink-0 overflow-y-auto" : "contents"}>{banners}</div>
+        <div className={showingApp ? "relative min-h-0 flex-1" : "relative h-full"}>
+          {children}
+          {kept.map((e) => (
+            <WarmAppPage key={e.key} entry={e} shown={e.key === active} store={store} />
+          ))}
+        </div>
       </div>
     </PoolContext.Provider>
   );
