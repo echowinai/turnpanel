@@ -19,8 +19,7 @@ const harness = (over: Record<string, unknown>) => ({
   version: null,
   pinnedVersion: "0.9.0",
   updateAvailable: false,
-  channel: "pinned",
-  offersLatest: false,
+  autoUpdate: false,
   latestVersion: null,
   latestAcpVersion: null,
   health: { state: "ok", problem: null, checkedAt: null },
@@ -51,7 +50,7 @@ describe("tools settings", () => {
     expect(await screen.findByText("Not installed")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Install" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/npm package @openai\/codex@/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/npm package @openai\/codex/)).toBeInTheDocument();
     expect(calls).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Install" }));
     await waitFor(() => expect(calls).toEqual([{ harness: "codex" }]));
@@ -255,102 +254,60 @@ describe("tools settings", () => {
     expect(router.state.location.search).toBe("?harness=codex");
   });
 
-  it("offers the release channel only where the harness can follow the latest release", async () => {
-    renderPage(<ToolsSettings />, {
-      space,
-      tools: { "harnesses.list": () => ({ items: [harness({ installed: true, version: "0.9.0" })] }) },
-    });
-    await screen.findByText("Ready");
-    expect(screen.queryByRole("combobox", { name: "Release channel for Codex" })).toBeNull();
-  });
-
-  it("switches to the latest release and shows the untested note with the newest version", async () => {
+  it("keeps Upgrade independent of Auto-update and never installs on toggle", async () => {
+    const user = userEvent.setup();
     const calls: unknown[] = [];
-    let channel = "pinned";
+    let autoUpdate = false;
     const info = () =>
       harness({
         installed: true,
         version: "0.9.0",
-        offersLatest: true,
-        channel,
-        latestVersion: channel === "latest" ? "0.180.0" : null,
-        updateAvailable: channel === "latest",
+        latestVersion: "0.180.0",
+        updateAvailable: true,
+        autoUpdate,
       });
     renderPage(<ToolsSettings />, {
       space,
       tools: {
         "harnesses.list": () => ({ items: [info()] }),
-        "harnesses.setChannel": (input) => {
+        "harnesses.setAutoUpdate": (input) => {
           calls.push(input);
-          channel = (input as { channel: string }).channel;
+          autoUpdate = (input as { enabled: boolean }).enabled;
+          return info();
+        },
+        "harnesses.update": (input) => {
+          calls.push(input);
           return info();
         },
       },
     });
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("combobox", { name: "Release channel for Codex" }));
-    await user.click(await screen.findByRole("option", { name: "Latest release" }));
-    await waitFor(() => expect(calls).toEqual([{ harness: "codex", channel: "latest" }]));
-    expect(await screen.findByText(/Latest release, not tested with TurnPanel/)).toBeInTheDocument();
-    expect(screen.getByText(/Newest: 0\.180\.0/)).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Update" })).toBeInTheDocument();
+    const toggle = await screen.findByRole("switch", { name: "Auto-update Codex" });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Upgrade" })).toBeEnabled();
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(calls).toEqual([
+      { harness: "codex", enabled: true },
+      { harness: "codex", enabled: false },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Upgrade" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Upgrade" }));
+    await waitFor(() => expect(calls.at(-1)).toEqual({ harness: "codex" }));
   });
 
-  it("says when the newest release couldn't be looked up", async () => {
-    renderPage(<ToolsSettings />, {
-      space,
-      tools: {
-        "harnesses.list": () => ({
-          items: [harness({ installed: true, version: "0.9.0", offersLatest: true, channel: "latest" })],
-        }),
-      },
-    });
-    expect(await screen.findByText(/Couldn't look up the newest release/)).toBeInTheDocument();
-  });
-
-  it("goes back to the tested version by recording the choice and then updating", async () => {
-    const calls: string[] = [];
-    renderPage(<ToolsSettings />, {
-      space,
-      tools: {
-        "harnesses.list": () => ({
-          items: [
-            harness({
-              installed: true,
-              version: "0.180.0",
-              offersLatest: true,
-              channel: "latest",
-              latestVersion: "0.180.0",
-              updateAvailable: false,
-            }),
-          ],
-        }),
-        "harnesses.setChannel": (input) => {
-          calls.push(`setChannel:${(input as { channel: string }).channel}`);
-          return harness({ installed: true, version: "0.180.0", offersLatest: true, updateAvailable: true });
-        },
-        "harnesses.update": () => {
-          calls.push("update");
-          return harness({ installed: true, version: "0.9.0", offersLatest: true });
-        },
-      },
-    });
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("combobox", { name: "Release channel for Codex" }));
-    await user.click(await screen.findByRole("option", { name: "Tested version" }));
-    await waitFor(() => expect(calls).toEqual(["setChannel:pinned", "update"]));
-  });
-
-  it("shows the channel as text to a member", async () => {
+  it("shows the preference read-only to a member and reports an unavailable registry", async () => {
     renderPage(<ToolsSettings />, {
       space: { ...marketing, role: "member" as const },
       tools: {
         "harnesses.list": () => ({
-          items: [harness({ installed: true, version: "0.9.0", offersLatest: true, channel: "latest" })],
+          items: [harness({ installed: true, version: "0.9.0", autoUpdate: true })],
         }),
       },
     });
-    expect(await screen.findByText("Latest release")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Release channel for Codex" })).toBeNull();
+    expect(await screen.findByText("On")).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't look up/)).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Auto-update Codex" })).toBeNull();
   });
 });

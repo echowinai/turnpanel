@@ -11,6 +11,7 @@ import { Database } from "../storage/database.js";
 import { testAccounts } from "../testing/accounts.js";
 import { FakeFacts, MemoryAudit, session } from "../testing/fakes.js";
 import { FakeLauncher, FakeProcess } from "./fake-process.js";
+import { LatestReleases } from "./latest-releases.js";
 import { callbackPortOf, registerHarnessTools } from "./tools.js";
 import type { ProcessLauncher } from "./types.js";
 
@@ -140,6 +141,9 @@ describe("harness installs as root in a VM", () => {
       });
     };
     const registry = registryFor({
+      latestReleases: new LatestReleases(async (pkg) =>
+        pkg === "@openai/codex" ? "0.172.0" : pkg === "@agentclientprotocol/codex-acp" ? "2.12.1" : undefined,
+      ),
       launcher: () => root,
       versionUser: "space-runner",
     });
