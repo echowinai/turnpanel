@@ -102,6 +102,10 @@ sudo -u turnpanel env TURNPANEL_DATA_DIR=/var/lib/turnpanel \
   TURNPANEL_CONFIG=/etc/turnpanel/turnpanel.toml /opt/turnpanel/bin/turnpanel setup
 ```
 
+If the browser setup link expired or you lost it, use the same command with
+`setup-link` in place of `setup` to print a fresh link while the organization
+has no owner and browser setup is enabled.
+
 Setup prints a one-time sign-in link. To get back in later if you are locked out, use the same command with `signin-link <email>` in place of `setup`, substituting your account email.
 
 For one person on one machine, `./install.sh --user` installs a user service and turns on lingering so spaces keep running after you log out. You need to be in the `kvm` group for regular spaces.
