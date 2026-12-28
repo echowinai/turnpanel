@@ -186,7 +186,7 @@ export function JobComposer({
         }}
         slots={bare ? {} : slots}
         voice={
-          bare
+          bare || voice.off
             ? undefined
             : {
                 start: voice.start,

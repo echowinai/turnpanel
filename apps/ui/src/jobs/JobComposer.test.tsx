@@ -83,6 +83,7 @@ function show({
   on = harness,
   model = "custom/qwen3-8b",
   ownerId = "usr_sam",
+  voiceOff = false,
 }: {
   caps?: Record<string, boolean>;
   turnActive?: boolean;
@@ -90,6 +91,7 @@ function show({
   on?: typeof harness;
   model?: string | null;
   ownerId?: string;
+  voiceOff?: boolean;
 } = {}) {
   const compact = vi.fn(() => ({ ok: true }));
   const setModel = vi.fn((input: unknown) => ({ ok: true, model: (input as { model: string }).model }));
@@ -117,7 +119,9 @@ function show({
       turnActive={turnActive}
       archived={false}
       canAct
-      voice={{ active: false, blocked: null, label: "Talk to this job", start: vi.fn() } as never}
+      voice={
+        { active: false, blocked: null, off: voiceOff, label: "Talk to this job", start: vi.fn() } as never
+      }
       onSend={async () => ({ delivered: "turn" as const })}
       onStop={async () => ({})}
     />,
@@ -301,6 +305,17 @@ describe("a job's composer", () => {
     expect(auto).toBeDisabled();
     await userEvent.click(auto);
     expect(setPermissionMode).not.toHaveBeenCalled();
+  });
+
+  it("offers voice in an empty composer", () => {
+    show();
+    expect(screen.getByRole("button", { name: "Talk to this job" })).toBeInTheDocument();
+  });
+
+  it("shows no voice control once an admin has turned voice off, only Send", () => {
+    show({ voiceOff: true });
+    expect(screen.queryByRole("button", { name: "Talk to this job" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Send/ })).toBeDisabled();
   });
 
   it("names the working folder the job started in", () => {
