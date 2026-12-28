@@ -159,6 +159,17 @@ describe("the stream", () => {
     ]);
   });
 
+  it("lets a person follow only their own Director", () => {
+    const { hub, server, sent, socket } = setup();
+    const conn = server.connect(socket, session("usr_sam"));
+    conn.handle(JSON.stringify({ op: "sub", id: "d1", topic: "director:usr_priya" }));
+    expect(sent[0]).toMatchObject({ op: "error", sub: "d1", code: "forbidden" });
+    conn.handle(JSON.stringify({ op: "sub", id: "d2", topic: "director:usr_sam" }));
+    hub.publish("director:usr_priya", { type: "director.changed" });
+    hub.publish("director:usr_sam", { type: "director.changed" });
+    expect(sent.slice(1)).toEqual([{ op: "event", sub: "d2", event: { type: "director.changed" } }]);
+  });
+
   it("answers malformed frames with an error", () => {
     const { server, sent, socket } = setup();
     server.connect(socket, session("usr_sam")).handle("{nope");

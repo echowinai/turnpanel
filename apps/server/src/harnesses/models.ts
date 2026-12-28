@@ -14,6 +14,14 @@ export class HarnessModelReports {
     this.reports.set(`${spaceId}/${harness}`, { ...models, at: this.clock() });
   }
 
+  /**
+   * Drops the space's report for the harness: it was installed, updated, reinstalled or removed, so its models may
+   * have changed (harnesses.md section 3, Models).
+   */
+  forget(spaceId: string, harness: string): void {
+    this.reports.delete(`${spaceId}/${harness}`);
+  }
+
   /** The last report, when it is no older than `maxAgeMs`. */
   get(spaceId: string, harness: string, maxAgeMs = Number.POSITIVE_INFINITY): ReportedModels | undefined {
     const r = this.reports.get(`${spaceId}/${harness}`);

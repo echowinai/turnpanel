@@ -18,6 +18,7 @@ export function SystemNoteRow({
   helperLink?: { href: string; open: () => void } | undefined;
 }) {
   const { note, count } = part;
+  const activity = note.kind === "director.events";
   const Icon = note.kind.startsWith("account.")
     ? UserCircleIcon
     : note.kind.startsWith("helper.")
@@ -40,7 +41,14 @@ export function SystemNoteRow({
         </span>
         <div className="relative min-w-0 flex-1">
           <div className="flex items-center gap-2 pr-5 sm:pr-16">
-            <span className="min-w-0 truncate" title={text}>
+            <span
+              className={
+                activity
+                  ? "min-w-0 line-clamp-2 font-medium text-ink [overflow-wrap:anywhere]"
+                  : "min-w-0 truncate"
+              }
+              title={text}
+            >
               {text}
             </span>
             <Time iso={part.at} className="hidden shrink-0 sm:inline" />

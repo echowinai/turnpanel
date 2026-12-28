@@ -139,12 +139,36 @@ describe("VoiceClient", () => {
     expect(t.nodes[0]?.stopped).toBe(true);
   });
 
-  it("stops the reply on this device and tells the server when the person talks over it", async () => {
+  it("keeps speaker bleed, short noises and their tail out of the Gemini stream", async () => {
+    const t = setup();
+    await t.client.start({ mode: "agent", spaceId: "spc_alpha" });
+    t.speech();
+    for (let i = 0; i < 25; i++) t.mic(new Float32Array(320).fill(0.04));
+    for (let i = 0; i < 6; i++) t.mic(new Float32Array(320).fill(0.3));
+    expect(t.nodes[0]?.stopped).toBe(false);
+    t.nodes[0]?.onended?.();
+    for (let i = 0; i < 15; i++) t.mic(new Float32Array(320).fill(0.04));
+    expect(t.sent.every((frame) => decodeVoiceFrame(frame)?.pcm.every((x) => x === 0))).toBe(true);
+    expect(t.inputs).toHaveLength(0);
+    t.mic(new Float32Array(320).fill(0.04));
+    expect(decodeVoiceFrame(t.sent.at(-1) as Uint8Array)?.pcm[0]).toBeGreaterThan(0);
+  });
+
+  it("blocks even sustained loud feedback until the person explicitly interrupts", async () => {
     const t = setup();
     await t.client.start({ mode: "agent", spaceId: "spc_alpha", jobId: "job_1" });
     t.speech();
-    for (let i = 0; i < 20; i++) t.mic(new Float32Array(320).fill(0.5));
+    // The server can be idle while the speaker is still playing. 260 ms of loud speaker
+    // bleed used to stop playback and send the buffered reply back as another utterance.
+    t.server({ type: "state", state: "listening" });
+    for (let i = 0; i < 13; i++) t.mic(new Float32Array(320).fill(0.5));
+    expect(t.inputs).toEqual([]);
+    expect(t.nodes[0]?.stopped).toBe(false);
+    expect(t.client.getSnapshot().playing).toBe(true);
+    expect(t.sent.filter((frame) => decodeVoiceFrame(frame)?.pcm[0])).toHaveLength(0);
+    t.client.interrupt();
     expect(t.nodes[0]?.stopped).toBe(true);
+    expect(t.client.getSnapshot().playing).toBe(false);
     expect(t.inputs.filter((i) => (i as { type: string }).type === "barge_in")).toHaveLength(1);
   });
 
@@ -176,6 +200,32 @@ describe("VoiceClient", () => {
     expect(t.stopped).toEqual(["vsn_1"]);
   });
 
+  it("lets the goodbye finish before closing the microphone's audio context", async () => {
+    const t = setup();
+    await t.client.start({ mode: "agent", spaceId: "spc_alpha" });
+    t.speech();
+    t.speech();
+    t.server({ type: "ended", reason: "idle" });
+    expect(t.isClosed()).toBe(true);
+    expect(t.nodes[0]?.stopped).toBe(false);
+    t.nodes[0]?.onended?.();
+    expect(t.micStopped()).toBe(false);
+    t.nodes[1]?.onended?.();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.micStopped()).toBe(true);
+    expect(t.client.getSnapshot()).toMatchObject({ phase: "ended", endedReason: "idle", recording: false });
+  });
+
+  it("releases the microphone even when the last audio node never finishes", async () => {
+    const t = setup();
+    await t.client.start({ mode: "agent", spaceId: "spc_alpha" });
+    t.speech();
+    t.server({ type: "ended", reason: "idle" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.micStopped()).toBe(true);
+    expect(t.client.getSnapshot().phase).toBe("ended");
+  });
+
   it("follows the server when it ends the session", async () => {
     const t = setup();
     await t.client.start({ mode: "agent", spaceId: "spc_alpha", jobId: "job_1" });
@@ -192,6 +242,7 @@ describe("VoiceClient", () => {
     const snap = t.client.getSnapshot();
     expect(snap.phase).toBe("ended");
     expect(snap.error).toContain("blocked the microphone");
+    expect(t.stopped).toEqual(["vsn_1"]);
     expect(snap.recording).toBe(false);
   });
 

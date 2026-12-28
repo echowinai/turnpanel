@@ -167,7 +167,13 @@ export function JobComposer({
         turnActive={turnActive}
         archived={archived}
         canAct={canAct}
-        placeholder={questionOpen ? "Or reply here instead of answering…" : undefined}
+        placeholder={
+          questionOpen
+            ? "Or reply here instead of answering…"
+            : space.kind === "director" && !turnActive
+              ? "Message Director…"
+              : undefined
+        }
         hostNode={onHost(space) ? space.homeNodeName : undefined}
         newJobHref={newJobHref}
         draftKey={`job:${jobId}`}

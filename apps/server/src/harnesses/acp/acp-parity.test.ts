@@ -650,6 +650,45 @@ describe("Codex through codex-acp", () => {
     await session.close();
   });
 
+  it.each(["untrusted", "never"])(
+    "reports a missing Codex account without trying an absent key (%s)",
+    async (permissionMode) => {
+      const launcher = new FakeAcpLauncher({
+        initialize: () => ({ ...DEFAULT_INIT, authMethods: [{ id: "api-key", name: "API key" }] }),
+        newSession: () => {
+          throw new RequestError(-32000, "Authentication required");
+        },
+      });
+      await expect(codexAcp.start(launchFor(launcher, { permissionMode }))).rejects.toMatchObject({
+        details: { reason: "auth_required" },
+      });
+      expect(lastOf(launcher).of("authenticate")).toEqual([]);
+    },
+  );
+
+  it.each([undefined, "CODEX_API_KEY", "OPENAI_API_KEY"])(
+    "keeps account sessions and authenticates only when requested (%s)",
+    async (key) => {
+      let ready = !key;
+      const launcher = new FakeAcpLauncher({
+        initialize: () => ({ ...DEFAULT_INIT, authMethods: [{ id: "api-key", name: "API key" }] }),
+        newSession: () => {
+          if (!ready) throw new RequestError(-32000, "Authentication required");
+          return { sessionId: ROOT };
+        },
+        authenticate: () => {
+          ready = true;
+          return {};
+        },
+      });
+      const session = await codexAcp.start(
+        launchFor(launcher, { permissionMode: "untrusted", env: key ? { [key]: "fictional" } : {} }),
+      );
+      expect(lastOf(launcher).of("authenticate")).toEqual(key ? [{ methodId: "api-key" }] : []);
+      await session.close();
+    },
+  );
+
   it("starts Codex in Ask first when a VM allows user namespaces", async () => {
     const launcher = new FakeAcpLauncher({ newSession: () => ({ sessionId: ROOT }) });
     const start = launcher.start.bind(launcher);

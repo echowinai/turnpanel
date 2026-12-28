@@ -5,6 +5,7 @@ const WEB_FETCH_DEFAULT_MAX_BYTES = webTools.WEB_FETCH_DEFAULT_MAX_BYTES;
 const WEB_FETCH_DEFAULT_MAX_CHARS = webTools.WEB_FETCH_DEFAULT_MAX_CHARS;
 
 export interface PageRequest {
+  delegated?: true | undefined;
   url: string;
   format: "markdown" | "text" | "html";
   maxBytes?: number;
@@ -91,6 +92,7 @@ export class WebFetcher {
     let res: Response;
     try {
       res = await this.o.fetch(req.url, {
+        ...(req.delegated ? { redirect: "error" as const } : {}),
         signal,
         headers: { accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" },
       });

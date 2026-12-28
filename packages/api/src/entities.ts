@@ -45,8 +45,9 @@ export type SpaceVmStatus = z.infer<typeof spaceVmStatus>;
 /**
  * What a space runs on (space-runtime.md): `regular` in its own VM, `super` (Computer) directly on its node's host,
  * one per node, and `local` directly on its node's host too, but with folders of its own, like a regular space.
+ * `director` is an organization admin's Director space (director.md §2): on the host, reachable by its person only.
  */
-export const SPACE_KINDS = ["regular", "super", "local"] as const;
+export const SPACE_KINDS = ["regular", "super", "local", "director"] as const;
 export const spaceKind = z.enum(SPACE_KINDS);
 export type SpaceKind = z.infer<typeof spaceKind>;
 
@@ -60,7 +61,7 @@ export type SpaceSandbox = z.infer<typeof spaceSandbox>;
 
 /** Whether a space has no VM and runs directly on its node's host: Computer and local spaces. */
 export const runsOnHost = (space: { kind: SpaceKind } | undefined | null): boolean =>
-  space?.kind === "super" || space?.kind === "local";
+  space?.kind === "super" || space?.kind === "local" || space?.kind === "director";
 
 /** A space icon is one emoji (a toned kiss or a tagged flag runs to 15 UTF-16 units; the cap leaves room for a letter or sequence added later) or a short image address. */
 export const SPACE_ICON_MAX = 64;

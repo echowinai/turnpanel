@@ -1,0 +1,226 @@
+#!/usr/bin/env node
+/** Chromium smoke test using the production Director and fictional data. Run after pnpm typecheck. */
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(new URL("../apps/ui/package.json", import.meta.url));
+const { createServer } = await import(require.resolve("vite"));
+const { chromium } = require("playwright");
+const root = fileURLToPath(new URL("../apps/ui", import.meta.url));
+const entry = fileURLToPath(new URL("../apps/ui/fixtures/director-layout.tsx", import.meta.url));
+const evidence = process.env.DIRECTOR_LAYOUT_EVIDENCE;
+const chromeArgument = process.argv.indexOf("--chromium");
+const chromePath = chromeArgument < 0 ? process.env.CHROMIUM_PATH : process.argv[chromeArgument + 1];
+const captureBaseline = process.argv.includes("--baseline");
+const server = await createServer({
+  root,
+  server: { host: "127.0.0.1", port: 0 },
+  plugins: [
+    {
+      name: "director-layout-smoke",
+      configureServer(vite) {
+        vite.middlewares.use(async (req, res, next) => {
+          if (!req.url.startsWith("/__director?")) return next();
+          res.setHeader("Content-Type", "text/html");
+          res.end(
+            await vite.transformIndexHtml(
+              req.url,
+              `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><div id="root"></div><script type="module" src="/@fs/${entry}"></script>`,
+            ),
+          );
+        });
+      },
+    },
+  ],
+});
+let browser;
+try {
+  if (evidence) await mkdir(evidence, { recursive: true });
+  await server.listen();
+  const { port } = server.httpServer.address();
+  browser = await chromium.launch({ executablePath: chromePath, headless: true });
+  for (const theme of ["dark", "light"]) {
+    for (const touch of [true, false]) {
+      const widths = touch ? [390, 320, 340, 375, 430, 768, 896, 390] : [1440, 1024, 320, 1440];
+      const height = touch ? 844 : 900;
+      const page = await browser.newPage({
+        hasTouch: touch,
+        isMobile: touch,
+        viewport: { width: widths[0], height },
+      });
+      page.setDefaultTimeout(8000);
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${port}/__director?theme=${theme}`);
+      const composer = page.getByPlaceholder(
+        captureBaseline ? "What would you like to do?" : "Message Director…",
+      );
+      await composer.waitFor({ timeout: 8000 }).catch(async (error) => {
+        console.log(await page.locator("body").textContent());
+        throw error;
+      });
+      const toolbar = page.getByRole("main", { name: "Director" }).locator("header").first();
+      const model = toolbar.getByRole("button", { name: /^Director model:/ });
+      const activate = (target) => (touch ? target.tap() : target.press("Enter"));
+      const channel = page.locator("[data-transcript-scroller]");
+      await model.getByText(/Extended Context/).waitFor({ state: "attached" });
+      await page.evaluate(() => document.fonts.ready);
+      const captured = new Set();
+      for (const width of widths) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        if (evidence && !captured.has(width) && (touch || width === 1440)) {
+          captured.add(width);
+          await page.locator("[data-transcript-scroller]").evaluate((node) => {
+            node.scrollTop = 0;
+          });
+          await composer.blur();
+          await page.screenshot({
+            path: join(evidence, `${captureBaseline ? "before" : "after"}-${theme}-${width}.png`),
+          });
+        }
+        const problems = await toolbar.evaluate(
+          (header, minimum) => {
+            const bounds = header.getBoundingClientRect();
+            const controls = Array.from(header.querySelectorAll("button"));
+            const problems = [];
+            for (const [i, button] of controls.entries()) {
+              const rect = button.getBoundingClientRect();
+              const label = button.getAttribute("aria-label");
+              if (
+                rect.x < bounds.x ||
+                rect.right > bounds.right ||
+                rect.width < minimum ||
+                rect.height < minimum
+              ) {
+                problems.push(`${label} is clipped or too small (${rect.width} × ${rect.height})`);
+              }
+              for (const icon of button.querySelectorAll("svg")) {
+                const inner = icon.getBoundingClientRect();
+                if (inner.width && (inner.left < rect.left || inner.right > rect.right)) {
+                  problems.push(`${label} icon extends outside its button`);
+                }
+              }
+              for (const other of controls.slice(i + 1)) {
+                const next = other.getBoundingClientRect();
+                if (
+                  rect.left < next.right &&
+                  rect.right > next.left &&
+                  rect.top < next.bottom &&
+                  rect.bottom > next.top
+                ) {
+                  problems.push(`${label} overlaps ${other.getAttribute("aria-label")}`);
+                }
+              }
+            }
+            return problems;
+          },
+          touch ? 44 : 24,
+        );
+        console.log(
+          `${theme} ${width}px ${touch ? "touch" : "pointer"}: ${problems.join("; ") || "toolbar fits"}`,
+        );
+        if (captureBaseline) continue;
+        assert.deepEqual(problems, []);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        assert.equal(await channel.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
+        assert.equal(await model.evaluate((node) => node.getBoundingClientRect().width >= 110), true);
+        assert.equal(
+          await toolbar.evaluate((node) =>
+            node.clientWidth >= 640 ? node.clientHeight === 47 : node.clientHeight > 47,
+          ),
+          true,
+        );
+
+        const actions = toolbar.getByRole("button", { name: "Director actions" });
+        await activate(actions);
+        await page.getByRole("menuitem", { name: "Director settings" }).waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("menu").waitFor({ state: "hidden" });
+
+        const harness = toolbar.getByRole("combobox", { name: "Director harness" });
+        await activate(harness);
+        await page.getByRole("option", { name: "Other harness" }).waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("listbox").waitFor({ state: "hidden" });
+
+        const selectedModel = await model.getAttribute("aria-label");
+        const update = selectedModel.includes("Orchard Mini") ? /Extended Context/ : /Orchard Mini/;
+        await activate(model);
+        const picker = page.getByRole("dialog", { name: "Director model" });
+        const choice = picker.getByRole("radio", { name: update });
+        if (touch) await choice.tap();
+        else await choice.press("Space");
+        if (await picker.isVisible()) await page.keyboard.press("Escape");
+        await picker.waitFor({ state: "hidden" });
+        await toolbar.getByRole("button", { name: update }).waitFor();
+
+        if (width < 880) {
+          await activate(toolbar.getByRole("button", { name: "Show work panel" }));
+          const panel = page.getByRole("complementary", { name: "Director operations panel" });
+          const close = panel.getByRole("button", { name: "Close work panel" });
+          await activate(panel.getByRole("button", { name: "Systems", exact: true }));
+          await activate(close);
+          await panel.waitFor({ state: "hidden" });
+        }
+
+        if (width === 320) {
+          await activate(toolbar.getByRole("button", { name: "Talk to Director" }));
+          const voice = page.getByRole("dialog", { name: "Use your microphone?" });
+          await voice.getByRole("button", { name: "Cancel" }).click();
+          const activity = channel.getByRole("button", { name: /orchard irrigation review/ });
+          await activate(activity);
+          assert.equal(await activity.getAttribute("aria-expanded"), "true");
+          assert.equal(
+            await activity.evaluate((node) => {
+              const label = node.querySelector("[title]");
+              return label.clientHeight >= label.scrollHeight;
+            }),
+            true,
+          );
+          await activate(activity);
+          const reply = channel.getByRole("button", { name: "Copy response markdown" });
+          await reply.scrollIntoViewIfNeeded();
+          assert.ok(await reply.evaluate((node) => node.getBoundingClientRect().right <= innerWidth));
+          await activate(channel.getByRole("button", { name: "Good response" }));
+
+          const options = page.getByRole("button", { name: "More composer options" });
+          await activate(options);
+          await page.getByRole("button", { name: "Attach", exact: true }).waitFor();
+          await page.keyboard.press("Escape");
+          await composer.fill("Keep this fictional draft across resizing.");
+          await composer.evaluate((node) => {
+            window.savedDirectorComposer = node;
+          });
+          await page.setViewportSize({ width: 430, height: 600 });
+          await page.evaluate(() => {
+            document.documentElement.style.setProperty("--safe-left", "8px");
+            document.documentElement.style.setProperty("--safe-right", "8px");
+            document.documentElement.style.setProperty("--safe-bottom", "20px");
+          });
+          assert.equal(await composer.evaluate((node) => node === window.savedDirectorComposer), true);
+          assert.equal(await composer.inputValue(), "Keep this fictional draft across resizing.");
+          assert.ok(
+            await composer.evaluate((node) => node.getBoundingClientRect().bottom <= innerHeight - 20),
+          );
+          await composer.fill("");
+          await page.evaluate(() => {
+            for (const edge of ["left", "right", "bottom"]) {
+              document.documentElement.style.removeProperty(`--safe-${edge}`);
+            }
+          });
+        }
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}

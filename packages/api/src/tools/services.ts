@@ -158,7 +158,7 @@ export const serviceStatus = z.enum(SERVICE_STATUSES);
 export type ServiceStatus = z.infer<typeof serviceStatus>;
 
 export const serviceActor = z.object({
-  type: z.enum(["person", "job", "run", "key", "app", "system"]),
+  type: z.enum(["person", "director", "job", "run", "key", "app", "system"]),
   id: z.string(),
   /** The person behind it, when there is one. */
   personId: z.string().nullable(),
@@ -231,11 +231,24 @@ export const servicesList = defineTool({
   scope: "space",
 });
 
+export const serviceProposal = z.object({
+  id: z.string().uuid(),
+  definition: serviceDefinition,
+  by: serviceActor,
+  proposedAt: z.string(),
+  requiresRestart: z.boolean(),
+});
+export type ServiceProposal = z.infer<typeof serviceProposal>;
+
 export const servicesGet = defineTool({
   name: "services.get",
   description: "One service by id or name, with its status and its most recent log lines.",
   input: z.object({ ...ref, lines: z.number().int().min(0).max(500).default(50) }),
-  output: z.object({ service: serviceView, logs: z.array(serviceLogLine) }),
+  output: z.object({
+    service: serviceView,
+    logs: z.array(serviceLogLine),
+    pendingUpdate: serviceProposal.optional(),
+  }),
   access: "read",
   exposure: readExposure,
   scope: "space",
@@ -244,6 +257,7 @@ export const servicesGet = defineTool({
 
 export const servicesCreate = defineTool({
   name: "services.create",
+  director: (input) => (input.definition?.runAs === "space" ? "confirm" : "allow"),
   description:
     "Run something as a service: a long-lived process (a web server, a worker, a database) that TurnPanel keeps running after your job ends, starts again when the space starts (startOnBoot, default true) and restarts after a crash by its restart policy (on_failure by default, with doubling backoff and maxRetries before it is marked failed and its creator is told). command is a shell line or an argv list; env values may name the space's variables and secrets as $\u007bNAME}. Optional: cwd (default /work), healthCheck (http url, tcp port or command; unhealthy restarts it), port (with forward: true to forward it for you, as ports.forward does), dependsOn (services to start first), limits (memoryMiB, nice, openFiles), logs retention, stop signal and timeout. It defaults to the calling member and waits for their approval in the service page before running. With runAs 'space' it starts at once unless start is false. People see and control it under Automations, Services. Read its output with services.logs.",
   input: z.object({ definition: serviceDefinition, start: z.boolean().default(true) }),
@@ -261,14 +275,30 @@ export const servicesCreate = defineTool({
 export const servicesUpdate = defineTool({
   name: "services.update",
   description:
-    "Change a service's settings. Pass only what changes: top-level keys replace the old ones, and restart, healthCheck, limits, logs and stop merge key by key (null removes healthCheck or port). A running service restarts when the change affects its process (command, cwd, env, runAs, limits, healthCheck); name, description, startOnBoot, restart policy, port, dependsOn and logs take effect without one.",
+    "Change a service's settings. Pass only what changes: top-level keys replace the old ones, and restart, healthCheck, limits, logs and stop merge key by key (null removes healthCheck or port). A running service restarts when the change affects its process (command, cwd, env, runAs, limits, healthCheck); name, description, startOnBoot, restart policy, port, dependsOn and logs take effect without one. Director may edit name, description and restart policy directly. Other Director edits and job edits to member-authorized services require review under the same identity. A proposalId means nothing changed yet. The signed-in member can review it inline in Director or on the service page. Wait for their decision.",
   input: z.object({ ...ref, changes: z.record(z.string(), z.unknown()) }),
-  output: z.object({ service: serviceView, restarted: z.boolean() }),
+  output: z.object({
+    service: serviceView,
+    restarted: z.boolean(),
+    proposalId: z.string().uuid().optional(),
+  }),
   access: "manage",
   exposure: manageExposure,
   scope: "space",
   sink: true,
   auditInput: ["id"],
+});
+
+export const servicesReviewUpdate = defineTool({
+  name: "services.reviewUpdate",
+  description: "Approve or reject the exact settings proposed for a service you authorized.",
+  input: z.object({ ...ref, proposalId: z.string().uuid(), approve: z.boolean() }),
+  output: z.object({ service: serviceView, restarted: z.boolean() }),
+  access: "manage",
+  director: "never",
+  exposure: exposedTo("session"),
+  scope: "space",
+  auditInput: ["id", "proposalId", "approve"],
 });
 
 export const servicesConsent = defineTool({
@@ -278,6 +308,7 @@ export const servicesConsent = defineTool({
   input: z.object({ ...ref, grant: z.boolean(), revision: z.string().length(64).optional() }),
   output: z.object({ service: serviceView }),
   access: "manage",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["id", "grant"],
@@ -337,6 +368,7 @@ export const servicesLogs = defineTool({
 
 export const servicesDelete = defineTool({
   name: "services.delete",
+  director: "confirm",
   description: "Stop a service's whole process tree and delete it with its logs.",
   input: z.object(ref),
   output: z.object({ ok: z.literal(true) }),

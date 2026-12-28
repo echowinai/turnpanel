@@ -135,7 +135,7 @@ func (s *session) handle(req protocol.Req) {
 				err = protocol.Errf(protocol.CodeInternal, "the guest agent hit an unexpected error in %s.", req.Method)
 			}
 		}()
-		rep, err = s.a.dispatch(s, req.Method, req.Params)
+		rep, err = s.a.dispatch(s, req.Method, req.Params, req.ID)
 	}()
 	res := protocol.Res{T: "res", ID: req.ID}
 	if err != nil {

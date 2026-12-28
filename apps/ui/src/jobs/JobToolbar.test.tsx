@@ -149,6 +149,32 @@ describe("the job toolbar", () => {
     expect(await screen.findByText("Opus 5.5")).toBeInTheDocument();
   });
 
+  it("says a job its person's Director started, beside the owner", () => {
+    renderPage(
+      <JobToolbar
+        job={{ ...job, origin: { kind: "director", directorJobId: "job_director" } }}
+        snapshot={new TranscriptStore().getSnapshot()}
+        harnessId="claude-code"
+        harness={harness}
+        owner={{ id: "usr_sam", name: "Sam Rivera", you: true }}
+        personId="usr_sam"
+      />,
+    );
+    expect(screen.getByText("Started by Director")).toBeInTheDocument();
+    cleanup();
+    renderPage(
+      <JobToolbar
+        job={job}
+        snapshot={new TranscriptStore().getSnapshot()}
+        harnessId="claude-code"
+        harness={harness}
+        owner={{ id: "usr_sam", name: "Sam Rivera", you: true }}
+        personId="usr_sam"
+      />,
+    );
+    expect(screen.queryByText("Started by Director")).toBeNull();
+  });
+
   it("names whose account someone else's job runs on, never the account itself", () => {
     renderPage(
       <JobToolbar

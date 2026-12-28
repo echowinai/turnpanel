@@ -11,6 +11,8 @@ const ON_SCREEN_LINK = " a link on screen ";
 export function toSpeakable(markdown: string): string {
   let text = markdown;
   text = text.replace(/```[\s\S]*?```/g, ON_SCREEN_CODE);
+  // Director links to jobs and files. Speak the button text and leave its routing data on screen.
+  text = text.replace(/<\/?(?:action|button)\b[^>]*>/gi, "");
   // A table row is a line with two or more pipes.
   text = text.replace(/(?:^\s*\|.*\|\s*$\n?){2,}/gm, ON_SCREEN_TABLE);
   // Images go, links keep their label.

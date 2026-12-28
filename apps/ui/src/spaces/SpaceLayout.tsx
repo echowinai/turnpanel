@@ -10,6 +10,7 @@ import { AppSkeleton, ChatSkeleton, PageSkeleton } from "../design/kit";
 import { splashStyle, swatchFor } from "../design/splash";
 import { PresenceReporter } from "../people/PresenceViews";
 import { PortWatcher } from "../ports/PortWatcher";
+import { migrationOf } from "../rail/markers";
 import { backgroundAgentSettingsPath } from "../settings/background-agent-link";
 import { useShellSpaces } from "../shell/context";
 import { Sheet } from "../shell/Sheet";
@@ -31,10 +32,26 @@ export const useSpace = () => useOutletContext<Space>();
 export function SpaceLayout() {
   const { spaces } = useShellSpaces();
   const { spaceId } = useParams();
-  const space = spaces.find((s) => s.id === spaceId);
+  const listed = spaces.find((s) => s.id === spaceId);
+  // Lists leave a Director space out (director.md section 2), yet its owner reaches its jobs and tools by link:
+  // a space missing from the list is asked for by id, and only then said to be unavailable.
+  const direct = useTool(
+    "spaces.get",
+    {},
+    { space: spaceId, enabled: Boolean(spaceId) && !listed, retry: false },
+  );
+  const space = listed ?? direct.data;
   const me = useSession().data;
-  useSpaceStream(space?.id);
+  const staging = space && migrationOf(space);
+  useSpaceStream(staging ? undefined : space?.id);
 
+  if (!space && direct.isPending && direct.fetchStatus !== "idle") {
+    return (
+      <Sheet label="Space">
+        <PageSkeleton label="Loading space" />
+      </Sheet>
+    );
+  }
   if (!space) {
     const first = spaces[0];
     return (
@@ -54,19 +71,29 @@ export function SpaceLayout() {
     );
   }
 
+  if (staging)
+    return (
+      <Sheet label={space.name}>
+        <MigrationBanner space={space} />
+      </Sheet>
+    );
   return (
     <div style={splashStyle(swatchFor(space.id))} className="relative flex min-h-0 min-w-0 flex-1">
       <Sheet label={space.name}>
         <PresenceReporter spaceId={space.id} />
         <PortWatcher space={space} />
         {me ? <PlaceKeeper personId={me.id} spaceId={space.id} /> : null}
-        <OfflineBanner space={space} />
-        <MigrationBanner space={space} />
-        <BackgroundAgentBanner space={space} />
-        <PreparingBanner space={space} />
-        <ResourceBanner space={space} />
-        {/* App pages opened in any space stay warm here, beside the routes, while the person is elsewhere. */}
-        <WarmAppPages>
+        {/* App pages stay warm beside the routes while the person is elsewhere. */}
+        <WarmAppPages
+          banners={
+            <>
+              <OfflineBanner space={space} />
+              <BackgroundAgentBanner space={space} />
+              <PreparingBanner space={space} />
+              <ResourceBanner space={space} />
+            </>
+          }
+        >
           <Outlet context={space} />
         </WarmAppPages>
       </Sheet>

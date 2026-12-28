@@ -5,6 +5,8 @@ import type { ServiceSupervisor } from "./supervisor.js";
 type ServiceActor = serviceTools.ServiceActor;
 
 export interface ServiceToolsDeps {
+  reviewed?(personId: string, spaceId: string, serviceId: string, approved: boolean): void;
+  requestReview?(spaceId: string, personId: string, service: serviceTools.ServiceView): void;
   /** The services of a space on this node. */
   space(spaceId: string): ServiceSupervisor;
   /** A person's short id, which names their Linux user in a space. */
@@ -15,8 +17,9 @@ export interface ServiceToolsDeps {
 export function actorOf(p: Principal): Omit<ServiceActor, "name"> {
   const personId = p.personId ?? null;
   switch (p.caller) {
+    case "director":
     case "job":
-      return { type: "job", id: p.jobId ?? "unknown", personId };
+      return { type: p.caller, id: p.jobId ?? "unknown", personId };
     case "run":
       return { type: "run", id: p.runId ?? "unknown", personId };
     case "key":
@@ -69,7 +72,15 @@ export function registerServiceTools(registry: ToolRegistry, deps: ServiceToolsD
   registry.implement(serviceTools.servicesGet, (input, ctx) => {
     const s = svc(ctx);
     const service = s.get(input.id);
-    return { service, logs: input.lines > 0 ? s.tail(service.id, input.lines).lines : [] };
+    const pendingUpdate =
+      ctx.principal.caller === "session" && ctx.principal.personId
+        ? s.pendingUpdate(service.id, ctx.principal.personId)
+        : undefined;
+    return {
+      service,
+      ...(pendingUpdate ? { pendingUpdate } : {}),
+      logs: input.lines > 0 ? s.tail(service.id, input.lines).lines : [],
+    };
   });
 
   registry.implement(serviceTools.servicesCreate, async (input, ctx) => {
@@ -104,12 +115,41 @@ export function registerServiceTools(registry: ToolRegistry, deps: ServiceToolsD
     const changes = { ...input.changes };
     if ("runAs" in changes && changes.runAs !== null)
       changes.runAs = runAsFor(ctx.principal, String(changes.runAs), deps);
-    const result = await svc(ctx).update(input.id, changes, actorOf(ctx.principal));
+    const by = actorOf(ctx.principal);
+    const result = await svc(ctx).update(input.id, changes, by);
     audit(ctx, "service.changed", result.service, {
       keys: Object.keys(input.changes).slice(0, 20),
       restarted: result.restarted,
+      ...(result.proposalId
+        ? {
+            decision: "proposed",
+            proposalId: result.proposalId,
+            proposerType: by.type,
+            proposerId: by.id,
+            memberId: by.personId,
+          }
+        : {}),
     });
+    if (result.proposalId && by.personId)
+      deps.requestReview?.(ctx.spaceId as string, by.personId, result.service);
     return result;
+  });
+
+  registry.implement(serviceTools.servicesReviewUpdate, (input, ctx) => {
+    const personId = ctx.principal.personId;
+    const shortId = personId && deps.shortIdOf(personId);
+    if (ctx.principal.caller !== "session" || !personId || !shortId)
+      throw new ApiError("forbidden", "Sign in to review a service update.");
+    return svc(ctx).reviewUpdate(input.id, personId, shortId, input.proposalId, input.approve, (row, by) => {
+      audit(ctx, "service.changed", row, {
+        decision: input.approve ? "approved" : "rejected",
+        proposalId: input.proposalId,
+        proposerType: by.type,
+        proposerId: by.id,
+        memberId: personId,
+      });
+      deps.reviewed?.(personId, ctx.spaceId as string, row.id, input.approve);
+    });
   });
 
   registry.implement(serviceTools.servicesConsent, async (input, ctx) => {

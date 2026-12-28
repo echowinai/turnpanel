@@ -393,3 +393,37 @@ describe("what a job left open when its turn ended (ticket #228)", () => {
     expect(decided).toEqual([{ close: ["tab:t1"], personId: SAM }]);
   });
 });
+
+describe("a Director confirmation", () => {
+  let kit: AppsKit | undefined;
+  afterEach(() => kit?.cleanup());
+
+  it("opens once per exact call, closes one at a time, and never messages the Director job in words", () => {
+    kit = setupApps();
+    const ctx = requestsOver(kit.db, kit.hub, SPACE);
+    const ask = (inputHash: string) =>
+      ctx.service.open(SPACE, JOB, {
+        kind: "director_confirm",
+        tool: "spaces.delete",
+        spaceId: "spc_garden",
+        summary: "Delete the space Garden",
+        input: { confirmationToken: inputHash },
+        inputHash,
+      });
+    const first = ask("hash_one");
+    expect(ask("hash_one")).toBe(first);
+    const second = ask("hash_two");
+    expect(second).not.toBe(first);
+    expect(ctx.service.find(SPACE, JOB, first)).toBeDefined();
+
+    expect(
+      ctx.service.decideOne(SPACE, JOB, first, "approved", { type: "person", id: SAM })?.request,
+    ).toMatchObject({
+      kind: "director_confirm",
+      inputHash: "hash_one",
+    });
+    expect(ctx.service.decideOne(SPACE, JOB, first, "declined", { type: "person", id: SAM })).toBeUndefined();
+    expect(ctx.service.find(SPACE, JOB, second)).toBeDefined();
+    expect(ctx.sent).toEqual([]);
+  });
+});

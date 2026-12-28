@@ -46,6 +46,7 @@ export function mayUse(
   action: AnyAction,
   ctx: { me: Pick<Me, "role">; space?: Pick<Space, "role">; visible: Set<string> | null },
 ): boolean {
+  if (action.id === "director.open" && ctx.me.role !== "admin" && ctx.me.role !== "owner") return false;
   const tool = action.needs;
   if (!tool) return true;
   if (ctx.visible && !ctx.visible.has(tool.name)) return false;

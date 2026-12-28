@@ -3,6 +3,7 @@ import { idOf } from "./ids.js";
 import type { AnyTool } from "./tool.js";
 import { appsList } from "./tools/apps.js";
 import { automationsCreate, automationsList } from "./tools/automations.js";
+import { directorGet } from "./tools/director.js";
 import { filesList } from "./tools/files.js";
 import { integrationsCatalogue, integrationsList } from "./tools/integrations.js";
 import { jobsGet, jobsList, jobsMove, jobsStart } from "./tools/jobs.js";
@@ -46,6 +47,7 @@ export const SETTINGS_PAGES = [
   "health",
   "developer",
   "audit",
+  "director",
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
@@ -96,6 +98,7 @@ export const ACTION_ICONS = [
   "keyboard",
   "ports",
   "inbox",
+  "director",
 ] as const;
 export type ActionIcon = (typeof ACTION_ICONS)[number];
 
@@ -176,6 +179,18 @@ const list = [
     space: false,
     remote: true,
     path: () => "/",
+  }),
+  defineAction({
+    id: "director.open",
+    label: "Director",
+    description: "Open the person's Director: their personal agent's conversation (director.md section 11).",
+    icon: "director",
+    params: z.object({}),
+    kind: "navigate",
+    space: false,
+    needs: directorGet,
+    remote: true,
+    path: () => "/director",
   }),
   defineAction({
     id: "spaces.new",

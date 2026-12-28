@@ -67,7 +67,7 @@ Implementations:
 
 ### Deleting a space
 
-- After confirmation, interrupt jobs and close terminals, port forwards, browser sessions and other services before removing the sandbox. Repeated teardown tolerates absent processes, sockets and disks. On Linux, the container helper removes its process group. Deletion checks for host-visible mounts in the space tree and, if ordinary removal is denied, uses the sandbox helper with the same UID and GID mappings the guest used to write files. This covers both the shared space folder and container disks. Local spaces delete their own host folders. Computer has no sandbox and cannot be deleted.
+- After confirmation, interrupt jobs and close terminals, port forwards, browser sessions and other services before removing the sandbox. Repeated teardown tolerates absent processes, sockets and disks. On Linux, the container helper removes its process group. Deletion checks for host-visible mounts in the space tree and, if ordinary removal is denied, uses the sandbox helper with the same UID and GID mappings the guest used to write files. This covers both the shared space folder and container disks. Local spaces delete their own host folders. Migration staging cleanup uses the same teardown, treats close warnings as failures and checks the target directory and host-visible mounts before removal. On Linux the helper creates a private mount namespace before binding data, the space folder and granted shares. These guest mounts do not appear in the server's mount table. A mount visible there at or below the target is unsafe to delete. Computer has no sandbox and cannot be deleted.
 - Remove the space's data and directory record after teardown. A sandbox teardown or data deletion failure keeps the record so the operation can be retried after the cause is fixed. The error names the affected path and gives the administrator a next step. Other clean-up failures are reported with the deleted result and can be retried using the clean-up receipt. Log the underlying errors on the home node.
 - At startup, check for runtime folders under valid space IDs missing from the directory. Clean up their sandbox processes, sockets and disks and log the outcome. Leave database files, shared folders and other user data in those directories alone.
 
@@ -148,6 +148,8 @@ What they share:
 - **Paths:** `/work`, `/space` and homes are host folders (the layout's `workdir` and `home`), harnesses install under the space's `opt/harnesses/<id>`, and pi runs from the copy the server ships. The browser is a Chromium on the host (browser.md §1). The file tools map a job's real host paths under the space's own `work/` and `folder/` back to `/work` and `/space`, let people read any other file on the computer, and keep TurnPanel's data folder closed (files/space-files.ts).
 - **No terminal, no shared folders, no network policy:** there is no guest to open a terminal in, the host's folders are already reachable (`space.folders.add` is refused), and there is no egress proxy or connection log (vm-networking.md §3).
 - **Access:** organization admins only (identity.md §2), marked everywhere (screens.md §6).
+
+**Director spaces** (`kind: "director"`, decided 2026-12-11) are a third kind on the host: one per organization admin who turns Director on, reachable only by that admin, never on the rail as a space, never moved or migrated. They share everything above. Director's own spec is director.md §2.
 
 How a local space differs from Computer:
 

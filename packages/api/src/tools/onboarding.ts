@@ -51,6 +51,7 @@ export const onboardingGet = defineTool({
   input: z.object({}),
   output: onboardingView,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "key", "job"),
   scope: "workspace",
 });
@@ -62,6 +63,7 @@ export const onboardingSet = defineTool({
   input: z.object({ step: onboardingStep, status: onboardingMark.nullable() }),
   output: onboardingView,
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session", "key", "job"),
   scope: "workspace",
   auditInput: ["step", "status"],

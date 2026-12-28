@@ -195,6 +195,9 @@ export class StreamConnection {
     // A person's actions topic is theirs alone (actions.md section 4): nobody watches or drives another's window.
     if (parsed.kind === "actions" && parsed.id !== this.principal.personId)
       throw new ApiError("forbidden", "You can only receive your own actions.");
+    // A person's Director is theirs alone (director.md section 3).
+    if (parsed.kind === "director" && parsed.id !== this.principal.personId)
+      throw new ApiError("forbidden", "You can only follow your own Director.");
     if (!tool) return;
     const decision = this.deps.broker.decide(this.principal, tool, spaceId, {});
     if (!decision.allowed) throw new ApiError(decision.code, decision.message);
@@ -519,6 +522,11 @@ export class StreamServer {
 
   constructor(deps: StreamDeps) {
     this.deps = { ...deps, presence: new PresenceBook(deps.hub) };
+  }
+
+  /** Who is in each space and which job they have open (api.md section 4), for the Director's answering rules. */
+  get presence(): PresenceBook {
+    return this.deps.presence;
   }
 
   connect(socket: StreamSocket, principal: Principal): StreamConnection {

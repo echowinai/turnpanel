@@ -14,6 +14,7 @@ import { filesPageLink } from "@turnpanel/api";
 import { DropdownMenu } from "radix-ui";
 import {
   lazy,
+  type ReactNode,
   type RefObject,
   Suspense,
   useCallback,
@@ -112,21 +113,40 @@ export function JobPage() {
 /**
  * The job view inside an app's page (`job.embed`, apps.md section 2): the same transcript and composer in a box of
  * its own, which scrolls by itself. `readOnly` leaves out the message box and anything that writes; `compact` the
- * header and the composer's controls.
+ * header and the composer's controls. `page` is for a page of its own around the chat (Director, director.md
+ * section 11): no header, the full composer, and the job page's measure and padding.
  */
 export interface JobEmbed {
   readOnly: boolean;
   compact: boolean;
+  page?: boolean;
+  /** Use a wider chat column and let replies fill it (Director chat). */
+  wide?: boolean;
+  /**
+   * The agent's own name in place of its harness's on each reply (Director's, director.md section 11). Its replies
+   * with nothing from a person between them also show as one, with a time where each later part began.
+   */
+  agentName?: string;
+  aboveComposer?: ReactNode;
 }
-export function JobView({
-  jobId,
-  space,
-  embed,
-}: {
+interface JobViewProps {
   jobId: string;
   space: Space;
   embed?: JobEmbed | undefined;
-}) {
+}
+
+export function JobView(props: JobViewProps) {
+  const voice = useVoiceSession(props.space.id, props.jobId);
+  return <JobConversation {...props} voice={voice} />;
+}
+
+// Director owns the voice session so its controls stay visible even over a narrow Work panel.
+export function JobConversation({
+  jobId,
+  space,
+  embed,
+  voice,
+}: JobViewProps & { voice: ReturnType<typeof useVoiceSession> }) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const me = useSession().data;
@@ -250,6 +270,7 @@ export function JobView({
   const cleanup = useToolMutation("requests.cleanup", {
     space: space.id,
   });
+  const directorConfirm = useToolMutation("director.confirm", {});
   const rename = useToolMutation("jobs.rename", {
     space: space.id,
   });
@@ -508,7 +529,6 @@ export function JobView({
   // Without the frame (a bare test render) the panel is taken to be beside the sheet.
   const panelInline = useContext(ShellLayoutContext)?.panelInline ?? true;
   const uiActions = useActions();
-  const voice = useVoiceSession(space.id, jobId);
 
   /** A file a job points at, previewed over the page before it is downloaded (ticket #56). */
   const [previewing, setPreviewing] = useState<string | null>(null);
@@ -576,6 +596,7 @@ export function JobView({
   const dismissRequestAsync = dismissRequest.mutateAsync;
   const consentAsync = consent.mutateAsync;
   const cleanupAsync = cleanup.mutateAsync;
+  const directorConfirmAsync = directorConfirm.mutateAsync;
   const editAsync = edit.mutateAsync;
   const retryAsync = retry.mutateAsync;
   const removeMessageAsync = removeMessage.mutateAsync;
@@ -796,8 +817,11 @@ export function JobView({
   const ctx: TranscriptContext = useMemo(
     () => ({
       store,
-      harnessLabel,
-      labelOf: (id: string) => harnesses.data?.items.find((h) => h.id === id)?.label ?? id,
+      wide: Boolean(embed?.wide),
+      harnessLabel: embed?.agentName ?? harnessLabel,
+      labelOf: (id: string) =>
+        embed?.agentName ?? harnesses.data?.items.find((h) => h.id === id)?.label ?? id,
+      mergeRuns: embed?.agentName !== undefined,
       turnActive,
       archived,
       actions,
@@ -908,6 +932,9 @@ export function JobView({
         cleanup: async ({ requestId, close }) => {
           await cleanupAsync({ jobId, requestId, close });
         },
+        directorConfirm: async (input) => {
+          await directorConfirmAsync(input);
+        },
       },
       responder: {
         personId,
@@ -938,6 +965,7 @@ export function JobView({
       retryAsync,
       preferences.expandEdits,
       harnessLabel,
+      embed?.agentName,
       harnesses.data,
       turnActive,
       actions,
@@ -960,6 +988,7 @@ export function JobView({
       dismissRequestAsync,
       consentAsync,
       cleanupAsync,
+      directorConfirmAsync,
       client,
       jobId,
       space.id,
@@ -1301,14 +1330,20 @@ export function JobView({
       />
     ) : null;
   if (embed) {
-    const pad = embed.compact ? "px-3" : "px-4";
+    const pad = embed.page ? "px-4 sm:px-8" : embed.compact ? "px-3" : "px-4";
+    // A page of its own keeps the job page's reading width, centred (wider when requested).
+    const measure = embed.page
+      ? embed.wide
+        ? "mx-auto w-full max-w-[1120px]"
+        : "mx-auto w-full max-w-[860px]"
+      : "";
     return (
       <div
         data-job-page
         data-job-embed={embed.compact ? "compact" : "full"}
         className="flex h-full min-h-0 flex-col bg-sheet text-ink"
       >
-        {embed.compact ? null : (
+        {embed.compact || embed.page ? null : (
           <header className={`flex shrink-0 flex-col gap-1 ${pad} pt-3 pb-2`}>
             <h2 className="min-w-0 truncate font-display text-body font-semibold" title={shownTitle}>
               {shownTitle}
@@ -1317,21 +1352,25 @@ export function JobView({
           </header>
         )}
         {archived ? (
-          <p className={`shrink-0 ${pad} py-1 text-ui text-ink-muted`}>
+          <p className={`shrink-0 ${measure} ${pad} py-1 text-ui text-ink-muted`}>
             This job is archived. Its transcript stays; restore it in TurnPanel to continue.
           </p>
         ) : null}
         <div ref={embedTop} aria-hidden="true" className="h-0 shrink-0" />
         <div data-transcript-scroller className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div ref={content} className={`${pad} ${embed.compact ? "py-2" : "pt-2 pb-4"}`}>
+          <div
+            ref={content}
+            className={`${measure} ${pad} ${embed.page ? "pt-4 pb-4 sm:pt-6" : embed.compact ? "py-2" : "pt-2 pb-4"}`}
+          >
             {transcript}
           </div>
         </div>
-        <div className="shrink-0">
+        <div className={`shrink-0 ${measure}`}>
           <div className="pointer-events-none relative z-20 w-full">
             {jumpButton}
             <TypingIndicator spaceId={space.id} jobId={jobId} />
           </div>
+          {!appReadOnly && !archived && !readOnlyForYou && slot !== "request" ? embed.aboveComposer : null}
           {appReadOnly || archived ? null : readOnlyForYou ? (
             <ReadOnlyJobNotice
               owner={owner}
@@ -1356,7 +1395,7 @@ export function JobView({
         ) : null}
         {takeOverDialog}
         {previewDialog}
-        {voice.consent}
+        {embed.page ? null : voice.consent}
       </div>
     );
   }

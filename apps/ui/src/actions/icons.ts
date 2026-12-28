@@ -44,4 +44,5 @@ export const ACTION_ICON: Record<ActionIcon, ComponentType<SVGProps<SVGSVGElemen
   keyboard: CommandLineIcon,
   ports: SignalIcon,
   inbox: InboxIcon,
+  director: SparklesIcon,
 };

@@ -28,6 +28,7 @@ export const githubAccountTool = defineTool({
   input: z.object({ personId: z.string().optional() }),
   output: githubAccount,
   access: "self",
+  director: "allow",
   accessFor: (input) => (input.personId ? "workspace_admin" : "self"),
   exposure: exposedTo("session"),
   scope: "workspace",
@@ -46,6 +47,7 @@ export const githubUseToken = defineTool({
   }),
   output: z.object({ login: z.string() }),
   access: "self",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -57,6 +59,7 @@ export const githubSignOut = defineTool({
   input: z.object({ personId: z.string().optional() }),
   output: z.object({ signedOut: z.literal(true) }),
   access: "self",
+  director: "confirm",
   accessFor: (input) => (input.personId ? "workspace_admin" : "self"),
   exposure: exposedTo("session"),
   scope: "workspace",
@@ -102,6 +105,7 @@ export const githubAccountsList = defineTool({
   input: z.object({}),
   output: z.object({ items: z.array(githubConnection), host: z.string(), deviceAvailable: z.boolean() }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -164,6 +168,7 @@ export const githubDeviceCancel = defineTool({
   input: z.object({ id: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "act",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "space",
 });

@@ -31,9 +31,11 @@ interface ForwardedCall {
   space?: string;
   input: unknown;
   requestId?: string;
+  confirmedBy?: string;
 }
 
 function impliedSpace(p: Principal): string | undefined {
+  if (p.caller === "director") return p.directorSpaceId;
   return Array.isArray(p.spaces) &&
     p.spaces.length === 1 &&
     (p.caller === "job" || p.caller === "run" || p.caller === "app")
@@ -59,7 +61,8 @@ export class ToolRouter {
   /** Where a call would run: this node's id, or the home node's. */
   target(req: Pick<CallRequest, "principal" | "tool" | "space" | "input">): string {
     const tool = findTool(req.tool);
-    if (tool?.name === spaceTools.spacesRetryCleanup.name && req.principal.caller === "session") {
+    const person = req.principal.caller === "session" || req.principal.caller === "director";
+    if (tool?.name === spaceTools.spacesRetryCleanup.name && person) {
       const input = spaceTools.spacesRetryCleanup.input.safeParse(req.input);
       return input.success ? input.data.nodeId : this.opts.selfId;
     }
@@ -70,7 +73,7 @@ export class ToolRouter {
     if (!space) return this.opts.selfId;
     const home = this.opts.home(space);
     if (home) return home.nodeId;
-    if (tool?.name === spaceTools.spacesDelete.name && req.principal.caller === "session") {
+    if (tool?.name === spaceTools.spacesDelete.name && person) {
       const input = spaceTools.spacesDelete.input.safeParse(req.input);
       const nodeId = input.success ? input.data.confirmationToken?.split(".")[0] : undefined;
       if (nodeId && isId("node", nodeId)) return nodeId;
@@ -82,6 +85,19 @@ export class ToolRouter {
   async call(req: CallRequest): Promise<unknown> {
     const nodeId = this.target(req);
     if (nodeId === this.opts.selfId) return this.opts.local(req);
+    // Director confirm/never rules must open the confirmation request in the Director's own local space.
+    if (req.principal.caller === "director" && !req.confirmedBy) {
+      const tool = findTool(req.tool);
+      const rawRule = tool?.director;
+      const decision =
+        typeof rawRule === "function"
+          ? (() => {
+              const parsed = tool?.input.safeParse(req.input);
+              return parsed?.success ? rawRule(parsed.data) : undefined;
+            })()
+          : rawRule;
+      if (decision === "confirm" || decision === "never") return this.opts.local(req);
+    }
     const space = req.space ?? impliedSpace(req.principal);
     const home = space ? this.opts.home(space) : undefined;
     if (this.opts.presence.isOffline(nodeId) || !this.opts.links.isUp(nodeId)) {
@@ -97,6 +113,7 @@ export class ToolRouter {
       input: req.input,
       ...(space ? { space } : {}),
       ...(req.requestId ? { requestId: req.requestId } : {}),
+      ...(req.confirmedBy ? { confirmedBy: req.confirmedBy } : {}),
     };
     return this.opts.links.request(nodeId, "tool.call", forwarded, this.opts.timeoutMs ?? 120_000);
   }

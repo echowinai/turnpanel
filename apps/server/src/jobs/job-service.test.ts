@@ -1112,6 +1112,24 @@ describe("jobs", () => {
     for (const job of jobs) expect(service.get(job.id).status).toBe("running");
   });
 
+  it("recovers delegated work on a clean server restart without treating ordinary stops as interruptions", async () => {
+    const first = setup();
+    const input = {
+      owner: "usr_sam",
+      createdBy: sam,
+      message: msg("Check the release"),
+      origin: { kind: "director", directorJobId: "job_director" },
+    } as const;
+    const interrupted = await first.service.start(input);
+    const stopped = await first.service.start(input);
+    await first.service.stop(stopped.id);
+    await first.service.closeAll({ serverShutdown: true });
+    const again = setup({ restart: true });
+    expect(again.service.get(interrupted.id).status).toBe("interrupted");
+    expect(again.kinds(interrupted.id).slice(-3)).toEqual(["turn.ended", "notice", "job.status"]);
+    expect(again.service.get(stopped.id).status).toBe("idle");
+  });
+
   it("after a restart, ends a cut-off turn as interrupted and a message continues the job, even one left queued", async () => {
     const first = setup({ limit: 1 });
     const a = await first.service.start({ owner: "usr_sam", createdBy: sam, message: msg("a") });

@@ -32,7 +32,15 @@ function facts(over: Partial<HealthFacts> = {}): HealthFacts {
     disk: { freeBytes: 200 * GIB, totalBytes: 500 * GIB },
     dataFolder: { exists: true, readable: true, writable: true, mode: 0o40700 },
     secretKey: { source: "key-file", fileTooOpen: undefined },
-    audit: { writable: true, chain: { ok: true, events: 120, seals: 3, problem: undefined, checkedAt: NOW } },
+    audit: {
+      writable: true,
+      chain: {
+        progress: 120,
+        mode: "full",
+        completedAt: NOW.getTime(),
+        result: { ok: true, events: 120, seals: 3, firstBreak: null },
+      },
+    },
     clock: { offsetMs: 40 },
     certificate: { mode: "acme", expiresAt: new Date("2026-08-01T00:00:00Z"), problem: undefined },
     vm: { available: true, reason: "The hypervisor is available." },
@@ -129,13 +137,25 @@ describe("health rules", () => {
   });
 
   it("is critical when the audit log can't be written or its chain breaks", () => {
-    expect(auditLogWritable(facts({ audit: { writable: false, chain: null } })).status).toBe("critical");
-    expect(auditChain(facts({ audit: { writable: true, chain: null } })).status).toBe("unknown");
+    expect(auditLogWritable(facts({ audit: { writable: false, chain: { progress: 0 } } })).status).toBe(
+      "critical",
+    );
+    expect(auditChain(facts({ audit: { writable: true, chain: { progress: 0 } } })).status).toBe("unknown");
     const broken = auditChain(
       facts({
         audit: {
           writable: true,
-          chain: { ok: false, events: 7, seals: 1, problem: "Event 8 is missing.", checkedAt: NOW },
+          chain: {
+            progress: 7,
+            mode: "full",
+            completedAt: NOW.getTime(),
+            result: {
+              ok: false,
+              events: 7,
+              seals: 1,
+              firstBreak: { node: "node_test", seq: 8, problem: "Event 8 is missing." },
+            },
+          },
         },
       }),
     );

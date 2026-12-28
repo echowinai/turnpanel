@@ -88,7 +88,7 @@ export function areasOf(space: SnapshotSpace): Partial<Record<Area, string | { i
     return p ?? fallback;
   };
   const out: Partial<Record<Area, string | { image: string }>> = {};
-  const host = space.kind === "super" || space.kind === "local";
+  const host = space.kind === "super" || space.kind === "local" || space.kind === "director";
   const vm = !host && space.sandbox !== "container";
   const set = (area: Area, v: string | { image: string } | undefined) => {
     if (v !== undefined) out[area] = v;

@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/browser"
@@ -39,7 +40,32 @@ func (a *Agent) capabilities() []string {
 	return caps
 }
 
-func (a *Agent) dispatch(s *session, method string, raw json.RawMessage) (reply, error) {
+// Report actual filesystem work, never an unconditional heartbeat. A delayed event
+// can only extend its own request. Most pieces complete before the first tick.
+func (s *session) watchProgress(id uint64, read func() uint64) func() {
+	done := make(chan struct{})
+	last := read()
+	go func() {
+		tick := time.NewTicker(5 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				if count := read(); count > last {
+					last = count
+					if s.conn.SendEvent("fs.progress", map[string]any{"id": id, "count": count}) != nil {
+						return
+					}
+				}
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+func (a *Agent) dispatch(s *session, method string, raw json.RawMessage, idReq uint64) (reply, error) {
 	switch method {
 	case "system.hello":
 		image := a.cfg.ImageVersion
@@ -318,9 +344,13 @@ func (a *Agent) dispatch(s *session, method string, raw json.RawMessage) (reply,
 		case p.PackID != "" && p.Cancel:
 			return reply{}, a.transfers.Cancel(p.PackID)
 		case p.PackID != "":
+			defer s.watchProgress(idReq, func() uint64 { return a.transfers.Progress(p.PackID) })()
 			data, eof, err := a.transfers.NextPiece(p.PackID)
 			return reply{result: map[string]any{"bytes": data, "eof": eof}}, err
 		case p.Measure:
+			var count atomic.Uint64
+			o.Step = func() error { count.Add(1); return nil }
+			defer s.watchProgress(idReq, count.Load)()
 			m, err := a.transfers.MeasurePack(p.Root, o)
 			return reply{result: m}, err
 		}
@@ -342,6 +372,7 @@ func (a *Agent) dispatch(s *session, method string, raw json.RawMessage) (reply,
 		case p.UnpackID != "" && p.Cancel:
 			return reply{}, a.transfers.Cancel(p.UnpackID)
 		case p.UnpackID != "":
+			defer s.watchProgress(idReq, func() uint64 { return a.transfers.Progress(p.UnpackID) })()
 			counts, err := a.transfers.Feed(p.UnpackID, p.Bytes, p.EOF)
 			if counts != nil {
 				return reply{result: counts}, err

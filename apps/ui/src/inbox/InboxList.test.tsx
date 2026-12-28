@@ -84,15 +84,16 @@ describe("the inbox", () => {
     const list = await screen.findByRole("region", { name: "Notifications" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
-    // Rows sit under the day they arrived.
+    // Waiting requests are pinned first under Needs your response; remaining rows sit under their day heading.
+    expect(within(list).getByRole("heading", { name: /Needs your response/ })).toBeInTheDocument();
     expect(within(list).getByRole("heading", { name: "Today" })).toBeInTheDocument();
-    expect(within(rows[0] as HTMLElement).getByText("Marketing")).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText("Field notes")).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText("Urgent")).toBeInTheDocument();
-    expect(within(rows[0] as HTMLElement).getByText("Unread:")).toBeInTheDocument();
+    expect(within(rows[0] as HTMLElement).getByText("Field notes")).toBeInTheDocument();
+    expect(within(rows[0] as HTMLElement).getByText("Urgent")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("Marketing")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("Unread:")).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).queryByText("Unread:")).not.toBeInTheDocument();
     // A question opens its job to be answered there.
-    expect(within(rows[1] as HTMLElement).getByRole("link", { name: "Answer" })).toHaveAttribute(
+    expect(within(rows[0] as HTMLElement).getByRole("link", { name: "Answer" })).toHaveAttribute(
       "href",
       `/spaces/${fieldNotes.id}/jobs/job_field?request=q_1`,
     );

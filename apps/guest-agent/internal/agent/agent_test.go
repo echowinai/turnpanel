@@ -627,7 +627,7 @@ func TestPortProbeChecksTheGuestInterfaceInsteadOfLoopback(t *testing.T) {
 	raw, _ := json.Marshal(map[string]int{"port": port})
 	for _, mode := range []Mode{ModeVM, ModeContainer} {
 		a := &Agent{cfg: Config{Mode: mode, VM: vmsetup.Options{GuestAddr: netip.MustParsePrefix("127.0.0.2/8")}}}
-		result, err := a.dispatch(nil, "ports.probe", raw)
+		result, err := a.dispatch(nil, "ports.probe", raw, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -647,7 +647,7 @@ func TestPortProbeChecksTheGuestInterfaceInsteadOfLoopback(t *testing.T) {
 		}
 	}()
 	a := &Agent{cfg: Config{Mode: ModeVM, VM: vmsetup.Options{GuestAddr: netip.MustParsePrefix("127.0.0.2/8")}}}
-	result, err := a.dispatch(nil, "ports.probe", raw)
+	result, err := a.dispatch(nil, "ports.probe", raw, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

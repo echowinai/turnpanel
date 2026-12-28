@@ -4,6 +4,8 @@ import { usePersonalAccess } from "../auth/turnpanel";
 import { BackupsSection } from "../backups/BackupsSettings";
 import { isWide, SettingsLayout } from "../design/SettingsLayout";
 import { useDeveloperMode } from "../developer/mode";
+import { DirectorSettings } from "../director/DirectorSettings";
+import { useDirector } from "../director/useDirector";
 import { MoveSection } from "../move/MoveSettings";
 import { ClearSearchHistory } from "../palette/ClearSearchHistory";
 import { GithubIntegrationsLink, GithubSettingsRedirect } from "../people/GithubAccountCard";
@@ -64,6 +66,8 @@ function Body({ id, personId }: { id: SettingsSectionId; personId: string }) {
       return <NotificationsPage />;
     case "chat":
       return <ChatPage />;
+    case "director":
+      return <DirectorSettings />;
     case "device":
       return <DevicePage />;
     case "shortcuts":
@@ -110,8 +114,9 @@ export function SettingsHub() {
   const developer = useDeveloperMode();
   const update = useAppUpdate().found;
   const { personal } = usePersonalAccess();
+  const hasDirector = useDirector().data?.available === true;
   if (!me) return <Sheet label="Settings">{null}</Sheet>;
-  const groups = settingsGroups(me.role, developer, personal).map((g) => ({
+  const groups = settingsGroups(me.role, developer, personal, hasDirector).map((g) => ({
     ...g,
     sections: g.sections.map((s) => (s.id === "updates" && update ? { ...s, dot: true } : s)),
   }));

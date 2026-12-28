@@ -31,6 +31,7 @@ import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
 import { useSpace } from "../spaces/SpaceLayout";
 import { serviceSubline } from "./ServicesList";
+import { actorWords, ReviewUpdate } from "./ServiceUpdateReview";
 import {
   commandLine,
   draftOfService,
@@ -54,17 +55,6 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
       <div className="min-w-0 flex-1 text-ui text-ink">{children}</div>
     </div>
   );
-}
-
-function actorWords(a: serviceTools.ServiceActor, spaceId: string): ReactNode {
-  if (a.type === "job")
-    return (
-      <Link className="link" to={`/spaces/${spaceId}/jobs/${a.id}`}>
-        {a.name ?? "A job"}
-      </Link>
-    );
-  if (a.type === "system") return "TurnPanel";
-  return a.name ?? "Someone";
 }
 
 /** The service's output as it comes: what it printed so far, then each line the stream brings. */
@@ -402,6 +392,15 @@ export function ServiceDetail() {
         <Callout tone="danger" title="It stopped restarting">
           {s.statusReason ?? "It failed."} Look at its logs, fix what is wrong, and start it again.
         </Callout>
+      ) : null}
+      {got.data.pendingUpdate && can("services.reviewUpdate") ? (
+        <ReviewUpdate
+          key={got.data.pendingUpdate.id}
+          service={s}
+          proposal={got.data.pendingUpdate}
+          spaceId={space.id}
+          refresh={refresh}
+        />
       ) : null}
       <Group title="Status">
         <div className="flex flex-col gap-2">

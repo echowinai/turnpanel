@@ -26,7 +26,7 @@ import type { backupTools } from "@turnpanel/api";
  * browsing and restoring never show host paths.
  */
 
-export type SpaceKind = "regular" | "super" | "local";
+export type SpaceKind = "regular" | "super" | "local" | "director";
 export type LayoutSandbox = "vm" | "container" | "host";
 
 export interface LayoutSpace {

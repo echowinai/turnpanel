@@ -8,7 +8,11 @@ export type CallerKind = (typeof CALLER_KINDS)[number];
  * from this and the tool's access class, never from the network address.
  */
 export interface Principal {
-  caller: CallerKind | "node" | "system";
+  /**
+   * `director` is an organization admin's Director (director.md): its person, with `spaces: "all"`. It has no
+   * exposure entry of its own; `reachableByDirector` and the tool's `director` rule decide what it may call.
+   */
+  caller: CallerKind | "director" | "node" | "system";
   /** The person behind the credential. Absent only for node and system callers. */
   personId?: string;
   workspaceRole?: WorkspaceRole;
@@ -18,6 +22,8 @@ export interface Principal {
   scope?: KeyScope;
   keyId?: string;
   jobId?: string;
+  /** A Director principal's own Director space: the space its calls imply when they name none (director.md §3). */
+  directorSpaceId?: string;
   runId?: string;
   /** Internal space-to-space delegation, restricted to one approved tool. */
   spaceGrant?: { id: string; tool?: string };

@@ -116,6 +116,8 @@ export interface SurfaceProps {
   title?: string | undefined;
   /** Optional surface id shown in the container pane footer. */
   surfaceId?: string | undefined;
+  /** Optional external layout override (e.g. Director Canvas toolbar switching tiled vs single). */
+  layout?: SurfaceLayout | undefined;
   /** The job is archived, so inputs are off and the surface shows its final state. */
   archived?: boolean;
   /** Who answered, when someone already did; the first answer wins. */
@@ -149,6 +151,7 @@ export function Surface({
   framed = false,
   title,
   surfaceId,
+  layout: layoutProp,
   archived = false,
   answeredBy = null,
 }: SurfaceProps) {
@@ -157,7 +160,7 @@ export function Surface({
   const [failure, setFailure] = useState<string | null>(null);
   const initialLayout: SurfaceLayout = checked.ok ? defaultLayoutOf(checked.surface) : "single";
   const [layoutOverride, setLayoutOverride] = useState<SurfaceLayout | null>(null);
-  const layout: SurfaceLayout = layoutOverride ?? initialLayout;
+  const layout: SurfaceLayout = layoutProp ?? layoutOverride ?? initialLayout;
 
   const state = useMemo<SurfaceState | null>(() => {
     if (!checked.ok) return null;
@@ -399,7 +402,7 @@ function PaneShell({
           </div>
           {props.badge ? (
             <span
-              className={`inline-flex h-6 items-center rounded-full px-2.5 text-micro font-medium ${tone(props.badgeTone)}`}
+              className={`inline-block min-h-6 max-w-full rounded-full px-2.5 py-1 text-micro font-medium ${tone(props.badgeTone)}`}
             >
               {str(props.badge)}
             </span>
@@ -589,7 +592,7 @@ function Dispatch({ unit, props, isRoot }: { unit: Unit; props: Props; isRoot: b
     case "badge":
       return (
         <span
-          className={`inline-flex h-6 items-center rounded-full px-3 text-micro font-medium ${tone(props.tone)}`}
+          className={`inline-block min-h-6 w-fit max-w-full rounded-full px-3 py-1 text-micro font-medium ${tone(props.tone)}`}
         >
           {str(props.text)}
         </span>
@@ -788,18 +791,23 @@ function ListUnit({ props }: { props: Props }) {
   if (items.length === 0)
     return <p className="text-ui text-ink-muted">{str(props.empty) || "Nothing here yet."}</p>;
   return (
-    <ul className="flex flex-col">
+    <ul className="flex flex-col divide-y divide-line/60">
       {items.map((it, i) => (
-        <li key={`${it.title}-${i}`} className="flex min-h-10 items-center gap-3 rounded-sm px-3 py-2">
+        <li
+          key={`${it.title}-${i}`}
+          className="flex min-h-10 items-center gap-2.5 py-2 first:pt-0.5 last:pb-0.5"
+        >
           {it.icon ? (
-            <SurfaceIcon name={it.icon as never} className="size-5 shrink-0 text-ink-muted" />
+            <SurfaceIcon name={it.icon as never} className="size-4.5 shrink-0 text-ink-muted" />
           ) : null}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-ui font-medium">{it.title}</span>
-            {it.detail ? <span className="block text-micro text-ink-subtle">{it.detail}</span> : null}
+            <span className="block text-ui font-medium text-ink">{it.title}</span>
+            {it.detail ? <span className="line-clamp-2 text-micro text-ink-subtle">{it.detail}</span> : null}
           </span>
           {it.badge ? (
-            <span className="rounded-full bg-well px-2 text-micro text-ink-muted">{it.badge}</span>
+            <span className="max-w-[50%] rounded-full bg-well px-2 py-0.5 text-micro text-ink-muted">
+              {it.badge}
+            </span>
           ) : null}
         </li>
       ))}
@@ -834,21 +842,21 @@ function MetricUnit({ props }: { props: Props }) {
             : "var(--color-splash)";
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="inline-flex min-w-0 items-center gap-1.5 text-micro font-semibold text-ink-subtle">
           {props.icon ? <SurfaceIcon name={str(props.icon)} className="size-3.5 shrink-0" /> : null}
-          <span className="truncate">{str(props.label)}</span>
+          <span className="min-w-0">{str(props.label)}</span>
         </span>
         {props.change ? (
           <span
-            className={`inline-flex h-5 items-center rounded-full px-2 text-micro font-medium ${tone(props.tone)}`}
+            className={`inline-block min-h-5 max-w-full rounded-full px-2 py-0.5 text-micro font-medium ${tone(props.tone)}`}
           >
             {str(props.change)}
           </span>
         ) : null}
       </div>
-      <div className="flex items-baseline gap-1.5">
-        <span className="font-mono text-h3 font-semibold text-ink tabular-nums">
+      <div className="flex flex-wrap items-baseline gap-1.5">
+        <span className="min-w-0 font-mono text-h3 font-semibold text-ink tabular-nums">
           {hover ? String(hover.value) : String(props.value)}
         </span>
         {hover ? (

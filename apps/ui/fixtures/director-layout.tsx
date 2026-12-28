@@ -1,0 +1,163 @@
+/** Production Director and conversation, with a fictional API and no external services. */
+import { QueryClientProvider } from "@tanstack/react-query";
+import { ApiError, type DirectorStatus, type DirectorWorkItem, type JobEvent } from "@turnpanel/api";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter, Outlet, Route, Routes } from "react-router";
+import type { ApiClient } from "../src/api/client";
+import { ApiProvider, createQueryClient } from "../src/api/hooks";
+import { TipProvider } from "../src/design/tip";
+import { DirectorPage } from "../src/director/DirectorPage";
+import { MotionProvider } from "../src/motion";
+import { makeJob, makeSpace, owner } from "../src/testing/fixtures";
+import "../src/index.css";
+
+const space = makeSpace({ id: "spc_director", name: "Director", kind: "director", role: "admin" });
+const job = makeJob({ id: "job_director", title: "Director chat", spaceId: space.id, harness: "codex" });
+const status: DirectorStatus = {
+  available: true,
+  enabled: true,
+  setUp: true,
+  name: "Director",
+  state: "idle",
+  spaceId: space.id,
+  jobId: job.id,
+  harness: "codex",
+  model: "example-model",
+  modelOptions: {},
+  permissionMode: "ask",
+  budget: { capUsd: null, spentUsd: 0, periodStart: "2026-12-01T00:00:00Z" },
+  heartbeatMinutes: 60,
+  answerAfterMinutes: null,
+  attention: 0,
+};
+const runningJob: DirectorWorkItem = {
+  jobId: "job_orchard",
+  spaceId: "spc_garden",
+  spaceName: "Garden Studio",
+  title: "Review the orchard irrigation plan",
+  status: "running",
+  harness: "codex",
+  model: null,
+  background: false,
+  createdAt: job.createdAt,
+  updatedAt: job.updatedAt,
+  waiting: [],
+  lastMessage: null,
+};
+const modelLabel = "Orchard Research Assistant with Extended Context";
+const events: JobEvent[] = [];
+function event<K extends JobEvent["kind"]>(kind: K, data: Extract<JobEvent, { kind: K }>["data"]) {
+  const seq = events.length + 1;
+  events.push({
+    kind,
+    data,
+    seq,
+    id: `evt_${seq}`,
+    jobId: job.id,
+    spaceId: space.id,
+    turnId: "turn_orchard",
+    at: seq < 8 ? "2026-12-01T09:00:00Z" : "2026-12-01T09:15:30Z",
+  } as JobEvent);
+}
+event("turn.started", { by: { type: "person", id: owner.id }, messageId: "u1" });
+event("message.user", { messageId: "u1", text: "How is the orchard plan going?", attachments: [] });
+event("system.note", {
+  noteId: "note_orchard",
+  kind: "director.events",
+  summary: "The orchard irrigation review requested approval in the Garden Studio",
+  agentText: "Fictional orchard update",
+});
+event("message.assistant", {
+  messageId: "a1",
+  text: "The orchard plan is ready for review.\n\n- Check the spacing between trees.\n- Review the irrigation schedule.\n\n**The first planting window opens in spring.**",
+});
+event("notice", {
+  level: "info",
+  code: "compaction_started",
+  text: "Compacting the conversation to free up context.",
+});
+event("notice", { level: "info", code: "compaction", text: "The conversation was compacted." });
+event("usage", { outputTokens: 5881, costUsd: 0.0123 });
+event("turn.ended", { outcome: "done" });
+
+const harness = {
+  installed: true,
+  capabilities: { anyModel: false },
+  loginFlow: "none",
+  logins: [],
+  permissionModes: [],
+};
+const client = {
+  async callTool(name: string, input: object) {
+    switch (name) {
+      case "people.me":
+        return { person: owner, caller: "session" };
+      case "director.get":
+        return { ...status };
+      case "director.settings.set":
+        Object.assign(status, input);
+        return { ...status };
+      case "spaces.get":
+        return space;
+      case "jobs.get":
+        return { job, events };
+      case "jobs.feedback":
+        return {};
+      case "canvas.get":
+        return { canvas: null };
+      case "director.work":
+        return { items: [runningJob] };
+      case "director.overview":
+        return { spaces: [] };
+      case "preferences.get":
+        return { walkthroughVersion: 999 };
+      case "voice.settings.get":
+        return { effective: { agent: { available: true }, dictation: { available: true } } };
+      case "harnesses.list":
+        return {
+          items: [
+            { ...harness, id: "codex", label: "Codex" },
+            { ...harness, id: "other", label: "Other harness" },
+          ],
+        };
+      case "harnesses.models":
+        return {
+          items: [
+            { id: "example-model", label: modelLabel, options: [] },
+            { id: "short-model", label: "Orchard Mini", options: [] },
+          ],
+          defaultModel: "example-model",
+        };
+      default:
+        return { items: [] };
+    }
+  },
+  async getJson() {
+    throw new ApiError("not_found", "Fixture has no JSON endpoints");
+  },
+} as unknown as ApiClient;
+
+const query = createQueryClient(() => {});
+const root = document.getElementById("root");
+if (!root) throw new Error("Missing smoke root");
+document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") ?? "dark";
+createRoot(root).render(
+  <MotionProvider>
+    <ApiProvider client={client}>
+      <QueryClientProvider client={query}>
+        <TipProvider>
+          <MemoryRouter initialEntries={["/director"]}>
+            <div className="signed-in-shell fixed inset-0 flex flex-col responsive-frame">
+              <header className="title-bar flex h-12 shrink-0 items-center px-4">Director</header>
+              <Routes>
+                <Route element={<Outlet context={{ spaces: [] }} />}>
+                  <Route path="/director/*" element={<DirectorPage />} />
+                </Route>
+              </Routes>
+            </div>
+          </MemoryRouter>
+        </TipProvider>
+      </QueryClientProvider>
+    </ApiProvider>
+  </MotionProvider>,
+);

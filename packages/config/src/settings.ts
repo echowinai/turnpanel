@@ -337,6 +337,14 @@ export const SETTINGS = {
     default: () => true,
     fromEnvironment: true,
   }),
+  director: define({
+    key: "director",
+    description:
+      "Let organization admins have a Director, a personal agent that uses TurnPanel for them (director.md). Off, every Director stops and keeps its data. It has no effect while host_access is off.",
+    schema: onOff,
+    default: () => true,
+    fromEnvironment: true,
+  }),
   telemetry: define({
     key: "telemetry",
     description:

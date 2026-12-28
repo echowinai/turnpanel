@@ -10,7 +10,8 @@ const base = z.object({
   personId: z.string().min(1).optional(),
   exp: z.number().int(),
 });
-const jobClaims = base.extend({ jobId: z.string().min(1) });
+// `director`: the token of a person's Director job (director.md §3), which acts as that person in every space.
+const jobClaims = base.extend({ jobId: z.string().min(1), director: z.literal(true).optional() });
 // A run token may name the app whose tool program is running (apps.md section 6): it then acts as that app.
 const runClaims = base.extend({
   runId: z.string().min(1),
@@ -39,6 +40,8 @@ export interface IssueOptions {
   /** Run tokens only: the app a tool program belongs to. */
   appId?: string;
   service?: RunClaims["service"];
+  /** Job tokens only: the person's Director job (director.md §3). */
+  director?: true;
 }
 
 export class TokenIssuer {
@@ -57,7 +60,13 @@ export class TokenIssuer {
   }
 
   issueJobToken(jobId: string, o: IssueOptions): string {
-    return this.sign("job", { jobId, spaceId: o.spaceId, personId: o.personId, exp: this.now() + o.ttlMs });
+    return this.sign("job", {
+      jobId,
+      spaceId: o.spaceId,
+      personId: o.personId,
+      exp: this.now() + o.ttlMs,
+      ...(o.director ? { director: true } : {}),
+    });
   }
 
   issueRunToken(runId: string, o: IssueOptions): string {

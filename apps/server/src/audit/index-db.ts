@@ -60,6 +60,21 @@ export class AuditIndex {
       CREATE INDEX IF NOT EXISTS audit_events_space ON audit_events (space);
       CREATE INDEX IF NOT EXISTS audit_events_target ON audit_events (target_id);
     `);
+    // A trigger inherits the outer statement's conflict policy. Test for the marker
+    // before inserting so even INSERT OR REPLACE cannot overwrite a live repair token.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS audit_repair (dirty INTEGER PRIMARY KEY, token TEXT, head INTEGER);
+      CREATE TRIGGER IF NOT EXISTS audit_live_head AFTER INSERT ON audit_events
+      WHEN EXISTS(SELECT 1 FROM audit_repair WHERE head<NEW.seq)
+      BEGIN UPDATE audit_repair SET head=NEW.seq; END;
+      CREATE TRIGGER IF NOT EXISTS audit_deleted AFTER DELETE ON audit_events
+      WHEN NOT EXISTS(SELECT 1 FROM audit_repair)
+      BEGIN INSERT INTO audit_repair(dirty) VALUES(1); END;
+      CREATE TRIGGER IF NOT EXISTS audit_updated AFTER UPDATE ON audit_events
+      WHEN NOT EXISTS(SELECT 1 FROM audit_repair)
+      BEGIN INSERT INTO audit_repair(dirty) VALUES(1); END;
+      `);
+
     this.insertStmt = db.prepare(
       `INSERT OR REPLACE INTO audit_events
         (seq, id, time, actor_type, actor_id, actor_person, action, category, outcome, space,
@@ -86,21 +101,6 @@ export class AuditIndex {
       segment,
       offset,
     );
-  }
-
-  clear(): void {
-    this.db.exec("DELETE FROM audit_events");
-  }
-
-  transaction(work: () => void): void {
-    this.db.exec("BEGIN");
-    try {
-      work();
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
   }
 
   maxSeq(): number {

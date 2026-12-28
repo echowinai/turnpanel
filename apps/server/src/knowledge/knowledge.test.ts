@@ -493,8 +493,9 @@ describe("context and MCP providers", () => {
     const resources = listResources(knowledge, S);
     expect(resources.map((r) => r.uri)).toEqual([
       `turnpanel://spaces/${S}/memory/tone`,
-      ...builtinSkills().map((s) => `turnpanel://spaces/${S}/skills/${s.name}`),
-      `turnpanel://spaces/${S}/skills/release-notes`,
+      ...[...builtinSkills().map((s) => s.name), "release-notes"]
+        .sort((a, b) => a.localeCompare(b))
+        .map((name) => `turnpanel://spaces/${S}/skills/${name}`),
     ]);
     expect(readResource(knowledge, S, resources[0]?.uri ?? "").text).toContain("Plain words.");
     expect(() => readResource(knowledge, S, `turnpanel://spaces/${S}/jobs/x`)).toThrow(/no resource/);

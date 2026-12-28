@@ -310,3 +310,56 @@ describe("DirectoryFacts", () => {
 function isId(id: string): boolean {
   return /^key_[0-9a-hjkmnp-tv-z]{26}$/.test(id);
 }
+
+describe("Director tokens", () => {
+  const directorResolver = (current: { personId: string; jobId: string; spaceId: string } | null) =>
+    new CredentialResolver({
+      auth: h.auth,
+      db: h.db,
+      tokens: issuer,
+      isLive: () => true,
+      director: {
+        current: (personId, jobId) =>
+          current && current.personId === personId && current.jobId === jobId
+            ? { spaceId: current.spaceId }
+            : null,
+      },
+      now: () => h.now,
+    });
+
+  it("resolve to the person as a Director in every space while it is their current one", async () => {
+    const token = issuer.issueJobToken("job_director", {
+      spaceId: "spc_director",
+      personId: owner,
+      ttlMs: 60_000,
+      director: true,
+    });
+    const r = directorResolver({ personId: owner, jobId: "job_director", spaceId: "spc_director" });
+    expect(await r.authenticate(bearer(token), internal)).toMatchObject({
+      caller: "director",
+      personId: owner,
+      workspaceRole: "owner",
+      spaces: "all",
+      jobId: "job_director",
+      directorSpaceId: "spc_director",
+    });
+    // No longer the current Director job, or no Director module at all: refused, never a plain job token.
+    expect(await directorResolver(null).authenticate(bearer(token), internal)).toBeNull();
+    expect(await resolver.authenticate(bearer(token), internal)).toBeNull();
+  });
+
+  it("are refused for someone who isn't an organization admin", async () => {
+    const inv = createInvitation(h.ctx, { by: h.asPerson(owner), email: PRIYA.email, role: "member" });
+    const priya = (
+      await acceptInvitation(h.ctx, { token: inv.token, name: PRIYA.name, password: PRIYA.password })
+    ).personId;
+    const token = issuer.issueJobToken("job_director", {
+      spaceId: "spc_director",
+      personId: priya,
+      ttlMs: 60_000,
+      director: true,
+    });
+    const r = directorResolver({ personId: priya, jobId: "job_director", spaceId: "spc_director" });
+    expect(await r.authenticate(bearer(token), internal)).toBeNull();
+  });
+});

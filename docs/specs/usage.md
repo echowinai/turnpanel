@@ -76,6 +76,13 @@ state. CSV and JSON export the authorized result; CSV escapes formula prefixes a
 Job rows link to the job. Charts have keyboard targets, day/series/total tooltips and a text
 table. Both themes use existing design tokens.
 
+The organization dashboard also shows the signed-in owner's Director totals from
+`director.get`. These use the same hourly rollups and token arithmetic across all chats
+in their private Director space, including the current hour. They stay independent of
+chart filters and include a lifetime and current UTC month count. Filtering the charts
+to Director uses the existing space filter and preserves the selected date range.
+Other spaces' delegated jobs stay separate. No second ledger is maintained.
+
 Every estimate is labelled API estimate. Its explanation says subscription accounts are
 estimated at API list prices and actual billing may differ. Unknown prices, missing usage,
 ongoing backfill and unavailable spaces stay visible. Budgets are a separate step.

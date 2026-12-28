@@ -26,6 +26,7 @@ export class FakeFacts implements AccessFacts {
   spaces = new Map<string, SpaceKind>();
   airGap = false;
   host = true;
+  owners = new Map<string, string>();
 
   person(id: string, role: WorkspaceRole): this {
     this.roles.set(id, role);
@@ -33,6 +34,12 @@ export class FakeFacts implements AccessFacts {
   }
   space(id: string, kind: SpaceKind = "regular"): this {
     this.spaces.set(id, kind);
+    return this;
+  }
+  /** A Director space and its person (director.md §2). */
+  director(spaceId: string, personId: string): this {
+    this.spaces.set(spaceId, "director");
+    this.owners.set(spaceId, personId);
     return this;
   }
   member(personId: string, spaceId: string, role: SpaceRole): this {
@@ -55,6 +62,9 @@ export class FakeFacts implements AccessFacts {
   hostAccess() {
     return this.host;
   }
+  spaceOwner(spaceId: string) {
+    return this.owners.get(spaceId);
+  }
 }
 
 export class MemoryAudit {
@@ -73,6 +83,11 @@ export function session(personId: string): Principal {
 
 export function apiKey(personId: string, scope: "read" | "act" | "manage", spaces: string[]): Principal {
   return { caller: "key", personId, scope, spaces, keyId: "key_test", origin: "outside" };
+}
+
+/** A person's Director (director.md §3), working from its Director space and job. */
+export function directorOf(personId: string, directorSpaceId: string, jobId = "job_director"): Principal {
+  return { caller: "director", personId, spaces: "all", jobId, directorSpaceId, origin: "internal" };
 }
 
 export function jobToken(personId: string, spaceId: string, jobId = "job_test"): Principal {

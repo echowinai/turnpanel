@@ -56,6 +56,7 @@ function host(overrides: Partial<RequestHost> = {}): RequestHost {
     automationHref: (id) => `/spaces/spc_1/automations/${id}`,
     mayCleanup: true,
     cleanup: vi.fn(async () => ({})),
+    directorConfirm: vi.fn(async () => ({})),
     ...overrides,
   };
 }
@@ -203,5 +204,47 @@ describe("what a job left open, in the chat (ticket #228)", () => {
     kept.unmount();
     const gone = show({ ...left, resolved: { outcome: "superseded", by: "system" } }, host());
     expect(gone.container.textContent).toBe("");
+  });
+});
+
+describe("a Director confirm request in the chat", () => {
+  const confirm: Request = {
+    type: "request",
+    key: "r:apr_9",
+    requestId: "apr_9",
+    request: {
+      kind: "director_confirm",
+      tool: "people.invite",
+      summary: "Invite lee@example.test as a member",
+      input: { email: "lee@example.test" },
+      inputHash: "h1",
+    },
+  };
+
+  it("shows the summary and tool, and Allow calls director.confirm", async () => {
+    const h = host();
+    show(confirm, h);
+    expect(screen.getByText("Invite lee@example.test as a member")).toBeInTheDocument();
+    expect(screen.getByText("people.invite")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(h.directorConfirm).toHaveBeenCalledWith({ requestId: "apr_9", allow: true });
+  });
+
+  it("Deny sends the note", async () => {
+    const h = host();
+    show(confirm, h);
+    await userEvent.type(screen.getByLabelText("Note for Director"), "Ask Lee first");
+    await userEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(h.directorConfirm).toHaveBeenCalledWith({
+      requestId: "apr_9",
+      allow: false,
+      note: "Ask Lee first",
+    });
+  });
+
+  it("is a quiet line once decided", () => {
+    show({ ...confirm, resolved: { outcome: "approved", by: { type: "person", id: "usr_sam" } } }, host());
+    expect(screen.getByText(/Allowed: Invite lee@example.test as a member/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument();
   });
 });

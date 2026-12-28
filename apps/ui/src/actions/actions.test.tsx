@@ -66,7 +66,7 @@ describe("the UI's action handlers", () => {
   });
 
   it("knows the same settings pages as the registry", () => {
-    const org = settingsGroups("owner", true, false).flatMap((g) => g.sections.map((s) => s.id));
+    const org = settingsGroups("owner", true, false, true).flatMap((g) => g.sections.map((s) => s.id));
     expect(org.sort()).toEqual([...SETTINGS_PAGES].sort());
     expect(SETTINGS_SECTIONS.map((s) => s.id).sort()).toEqual([...SPACE_SETTINGS_PAGES].sort());
   });

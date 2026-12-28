@@ -48,7 +48,7 @@ The formats are a public contract, versioned in `packages/api`.
 - `memory_index` and `memory_vectors` in the space database (data-schemas.md §3), rebuilt from the files whenever they change; the files are the truth.
 - **Embeddings** from the memory embedding model on the node (models.md §2).
 - `memory.search` combines vector similarity with keyword matching on names and descriptions, returning names, descriptions and the paths to read; pinned memories always rank first.
-- `context.get` (api.md §7) returns the memory index and pinned memories in one call.
+- `context.get` (api.md §7) returns the memory index and pinned memories in one call. Director's own space uses a bounded launch brief instead (director.md §12).
 
 ## 4. `skills.edit`
 
@@ -87,13 +87,22 @@ One call is one revision, all or nothing. An error says what failed and returns 
 - **Migration:** existing picks, agent accounts, memories, skills, logs and review history stay in place. Pending legacy reviews pass through the new evidence filter. New learned project memories are scoped by working folder; older memories stay shared.
 - **Recall:** pi gets relevant memories before each prompt through its extension (harnesses.md §4); other harnesses through `context.get` and `memory.search`.
 
+### Director maintenance
+
+The same queue, worker, retry policy and history cover Director. The curator switch controls both local reviews and model-assisted learning. Paused or disabled Directors skip maintenance. Local reviews require no background agent. Learning from corrections and verified fixes requires the configured background model and waits for 15 quiet minutes after successful turns in Director.
+
+- After 15 minutes of inactivity following automatic edits, consolidate exact duplicates and archive completed commitments. Director marks a verified completion with `Resolved` alone on the first line of a focus note.
+- Daily, check job-linked commitments against the owner's delegated jobs. Archive only on verified archival of the linked job or explicit resolution. Idle, missing and inaccessible jobs leave commitments intact.
+- Weekly, review duplicates and time-limited focus notes. The first line `Expires YYYY-MM-DD` sets an explicit end date in UTC. Age alone never retires a note.
+- Automatic archival applies only to unchanged, unpinned notes created by Director or the curator. Compare kind, description, body and working folder for duplicates. Keep separate commitments distinct. Manual edits and restores protect a note. Record archives in history and audit. Preserve archived and forgotten names against automatic writes.
+
 ## 7. Personal and organization memory
 
 v2 memory is per space. A person's preferences that should follow them across spaces live in their profile's **personal notes** (a small file per person per organization, offered to their own jobs through `context.get`, never to others'). Organization-wide reference material is a space that people are members of and whose skills and memory they read through `skills.find` and `memory.search` with that space named.
 
 ## 8. Built-in skills
 
-TurnPanel ships a few skills of its own: `build-apps` (the design language and building guide for apps), `interactive-terminal` (shared interactive terminals, terminal.md) and `prism-ui` (the Prism Substrate design system, design.md). They live in the server's source (`apps/server/src/skills/builtin/<skill>/`) and reach harnesses by the one path every skill takes: the server writes them into each space's `/space/skills/<skill>/` when the space's skills open, and rewrites them when the shipped text is newer, so native-skill harnesses read the files (§9) and the rest use `skills.find` and `skills.use`. A `.builtin` marker in the folder makes `skills.edit`, `skills.rollback` and `skills.remove` refuse it (it is the same in every space and is restored at the next start); a person who wants a variant writes a skill with another name. The write is a revision (`via: builtin`) like any other change. Agents are pointed at `build-apps` by `context.get` guidance and by the `apps.*` tool descriptions (apps.md §4); the guidance also points at `prism-ui` whenever an agent designs or builds any UI, app, dashboard or webpage.
+TurnPanel ships `turnpanel-director` (coordination, delegation and ongoing systems, director.md §12), `generative-ui` (interactive responses), `build-apps` (the design language and building guide for apps), `interactive-terminal` (shared interactive terminals, terminal.md) and `prism-ui` (the Prism Substrate design system, design.md). They live in the server's source (`apps/server/src/skills/builtin/<skill>/`) and reach harnesses by the one path every skill takes: the server writes them into each space's `/space/skills/<skill>/` when the space's skills open, and rewrites them when the shipped text is newer, so native-skill harnesses read the files (§9) and the rest use `skills.find` and `skills.use`. A `.builtin` marker in the folder makes `skills.edit`, `skills.rollback` and `skills.remove` refuse it (it is the same in every space and is restored at the next start); a person who wants a variant writes a skill with another name. The write is a revision (`via: builtin`) like any other change. Agents are pointed at `build-apps` by `context.get` guidance and by the `apps.*` tool descriptions (apps.md §4); the guidance also points at `prism-ui` whenever an agent designs or builds any UI, app, dashboard or webpage.
 
 ## 9. Skills in each harness
 

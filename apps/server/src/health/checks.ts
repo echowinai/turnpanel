@@ -1,5 +1,7 @@
 import type { healthTools, SpaceVmStatus } from "@turnpanel/api";
 
+import type { VerificationStatus } from "../audit/verification.js";
+export const CHAIN_CACHE_MS = 10 * 60_000;
 type HealthCheckResult = healthTools.HealthCheckResult;
 type HealthStatus = healthTools.HealthStatus;
 
@@ -28,14 +30,7 @@ export interface HealthFacts {
   };
   audit: {
     writable: boolean;
-    /** The last chain verification, or null if none has run yet. */
-    chain: {
-      ok: boolean;
-      events: number;
-      seals: number;
-      problem: string | undefined;
-      checkedAt: Date;
-    } | null;
+    chain: VerificationStatus;
   };
   clock: { offsetMs: number | null };
   certificate: {
@@ -226,20 +221,41 @@ export function auditLogWritable(f: HealthFacts): HealthCheckResult {
 }
 
 export function auditChain(f: HealthFacts): HealthCheckResult {
+  return verificationCheck(f.audit.chain, f.now);
+}
+
+export function verificationCheck(state: VerificationStatus, now: Date): HealthCheckResult {
   const base = { id: "node.audit_chain", scope: "node" as const, title: "Audit log chain" };
-  const c = f.audit.chain;
-  if (!c)
+  const c = state.result;
+  const last =
+    c && state.completedAt !== undefined
+      ? ` Last ${state.mode} check completed at ${new Date(state.completedAt).toISOString()} with ${c.events} events and ${c.seals} seals.`
+      : "";
+  const pending = state.running
+    ? ` Verification in progress (${state.running}) through event ${state.progress}.`
+    : "";
+  if (state.failed)
     return make({
       ...base,
-      status: "unknown",
-      detail: "The audit log hasn't been verified since TurnPanel started.",
+      status: "critical",
+      detail:
+        `Audit verification could not complete.${last}${pending} ${c?.firstBreak?.problem ?? ""}`.trim(),
     });
-  if (c.ok)
-    return make({ ...base, status: "pass", detail: `${c.events} events and ${c.seals} seals verify.` });
+  if (!c) return make({ ...base, status: "unknown", detail: `Audit verification is pending.${pending}` });
+  if (c.ok) {
+    const age = now.getTime() - (state.completedAt ?? 0);
+    if (pending || age < 0 || age >= CHAIN_CACHE_MS)
+      return make({
+        ...base,
+        status: "unknown",
+        detail: `The previous audit result is stale.${last}${pending}`,
+      });
+    return make({ ...base, status: "pass", detail: `The local audit chain verified.${last}` });
+  }
   return make({
     ...base,
     status: "critical",
-    detail: `The audit log doesn't verify: ${c.problem ?? "a record is missing or changed"}. Records after that point can't be trusted.`,
+    detail: `The audit log doesn't verify: ${c.firstBreak?.problem ?? "a record is missing or changed"}. Records after that point can't be trusted.${last}${pending}`,
     fix: {
       label: "Run an audit verification and keep a copy of the audit folder for investigation.",
       command: "turnpanel audit verify",

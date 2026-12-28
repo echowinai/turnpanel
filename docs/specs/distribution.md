@@ -13,6 +13,8 @@ The server is the product. Server Edition runs on Linux x86-64/arm64 and Apple-s
 
 The base image downloads on first use; it is not inside each server tarball. Linux also ships the unprivileged container helper. macOS ships libkrun/libkrunfw with the patched guest kernel, gvproxy and the signed VM helper. Intel Macs are not release targets. Windows is a Personal-only target. Local voice models and speech runtimes are not bundled.
 
+The shared server deployment includes `server/dist/audit/scan-worker.js` alongside the compiled audit modules on Linux and macOS. Deployment checks this runtime entry explicitly because the worker is loaded by URL.
+
 ## 2. Install
 
 The website's `curl -fsSL https://example.org/install.sh | bash` command detects OS and architecture, resolves the matching server manifest asset, checks its hash and internal checksums, and runs the tarball installer. Linux defaults to a systemd system service and supports `--user`; macOS defaults to a launchd user service and refuses root/system installation.

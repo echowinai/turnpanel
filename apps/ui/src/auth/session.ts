@@ -46,12 +46,14 @@ export const canSeeAudit = (role: WorkspaceRole) => isAdminRole(role) || role ==
  * Who is signed in: the session cookie decides, `people.me` answers. An unauthenticated answer sends the
  * person to sign in (the query client handles that); a person without a session reads as null.
  */
-export function useSession() {
+export function useSession({ reconnect = false } = {}) {
   const api = useApi();
   const stream = useStream();
   return useQuery<Me | null>({
     queryKey: ["session"],
     staleTime: 60_000,
+    // Only the frame polls during an outage. A confirmed expired session resolves to null.
+    refetchInterval: reconnect ? ({ state }) => (state.status === "error" ? 3000 : false) : false,
     queryFn: async ({ signal }) => {
       try {
         const { person } = await api.callTool("people.me", {}, { signal });

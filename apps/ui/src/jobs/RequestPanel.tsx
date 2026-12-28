@@ -38,6 +38,8 @@ import {
   type CleanupRequest,
   cleanupCount,
   cleanupTitle,
+  DirectorAsks,
+  type DirectorRequest,
   type RequestHost,
 } from "./RequestCard";
 import { ToolLabel } from "./ToolLabel";
@@ -66,6 +68,7 @@ export function isPendingForYou(item: Item, responder: Responder, host: RequestH
   if (item.type === "request") {
     if (item.resolved) return false;
     if (item.request.kind === "job_cleanup") return host.mayCleanup;
+    if (item.request.kind === "director_confirm") return responder.mayAnswer();
     return item.request.kind === "app_install" ? host.mayInstall : item.request.runAs.id === host.personId;
   }
   return false;
@@ -154,6 +157,8 @@ function kindOf(prompt: Prompt): { label: string; icon: typeof ShieldExclamation
       icon: ChatBubbleBottomCenterTextIcon,
     };
   if (prompt.item.request.kind === "job_cleanup") return { label: "Left open", icon: CommandLineIcon };
+  if (prompt.item.request.kind === "director_confirm")
+    return { label: "Director request", icon: ShieldExclamationIcon };
   if (prompt.item.request.kind === "app_install")
     return {
       label: prompt.item.request.updated ? "Update request" : "Install request",
@@ -190,9 +195,11 @@ export function PendingLine({ item }: { item: Pending }) {
           ? `${item.server}: ${item.message} Waiting for your answer below.`
           : item.request.kind === "job_cleanup"
             ? `This job left ${cleanupCount(item.request.items)} open: close or keep ${item.request.items.length === 1 ? "it" : "them"} below.`
-            : item.request.kind === "app_install"
-              ? `"${item.request.name}" ${item.request.updated ? "update" : "install"}: waiting for your decision below.`
-              : `"${item.request.name}" to run as you: waiting for your decision below.`;
+            : item.request.kind === "director_confirm"
+              ? `${item.request.summary} Waiting for your decision below.`
+              : item.request.kind === "app_install"
+                ? `"${item.request.name}" ${item.request.updated ? "update" : "install"}: waiting for your decision below.`
+                : `"${item.request.name}" to run as you: waiting for your decision below.`;
   return (
     <QuietLine icon={icon} tone="warning">
       {text}
@@ -1082,6 +1089,7 @@ function ElicitationPrompt({
 function RequestPrompt(props: PromptProps & { item: Request; host: RequestHost }) {
   const r = props.item.request;
   if (r.kind === "job_cleanup") return <CleanupPrompt {...props} cleanup={r} />;
+  if (r.kind === "director_confirm") return <DirectorPrompt {...props} confirm={r} />;
   return <DecisionPrompt {...props} />;
 }
 
@@ -1149,6 +1157,70 @@ function CleanupPrompt({
   );
 }
 
+/** Director's call waiting for its person: Allow runs what was recorded, Deny tells Director; a note goes with either. */
+function DirectorPrompt({
+  item,
+  confirm,
+  host,
+  onDone,
+  ...frame
+}: PromptProps & { item: Request; confirm: DirectorRequest; host: RequestHost }) {
+  const [pending, setPending] = useState<"yes" | "no" | null>(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<Error | null>(null);
+  const denyRef = useRef<HTMLButtonElement>(null);
+  const run = async (which: "yes" | "no") => {
+    setPending(which);
+    setError(null);
+    try {
+      const text = note.trim();
+      await host.directorConfirm({
+        requestId: item.requestId,
+        allow: which === "yes",
+        ...(text ? { note: text } : {}),
+      });
+      onDone();
+    } catch (e) {
+      setError(errorOf(e));
+    } finally {
+      setPending(null);
+    }
+  };
+  return (
+    <PromptFrame
+      {...frame}
+      title="Allow Director to do this?"
+      error={error}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          denyRef.current?.focus();
+        }
+      }}
+      actions={
+        <div className={ACTIONS}>
+          <Button ref={denyRef} variant="neutral" disabled={pending !== null} onClick={() => void run("no")}>
+            Deny
+          </Button>
+          <Button variant="primary" disabled={pending !== null} onClick={() => void run("yes")}>
+            Allow
+          </Button>
+        </div>
+      }
+    >
+      <DirectorAsks confirm={confirm} />
+      <input
+        aria-label="Note for Director"
+        placeholder="Add a note (optional)"
+        className={field}
+        value={note}
+        disabled={pending !== null}
+        onChange={(e) => setNote(e.target.value)}
+      />
+    </PromptFrame>
+  );
+}
+
 function DecisionPrompt({
   item,
   host,
@@ -1175,7 +1247,7 @@ function DecisionPrompt({
       setPending(null);
     }
   };
-  if (r.kind === "job_cleanup") return null;
+  if (r.kind === "job_cleanup" || r.kind === "director_confirm") return null;
   const app = r.kind === "app_install";
   return (
     <PromptFrame

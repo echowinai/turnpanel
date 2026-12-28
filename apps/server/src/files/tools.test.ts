@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileTools, type Principal } from "@turnpanel/api";
@@ -117,5 +117,258 @@ describe("files.resolve", () => {
     await expect(read("key", "/space/output")).rejects.toMatchObject({
       message: "/space/output is a folder. Use files.list.",
     });
+  });
+});
+
+describe("cross-space files.transfer", () => {
+  const DIR_SPACE = "spc_director";
+  const DEV_SPACE = "spc_dev";
+  const VIEW_ONLY = "spc_readonly";
+  const ARCHIVED = "spc_archived";
+  const REMOTE = "spc_remote";
+
+  function setupCrossSpace() {
+    const root = mkdtempSync(join(tmpdir(), "tp-xtransfer-"));
+    const folders = {
+      [DIR_SPACE]: join(root, "director"),
+      [DEV_SPACE]: join(root, "dev"),
+      [VIEW_ONLY]: join(root, "readonly"),
+      [ARCHIVED]: join(root, "archived"),
+      [REMOTE]: join(root, "remote"),
+    };
+    for (const dir of Object.values(folders)) mkdirSync(dir, { recursive: true });
+    mkdirSync(join(folders[DIR_SPACE], ".jobs", "uploads", "b1"), { recursive: true });
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    writeFileSync(join(folders[DIR_SPACE], ".jobs", "uploads", "b1", "shot.png"), pngBytes);
+    writeFileSync(join(folders[VIEW_ONLY], "brief.txt"), "Quarterly notes");
+
+    const facts = new FakeFacts()
+      .person("usr_admin", "admin")
+      .person("usr_viewer", "member")
+      .director(DIR_SPACE, "usr_admin")
+      .space(DEV_SPACE)
+      .space(VIEW_ONLY)
+      .space(ARCHIVED)
+      .space(REMOTE)
+      .member("usr_admin", DEV_SPACE, "admin")
+      .member("usr_admin", VIEW_ONLY, "admin")
+      .member("usr_admin", ARCHIVED, "admin")
+      .member("usr_admin", REMOTE, "admin")
+      .member("usr_viewer", VIEW_ONLY, "viewer")
+      .member("usr_viewer", DEV_SPACE, "member");
+    const broker = new Broker(facts);
+    const audit = new MemoryAudit();
+    const files = new SpaceFiles({
+      folder: (id) => {
+        const dir = (folders as Record<string, string>)[id];
+        if (!dir) throw new Error(`unknown space ${id}`);
+        return dir;
+      },
+      mounts: () => [],
+      guest: () => undefined,
+      linuxUser: () => "m-user",
+    });
+    const registry = new ToolRegistry(
+      broker,
+      audit,
+      Object.values(fileTools).filter(
+        (t): t is typeof fileTools.filesTransfer => typeof t === "object" && t !== null && "exposure" in t,
+      ),
+    );
+    registerFileTools(registry, {
+      files,
+      mayWriteSpace: (principal, spaceId, path) =>
+        broker.decide(principal, fileTools.filesWrite, spaceId, { path, encoding: "utf8", makeDirs: false }),
+      targetProblem: (spaceId) =>
+        spaceId === ARCHIVED
+          ? { code: "conflict", message: "That space is archived. Restore it before copying files into it." }
+          : undefined,
+      isRemoteSpace: (spaceId) => spaceId === REMOTE,
+      route: (req) => registry.call(req),
+    });
+
+    const director: Principal = {
+      caller: "director",
+      personId: "usr_admin",
+      directorSpaceId: DIR_SPACE,
+      jobId: "job_dir",
+      spaces: "all",
+      origin: "internal",
+    };
+    const viewer: Principal = {
+      caller: "session",
+      personId: "usr_viewer",
+      spaces: "all",
+      origin: "local",
+    };
+    return { registry, folders, pngBytes, director, viewer, audit };
+  }
+
+  it("copies binary files across spaces with makeDirs and reuses identical copies without duplicates", async () => {
+    const { registry, folders, pngBytes, director } = setupCrossSpace();
+    const first = await registry.call({
+      principal: director,
+      tool: "files.transfer",
+      space: DIR_SPACE,
+      input: {
+        from: "/space/.jobs/uploads/b1/shot.png",
+        to: "/space/.jobs/uploads/b1/shot.png",
+        operation: "copy",
+        toSpace: DEV_SPACE,
+        makeDirs: true,
+        reuseIdentical: true,
+      },
+    });
+    expect(first).toEqual({
+      from: "/space/.jobs/uploads/b1/shot.png",
+      to: "/space/.jobs/uploads/b1/shot.png",
+      size: pngBytes.length,
+      toSpace: DEV_SPACE,
+    });
+    const dest = join(folders[DEV_SPACE], ".jobs", "uploads", "b1", "shot.png");
+    expect(readFileSync(dest)).toEqual(pngBytes);
+
+    // Repeating the exact same copy reuses the existing file instead of failing or duplicating.
+    const second = await registry.call({
+      principal: director,
+      tool: "files.transfer",
+      space: DIR_SPACE,
+      input: {
+        from: "/space/.jobs/uploads/b1/shot.png",
+        to: "/space/.jobs/uploads/b1/shot.png",
+        operation: "copy",
+        toSpace: DEV_SPACE,
+        makeDirs: true,
+        reuseIdentical: true,
+      },
+    });
+    expect(second).toMatchObject({ toSpace: DEV_SPACE, reused: true, size: pngBytes.length });
+
+    // A different file at the same destination still fails with conflict and is never overwritten.
+    writeFileSync(dest, Buffer.from("different bytes"));
+    await expect(
+      registry.call({
+        principal: director,
+        tool: "files.transfer",
+        space: DIR_SPACE,
+        input: {
+          from: "/space/.jobs/uploads/b1/shot.png",
+          to: "/space/.jobs/uploads/b1/shot.png",
+          operation: "copy",
+          toSpace: DEV_SPACE,
+          makeDirs: true,
+          reuseIdentical: true,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(readFileSync(dest, "utf8")).toBe("different bytes");
+  });
+
+  it("enforces broker permissions on both spaces and blocks archived targets", async () => {
+    const { registry, folders, viewer, director } = setupCrossSpace();
+    // Viewer on source + member on destination can copy out, but cannot move (delete source).
+    await expect(
+      registry.call({
+        principal: viewer,
+        tool: "files.transfer",
+        space: VIEW_ONLY,
+        input: { from: "/space/brief.txt", to: "/space/brief.txt", operation: "copy", toSpace: DEV_SPACE },
+      }),
+    ).resolves.toMatchObject({ to: "/space/brief.txt", toSpace: DEV_SPACE });
+    expect(readFileSync(join(folders[DEV_SPACE], "brief.txt"), "utf8")).toBe("Quarterly notes");
+
+    await expect(
+      registry.call({
+        principal: viewer,
+        tool: "files.transfer",
+        space: VIEW_ONLY,
+        input: { from: "/space/brief.txt", to: "/space/moved.txt", operation: "move", toSpace: DEV_SPACE },
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+
+    // Viewer cannot bypass manage on VIEW_ONLY by setting toSpace to VIEW_ONLY.
+    await expect(
+      registry.call({
+        principal: viewer,
+        tool: "files.transfer",
+        space: VIEW_ONLY,
+        input: { from: "/space/brief.txt", to: "/space/copy.txt", operation: "copy", toSpace: VIEW_ONLY },
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+
+    // Member on DEV_SPACE cannot copy into VIEW_ONLY where they only hold viewer access.
+    await expect(
+      registry.call({
+        principal: viewer,
+        tool: "files.transfer",
+        space: DEV_SPACE,
+        input: { from: "/space/brief.txt", to: "/space/out.txt", operation: "copy", toSpace: VIEW_ONLY },
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+
+    // Archived destination space is refused cleanly.
+    await expect(
+      registry.call({
+        principal: director,
+        tool: "files.transfer",
+        space: DIR_SPACE,
+        input: {
+          from: "/space/.jobs/uploads/b1/shot.png",
+          to: "/space/shot.png",
+          operation: "copy",
+          toSpace: ARCHIVED,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("transfers files into remote-node spaces through route and supports reuseIdentical and move", async () => {
+    const { registry, folders, pngBytes, director } = setupCrossSpace();
+    const res = await registry.call({
+      principal: director,
+      tool: "files.transfer",
+      space: DIR_SPACE,
+      input: {
+        from: "/space/.jobs/uploads/b1/shot.png",
+        to: "/space/inbox/shot.png",
+        operation: "copy",
+        toSpace: REMOTE,
+        makeDirs: true,
+        reuseIdentical: true,
+      },
+    });
+    expect(res).toEqual({
+      from: "/space/.jobs/uploads/b1/shot.png",
+      to: "/space/inbox/shot.png",
+      size: pngBytes.length,
+      toSpace: REMOTE,
+    });
+    expect(readFileSync(join(folders[REMOTE], "inbox", "shot.png"))).toEqual(pngBytes);
+
+    const reused = await registry.call({
+      principal: director,
+      tool: "files.transfer",
+      space: DIR_SPACE,
+      input: {
+        from: "/space/.jobs/uploads/b1/shot.png",
+        to: "/space/inbox/shot.png",
+        operation: "copy",
+        toSpace: REMOTE,
+        makeDirs: true,
+        reuseIdentical: true,
+      },
+    });
+    expect(reused).toMatchObject({ toSpace: REMOTE, reused: true });
+
+    // Move to remote removes source after remote write succeeds.
+    writeFileSync(join(folders[DIR_SPACE], "temp.txt"), "move me");
+    await registry.call({
+      principal: director,
+      tool: "files.transfer",
+      space: DIR_SPACE,
+      input: { from: "/space/temp.txt", to: "/space/moved.txt", operation: "move", toSpace: REMOTE },
+    });
+    expect(existsSync(join(folders[DIR_SPACE], "temp.txt"))).toBe(false);
+    expect(readFileSync(join(folders[REMOTE], "moved.txt"), "utf8")).toBe("move me");
   });
 });

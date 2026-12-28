@@ -246,6 +246,11 @@ export function registerSpaceSettingsTools(registry: ToolRegistry, deps: SpaceSe
     const personId = ctx.principal.personId as string;
     const space = deps.store.get(spaceId);
     if (space?.kind === "super") throw new ApiError("conflict", "Computer can't be deleted.");
+    if (space?.kind === "director")
+      throw new ApiError(
+        "conflict",
+        "A Director space can't be deleted directly. Turn Director off in Director settings instead.",
+      );
     if (!input.confirmationToken && space) {
       const expires = now() + CONFIRM_TTL_MS;
       return {

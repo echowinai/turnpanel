@@ -1,5 +1,5 @@
 import type { Job, Principal, terminalTools } from "@turnpanel/api";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TerminalScreen } from "../harnesses/terminal-screen.js";
 import { GuestUsers } from "../runtime/guest-users.js";
 import type { GuestAgentClient, GuestProcess, ProcessExit } from "../runtime/types.js";
@@ -299,6 +299,92 @@ describe("the screen a subscriber gets", () => {
       [120, 40],
     ]);
     await service.stopAll();
+  });
+});
+
+describe("quick commands", () => {
+  const director: Principal = {
+    ...sam,
+    caller: "director",
+    origin: "internal",
+    jobId: "job_director",
+    directorSpaceId: "spc_director",
+  };
+  const opts = { command: "git status --short", cwd: "/space/project" };
+  const allowed = { approve: async () => {}, mayRun: () => true };
+
+  it("approves at home, executes as the person in the target, and keeps the PTY private", async () => {
+    const approve = vi.fn(allowed.approve);
+    const env = vi.fn(() => ({ PROJECT: "orchard" }));
+    const { service, procs, started } = setup(env, {
+      deps: {
+        ...allowed,
+        approve,
+        job: () => {
+          throw new Error("No job in target");
+        },
+      },
+    });
+    const result = service.run(director, "spc_vm", opts);
+    await tick();
+    expect(approve).toHaveBeenCalledWith(
+      "spc_director",
+      "job_director",
+      expect.stringMatching(/spc_vm.*project\)\ngit status --short/),
+    );
+    expect(started[0]).toMatchObject({
+      user: "sam",
+      env: { PROJECT: "orchard" },
+      jobId: expect.stringMatching(/^term_/),
+    });
+    expect(env).toHaveBeenCalledWith(
+      expect.objectContaining({ spaceId: "spc_vm", personId: sam.personId, processJobId: started[0]?.jobId }),
+    );
+    expect(service.list(sam, "spc_vm")).toEqual([]);
+    expect(service.list(priya, "spc_vm")).toEqual([]);
+    procs[0]?.write(" M README.md\r\n");
+    procs[0]?.end(0);
+    expect(await result).toMatchObject({
+      output: expect.stringContaining("README.md"),
+      exitCode: 0,
+      timedOut: false,
+      truncated: false,
+    });
+  });
+
+  it("never launches after denial, revoked access, or a job attempting to use the personal tool", async () => {
+    for (const deps of [
+      {
+        ...allowed,
+        approve: async () => {
+          throw new Error("Denied");
+        },
+      },
+      { ...allowed, mayRun: () => false },
+    ]) {
+      const { service, started } = setup(undefined, { deps });
+      await expect(service.run(director, "spc_vm", opts)).rejects.toThrow();
+      await expect(service.run({ ...director, caller: "job" }, "spc_vm", opts)).rejects.toThrow();
+      expect(started).toHaveLength(0);
+    }
+  });
+
+  it("stops a hung command and reports timeout even if it printed output", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { service, procs } = setup(undefined, { deps: allowed });
+      const result = service.run(director, "spc_vm", opts);
+      await vi.advanceTimersByTimeAsync(0);
+      procs[0]?.write("waiting");
+      await vi.advanceTimersByTimeAsync(30_100);
+      expect(await result).toMatchObject({
+        timedOut: true,
+        exitCode: 129,
+        output: expect.stringContaining("waiting"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

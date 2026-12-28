@@ -18,6 +18,8 @@ export interface AutomationRow {
   webhook_secret_nonce: Uint8Array | null;
   run_as_consent: string | null;
   created_at: string;
+  /** "director" when a Director made it (director.md section 7). */
+  created_via?: "director" | null;
 }
 
 export interface RunRow {
