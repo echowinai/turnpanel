@@ -106,7 +106,13 @@ Setup prints a one-time sign-in link. To get back in later if you are locked out
 
 For one person on one machine, `./install.sh --user` installs a user service and turns on lingering so spaces keep running after you log out. You need to be in the `kvm` group for regular spaces.
 
-Remove with `install.sh --uninstall --system` (or `--user`). Your data stays.
+To remove a Linux tarball installation, run the matching command from the
+extracted Server Edition tarball directory:
+
+- System service: `sudo ./install.sh --uninstall --system`.
+- User service: `./install.sh --uninstall --user` as the user who installed it.
+
+Both commands keep your data.
 
 ### HTTPS on your own domain
 
