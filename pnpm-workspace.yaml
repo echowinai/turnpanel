@@ -23,9 +23,9 @@ overrides:
   # GHSA-j8rw-jp99-435v, GHSA-6cv4-p8m7-4r25, GHSA-w73w-hhm4-q25p). acme-client still asks for ^1.x.
   "node-forge@<1.4.4": 1.4.4
   # Keeps katex at or past its security fix (GHSA-238p-pmpm-9mq7). micromark-extension-math 3.1.0
-  # still asks for ^0.16.0; apps/ui already ships katex 0.19.1 directly, so this makes the
+  # still asks for ^0.16.0; apps/ui already ships katex 0.19.4 directly, so this makes the
   # rehype-katex/remark-math runtime match the CSS the app loads.
-  "katex@<0.18.2": 0.19.1
+  "katex@<0.18.2": 0.19.4
   # Keeps @stablelib/ed25519 at or past its signature-malleability fix (GHSA-x3ff-w252-2g7j, the
   # missing S < L check). standardwebhooks 1.4.1 (through @anthropic-ai/sdk) still asks for ^1,
   # and no 1.x carries the fix; 2.1.1 adds the check with the same sign/verify surface.
