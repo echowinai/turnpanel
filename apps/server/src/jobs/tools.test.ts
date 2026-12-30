@@ -903,7 +903,12 @@ describe("sub-agents and the space's allow list", () => {
       "grok",
       "antigravity",
     ]);
-    expect(all.notInstalled).toContainEqual({ harness: "grok", label: "Grok Build", ownModels: "Grok" });
+    expect(all.notInstalled).toContainEqual({
+      harness: "grok",
+      label: "Grok Build",
+      ownModels: "Grok",
+      next: "ask_admin",
+    });
   });
 });
 

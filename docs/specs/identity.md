@@ -146,3 +146,5 @@ The UI clears retained thread and browser views and closes the authenticated str
 ## 7. Audit
 
 Every sign-in, failure, sign-out, revocation, passkey and password change, invitation, role change, removal and key creation is an audit event in the `authentication` or `account` category (audit.md §3), written before the action completes.
+
+Session and current Director principals use one live person role lookup in the broker. A Director job ID is provenance for personal operations. Keep session-only identity proof, credential entry and consent separate from role checks.

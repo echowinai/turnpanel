@@ -61,3 +61,9 @@ What is asked about becomes one `job_cleanup` request on the job (job-events.md 
 Decided 2026-12-10 (ticket #228): auto-close only the clearly idle terminals and ask about the rest; a 60 second idle threshold; a listening server counts as still needed; no per-space policy setting; each turn end checks, after the quiet period.
 
 This extends the earlier personal-terminal-only contract in screens.md and api.md to port v1's intentional interactive sessions. The implementation uses the existing guest PTY and screen owner, rather than v1's Electron-specific process registry or compatibility formats.
+
+### Director sessions
+
+A Director may open, list and close personal terminals in a named isolated space. Treat its conversation ID as provenance, never as a local worker ID. Programmatic reads and input are scoped to the sessions that Director opened. Keep the personal Linux user, live access recheck and current Director mode for commands and input. For a remote container the hosting node asks the Director's node to apply the same approval path. Both nodes check the destination.
+
+For Director, include environment assignments in the reviewed command. Reject separate environment overrides. Use the personal handoff for sensitive input.

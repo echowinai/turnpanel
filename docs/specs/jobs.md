@@ -1,5 +1,8 @@
 # Jobs
 
+**Desktop transition.** Job cleanup concerns terminals. Desktop windows belong to the member and remain open after a job releases control.
+
+
 A job is one conversation with one harness, in one space, started by a person, an automation or an API key. This spec covers its lifecycle, how approvals and questions reach people, and what happens when the machinery under it goes away. The events a job produces are defined in [job-events.md](job-events.md).
 
 ## 1. What a job is made of
@@ -268,3 +271,13 @@ the target's settings and GitHub connections apply. `job.moved` activity is reco
 
 The sidebar row, Recent row and header menus all open the same confirmation. The `jobs.move` action opens it
 from a link or command palette.
+
+### Provisioning on delegation
+
+When Director explicitly names a catalogue harness in jobs.start, apply the same space preparation before creating the job. Use the resolved model and stop on any blocker. Ordinary job tokens cannot install agents. Discovery stays read-only and suggests the next action for missing harnesses.
+
+### Worker prerequisites
+
+A directly delegated worker may ask for a package or harness with requests.help. Its own token determines the space, job, person and original Director. Never accept authority, another target space or a command in the request. The owner or the originating Director can inspect and decide through requests.decideHelp. Check the job again before resuming. Use brokered package and harness operations and their observed state. An unverified change leaves the request open for an explicit retry. On a verified decision send the worker one outcome. Do not retry a denial automatically.
+
+A desktop sharing prompt is a form elicitation from `desktop` scoped to one active turn. Only the signed-in owner can approve, even when Director created the job. A job cannot grant itself control. Stop, archive and turn completion end that turn's desktop access. No approval is carried across a server restart.
