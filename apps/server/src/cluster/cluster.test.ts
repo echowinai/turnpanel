@@ -541,6 +541,9 @@ describe("moving a space between nodes", () => {
     const done = await a.service.moves.settled(id);
     expect(done?.state, done?.error ?? "").toBe("done");
 
+    expect(a.service.moves.list({ spaceId: id })[0]).toEqual(done);
+    expect(a.service.moves.list({ spaceId: "spc_unrelated" })).toEqual([]);
+    expect(a.service.moves.list().some((m) => m.spaceId === id)).toBe(false);
     const moved = join(b.dir, "spaces", id);
     expect(readFileSync(join(moved, "space", "hello.txt"), "utf8")).toBe("notes from Priya Shah\n");
     expect(readFileSync(join(moved, "apps", "app_notes.sqlite"), "utf8")).toBe(

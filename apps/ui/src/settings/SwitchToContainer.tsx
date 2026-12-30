@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { Space } from "@turnpanel/api";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useCan } from "../api/capabilities";
 import { useTool, useToolMutation } from "../api/hooks";
-import type { ToolInput } from "../api/tools";
+import type { ToolInput, ToolOutput } from "../api/tools";
 import { Button } from "../design/button";
 import { formatBytes } from "../design/format";
 import {
@@ -13,6 +13,7 @@ import {
   FormDialog,
   Group,
   Outcome,
+  Select,
   SettingRow,
   SettingsList,
   SettingsSkeleton,
@@ -23,32 +24,142 @@ import { MigrationRows, MigrationWarnings } from "./Migrate";
 
 type SwitchInput = ToolInput<"space.migrate">;
 
-/**
- * Whether the node a space lives on can run container spaces (space-runtime.md section 9.5), and if not, why. The
- * node's own record says so where the person may read the node list; otherwise this machine's does. `reason` is
- * null while it is still being read, and when containers can run.
- */
-export function useContainerSupport(space: Pick<Space, "homeNodeId" | "homeNodeName" | "role">): {
-  known: boolean;
-  available: boolean;
-  reason: string | null;
-} {
+type Destination = ToolOutput<"nodes.list">["items"][number];
+type Move = ToolOutput<"nodes.list">["moves"][number];
+
+export function useContainerSupport(
+  space: Pick<Space, "id" | "homeNodeId" | "homeNodeName" | "role" | "sandbox">,
+) {
   const can = useCan(space);
   const machine = useTool("machine.get", {}, { enabled: can("machine.get"), retry: false });
-  const nodes = useTool("nodes.list", {}, { enabled: can("nodes.list"), retry: false });
+  const nodes = useTool(
+    "nodes.list",
+    { moveSpaceId: space.id },
+    {
+      enabled: space.sandbox === "vm" && can("nodes.list"),
+      retry: false,
+      refetchInterval: (q) => (q.state.data?.moves.some((m) => !m.finishedAt) ? 1500 : 10000),
+    },
+  );
   const node = nodes.data?.items.find((n) => n.id === space.homeNodeId);
   const containers = machine.data?.containers;
-  const known = Boolean(node) || Boolean(containers);
-  const available = node ? !node.removedAt && node.capabilities.container : containers?.available === true;
-  if (!known || available) return { known, available, reason: null };
+  const local = node
+    ? !node.removedAt && node.online && node.capabilities.container
+    : containers?.available === true;
+  const targets = (nodes.data?.items ?? []).filter(
+    (n) =>
+      n.id !== space.homeNodeId &&
+      !n.removedAt &&
+      n.role !== "witness" &&
+      n.capabilities.container &&
+      n.online,
+  );
+  const remote = can("spaces.move") && !local && targets.length > 0;
+  const known = Boolean(node || containers || remote);
   const why = [containers?.reason, containers?.howToFix].filter(Boolean).join(" ");
   return {
     known,
-    available,
+    available: local || remote,
+    remote,
+    targets,
+    nodes,
     reason: why
-      ? `Containers can't run on ${space.homeNodeName}: ${why}`
-      : `Containers can't run on ${space.homeNodeName}. They need Linux with container support. Check the Machine page for what is missing.`,
+      ? `Containers can't run on ${space.homeNodeName}: ${why} Connect a Linux container node to switch this space.`
+      : `Containers can't run on ${space.homeNodeName}. Connect a Linux container node to switch this space.`,
   };
+}
+
+function RemoteSwitch({
+  space,
+  targets,
+  open,
+  onOpenChange,
+  record,
+  refresh,
+}: {
+  space: Space;
+  targets: Destination[];
+  open: boolean;
+  onOpenChange: (value: boolean) => void;
+  record?: Move;
+  refresh: () => void;
+}) {
+  const [selected, select] = useState(targets[0]?.id);
+  const [submitted, setSubmitted] = useState<Move>();
+  const [ack, setAck] = useState(false);
+  const target = targets.find((t) => t.id === (record && !record.finishedAt ? record.to : selected));
+  const move = useToolMutation("spaces.move", {
+    onSuccess: (m) => {
+      setSubmitted(m);
+      refresh();
+    },
+  });
+  const current = record && (!submitted || record.startedAt === submitted.startedAt) ? record : submitted;
+  const running = current && !current.finishedAt;
+  const folders = move.error?.details?.folders;
+  const done = current?.state === "done";
+  return (
+    <FormDialog open={open} onOpenChange={onOpenChange} title={`Switch ${space.name} to a container`}>
+      <div className="flex flex-col gap-4 text-ui">
+        {(targets.length > 1 || !target) && !running ? (
+          <Select
+            label="Container node"
+            value={target?.id ?? ""}
+            options={targets.map((n) => ({ value: n.id, label: n.name }))}
+            onValueChange={(id) => {
+              select(id);
+              setAck(false);
+              move.reset();
+            }}
+          />
+        ) : null}
+        <p>
+          Move {space.name} from {space.homeNodeName} to {target?.name ?? "a Linux container node"}. Its ID,
+          jobs, history, files, members and secrets move with it.
+        </p>
+        <p>
+          The VM stops during copying and verification. The original disk stays on {space.homeNodeName} for
+          recovery. The container shares the destination’s Linux kernel and has no GPU. Import the shared
+          browser profile in Runtime before opening Chromium.
+        </p>
+        {running ? <p role="status">Switch in progress · {current.state}</p> : null}
+        {current?.error ? (
+          <Callout tone="warning" title={done ? "Moved with a warning" : "Switch failed"}>
+            {current.error}
+          </Callout>
+        ) : null}
+        <Outcome error={move.error} />
+        {Array.isArray(folders) && folders.length > 0 ? (
+          <label>
+            <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> Move without
+            the shared host folders listed above
+          </label>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            {running || done ? "Close" : "Cancel"}
+          </Button>
+          {!running && !done ? (
+            <Button
+              variant="primary"
+              disabled={!target || move.isPending || (Array.isArray(folders) && !ack)}
+              onClick={() =>
+                target &&
+                move.mutate({
+                  space: space.id,
+                  to: target.id,
+                  convertToContainer: true,
+                  ...(ack ? { acknowledgeFolders: true } : {}),
+                })
+              }
+            >
+              Switch to a container
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </FormDialog>
+  );
 }
 
 /** What a switch asks for: the same space again in a container, everything along, handed over, the VM archived. */
@@ -213,40 +324,68 @@ export function SwitchToContainerDialog({
 
 /**
  * Runtime settings, "Switch to a container" for a VM space (space-migration.md section 5.1): for organization admins,
- * offered where the space's node can run containers, and otherwise shown off with why.
+ * including a move when only a connected Linux node can run containers.
  */
 export function SwitchToContainer() {
   const space = useSpace();
   const can = useCan(space);
   const support = useContainerSupport(space);
   const [open, setOpen] = useState(false);
+  const client = useQueryClient();
+  const record = support.nodes.data?.moves.find((m) => m.spaceId === space.id && m.from === space.homeNodeId);
+  useEffect(() => {
+    if (record?.state !== "done") return;
+    for (const name of ["spaces.list", "spaces.get", "space.settings.get", "space.runtime"])
+      void client.invalidateQueries({ queryKey: ["tool", name] });
+  }, [client, record?.state]);
   if (space.kind !== "regular" || space.sandbox !== "vm" || !can("space.migrate")) return null;
   if (!support.known) return null;
+  const moving = record && !record.finishedAt;
+  const remote = support.remote || Boolean(moving);
   return (
     <Group
       title="Switch to a container"
-      note={`A container is a lighter sandbox than a VM: it starts at once and takes memory only as it uses it, and shares ${space.homeNodeName}'s Linux kernel.`}
+      note={
+        remote
+          ? "Move this space to a connected Linux node while keeping its address and history."
+          : "A container starts quickly and shares its host’s Linux kernel."
+      }
     >
       <SettingsList label="Switch to a container">
         <SettingRow
           label="Run this space in a container"
           hint={
-            support.available
-              ? "Copies everything into a container space and archives this VM. You see what changes first."
-              : support.reason
+            moving
+              ? `Switch in progress · ${record.state}`
+              : remote
+                ? `Run on ${support.targets.map((t) => t.name).join(", ")}. Review the move first.`
+                : support.available
+                  ? "Copies everything into a container space and archives this VM. You see what changes first."
+                  : support.reason
           }
         >
           <Button
             variant="neutral"
             className="!bg-sheet"
-            disabled={!support.available}
+            disabled={!support.available && !moving}
             onClick={() => setOpen(true)}
           >
-            Switch
+            {moving ? "View progress" : "Switch"}
           </Button>
         </SettingRow>
       </SettingsList>
-      {support.available ? <SwitchToContainerDialog open={open} onOpenChange={setOpen} /> : null}
+      {remote && open ? (
+        <RemoteSwitch
+          space={space}
+          open={open}
+          onOpenChange={setOpen}
+          targets={support.targets}
+          {...(record ? { record } : {})}
+          refresh={() => void support.nodes.refetch()}
+        />
+      ) : !remote && support.available ? (
+        <SwitchToContainerDialog open={open} onOpenChange={setOpen} />
+      ) : null}
     </Group>
   );
 }

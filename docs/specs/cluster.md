@@ -48,10 +48,27 @@ Several machines working as one organization (proposal 17). A single machine is 
 ## 5. Routing
 
 - **Any node is a front door for people on it.** It serves the UI and forwards a request for a space to that space's home node, with the authenticated principal attached; the home node's broker decides (api.md §3).
-- Streams (job events, the agent browser's live view, terminals) are forwarded the same way.
+- App sessions, built pages, icons and app bridge operations follow the same home lookup over the authenticated node link. The front door serves the sandbox headers. The current home owns builds, broker checks, session verification and app data. A stale or offline home never falls back to another local copy.
+- Streams (job events, the member desktop's live view (base64 inside the link, binary to the viewer), terminals) are forwarded the same way.
 - MCP and harness calls from a VM always go to their own node, which forwards when the target space lives elsewhere.
 
+### Paired execution node
+
+An explicit cluster listener on `127.0.0.1` advertises that loopback address only and disables discovery. The Apple silicon source profile connects two different loopback ports with SSH forwards in both directions. The existing pairing ceremony, mutual TLS, directory, broker and routing rules apply. This is a two-voter cluster. Losing either machine can prevent directory writes until it reconnects.
+
+For a session or Director, route `spaces.create` and `spaces.capacity` to the explicitly requested node or configured container node for new isolated spaces. Force container placement in the paired profile and refuse a VM request. Host creation stays on the originating computer with the usual confirmation. An unavailable target fails the call. Never run the same request on another node automatically.
+
+With `.dev/lima-node` containing the staged instance name, the source dev launcher also supports incremental moves from a Mac running older VM spaces. Resolve the staged instance’s node ID at startup and remember it per instance for offline starts. Route new sandboxed spaces and capacity requests to it. Keep the local VM runtime available for existing VM spaces until migration. The local listener uses port 7338 and the paired Linux listener uses 7441. The dev launcher restores the SSH link on restart. With two voters both must be online for directory writes. New development instances use a sparse 128 GiB disk to allow room for the received VM image, journal replay, archive and verified extraction during a move.
+
 ## 6. Moving, backing up, losing nodes
+
+`nodes.list` normally includes only active moves. With `moveSpaceId`, return that space’s latest moves including failures and completions for progress reporting.
+
+An organization admin may explicitly choose `spaces.move { space, to, convertToContainer: true }` for a VM moving to a Linux container node. This extends the existing move so history, membership and identity survive the change. Both nodes must run a build supporting conversion. Save that intent with the move. Match the transfer ID and the authenticated peer to the active move. Check package hashes before conversion and keep the VM disk on the source.
+
+On the receiving node, replay the journal of a temporary sparse disk copy, check ext4, and read it through a read-only FUSE mount as the service account. Restore numeric owners in the sandbox user namespace. Check the restore against the archive and use the original ext4 inode numbers to preserve hard links. Skip the disposable system overlay, ext4 recovery directory and stale Unix sockets. Accept only GNU tar's socket omission warning during successful archive creation. Refuse unrepresentable links and host-side symbolic links that the transfer format would silently skip. Member links on the VM data disk travel in the archive. The existing package installer rewraps secrets under the receiving key.
+
+Commit the home node, sandbox and cleared image pin in the same directory write. Wait for the target to observe the new home before starting. Pre-switch failure resumes the original space. After switching, keep the source parked and report any cleanup or startup warning on the completed move. There is no automatic reverse conversion.
 
 - **Moving a space:** pause it (new jobs wait; running ones finish or are stopped after the person confirms), stop its VM if present, then copy its folder, database, data disk and app databases to the target over a node link, verify hashes, update its home node in the directory, start it on the target. Shared host folders don't move; the move lists them and asks what to do. Spaces on the host aren't moved: Computer belongs to its node, and a local space is refused (`invalid_input`, saying why) because what its jobs did lives on that computer, not only in its folders (space-runtime.md §8).
   - Moving the whole organization to another machine is [migration.md](migration.md); its cluster engine (§12 there) is a sequence of these space moves.
@@ -61,8 +78,15 @@ Several machines working as one organization (proposal 17). A single machine is 
 - **Backups:** scheduled backups to S3-compatible stores, browsing and restoring are [backups.md](backups.md) (decided 2026-11-12); what follows is core's own export format, kept for one-off exports and moves. A local space is backed up like any space: its database and its folders under `<data>/spaces/<spaceId>/` (not files its jobs wrote elsewhere on the computer). Optional per space, scheduled, encrypted with the organization's backup key, to another node or an S3-compatible bucket. Restoring is an admin action that makes the restore target the new home node.
   - **Format:** a gzip stream encrypted in 1 MiB frames with AES-256-GCM, each frame bound to its position and the header. The key is derived from the organization data key, or from a passphrase for a backup that must open on a machine with nothing of the organization. A data backup holds the cluster database, node identity, audit logs and every space (not models, run state or caches) and carries the data key inside the encryption; a space backup holds one space and its directory row. Space secrets are ciphertext under the backup key and are re-encrypted for the restoring node.
   - **Restore** of a data folder goes into an empty folder before the server starts; restore of a space refuses to overwrite existing files. `turnpanel backup create|restore` call `createBackup` and `restoreBackup`.
+- **Remote runtime status.** After filtering spaces for the caller, `spaces.list` asks each remote home once over the authenticated link for the runtime status of its visible spaces. Only accept results from the owning node. An unavailable node leaves its entries offline without failing the list.
 - **Node offline:** its spaces show offline with the node's name and since when; its models fall back (models.md §5); if it was primary, another is elected; if it was the front door, public access moves (reaching.md §3). Nothing else is affected.
 
 ## 7. Cloud and self-hosted cloud nodes
 
 A TurnPanel Cloud organization node or a VPS running the Server Edition image can join like any node, if the nodes can reach each other. A publicly reachable one can relay and can be the front door. Cloud nodes are billed through the Cloud console; self-hosted ones need no account.
+
+A remote terminal approval travels over the existing authenticated node link. Check that the peer owns the target space and the named conversation is still the person's current Director on the receiving node. The approval only answers that operation. Provisioning calls use the installer timeout budget.
+
+### Director work on paired nodes
+
+Route an explicit `director.work` node selection once. With no selection, query each node hosting active project spaces under the original principal. Return partial results and unavailable node IDs on failure. A `director.workerWaiting` message carries only the worker space, job, request, owner and originating conversation IDs. Accept notices from the space's home node only. Recheck the live Director and inspect the scoped request before queuing a wake. Disconnects leave the durable request open for discovery.

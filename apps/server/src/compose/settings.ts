@@ -202,6 +202,7 @@ export function composeSettings(o: {
     gpuName: async () => (await o.models.hardware.info()).gpu[0]?.name ?? null,
   });
   registerMachineTools(o.registry, {
+    ...(o.config.values.containerNode ? { containerNode: o.config.values.containerNode } : {}),
     probe: {
       variant: () => o.config.values.variant ?? "server",
       website: () => {

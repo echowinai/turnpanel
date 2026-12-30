@@ -21,7 +21,7 @@ const RUNTIMES: Record<
   container: {
     value: "container",
     label: "Container",
-    hint: "A light sandbox that starts at once. It shares this computer's Linux kernel. Right for most spaces.",
+    hint: "A light sandbox that starts at once. It shares the Linux kernel of the node it runs on. Right for most spaces.",
   },
   host: {
     value: "host",
@@ -41,14 +41,16 @@ const RUNTIMES: Record<
  */
 export function sandboxes(machine: ToolOutput<"machine.get"> | undefined): ("vm" | "container")[] {
   if (!machine) return ["container", "vm"];
+  if (machine.containerNode) return ["container"];
   const out: ("vm" | "container")[] = [];
   if (machine.containers?.available) out.push("container");
   if (machine.vms.available) out.push("vm");
   return out;
 }
 
-/**/
+/** Placement details for the sandbox choice. */
 export function containerUnavailable(machine: ToolOutput<"machine.get"> | undefined): string | null {
+  if (machine?.containerNode) return "New containers run on the paired Linux node.";
   const can = sandboxes(machine);
   if (!machine || can.includes("container") || !can.includes("vm")) return null;
   return `Containers aren't available here, so this space gets its own VM. ${machine.containers?.reason ?? ""}`.trim();

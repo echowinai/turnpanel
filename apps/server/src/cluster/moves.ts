@@ -29,6 +29,7 @@ export const MOVE_STATES = [
 export type MoveState = (typeof MOVE_STATES)[number];
 
 export interface MoveHooks {
+  importDisk?(staging: string): Promise<void>;
   /**
    * New jobs wait. Running ones finish, or are stopped when `force` is set (the person confirmed).
    * Throws an ApiError when jobs are running and `force` isn't set.
@@ -53,6 +54,7 @@ export const noMoveHooks: MoveHooks = {
 };
 
 export interface MoveRow {
+  convert_to_container: number;
   space_id: string;
   from_node: string;
   to_node: string;
@@ -75,6 +77,7 @@ export interface MoveView {
 }
 
 export interface MoveOptions {
+  convertToContainer?: boolean;
   /** The person has seen the shared folders that stay behind and wants the move anyway. */
   acknowledgeFolders: boolean;
   /** Stop running jobs instead of refusing. */
@@ -117,19 +120,43 @@ export class SpaceMover {
     });
     deps.links.handle("space.arrived", async (params) => {
       const { spaceId } = params as { spaceId: string };
-      await deps.hooks.start(spaceId);
-      return null;
+      // The source may have committed the switch before this follower has applied it.
+      for (let i = 0; i < 100; i++) {
+        if (
+          deps.directory.db.get<{ home_node_id: string }>("select home_node_id from spaces where id = ?", [
+            spaceId,
+          ])?.home_node_id === deps.selfId
+        ) {
+          await deps.hooks.start(spaceId);
+          return null;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new ApiError("unavailable", "The directory has not applied the change of home yet.");
     });
     new BulkReceiver(deps.links, join(deps.dataDir, "incoming"), {
-      accept: (meta) => {
+      accept: (meta, peer) => {
         if (meta.kind !== "move")
           throw new ApiError("invalid_input", `This node doesn't take ${meta.kind} transfers.`);
         const move = this.row(meta.spaceId, { open: true });
-        if (!move || move.to_node !== deps.selfId) {
+        if (
+          !move ||
+          move.to_node !== deps.selfId ||
+          move.from_node !== peer.id ||
+          meta.id !== `${meta.spaceId}.${Date.parse(move.started_at)}`
+        ) {
           throw new ApiError("forbidden", "No move of that space to this node has been started.");
         }
       },
-      install: async ({ stagingDir, spaceId, transferKey }) => {
+      install: async ({ stagingDir, spaceId, transferKey, from }) => {
+        const move = this.row(spaceId, { open: true });
+        if (!move || move.to_node !== deps.selfId || move.from_node !== from.id)
+          throw new ApiError("forbidden", "This transfer does not match the active move.");
+        if (move.convert_to_container) {
+          if (!deps.hooks.importDisk)
+            throw new ApiError("unavailable", "VM conversion is unavailable on this node.");
+          await deps.hooks.importDisk(stagingDir);
+        }
         installSpacePackage({
           stagingDir,
           finalDir: this.spaceDir(spaceId),
@@ -151,9 +178,10 @@ export class SpaceMover {
   }
 
   /** Moves that are not finished, for the Nodes page and for resuming. */
-  list(opts: { all?: boolean } = {}): MoveView[] {
+  list(opts: { all?: boolean; spaceId?: string } = {}): MoveView[] {
     const rows = this.deps.directory.db.all<MoveRow>(
-      `select * from space_moves ${opts.all ? "" : "where state not in ('done', 'failed')"} order by started_at desc limit 100`,
+      `select * from space_moves ${opts.spaceId ? "where space_id = ?" : opts.all ? "" : "where state not in ('done', 'failed')"} order by started_at desc limit 100`,
+      opts.spaceId ? [opts.spaceId] : [],
     );
     return rows.map((r) => this.view(r));
   }
@@ -244,7 +272,10 @@ export class SpaceMover {
     }>("select id, name, removed_at, capabilities from nodes where id = ?", [toNodeId]);
     if (!target || target.removed_at)
       throw new ApiError("not_found", "That node isn't part of the organization.");
-    if (!(JSON.parse(target.capabilities) as { vm?: boolean }).vm) {
+    const caps = JSON.parse(target.capabilities) as { vm?: boolean; container?: boolean };
+    if (options.convertToContainer && !caps.container)
+      throw new ApiError("conflict", "Choose a node with container support for conversion.");
+    if (!options.convertToContainer && !caps.vm) {
       throw new ApiError(
         "invalid_input",
         `${target.name} can't run VMs (see its capabilities), so a regular space can't live there.`,
@@ -271,6 +302,7 @@ export class SpaceMover {
         from_node: selfId,
         to_node: toNodeId,
         state: "preparing",
+        convert_to_container: options.convertToContainer ? 1 : 0,
         started_at: startedAt,
       }),
     ]);
@@ -343,7 +375,14 @@ export class SpaceMover {
       if (row.state === "switching") {
         // One write: from here the directory says the space lives on the target.
         await directory.write([
-          dir.update("spaces", { home_node_id: row.to_node }, { id: row.space_id }),
+          dir.update(
+            "spaces",
+            {
+              home_node_id: row.to_node,
+              ...(row.convert_to_container ? { sandbox: "container", image_version: null } : {}),
+            },
+            { id: row.space_id },
+          ),
           dir.update(
             "space_moves",
             { state: "starting" },
@@ -351,8 +390,6 @@ export class SpaceMover {
           ),
         ]);
         row.state = "starting";
-        this.retire(row.space_id);
-        await hooks.release(row.space_id);
       }
     } catch (e) {
       const error = e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e);
@@ -367,25 +404,34 @@ export class SpaceMover {
         outcome: "failure",
         reason: error,
         target: { type: "space", id: row.space_id, space: row.space_id },
-        details: { from: selfId, to: row.to_node },
+        details: { from: selfId, to: row.to_node, converted: Boolean(row.convert_to_container) },
       });
       return;
+    }
+    // Never resume the old VM once the directory has switched. A restart may resume at this step.
+    const warnings: string[] = [];
+    try {
+      await hooks.release(row.space_id);
+      this.retire(row.space_id);
+    } catch {
+      warnings.push("The source is stopped but its original files could not be parked.");
     }
     // The space is on the target now. Starting it there is not part of whether the move worked.
     try {
       await this.deps.links.request(row.to_node, "space.arrived", { spaceId: row.space_id }, 120_000);
     } catch (e) {
+      warnings.push(`Moved but could not start: ${e instanceof Error ? e.message : String(e)}`);
       this.deps.log?.(
         `${target?.name ?? row.to_node} has the space but couldn't start it: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
-    await this.setState(row, "done");
+    await this.setState(row, "done", warnings.length ? { error: warnings.join(" ") } : {});
     this.deps.audit.record({
       actor: { type: "system", id: "system" },
       action: "space.moved",
       outcome: "success",
       target: { type: "space", id: row.space_id, space: row.space_id },
-      details: { from: selfId, to: row.to_node },
+      details: { from: selfId, to: row.to_node, converted: Boolean(row.convert_to_container) },
     });
   }
 
@@ -410,6 +456,7 @@ export class SpaceMover {
             nodeSecretKey: keyOf(this.deps.nodeSecretKey),
             packageKey: transferKey,
             dropHostFolders: true,
+            refuseLinks: Boolean(row.convert_to_container),
           });
           return { files: built.files, dirs: built.dirs };
         },

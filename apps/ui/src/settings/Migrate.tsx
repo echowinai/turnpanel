@@ -3,7 +3,6 @@ import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import type { migrationTools } from "@turnpanel/api";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { useCan } from "../api/capabilities";
 import { useTool, useToolMutation } from "../api/hooks";
 import type { ToolInput } from "../api/tools";
 import { Button, field } from "../design/button";
@@ -16,7 +15,6 @@ import {
   Group,
   Labeled,
   Outcome,
-  Select,
   SettingRow,
   SettingsList,
   SettingsSkeleton,
@@ -24,12 +22,7 @@ import {
 } from "../design/kit";
 import { buttonLinkClass } from "../design/link-button";
 import { toast } from "../design/toast";
-import {
-  NoSandboxWarning,
-  SpaceChoiceFields,
-  type SpaceRuntime,
-  useSpaceChoices,
-} from "../spaces/NewSpaceDialog";
+import { NoSandboxWarning, SpaceChoiceFields, useSpaceChoices } from "../spaces/NewSpaceDialog";
 import { useSpace } from "../spaces/SpaceLayout";
 import { spacePath } from "../spaces/sections";
 
@@ -117,15 +110,6 @@ const wholeError = (v: string, max = Number.MAX_SAFE_INTEGER): string | null => 
   return Number.isInteger(n) && n >= 1 && n <= max ? null : `Use a whole number from 1 to ${max}.`;
 };
 
-/** The node a sandbox can be made on: online, still in the organization, and able to run that kind. */
-const canHost = (
-  node: { removedAt: string | null; online: boolean; capabilities: { vm: boolean; container: boolean } },
-  runtime: SpaceRuntime,
-) =>
-  !node.removedAt &&
-  node.online &&
-  (runtime === "vm" ? node.capabilities.vm : runtime === "container" ? node.capabilities.container : true);
-
 const STEP_TITLES = ["The new space", "What to bring", "Review"] as const;
 
 /**
@@ -141,14 +125,12 @@ export function MigrateDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const space = useSpace();
-  const can = useCan(space);
   const client = useQueryClient();
   const navigate = useNavigate();
   const choices = useSpaceChoices(open);
   const { runtime } = choices;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const regular = space.kind === "regular";
-  const [nodeId, setNodeId] = useState(space.homeNodeId);
   const [vcpus, setVcpus] = useState(regular ? String(space.resources.vcpus) : "");
   const [memory, setMemory] = useState(regular ? String(Math.round(space.resources.memoryMiB / 1024)) : "");
   const [disk, setDisk] = useState(regular ? String(space.resources.diskGiB) : "");
@@ -159,10 +141,7 @@ export function MigrateDialog({
   const [leaveOutRebuildable, setLeaveOut] = useState(true);
   const [handOver, setHandOver] = useState(false);
 
-  const nodes = useTool("nodes.list", {}, { enabled: open && can("nodes.list"), retry: false });
-  const candidates = (nodes.data?.items ?? []).filter((n) => canHost(n, runtime));
   const sandboxed = runtime !== "host";
-  const chosenNode = sandboxed && candidates.some((n) => n.id === nodeId) ? nodeId : undefined;
   const errors = {
     vcpus: sandboxed ? wholeError(vcpus, 64) : null,
     memory: sandboxed ? wholeError(memory) : null,
@@ -183,7 +162,6 @@ export function MigrateDialog({
         name: choices.name.trim(),
         ...(choices.icon ? { icon: choices.icon } : {}),
         runtime,
-        ...(chosenNode ? { nodeId: chosenNode } : {}),
         ...(Object.keys(resources).length > 0 ? { resources } : {}),
       },
       options: {
@@ -199,7 +177,6 @@ export function MigrateDialog({
     choices.name,
     choices.icon,
     runtime,
-    chosenNode,
     sandboxed,
     vcpus,
     memory,
@@ -230,7 +207,6 @@ export function MigrateDialog({
   const reset = () => {
     choices.reset();
     setStep(1);
-    setNodeId(space.homeNodeId);
     setVcpus(regular ? String(space.resources.vcpus) : "");
     setMemory(regular ? String(Math.round(space.resources.memoryMiB / 1024)) : "");
     setDisk(regular ? String(space.resources.diskGiB) : "");
@@ -313,17 +289,6 @@ export function MigrateDialog({
               warning={false}
               resources={false}
             />
-            {sandboxed && candidates.length > 1 ? (
-              <Labeled label="Node" hint="The machine the new space runs on.">
-                <Select
-                  label="Node"
-                  value={chosenNode ?? ""}
-                  onValueChange={setNodeId}
-                  placeholder="The default node"
-                  options={candidates.map((n) => ({ value: n.id, label: n.name }))}
-                />
-              </Labeled>
-            ) : null}
             {sandboxed ? (
               <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
                 <legend className="mb-3 text-ui font-medium text-ink-muted">Resources</legend>
@@ -548,8 +513,17 @@ export function MigrateSettings() {
   return (
     <Group
       title="Migrate to a new space"
-      note={`A migration makes a new space where you choose, in a VM, a container or on this computer, and copies ${space.name}'s files, settings, members and secrets into it. ${space.name} itself isn't changed: archive it once the new space is right.`}
+      note={`A migration makes a new space on ${space.homeNodeName} and copies ${space.name}'s files, settings, members and secrets into it. ${space.name} itself isn't changed: archive it once the new space is right.`}
     >
+      {space.kind === "regular" && space.sandbox === "vm" ? (
+        <p className="text-ui text-ink-muted">
+          To keep the same space and job history on a Linux container node, use{" "}
+          <Link className="underline" to={`/spaces/${space.id}/settings/runtime`}>
+            Switch to a container in Runtime
+          </Link>
+          .
+        </p>
+      ) : null}
       <SettingsList label="Migrate">
         {to ? (
           <SettingRow label={`Migrated to ${to.name}`}>

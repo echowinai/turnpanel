@@ -113,7 +113,9 @@ describe("switching a VM space to a container", () => {
     const button = await screen.findByRole("button", { name: "Switch" });
     expect(button).toBeDisabled();
     expect(
-      screen.getByText("Containers can't run on studio-mac: Container spaces need Linux. Use a VM on a Mac."),
+      screen.getByText(
+        "Containers can't run on studio-mac: Container spaces need Linux. Use a VM on a Mac. Connect a Linux container node to switch this space.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -196,5 +198,96 @@ describe("switching a VM space to a container", () => {
     await user.click(screen.getByRole("button", { name: "Stop running jobs and switch" }));
     await waitFor(() => expect(sent.map((s) => s.options.stopRunningJobs)).toEqual([false, true]));
     expect(await screen.findByRole("alert")).toHaveTextContent("studio-mac can't run container spaces.");
+  });
+});
+
+describe("Switch on a Mac with a paired Linux node", () => {
+  const node = {
+    id: "node_linux",
+    name: "Studio Linux",
+    online: true,
+    role: "voter",
+    capabilities: { container: true },
+  };
+  it("keeps identity and polls the move instead of creating a copy", async () => {
+    const user = userEvent.setup();
+    let moves: unknown[] = [];
+    const { callTool } = renderPage(<SwitchToContainer />, {
+      space: alpha,
+      tools: tools(mac, {
+        "nodes.list": () => ({ items: [node], moves }),
+        "spaces.move": () => {
+          moves = [
+            {
+              spaceId: alpha.id,
+              from: alpha.homeNodeId,
+              to: node.id,
+              state: "copying",
+              startedAt: "2026-12-21T00:00:00Z",
+              finishedAt: null,
+            },
+          ];
+          return moves[0];
+        },
+      }),
+    });
+    await screen.findByText(/Run on Studio Linux/);
+    await user.click(screen.getByRole("button", { name: "Switch" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Studio Linux/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Switch to a container" }));
+    expect(await within(dialog).findByText(/Switch in progress · copying/)).toBeInTheDocument();
+    expect(callTool.mock.calls.find(([name]) => name === "spaces.move")?.[1]).toEqual({
+      space: alpha.id,
+      to: node.id,
+      convertToContainer: true,
+    });
+    expect(callTool.mock.calls.some(([name]) => name === "space.migrate")).toBe(false);
+  });
+  it("shows the last failure after reopening and allows a retry", async () => {
+    const user = userEvent.setup();
+    const { callTool } = renderPage(<SwitchToContainer />, {
+      space: alpha,
+      tools: tools(mac, {
+        "nodes.list": () => ({
+          items: [node],
+          moves: [
+            {
+              spaceId: alpha.id,
+              from: alpha.homeNodeId,
+              to: node.id,
+              state: "failed",
+              startedAt: "2026-12-21T00:00:00Z",
+              finishedAt: "2026-12-21T00:01:00Z",
+              error: "The disk could not be verified.",
+            },
+          ],
+        }),
+      }),
+    });
+    await screen.findByText(/Run on Studio Linux/);
+    await user.click(screen.getByRole("button", { name: "Switch" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("The disk could not be verified.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Switch to a container" })).toBeEnabled();
+    expect(callTool.mock.calls.find(([name]) => name === "nodes.list")?.[1]).toEqual({
+      moveSpaceId: alpha.id,
+    });
+  });
+  it("excludes offline, removed and witness nodes", async () => {
+    renderPage(<SwitchToContainer />, {
+      space: alpha,
+      tools: tools(mac, {
+        "nodes.list": () => ({
+          items: [
+            { ...node, online: false },
+            { ...node, removedAt: "2026-12-21" },
+            { ...node, role: "witness" },
+          ],
+          moves: [],
+        }),
+      }),
+    });
+    expect(await screen.findByRole("button", { name: "Switch" })).toBeDisabled();
   });
 });

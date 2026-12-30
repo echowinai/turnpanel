@@ -110,6 +110,7 @@ export interface BuildOptions {
   packageKey: Buffer;
   /** Moves can't take shared host folders along; their rows are dropped from the copy. */
   dropHostFolders?: boolean;
+  refuseLinks?: boolean;
 }
 
 export async function buildSpacePackage(opts: BuildOptions): Promise<SpacePackage> {
@@ -128,6 +129,11 @@ export async function buildSpacePackage(opts: BuildOptions): Promise<SpacePackag
         const full = join(dir, e.name);
         const rel = toPosix(relative(opts.spaceDir, full));
         if (skipped(rel, e.name)) continue;
+        if (opts.refuseLinks && e.isSymbolicLink())
+          throw new ApiError(
+            "conflict",
+            `Cannot preserve a host-side symbolic link in ${rel}. Resolve the link before converting.`,
+          );
         if (e.isDirectory()) walk(full);
         else if (e.isFile()) found.push({ path: rel, source: full });
       }

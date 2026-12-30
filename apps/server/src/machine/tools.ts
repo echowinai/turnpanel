@@ -5,6 +5,7 @@ import { type ProbeDeps, probeMachine } from "./probe.js";
 import type { VitalsSampler } from "./vitals.js";
 
 export interface MachineToolsDeps {
+  containerNode?: string;
   probe: ProbeDeps;
   images: BaseImages;
   vitals: Pick<VitalsSampler, "read">;
@@ -20,6 +21,7 @@ export interface MachineToolsDeps {
 export function registerMachineTools(registry: ToolRegistry, deps: MachineToolsDeps): void {
   registry.implement(settingsTools.machineGet, async () => ({
     ...(await probeMachine(deps.probe)),
+    ...(deps.containerNode ? { containerNode: deps.containerNode } : {}),
     baseImage: {
       current: await deps.images.current(),
       kept: await deps.images.kept(),
