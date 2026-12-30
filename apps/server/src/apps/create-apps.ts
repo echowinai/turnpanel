@@ -13,7 +13,7 @@ import { AppBridge, type BridgeJob } from "./bridge.js";
 import type { DependencyInstaller } from "./installer.js";
 import { grantAllows } from "./manifest.js";
 import { AppOwnTools, type AppProgramDeps, ownToolApp } from "./own-tools.js";
-import { mountAppRoutes } from "./routes.js";
+import { type AppRouteCluster, mountAppRoutes } from "./routes.js";
 import { type AppRenderer, AppService, appsTopic } from "./service.js";
 import { AppSessions } from "./sessions.js";
 import { AppStorage } from "./storage.js";
@@ -162,7 +162,7 @@ export function createApps(options: CreateAppsOptions) {
         requests: options.requests,
       });
     },
-    mountRoutes: (app: Hono<AppEnv>) =>
-      mountAppRoutes(app, { apps: appService, bridge, broker: options.broker }),
+    mountRoutes: (app: Hono<AppEnv>, cluster?: AppRouteCluster) =>
+      mountAppRoutes(app, { apps: appService, bridge, broker: options.broker }, cluster),
   };
 }
