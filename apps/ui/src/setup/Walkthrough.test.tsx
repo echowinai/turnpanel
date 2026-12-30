@@ -50,11 +50,16 @@ const show = () =>
       <nav aria-label="Spaces">
         <a href="#space">Space</a>
       </nav>
-      <form aria-label="Message">
-        <button type="button" aria-label="Model: Example">
+      <a href="/director" data-rail-director="">
+        Director
+      </a>
+      <nav aria-label="Space pages">Apps</nav>
+      <form aria-label="Message" />
+      <fieldset aria-label="Job settings">
+        <button type="button" data-launch-picker="" aria-label="Model: Example">
           Model
         </button>
-      </form>
+      </fieldset>
       <section data-recent-jobs="">
         <h2>Recent jobs</h2>
       </section>
@@ -74,18 +79,22 @@ describe("the setup tour", () => {
     Reflect.deleteProperty(document, "elementFromPoint");
   });
 
-  it("opens by itself the first time and walks the four steps", async () => {
+  it("opens by itself the first time and walks the six steps", async () => {
     show();
     const user = userEvent.setup();
-    expect(await screen.findByRole("dialog", { name: /Spaces, step 1 of 4/ }, LATE)).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Spaces, step 1 of 6/ }, LATE)).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Next" }));
-    expect(await screen.findByRole("dialog", { name: /Start a job, step 2 of 4/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Director, step 2 of 6/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(await screen.findByRole("dialog", { name: /step 1 of 4/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /step 1 of 6/ })).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Next" }));
     await user.click(await screen.findByRole("button", { name: "Next" }));
     await user.click(await screen.findByRole("button", { name: "Next" }));
-    expect(await screen.findByRole("dialog", { name: /Recent jobs, step 4 of 4/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Start a job, step 4 of 6/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("dialog", { name: /Choose a model, step 5 of 6/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("dialog", { name: /Recent jobs, step 6 of 6/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(version).toBe(WALKTHROUGH_VERSION);
@@ -114,7 +123,7 @@ describe("the setup tour", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     act(() => requestWalkthrough());
-    expect(await screen.findByRole("dialog", { name: /step 1 of 4/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /step 1 of 6/ })).toBeInTheDocument();
   });
 
   it("does not auto-reopen a dismissed tour when saving completion fails", async () => {
@@ -270,7 +279,7 @@ describe("tour layout eligibility", () => {
     expect(save).not.toHaveBeenCalled();
     expect(version).toBe(0);
     resize(768);
-    await screen.findByRole("dialog", { name: /Spaces, step 1 of 4/ }, LATE);
+    await screen.findByRole("dialog", { name: /Spaces, step 1 of 6/ }, LATE);
     expect(save).not.toHaveBeenCalled();
   });
 

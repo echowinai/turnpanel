@@ -369,7 +369,6 @@ export function SpaceSelector({
   badge,
   actions,
   actionsPinned = false,
-  footer,
   organizationTo,
   onOrganizationOpen,
   children,
@@ -395,8 +394,6 @@ export function SpaceSelector({
    */
   actions?: ReactNode;
   actionsPinned?: boolean;
-  /** Below the name in the same card (the space's page toolbar). */
-  footer?: ReactNode;
   /**
    * Where the organization's name leads (its settings), for someone who may see them; without it the name is plain
    * text. `onOrganizationOpen` runs as it is followed (the phone drawer closes).
@@ -418,9 +415,7 @@ export function SpaceSelector({
   const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  // The list drops from just under the name row, over the toolbar, rather than from the foot of the header. It is
-  // rendered inside the header, right after the name row, so it stacks above the toolbar it covers (the open header
-  // is raised over the panel, sidebar.css) and comes straight after the name in the tab order.
+  // Anchor the picker to the name row and keep it next in the tab order.
   const header = useRef<HTMLDivElement>(null);
   const nameRow = useRef<HTMLDivElement>(null);
   const [listTop, setListTop] = useState<number | undefined>(undefined);
@@ -619,7 +614,7 @@ export function SpaceSelector({
             </p>
           )
         ) : null}
-        {/* The name row, who is here and the page toolbar: a card of their own, layered in the header's (sidebar.css). */}
+        {/* The name row and who is here: a card of their own, layered in the header's (sidebar.css). */}
         <div data-space-card="" className="mb-2 rounded-[14px] border border-line bg-sheet p-1">
           {searching ? (
             <div ref={nameRow} className="flex h-10 w-full min-w-0 items-center pl-3 text-ink coarse:h-12">
@@ -656,7 +651,6 @@ export function SpaceSelector({
             <div
               ref={nameRow}
               className="group/space-header relative flex h-10 w-full min-w-0 items-stretch text-ink coarse:h-12"
-              // Hovering the name previews the picker; the toolbar below it in the same card doesn't.
               onPointerEnter={(event) => {
                 if (event.pointerType === "mouse" && canHover()) setOpen(true);
               }}
@@ -803,7 +797,6 @@ export function SpaceSelector({
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the wrapper only notices focus arriving in its controls */}
           <div className="contents" onFocus={() => setOpen(false)}>
             {children}
-            {footer}
           </div>
         </div>
       </div>

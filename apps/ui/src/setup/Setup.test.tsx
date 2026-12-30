@@ -398,6 +398,19 @@ describe("the setup pages", () => {
     expect(screen.queryByText("Create your account")).toBeNull();
   });
 
+  it("shows a paired container node without prompting for a local VM image", async () => {
+    renderPage(<p />, {
+      routes,
+      path: "/setup/machine",
+      ...withOwner,
+      tools: { ...base, "machine.get": () => machine(false, { containerNode: "node_lab" }) },
+    });
+    expect(await screen.findByText("Paired Linux node")).toBeInTheDocument();
+    expect(screen.queryByText("Space VMs")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download the base image" })).toBeNull();
+    expect(screen.queryByLabelText("Sandbox download")).toBeNull();
+  });
+
   it("reports the machine's real readings", async () => {
     renderPage(<p />, { routes, path: "/setup/machine", ...withOwner, tools: base });
     expect(await screen.findByText("Space VMs")).toBeInTheDocument();

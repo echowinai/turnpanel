@@ -160,11 +160,11 @@ describe("SpacePanel", () => {
     expect(readComposerDraft(newJobDraftKey(marketing.id)).text).toBe("");
   });
 
-  it("uses the toolbar Skills link and keeps Jobs open", async () => {
+  it("uses the Skills tile and keeps Jobs open", async () => {
     setup();
     const panel = await screen.findByRole("navigation", { name: "Marketing panel" });
-    const toolbar = within(panel).getByRole("navigation", { name: "Space pages" });
-    const skills = within(toolbar).getByRole("link", { name: "Skills" });
+    const grid = within(panel).getByRole("navigation", { name: "Space pages" });
+    const skills = within(grid).getByRole("link", { name: "Skills" });
     expect(skills).toHaveAttribute("title", "Skills");
     expect(skills).toHaveAttribute("href", `/spaces/${marketing.id}/skills`);
     await userEvent.click(skills);
@@ -497,47 +497,101 @@ describe("SpacePanel", () => {
     });
   });
 
-  it("puts the space's pages in a row of icons under its name, named on hover, before the lists", async () => {
+  it.each(["local", "super"] as const)("omits Desktop from the %s grid and editor", async (kind) => {
+    renderPage(<SpacePanel space={{ ...marketing, kind }} />, {
+      route: "/spaces/:spaceId/*",
+      path: `/spaces/${marketing.id}/jobs`,
+      tools: tools(),
+    });
+    await screen.findByRole("link", { name: "Files" });
+    expect(screen.queryByRole("link", { name: "Desktop" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit apps" }));
+    expect(await screen.findByRole("button", { name: "Files" })).toBeInTheDocument();
+    expect(screen.queryByText("Desktop")).toBeNull();
+  });
+
+  it("saves shortcut edits for the space and lets you restore hidden apps and default pages", async () => {
+    setup();
+    await screen.findByRole("link", { name: "Budget tracker" });
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Edit apps");
+    click("Desktop");
+    click("Move earlier");
+    click("Hide Files");
+    expect(screen.getByRole("button", { name: "Desktop" })).toHaveAttribute("aria-pressed", "true");
+    click("Hide Budget tracker");
+    click("Done");
+    cleanup();
+    setup();
+    const grid = within(await screen.findByRole("navigation", { name: "Space pages" }));
+    expect(grid.getAllByRole("link")[0]).toHaveAccessibleName("Desktop");
+    expect(grid.queryByRole("link", { name: "Files" })).toBeNull();
+    expect(grid.queryByRole("link", { name: "Budget tracker" })).toBeNull();
+    click("Edit apps");
+    await screen.findByRole("button", { name: "Add Budget tracker" });
+    click("Add Budget tracker");
+    click("Add Files");
+    click("Done");
+    expect(grid.getByRole("link", { name: "Budget tracker" })).toBeInTheDocument();
+    expect(grid.getByRole("link", { name: "Files" })).toBeInTheDocument();
+    click("Edit apps");
+    click("Reset");
+    click("Cancel");
+    expect(grid.getAllByRole("link")[0]).toHaveAccessibleName("Desktop");
+  });
+
+  it("combines built-in pages and installed apps in the same grid below the space name", async () => {
     setup();
     const panel = await screen.findByRole("navigation", { name: "Marketing panel" });
     const bar = within(panel).getByRole("navigation", { name: "Space pages" });
+    await within(bar).findByRole("link", { name: "Budget tracker" });
     const links = within(bar).getAllByRole("link");
     expect(links.map((l) => l.getAttribute("aria-label"))).toEqual([
       "Inbox",
+      "Desktop",
       "Files",
-      "Browser",
       "Terminal",
       "Memory",
       "Skills",
       "Automations",
       "Settings",
+      "Budget tracker",
     ]);
     expect(links[0]).toHaveAttribute("href", `/spaces/${marketing.id}/inbox`);
-    expect(links[1]).toHaveAttribute("href", `/spaces/${marketing.id}/files`);
-    // Under the header, ahead of the sections.
+    expect(links[0]?.querySelector("svg")?.getAttribute("class")).not.toContain("drop-shadow");
+    expect(links[1]).toHaveAttribute("href", `/spaces/${marketing.id}/desktop`);
+    expect(links[2]).toHaveAttribute("href", `/spaces/${marketing.id}/files`);
+    // Under the header, inside the Apps section.
     const header = panel.querySelector("[data-space-header]") as Node;
     const sections = panel.querySelector("[data-sidebar-sections]") as Node;
     expect(header.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(bar.compareDocumentPosition(sections) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sections).toContainElement(bar);
   });
 
-  it("badges the toolbar's Inbox with this space's unread count, in the attention colour when one is urgent", async () => {
-    setup({
-      "notifications.counts": () => ({
-        unread: 9,
-        urgent: 2,
-        spaces: { [marketing.id]: { unread: 3, urgent: 1 }, [fieldNotes.id]: { unread: 6, urgent: 1 } },
-      }),
-    });
-    const panel = await screen.findByRole("navigation", { name: "Marketing panel" });
-    const bar = within(panel).getByRole("navigation", { name: "Space pages" });
-    const inbox = await within(bar).findByRole("link", { name: "Inbox, 3 unread, 1 urgent" });
-    const badge = inbox.querySelector("[data-inbox-badge]");
-    expect(badge).toHaveTextContent("3");
-    expect(badge).toHaveAttribute("data-inbox-badge", "urgent");
-  });
+  it.each([0, 1])(
+    "lights up the space Inbox without a badge for unread notifications (%i urgent)",
+    async (urgent) => {
+      setup({
+        "notifications.counts": () => ({
+          unread: 9,
+          urgent: 2,
+          spaces: { [marketing.id]: { unread: 3, urgent }, [fieldNotes.id]: { unread: 6, urgent: 1 } },
+        }),
+      });
+      const panel = await screen.findByRole("navigation", { name: "Marketing panel" });
+      const bar = within(panel).getByRole("navigation", { name: "Space pages" });
+      const inbox = await within(bar).findByRole("link", {
+        name: urgent ? "Inbox, 3 unread, 1 urgent" : "Inbox, 3 unread",
+      });
+      expect(inbox.querySelector("[data-inbox-badge]")).toBeNull();
+      expect(inbox.querySelector("svg")?.getAttribute("class")).toContain("drop-shadow");
+      expect(
+        within(bar).getByRole("link", { name: "Desktop" }).querySelector("svg")?.getAttribute("class"),
+      ).not.toContain("drop-shadow");
+    },
+  );
 
-  it("layers the name and the page toolbar in a card inside the header's card, the organization above them", async () => {
+  it("keeps the name and organization above the shortcut grid", async () => {
     renderPage(<SpacePanel space={marketing} />, {
       tools: tools(),
       getJson: () => ({ turnpanel: false, organization: "Northwind Studio", logoUrl: null }),
@@ -546,13 +600,13 @@ describe("SpacePanel", () => {
       me: { id: owner.id, role: owner.role },
     });
     const org = (await screen.findByText("Northwind Studio")).closest("[data-space-organization]");
-    // Two layers: the header's card holds the organization and, inside, the card with the name and the toolbar.
+    // Two layers: the header's card holds the organization and, inside, the card with the name.
     const header = document.querySelector("[data-space-header]") as HTMLElement;
     const card = document.querySelector("[data-space-card]") as HTMLElement;
     expect(header).toContainElement(org as HTMLElement);
     expect(header).toContainElement(card);
     expect(card).toContainElement(document.querySelector("[data-space-current-name]") as HTMLElement);
-    expect(card).toContainElement(screen.getByRole("navigation", { name: "Space pages" }));
+    expect(card).not.toContainElement(screen.getByRole("navigation", { name: "Space pages" }));
     expect(card).not.toContainElement(org as HTMLElement);
   });
 
@@ -560,10 +614,10 @@ describe("SpacePanel", () => {
     renderPage(<SpacePanel space={marketing} />, {
       tools: tools(),
       route: "/spaces/:spaceId/*",
-      path: `/spaces/${marketing.id}/browser`,
+      path: `/spaces/${marketing.id}/desktop`,
     });
     const bar = await screen.findByRole("navigation", { name: "Space pages" });
-    const open = within(bar).getByRole("link", { name: "Browser" });
+    const open = within(bar).getByRole("link", { name: "Desktop" });
     const other = within(bar).getByRole("link", { name: "Files" });
     expect(open).toHaveAttribute("aria-current", "page");
     expect(other).not.toHaveAttribute("aria-current");
@@ -810,12 +864,11 @@ describe("SpacePanel", () => {
       expect(list).toHaveClass("hidden");
       fireEvent.pointerEnter(name.closest(".group\\/space-header") as HTMLElement, { pointerType: "mouse" });
       await waitFor(() => expect(list).not.toHaveClass("hidden"));
-      // The list drops from under the name row over the toolbar: it is inside the raised header, ahead of the
-      // toolbar, so the toolbar can't paint over its rows.
+      // The picker stays ahead of the shortcuts in the tab order.
       const header = panel.querySelector("[data-space-header]") as HTMLElement;
-      const toolbar = within(panel).getByRole("navigation", { name: "Space pages" });
+      const grid = within(panel).getByRole("navigation", { name: "Space pages" });
       expect(header).toContainElement(list);
-      expect(list.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(list.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       const newSpace = within(list).getByRole("button", { name: "New space" });
       expect(newSpace).toBeInTheDocument();
       fireEvent.pointerLeave(panel.querySelector("[data-space-selector]") as HTMLElement, {
@@ -856,7 +909,7 @@ describe("SpacePanel", () => {
       expect(list).not.toHaveClass("hidden");
     });
 
-    it("closes the preview when focus moves on to the toolbar it covers", async () => {
+    it("closes the preview when focus moves on to the grid it covers", async () => {
       setup();
       const panel = await screen.findByRole("navigation", { name: "Marketing panel" });
       const name = within(panel).getByRole("button", { name: /Switch space, current space: Marketing/ });
@@ -988,11 +1041,11 @@ describe("SpacePanel", () => {
   });
 
   describe("an app's menu", () => {
-    it("draws an app as a taller row with its description as a quiet subtitle", async () => {
+    it("shows a square app shortcut with only its icon and label", async () => {
       setup();
       const link = await screen.findByRole("link", { name: "Budget tracker" });
-      expect(link).toHaveClass("h-11");
-      expect(within(link).getByText("Spend per campaign")).toBeInTheDocument();
+      expect(link).toHaveClass("aspect-square");
+      expect(within(link).queryByText("Spend per campaign")).toBeNull();
     });
 
     it("adds an app to the right sidebar and takes it off again, per space", async () => {

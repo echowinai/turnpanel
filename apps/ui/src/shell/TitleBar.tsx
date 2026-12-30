@@ -140,7 +140,7 @@ function Syncing() {
 }
 
 export interface TitleBarProps {
-  /** The phone's menu button and its spaces drawer. */
+  /** Sidebar toggle or phone navigation button. */
   nav: ReactNode;
   previewColour?: import("@turnpanel/api").settingsTools.TitleBarColour;
   /** The open space's name, centred on phones when no job is open. */
@@ -204,7 +204,6 @@ export function TitleBar({
           style={{ height: "calc(10px + var(--safe-top, 0px))" }}
         />
       ) : null}
-      {nav}
       <span className="flex items-center gap-2 px-2 max-sm:hidden">
         <img
           src="/brand/brand-icon-32.png"
@@ -217,7 +216,6 @@ export function TitleBar({
           TurnPanel<span className="text-accent">.</span>
         </span>
       </span>
-      <Syncing />
       {methods?.organization ? (
         <span
           className="relative z-10 max-w-32 truncate text-ui text-ink-muted max-sm:hidden"
@@ -226,6 +224,8 @@ export function TitleBar({
           {methods.organization}
         </span>
       ) : null}
+      {nav}
+      <Syncing />
       {openJob ? (
         <JobTitle job={openJob} waiting={openJobWaiting} />
       ) : spaceName ? (

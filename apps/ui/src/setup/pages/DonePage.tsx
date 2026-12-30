@@ -137,6 +137,22 @@ export function DonePage() {
       <Rise>
         <section aria-label="Getting started" className="rounded-lg border border-line bg-sheet p-4">
           <ChecklistItems items={items} />
+          <div className="mt-3 grid gap-2 border-t border-line pt-3 text-ui text-ink-muted">
+            <p>
+              <strong className="text-ink">Director</strong> can coordinate jobs across spaces. Review
+              requests to run automations as you in the conversation. On your phone, tap Canvas in the chat
+              header to see shared results.
+            </p>
+            {firstSpace ? (
+              <p>
+                <strong className="text-ink">Apps</strong> brings your tools and shortcuts together. Use Edit
+                apps to rearrange or hide them.
+                {firstSpace.kind === "regular"
+                  ? " In a container, open Desktop to set up a graphical workspace. Chromium is optional."
+                  : ""}
+              </p>
+            ) : null}
+          </div>
         </section>
       </Rise>
       {desktop ? (
