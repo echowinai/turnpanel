@@ -10,6 +10,7 @@ import (
 	osuser "os/user"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/browser"
@@ -24,12 +25,13 @@ import (
 )
 
 type Agent struct {
-	cfg     Config
-	log     *log.Logger
-	users   users.Backend
-	paths   fs.PathMapper
-	files   *fs.Service
-	secrets *fs.Secrets
+	packageLock sync.Mutex
+	cfg         Config
+	log         *log.Logger
+	users       users.Backend
+	paths       fs.PathMapper
+	files       *fs.Service
+	secrets     *fs.Secrets
 	// transfers are the fs.pack and fs.unpack sessions of a space migration.
 	transfers *fs.Transfers
 	// rootFiles are fs.exists, fs.move and fs.remove, root's file operations for a restore.
@@ -77,7 +79,9 @@ func New(cfg Config, logger *log.Logger) (*Agent, error) {
 		a.users = users.NewVM()
 		a.paths = fs.Direct{}
 		vm := vmsetup.NewMounter(cfg.VM, logger)
-		vm.ReapplyEnv = func() { go a.reapplyEnvironment() }
+		if cfg.Mode == ModeVM {
+			vm.ReapplyEnv = func() { go a.reapplyEnvironment() }
+		}
 		a.mounter = vm
 		a.sampler = &system.Sampler{DiskPath: "/data"}
 		if cfg.Mode == ModeContainer {
@@ -98,7 +102,7 @@ func New(cfg Config, logger *log.Logger) (*Agent, error) {
 		bc := *cfg.Browser
 		bc.Log = logger.Printf
 		a.browser = browser.NewManager(bc)
-	case cfg.Mode == ModeVM || cfg.Mode == ModeContainer:
+	case cfg.Mode == ModeVM:
 		bc := browser.DefaultConfig()
 		bc.Log = logger.Printf
 		a.browser = browser.NewManager(bc)

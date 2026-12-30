@@ -23,6 +23,8 @@ import type {
   GuestStatus,
   HarnessInstallRecipe,
   LostRange,
+  PackageRequest,
+  PackageState,
   ProcessExit,
   ProcessInfo,
   ProcessOutput,
@@ -1052,6 +1054,13 @@ export class GuestAgentConnection implements GuestAgentClient {
     });
     if (!proc) throw offline();
     return proc;
+  }
+
+  importProfile(user: string): Promise<"missing" | "existing" | "claimed" | "imported"> {
+    return this.request("desktop.importProfile", { user }, { timeoutMs: 250000 });
+  }
+  packages(request: PackageRequest): Promise<PackageState> {
+    return this.request("env.packages", request, { timeoutMs: 250_000 });
   }
 
   async applyEnvironment(packages: string[]): Promise<GuestProcess> {

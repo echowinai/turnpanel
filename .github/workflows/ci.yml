@@ -221,3 +221,53 @@ jobs:
       - run: |
           sudo apt-get install -y shellcheck
           shellcheck packaging/linux/install.sh packaging/macos/install.sh packaging/scripts/*.sh
+
+  container-profile:
+    name: Container lifecycle (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' && inputs.all_platforms
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.24.0
+          cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: apps/guest-agent/go.mod
+          cache-dependency-path: apps/guest-agent/go.mod
+      - name: Build the server and both container archives
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y uidmap restic e2fsprogs
+          pnpm install --frozen-lockfile
+          pnpm -C apps/server build
+          BUILD_MODE=container images/base/build.sh
+          BUILD_MODE=container images/base/build.sh --preload tree
+          gv=$(sed -n 's/^ARG GVPROXY_VERSION=//p' packaging/docker/Dockerfile)
+          git clone --depth 1 --branch "v$gv" https://github.com/containers/gvisor-tap-vsock "$RUNNER_TEMP/gvtap"
+          (cd "$RUNNER_TEMP/gvtap" && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/gvproxy" ./cmd/gvproxy)
+      - name: Exercise isolated spaces under the unprivileged runner
+        run: |
+          helper="$PWD/apps/guest-agent/dist/turnpanel-sandbox-linux-$(go env GOARCH)"
+          grep "^$(id -un):" /etc/subuid
+          grep "^$(id -un):" /etc/subgid
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile turnpanel-sandbox %s flags=(unconfined) {\n userns,\n}\n' "$helper" | sudo apparmor_parser -r
+          fi
+          for mode in offline open benchmark; do
+            suffix=""
+            if [ "$mode" = offline ]; then suffix="-offline"; fi
+            sudo systemd-run --wait --pipe --collect --uid="$(id -u)" -p Delegate=yes -p DelegateSubgroup=server \
+              -p WorkingDirectory="$PWD" env PATH="$(dirname "$(command -v node)"):/usr/bin:/bin:/usr/sbin" \
+              "$(command -v node)" apps/server/scripts/container-smoke.mjs \
+              images/base/out/base-*-"$(uname -m)$suffix"-container.tar.gz "$helper" "$RUNNER_TEMP/gvproxy" "$mode"
+          done

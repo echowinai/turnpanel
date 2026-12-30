@@ -1,5 +1,14 @@
 # Base image and the space environment
 
+**Desktop transition.** The optional desktop set uses Sway, Wofi for application search and prebuilt wf-recorder with libx264 for low-latency video. Keep grim for JPEG fallback. The container build skips the VM-only voxl source build. Install the recorder only on desktop preparation. Omit the old Xvfb, Openbox and GStreamer capture stack from this set. The optional Chromium set remains separate.
+
+
+## Container archive profile
+
+`BUILD_MODE=container images/base/build.sh` emits a versioned, gzip-compressed tar archive, a SHA-256 manifest and a package inventory. Use the matching architecture. Compress with up to four pigz workers on hosts that have it, falling back to gzip. Keep both the parallel compressor and the desktop video packages outside the minimal rootfs. The archive holds the root tree directly with numeric ownership. It uses the common `packages.txt`, guest agent and command-line tools. The VM build also takes `vm-packages.txt` and its existing graphics and browser inputs. Disk layout, boot and bundled desktop requirements below apply to the VM artifact. The minimal archive contains neither Chromium nor the desktop stack.
+
+For containers supporting `env.packages`, §4 uses one desired list in `space.env.toml`. Each name occurs once, optionally constrained by `~` or `=`. Reject malformed lists before changing the file or removing software. Expand the API's desktop and browser sets into regular entries. Removing a set removes those explicit entries even if added individually. The server serializes changes per space and reads the latest file when a request runs. Reconcile at start and after changes, including an empty list. Alpine owns dependency resolution through one virtual world entry, `.turnpanel-env`. Remove only dependencies no longer required by the base or other entries. Inspect the installed database after changes. Failed changes retain desired state for retry. Never run a setup script as part of this operation.
+
 Every regular space boots the same read-only **base image**, plus its own **data disk**. What a space adds to the system is recorded in its **environment file**, so a new base image can be applied without losing anything.
 
 ## 1. Contents
@@ -134,3 +143,7 @@ The official app embeds an immutable `baseImageVersion`; download and availabili
 ## 8. Combined update continuation
 
 Settings' combined update (`distribution.md` §4.3) downloads only the product release's pinned image after that server is successfully installed. An explicitly requested manifest must name that exact version, even when the manifest has a valid signature. The previous image and selected image in the latest combined run are retained by node pruning for recovery. Space application continues to use the existing image lifecycle and rollback; no second runtime or image store is introduced.
+
+### Optional Wayland desktop
+
+Keep the launcher, wallpaper, Sway, the desktop driver and graphical runtime out of the default container archive. The desktop set adds a software-rendered Wayland session, bottom panel with a launcher opening above it, fonts, file manager, terminal and capture tools. Keep the existing X11 browser viewer dependencies in this optional set during the transition. Chromium stays in the independent browser set. Preparing a desktop transfers the small profile from the server. The optional desktop set includes wl-clipboard for text exchange and Python bindings for image processing and accessibility.

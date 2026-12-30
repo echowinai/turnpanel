@@ -1,5 +1,7 @@
 # Configuration, outside calls and air-gapped mode
 
+**Container profile.** Set `TURNPANEL_BASE_IMAGE` to a trusted absolute rootfs archive path ending in `.tar.gz`. Package searches and changes use local caches only under air-gap mode or any space network policy other than open. Build with `--preload` on a connected builder to include requested packages and dependencies. The mutable apk cache belongs to each space. Provisioning the Lima development node itself requires network access.
+
 Where settings come from, every call TurnPanel makes to anything outside the organization, the TurnPanel account connection, telemetry, and air-gapped mode. Calls to TurnPanel's own services are the TurnPanel add-on's (addon.md), not core's.
 
 ## 1. Settings and their sources
@@ -23,6 +25,7 @@ A value from 1 or 2 is shown in the UI as **managed by the server's configuratio
 | Public URL | `TURNPANEL_PUBLIC_URL` | None |
 | Direct listener | `TURNPANEL_LISTEN` | `127.0.0.1:7337` desktop; `0.0.0.0:7337` Linux and Docker. The Linux user service sets `TURNPANEL_LISTEN=127.0.0.1:7337`. |
 | Whether there is a direct listener at all (reaching.md §1) | `TURNPANEL_DIRECT_LISTENER` | On |
+| Paired Linux node | `TURNPANEL_CONTAINER_NODE` | Unset. A node ID selects the container profile for new spaces. An explicit loopback node listener advertises only loopback and disables discovery. |
 | Node links | `TURNPANEL_CLUSTER_LISTEN` | `127.0.0.1:7338` desktop until the first invite is made, then every interface; `0.0.0.0:7338` Linux and Docker; `127.0.0.1:7339` on Windows, where 7338 is the proxy listener |
 | Proxy listener | `TURNPANEL_PROXY_SOCKET` | Per OS (reaching.md §1) |
 | Trusted proxies | `TURNPANEL_TRUSTED_PROXIES` | None |
@@ -139,3 +142,7 @@ The native GitHub wrapper serializes its dependency-free member-environment read
 ### GitHub CLI sign-in (ticket #168)
 
 `TURNPANEL_GITHUB_HOST` (`github_host`, default `github.com`) is the deployment's GitHub/Enterprise host. `TURNPANEL_GITHUB_BINARY` (`github_binary`) overrides the bundled `bin/gh`; source builds use `gh` on PATH. `githubOAuth` and `githubApi` derive their addresses from this host, with the standard Enterprise `/api/v3` path. The managed CLI is launched only after the config module permits the endpoint. Its environment is built in `packages/config`: a private home/config folder, no ambient auth tokens, disabled update checks and telemetry. Air-gap refuses login/refresh and kills pending sign-ins when their status is checked or the server closes. There is no OAuth client ID setting: the actual `gh auth login` owns that protocol. Runtime calls never download gh; releases bundle the checksum-pinned CLI and licence.
+
+### Desktop automation
+
+Desktop preparation installs the bundled TurnPanel driver into the member profile. No external checkout, provider or model configuration is used. Existing network and package cache rules apply.

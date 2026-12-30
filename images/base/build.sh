@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the base image for this machine's architecture (docs/specs/base-image.md section 6).
 #
-#   ./build.sh                  build into out/
+#   BUILD_MODE=container ./build.sh [--preload tree ...]   build a minimal rootfs archive
+#   ./build.sh                  build the legacy VM image into out/
 #   BUILD_DNS=9.9.9.9 ./build.sh   use another resolver inside the build VM (default 1.1.1.1)
 #
 # How it works: Alpine's minirootfs is unpacked into a folder and booted as a throwaway VM with
@@ -48,14 +49,28 @@ VMM="${TP_VMM:-$REPO/apps/vmm/dist/turnpanel-vmm}"
 # GitHub's arm64 runners. Both make the same image.
 BUILD_MODE="${BUILD_MODE:-vm}"
 case "$BUILD_MODE" in
-  vm) ;;
+  vm|container) ;;
   chroot) [ "$(uname -s)" = Linux ] || { echo "build.sh: BUILD_MODE=chroot works on Linux only." >&2; exit 1; } ;;
-  *) echo "build.sh: BUILD_MODE is vm or chroot, not $BUILD_MODE." >&2; exit 1 ;;
+  *) echo "build.sh: BUILD_MODE is vm, container or chroot, not $BUILD_MODE." >&2; exit 1 ;;
 esac
 SUDO=""
 [ "$BUILD_MODE" = chroot ] && [ "$(id -u)" != 0 ] && SUDO=sudo
 BUILD_DNS="${BUILD_DNS:-1.1.1.1}"
 NAME="$IMAGE_VERSION-$ARCH"
+EXT=img
+if [ "$BUILD_MODE" = container ]; then
+  EXT=tar.gz
+  NAME="$NAME-container"
+  WORK="$OUT/container-work"
+  if [ "$#" -gt 0 ]; then
+    [ "$1" = --preload ] && [ "$#" -gt 1 ] || { echo "Expected --preload <apk packages...>" >&2; exit 2; }
+    shift
+    for package in "$@"; do
+      [[ $package =~ ^[a-z0-9][a-z0-9+_.-]*$ ]] || { echo "Invalid preloaded package" >&2; exit 2; }
+    done
+    NAME="$IMAGE_VERSION-$ARCH-offline-container"
+  fi
+fi
 REFRESH=false
 if [ "${1:-}" = --refresh-dev ]; then
   [ -z "${RELEASE_IMAGE_VERSION:-}" ] || { echo "Cannot refresh a release image" >&2; exit 1; }
@@ -65,7 +80,7 @@ fi
 for tool in curl tar shasum node go; do
   command -v "$tool" >/dev/null 2>&1 || { echo "build.sh: $tool is required." >&2; exit 1; }
 done
-[ "$BUILD_MODE" = chroot ] || [ -x "$VMM" ] || "$REPO/apps/vmm/build.sh"
+[ "$BUILD_MODE" != vm ] || [ -x "$VMM" ] || "$REPO/apps/vmm/build.sh"
 
 echo "==> guest agent"
 make -C "$REPO/apps/guest-agent" "linux-$GOARCH" >/dev/null
@@ -93,6 +108,11 @@ mkdir -p "$WORK/bootstrap" "$WORK/share/out"
 tar -xzf "$CACHE/$TARBALL" -C "$WORK/bootstrap" 2>/dev/null
 printf 'nameserver %s\n' "$BUILD_DNS" > "$WORK/bootstrap/etc/resolv.conf"
 cp "$HERE/recipe.env" "$HERE/packages.txt" "$WORK/share/"
+if [ "$BUILD_MODE" != container ]; then
+  cat "$HERE/vm-packages.txt" >> "$WORK/share/packages.txt"
+elif [ "$#" -gt 0 ]; then
+  printf '%s\n' "$@" > "$WORK/share/preload"
+fi
 printf '\nIMAGE_VERSION=%s\n' "$IMAGE_VERSION" >> "$WORK/share/recipe.env"
 cp "$CLI" "$WORK/share/turnpanel.mjs"
 cp "$GUEST" "$WORK/share/tp-guest"
@@ -106,6 +126,7 @@ if $REFRESH; then
   mv "$CACHE/dev-$ARCH/refresh.img" "$WORK/base.img"
   touch "$WORK/share/refresh-dev"
 else
+if [ "$BUILD_MODE" != container ]; then
 echo "==> Mesa $MESA_VERSION source, for the Venus driver"
 MESA_TARBALL="mesa-$MESA_VERSION.tar.xz"
 if [ ! -f "$CACHE/$MESA_TARBALL" ]; then
@@ -124,6 +145,7 @@ fi
 echo "$VOXL_SHA256  $CACHE/$VOXL_TARBALL" | shasum -a 256 -c - >/dev/null \
   || { echo "build.sh: $VOXL_TARBALL does not match the pinned SHA-256. Delete it from $CACHE and try again." >&2; exit 1; }
 
+fi
 # Use the same upstream release and checksum pins as packaged servers, for both image architectures.
 case "$ARCH" in
   aarch64) GH_PLATFORM=linux-arm64 ;;
@@ -131,9 +153,11 @@ case "$ARCH" in
 esac
 node "$REPO/scripts/bundle-github-cli.mjs" --platform "$GH_PLATFORM" --out "$WORK/share/github-cli"
 
+if [ "$BUILD_MODE" != container ]; then
 cp "$CACHE/$MESA_TARBALL" "$WORK/share/mesa.tar.xz"
 cp "$CACHE/$VOXL_TARBALL" "$WORK/share/voxl.tar.gz"
 
+fi
 echo "==> Debian glibc $GLIBC_VERSION ($ARCH)"
 # Unpacked here, where tar is; build-inside.sh copies the libraries in. A .deb is an ar archive whose data.tar.*
 # holds the files; node reads the ar part, since not every host has ar.
@@ -164,9 +188,12 @@ for (let i = 8; i < data.length; ) {
   tar -xf "$WORK/data.tar" -C "$WORK/share/glibc"
   rm -f "$WORK/data.tar"
 done
-truncate -s "${BUILD_DISK_MIB}M" "$WORK/base.img"
+[ "$BUILD_MODE" = container ] || truncate -s "${BUILD_DISK_MIB}M" "$WORK/base.img"
 fi
 
+if [ "$BUILD_MODE" = container ]; then
+  bash "$HERE/build-container.sh" "$WORK"
+else
 CONFIG="$WORK/vm.json"
 HERE_JSON="$WORK" node -e '
 const w = process.env.HERE_JSON;
@@ -247,6 +274,7 @@ if [ "$RC" -ne 0 ] || [ "$(cat "$WORK/share/out/status" 2>/dev/null)" != "ok" ];
 fi
 fi
 
+fi
 echo "==> finishing"
 # A refresh updates the private work disk directly. A full build packs a new filesystem.
 if $REFRESH; then
@@ -259,14 +287,14 @@ const hash = require("node:crypto").createHash("sha256");
 require("node:fs").createReadStream(process.argv[1]).on("data", chunk => hash.update(chunk))
   .on("end", () => console.log(hash.digest("hex")));
 ' "$WORK/share/out/base.img")
-NAME="$NAME" SHA="$SHA" SIZE="$SIZE" OUT="$WORK/share/out" VERSIONS="$WORK/share/out/versions.txt" \
+EXT="$EXT" NAME="$NAME" SHA="$SHA" SIZE="$SIZE" OUT="$WORK/share/out" VERSIONS="$WORK/share/out/versions.txt" \
   IMAGE_VERSION="$IMAGE_VERSION" ARCH="$ARCH" node -e '
 const fs = require("fs");
 const e = process.env;
 const versions = Object.fromEntries(fs.readFileSync(e.VERSIONS, "utf8").trim().split("\n").map((l) => l.split("=")));
 fs.writeFileSync(`${e.OUT}/${e.NAME}.json`, JSON.stringify({
-  version: e.IMAGE_VERSION, arch: e.ARCH, file: `${e.NAME}.img`, sha256: e.SHA, sizeBytes: Number(e.SIZE),
-  format: "ext4, read-only, no journal", components: versions,
+  version: e.IMAGE_VERSION, arch: e.ARCH, file: `${e.NAME}.${e.EXT}`, sha256: e.SHA, sizeBytes: Number(e.SIZE),
+  format: e.EXT === "tar.gz" ? "rootfs.tar.gz" : "ext4, read-only, no journal", components: versions,
   builtAt: new Date().toISOString(),
 }, null, 2) + "\n");
 '
@@ -274,8 +302,8 @@ fs.writeFileSync(`${e.OUT}/${e.NAME}.json`, JSON.stringify({
 rm -f "$OUT/$NAME.inputs"
 mv "$WORK/share/out/packages.lock" "$OUT/$NAME.packages"
 mv "$WORK/share/out/$NAME.json" "$OUT/$NAME.json"
-mv "$WORK/share/out/base.img" "$OUT/$NAME.img"
+mv "$WORK/share/out/base.img" "$OUT/$NAME.$EXT"
 rm -f "$WORK/base.img"
 $SUDO rm -rf "$WORK/bootstrap"
-echo "built $OUT/$NAME.img ($((SIZE / 1048576)) MiB)"
+echo "built $OUT/$NAME.$EXT ($((SIZE / 1048576)) MiB)"
 cat "$OUT/$NAME.json"

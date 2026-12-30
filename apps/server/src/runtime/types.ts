@@ -132,7 +132,7 @@ export interface GuestHello {
   agentVersion: string;
   protocol: number;
   imageVersion: string;
-  mode: "vm" | "host";
+  mode: "vm" | "container" | "host";
   capabilities: string[];
 }
 
@@ -297,7 +297,20 @@ export interface GuestPackOptions {
   leaveOutRebuildable: boolean;
 }
 
+export interface PackageRequest {
+  action: "inspect" | "sync" | "search";
+  packages?: string[];
+  query?: string;
+  offline: boolean;
+}
+export interface PackageState {
+  installed: Record<string, string>;
+  applied: string[];
+  matches?: string[];
+}
 export interface GuestAgentClient {
+  importProfile?(user: string): Promise<"missing" | "existing" | "claimed" | "imported">;
+  packages?(request: PackageRequest): Promise<PackageState>;
   readonly connected: boolean;
   /** Fires on every connect and disconnect. Reattach processes after `true`. */
   onConnection(handler: (connected: boolean) => void): Unsubscribe;

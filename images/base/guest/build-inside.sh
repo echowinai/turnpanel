@@ -17,6 +17,7 @@ echo failed > "$STATUS"
 
 say() { echo "build-inside: $*"; }
 
+if [ ! -f "$BUILD/container-build" ]; then
 say "installing the tools that make the file system"
 apk add --no-cache e2fsprogs e2fsprogs-extra xz >/dev/null
 
@@ -29,6 +30,7 @@ mkfs.ext4 -q -F -m 0 -O ^has_journal -E lazy_itable_init=0 "$DEV"
 fi
 mkdir -p /target
 mount "$DEV" /target
+fi
 mkdir -p /target/dev /target/proc /target/sys /target/etc/apk
 mount --bind /dev /target/dev
 mount -t proc proc /target/proc
@@ -48,6 +50,7 @@ say "installing Alpine $ALPINE_VERSION packages: $PACKAGES"
 apk add --no-progress --root /target --initdb --arch "$ARCH" --keys-dir /etc/apk/keys \
   --repositories-file /target/etc/apk/repositories --no-cache $PACKAGES
 
+if [ ! -f "$BUILD/container-build" ]; then
 say "building Mesa $MESA_VERSION's Venus driver with the 16 KiB alignment patch"
 # Alpine's mesa-vulkan-virtio (from packages.txt) brings the driver's manifest and libraries; its driver is replaced
 # by this build, without which Vulkan fails on a Mac (guest/venus-16k-align.patch, base-image.md section 1). Only
@@ -94,6 +97,8 @@ install -m 0644 "$BUILD/voxl-turnpanel.patch" /target/usr/share/licenses/voxl/tu
 umount /tmp/voxl && rmdir /tmp/voxl
 chroot /target /usr/lib/turnpanel/voxl --version
 
+fi
+install -d /target/usr/lib/turnpanel
 say "installing Debian's glibc $GLIBC_VERSION for glibc-built programs"
 # Some harnesses ship programs built for glibc (Cursor's agent: its own Node and native add-ons). Alpine's gcompat
 # can't run them, so the image carries Debian's glibc in Debian's own folder, and glibc's loader at the path those
@@ -196,22 +201,31 @@ CLI_VERSION=$(chroot /target /usr/local/bin/turnpanel --version)
   echo "gh=$(echo "$GH_VERSION" | head -1 | cut -d' ' -f3)"
   echo "pi=$PI_VERSION"
   echo "glibc=$GLIBC_VERSION"
+  if [ ! -f "$BUILD/container-build" ]; then
   echo "voxl=$(printf %.12s "$VOXL_COMMIT") with the TurnPanel patch"
   echo "venus=mesa $MESA_VERSION with the 16 KiB alignment patch"
   echo "chromium=$(chroot /target chromium-browser --version 2>/dev/null | sed 's/^[^0-9]*//' | cut -d' ' -f1)"
   echo "gstreamer=$(chroot /target gst-launch-1.0 --version 2>/dev/null | sed -n 's/^GStreamer //p')"
   echo "x264enc=$(chroot /target gst-inspect-1.0 x264enc >/dev/null 2>&1 && echo yes || echo no)"
   echo "ximagesrc=$(chroot /target gst-inspect-1.0 ximagesrc >/dev/null 2>&1 && echo yes || echo no)"
+  fi
   echo "tp-guest=$GUEST_VERSION"
   echo "turnpanel=$CLI_VERSION"
 } > "$BUILD/out/versions.txt"
 chroot /target apk list --installed 2>/dev/null | sort > "$BUILD/out/packages.lock"
 
 say "cleaning up"
-rm -rf /target/var/cache/apk/* /target/root/.npm /target/root/.cache /target/tmp/* /target/etc/resolv.conf
+rm -rf /target/var/cache/apk/* /target/root/.npm /target/root/.cache /target/tmp/*
+if [ -f "$BUILD/preload" ]; then
+  say "caching packages for disconnected containers"
+  xargs chroot /target apk --cache-dir /var/cache/apk cache download < "$BUILD/preload"
+  echo "preloaded=$(tr '\n' ' ' < "$BUILD/preload")" >> "$BUILD/out/versions.txt"
+fi
+rm -f /target/etc/resolv.conf
 : > /target/etc/resolv.conf
 
 umount /target/sys /target/proc /target/dev
+if [ -f "$BUILD/container-build" ]; then exit 0; fi
 if [ -f "$BUILD/refresh-dev" ]; then
   IMG="$DEV"
 else

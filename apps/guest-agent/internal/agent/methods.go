@@ -31,6 +31,9 @@ func (a *Agent) capabilities() []string {
 	if a.cfg.Mode != ModeHost {
 		caps = append(caps, "env.apply")
 	}
+	if a.cfg.Mode == ModeContainer {
+		caps = append(caps, "env.packages", "desktop.importProfile")
+	}
 	if a.browser != nil && a.browser.Available() {
 		caps = append(caps, "browser")
 	}
@@ -435,6 +438,29 @@ func (a *Agent) dispatch(s *session, method string, raw json.RawMessage, idReq u
 	case "ports.list":
 		ps, err := a.ports.List()
 		return reply{result: ps}, err
+
+	case "desktop.importProfile":
+		if a.cfg.Mode != ModeContainer {
+			return reply{}, protocol.Errf(protocol.CodeNotImplemented, "profile import requires a container")
+		}
+		var p struct {
+			User string `json:"user"`
+		}
+		if err := decode(raw, &p); err != nil {
+			return reply{}, err
+		}
+		status, err := importProfile(p.User)
+		if err != nil {
+			return reply{}, protocol.Errf(protocol.CodeInternal, "could not import the browser profile: %v", err)
+		}
+		return reply{result: status}, nil
+	case "env.packages":
+		var p packageRequest
+		if err := decode(raw, &p); err != nil {
+			return reply{}, err
+		}
+		result, err := a.packages(p)
+		return reply{result: result}, err
 
 	case "env.apply":
 		var p struct {

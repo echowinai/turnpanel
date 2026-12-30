@@ -2,7 +2,9 @@
 
 The read-only base layer every regular space boots (docs/specs/base-image.md). It is Alpine Linux with Node.js, Python, git and the tools the spec lists, TurnPanel's guest agent at `/usr/lib/turnpanel/tp-guest`, the `turnpanel` CLI (`apps/cli` bundled into one file at `/usr/lib/turnpanel/turnpanel.mjs`, run with the image's Node) and pi pinned under `/opt/pi`. Each space adds its own data disk on top (see "How a space boots").
 
-It also holds the agent browser (docs/specs/browser.md): Chromium, fonts, `Xvfb`, GStreamer with the x264 encoder, and the `tp-browser` user that owns the browser's profile. That made the image about three times bigger (520 MB to 1.6 to 2 GB; see docs/specs/base-image.md section 1 for the numbers and why).
+Container builds skip the X11 and voxl builds. The optional desktop installs a prebuilt Wayland recorder with x264. Install pigz on the Linux build host for parallel gzip compression. On a Mac, TURNPANEL_LIMA_NAME selects the prepared Linux instance.
+
+The legacy VM image also holds the agent browser (docs/specs/browser.md): Chromium, fonts, `Xvfb`, GStreamer with the x264 encoder, and the `tp-browser` user that owns the browser's profile. That made the image about three times bigger (520 MB to 1.6 to 2 GB; see docs/specs/base-image.md section 1 for the numbers and why).
 
 ## Building
 

@@ -20,7 +20,7 @@ type EnvFile struct {
 	SetupScript string
 }
 
-var packageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*(=[A-Za-z0-9._+~-]+)?$`)
+var packageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*([=~][A-Za-z0-9._+~-]+)?$`)
 
 // ParseEnvFile reads the small TOML subset the file uses: comments, [tables],
 // and `key = "string"`, `key = 123` and `key = ["a", "b"]` (also across lines).

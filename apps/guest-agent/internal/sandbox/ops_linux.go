@@ -48,8 +48,15 @@ func EnsureRootfs(image, rootfs string, logger *log.Logger) error {
 	if b, err := os.ReadFile(filepath.Join(rootfs, unpackedMarker)); err == nil && string(b) == stamp {
 		return nil
 	}
-	debugfs, err := findProgram("debugfs")
+	tool := "debugfs"
+	if strings.HasSuffix(image, ".tar.gz") {
+		tool = "tar"
+	}
+	extractor, err := findProgram(tool)
 	if err != nil {
+		if tool == "tar" {
+			return fmt.Errorf("rootfs archive needs GNU tar: %w", err)
+		}
 		return &Unavailable{"debugfs_missing", "debugfs isn't installed, so the base image can't be unpacked for containers. Install e2fsprogs."}
 	}
 	logger.Printf("unpacking %s for containers", filepath.Base(image))
@@ -57,7 +64,7 @@ func EnsureRootfs(image, rootfs string, logger *log.Logger) error {
 	if err := os.Mkdir(tmp, 0o755); err != nil {
 		return err
 	}
-	if code, err := runOp("unpack", debugfs, image, tmp); err != nil || code != 0 {
+	if code, err := runOp("unpack", extractor, image, tmp); err != nil || code != 0 {
 		_, _ = runOp("remove", tmp)
 		return fmt.Errorf("unpacking %s failed (exit %d): %v", image, code, err)
 	}
@@ -98,6 +105,9 @@ func op(args []string) int {
 	case "unpack":
 		// debugfs restores each file's owner, which only works here.
 		cmd := exec.Command(args[1], "-R", "rdump / "+args[3], args[2])
+		if strings.HasSuffix(args[2], ".tar.gz") {
+			cmd = exec.Command(args[1], "--numeric-owner", "--same-owner", "-xzpf", args[2], "-C", args[3])
+		}
 		cmd.Stdout = nil
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
