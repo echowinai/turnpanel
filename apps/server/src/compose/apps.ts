@@ -35,7 +35,7 @@ export function composeApps(o: {
   config: ServerConfig;
   dataDir: string;
   layout: Layout;
-  /** The Chromium that renders app tests: Computer's (browser.md section 1). */
+  /** Host Chromium for rendering app tests. */
   hostChromium: HostChromium;
   secretKey: Buffer;
   audit: { record(input: AuditRecordInput): unknown };
@@ -62,7 +62,7 @@ export function composeApps(o: {
   });
   registerSurfaceTools(o.registry, { surfaces, jobOfRun: o.jobOfRun });
 
-  // The browser that Computer uses (browser.md section 1) renders app tests too; with none to be had, apps.test says so.
+  // apps.test reports when host Chromium is unavailable.
   const apps = createApps({
     dataDir: o.dataDir,
     dir: o.layout.dir,

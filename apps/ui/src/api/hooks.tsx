@@ -19,7 +19,6 @@ import {
   type Topic,
 } from "@turnpanel/api";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { forgetBrowserViews } from "../browser/warm-view";
 import { isLowSpecDevice } from "../design/device";
 import { refreshSettledThread } from "../jobs/thread-cache";
 import { checkForNewBuild } from "../shell/stale-build";
@@ -151,7 +150,6 @@ const RECONNECT_AFTER_HIDDEN_MS = 30_000;
 export function StreamProvider({ client, children }: { client: StreamClient; children: ReactNode }) {
   useEffect(
     () => () => {
-      forgetBrowserViews(client);
       client.close();
     },
     [client],

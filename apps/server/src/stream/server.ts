@@ -23,7 +23,6 @@ import {
   type VoiceFrame,
 } from "@turnpanel/api/voice-live";
 import type { Broker } from "../broker/broker.js";
-import type { LiveViewer } from "../browser/live.js";
 import type { DesktopPort } from "../services/desktop-view.js";
 import type { Hub } from "./hub.js";
 import { PresenceBook } from "./presence.js";
@@ -31,25 +30,11 @@ import { PresenceBook } from "./presence.js";
 /** A connected client's socket, as the stream server needs it. */
 export interface StreamSocket {
   send(data: string): void;
-  /** Sends one binary WebSocket message. Only the browser topic uses it (api.md section 4). */
+  /** Sends one binary WebSocket message. Desktop streams use it (api.md section 4). */
   sendBinary?(data: Uint8Array): void;
   /** Bytes accepted by the socket but not yet written to the network, for per-viewer pacing. */
   bufferedAmount?(): number;
   close(code?: number, reason?: string): void;
-}
-
-/**
- * The live browser view, as the stream server needs it (browser.md section 3). The browser module
- * implements it; the stream server only knows how to connect a socket to it.
- */
-export interface BrowserStreamPort {
-  attach(spaceId: string, viewer: LiveViewer, opts: { canControl: boolean }): () => void;
-  /** Returns a refusal to show the viewer, or nothing. */
-  input(
-    spaceId: string,
-    viewer: LiveViewer,
-    input: unknown,
-  ): Promise<{ code: string; message: string } | undefined>;
 }
 
 /** What `terminal:<spaceId>:<terminalId>` needs from the terminal service; only the person who opened a terminal reaches it. */
@@ -81,10 +66,8 @@ export interface StreamDeps {
   locateJob(jobId: string): string | undefined;
   /** Stored events after a seq, for resuming a job topic (job-events.md §4). */
   replayJob(spaceId: string, jobId: string, afterSeq: number): JobEvent[];
-  /** Input for topics that take it (browser:<spaceId>). */
+  /** Input for topics that take it (desktop:<spaceId>). */
   onInput?(principal: Principal, topic: Topic, input: unknown): void;
-  /** The live browser view behind `browser:<spaceId>`. Without it that topic delivers nothing. */
-  browser?: BrowserStreamPort;
   desktop?: DesktopPort;
   /** Without it, voice topics are refused. */
   voice?: VoiceTopicHooks;
@@ -126,9 +109,7 @@ interface Subscription {
   /** Set when the subscription runs on another node: where this client's input frames go. */
   remote?: { send(rawFrame: string): void };
   unsubscribe: () => void;
-  /** Set for `browser:<spaceId>`: where its input goes. */
   desktop?: ReturnType<DesktopPort>;
-  browser?: { spaceId: string; viewer: LiveViewer };
   /** Set for a terminal topic. */
   terminal?: { spaceId: string; terminalId: string };
   /** Set for `space:<spaceId>:presence`: where its input goes. */
@@ -251,19 +232,6 @@ export class StreamConnection {
       }
       if (sub.desktop) {
         sub.desktop.input(frame.input);
-        return;
-      }
-      if (sub.browser && this.deps.browser) {
-        const { spaceId, viewer } = sub.browser;
-        void this.deps.browser.input(spaceId, viewer, frame.input).then((refused) => {
-          // A refused input is a notice on the subscription, not an error frame: an error would end it.
-          if (refused)
-            this.send({
-              op: "event",
-              sub: frame.sub,
-              event: { type: "notice", code: refused.code, message: refused.message },
-            });
-        });
         return;
       }
       if (sub.terminal) {
@@ -398,31 +366,8 @@ export class StreamConnection {
       }
       return;
     }
-    if (parsed.kind === "browser" && !this.deps.browser) {
+    if (parsed.kind === "browser") {
       this.send({ op: "error", sub: id, code: "unavailable", message: "Open Desktop instead." });
-      return;
-    }
-    if (parsed.kind === "browser" && parsed.id && this.deps.browser) {
-      const spaceId = parsed.id;
-      const viewer: LiveViewer = {
-        personId: this.principal.personId as string,
-        sendEvent: (event) => this.send({ op: "event", sub: id, event }),
-        sendFrame: (frame) => {
-          if (!this.closed) this.socket.sendBinary?.(encodeLiveFrame(id, frame));
-        },
-        buffered: () => this.socket.bufferedAmount?.() ?? 0,
-      };
-      // Whoever may act in the space may take control of its browser; watching needs only read.
-      const canControl = this.deps.broker.decide(this.principal, jobTools.jobsSend, spaceId, {}).allowed;
-      try {
-        // Attaching can fail before anything streams (no Chrome on this computer, for one): that
-        // ends this subscription with an error frame, never the server process.
-        const unsubscribe = this.deps.browser.attach(spaceId, viewer, { canControl });
-        this.subs.set(id, { topic, unsubscribe, browser: { spaceId, viewer } });
-      } catch (err) {
-        const e = ApiError.from(err);
-        this.send({ op: "error", sub: id, code: e.code, message: e.message });
-      }
       return;
     }
     // The notifications, accounts and rail topics are shared by everyone, so each person gets only their own events.

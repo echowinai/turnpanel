@@ -720,7 +720,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // Set once the harnesses are composed below; a space that starts before then is brought current by its first job.
   let bringHarnessesCurrent: ((spaceId: string, harness?: string) => Promise<void>) | undefined;
 
-  // The one owner of making members' Linux users in VMs: jobs, terminals, files and the browser all go through it.
+  // The one owner of making members' Linux users in VMs: jobs, terminals and files all go through it.
   const guestUsers = new GuestUsers((spaceId, user) => {
     // The VM's own setup makes `space-runner` (guest-agent.md §4); a host-mode agent needs it ensured.
     if (user === SPACE_RUNNER_USER)
@@ -784,7 +784,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       return requestId;
     },
   });
-  // Computer's and local spaces' Chromium (browser.md section 1): their browsers and app tests share it.
+  // Host Chromium renders app tests.
   const hostChromium = createHostChromium({ config: opts.config, dataDir, log });
   const apps = composeApps({
     requests,
@@ -2000,7 +2000,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (spaceId && e.type === "job.updated" && e.job?.archivedAt) void terminals.closeJob(spaceId, e.job.id);
     if (spaceId && e.type === "job.deleted" && e.jobId) void terminals.closeJob(spaceId, e.jobId);
   });
-  // What a job left open when a turn ended (terminal.md and browser.md, "When the job is done"): idle terminals stop,
+  // What a job left open when a turn ended (terminal.md, "When the job is done"): idle terminals stop,
   // the rest is asked about once on the job, through the request panel.
   const turnCleanup = new TurnCleanup({
     settled: (spaceId, jobId) => {

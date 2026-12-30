@@ -21,7 +21,7 @@ import type { LayoutGroup, LayoutSection } from "../design/SettingsLayout";
 
 /**
  * Space settings sections (screens.md section 5), with the group each sits in. The Super Space has only General,
- * Harnesses, Models, Browser, Automations, Keys and Migrate; a local space has a regular space's, less Folders (it reaches
+ * Harnesses, Models, Automations, Keys and Migrate; a local space has a regular space's, less Folders (it reaches
  * the host's own) and Placement (it can't move). The `tools` id is what Harnesses was called, and keeps its address.
  */
 export const SETTINGS_SECTIONS = [

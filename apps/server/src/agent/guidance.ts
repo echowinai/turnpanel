@@ -75,7 +75,7 @@ export const TERMINAL_GUIDANCE =
   "Use terminal_start for long-running servers and watchers, REPLs, interactive installers and CLIs, TUIs, ssh and database shells, or anything the person may want to watch or step into. Use terminal_read with waitFor for a ready line or prompt instead of sleeping, terminal_send for answers, and check output periodically. Tell the person you started a terminal they can open under the job in the sidebar; report ready URLs and use ports_list for servers. For passwords, 2FA, payments and sensitive prompts call terminal_handToPerson. Never ask for secrets in chat. Person-controlled output is hidden; if terminal_handToPerson answers finished false, call it again with the same sessionId to keep waiting until they press I'm done. Close what you started before your final reply, as the cleanup rule says.";
 
 /**
- * The rule for what a job opened (terminal.md and browser.md, "When the job is done"). Every job gets it at start as
+ * The rule for what a job opened (terminal.md, "When the job is done"). Every job gets it at start as
  * well as in the MCP instructions and `context.get`, since Claude Code cuts a server's instructions short.
  */
 export const CLEANUP_GUIDANCE =

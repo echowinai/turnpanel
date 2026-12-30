@@ -86,10 +86,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm build
-      # Computer's browser as a person gets it (browser.md section 1): TurnPanel's pinned Chrome for Testing,
-      # downloaded and checked against its SHA-256, then started with a space's own profile and driven.
-      - name: Smoke test Computer's browser (Linux and macOS)
-        run: node scripts/smoke-computer-browser.mjs --managed
+      - name: Check managed Chromium for app rendering (Linux and macOS)
+        run: node scripts/smoke-app-chromium.mjs --managed
       - name: Run test shard
         run: pnpm test --maxWorkers=2 --shard "${{ matrix.shard }}/3"
 

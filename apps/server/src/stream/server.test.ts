@@ -219,3 +219,22 @@ it("relays a private desktop through the home node and closes the viewer on disc
   origin.disconnect(conn);
   expect(closed).toBe(true);
 });
+
+it("redirects retired browser subscriptions to Desktop without attaching a viewer", () => {
+  const server = new StreamServer({
+    broker: new Broker(facts),
+    hub: new Hub(),
+    locateJob: () => undefined,
+    replayJob: () => [],
+  });
+  const sent: unknown[] = [];
+  const conn = server.connect({ send: (d) => sent.push(JSON.parse(d)), close: () => {} }, session("usr_sam"));
+  conn.handle(JSON.stringify({ op: "sub", id: "old", topic: "browser:spc_alpha" }));
+  expect(sent).toContainEqual({
+    op: "error",
+    sub: "old",
+    code: "unavailable",
+    message: "Open Desktop instead.",
+  });
+  server.disconnect(conn);
+});

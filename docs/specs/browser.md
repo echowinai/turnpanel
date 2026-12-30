@@ -1,6 +1,6 @@
 # Chromium on Desktop
 
-**Desktop transition.** The member desktop replaces the shared agent browser. Disable browser warm-up, CDP tools and shared live subscriptions. Chromium is an optional Wayland application. Both Desktop and desktop.step launch it with the same member profile. Keep host Chromium for app tests. Desktop Chromium relies on container isolation. Nested user namespaces and setuid helpers are blocked, so explain the absence of a Chromium sandbox in Runtime. The following shared browser design is historical.
+**Desktop transition.** The member desktop replaces the shared agent browser. Disable browser warm-up, CDP tools and shared live subscriptions. Chromium is an optional Wayland application. Both Desktop and desktop.step launch it with the same member profile. Keep host Chromium for app tests. Desktop Chromium relies on container isolation. Nested user namespaces and setuid helpers are blocked, so explain the absence of a Chromium sandbox in Runtime. Sway tiles regular windows across the available 1280 × 800 display above the bottom panel. This keeps application content visible to the job when it moves between Chromium and other windows. Dialogs may float.
 
 ### Desktop streaming
 
@@ -12,6 +12,8 @@ A signed-in space manager chooses Import browser profile under Settings > Runtim
 
 
 ## Historical shared browser
+
+The sections below document the retired service. Desktop reuses the video protocol and relay. App tests use host Chromium, verified by `scripts/smoke-app-chromium.mjs`. For the old scripts and service, see commit `c2e510ff`.
 
 A real Chromium that agents drive and people can watch and take over. It runs **inside each space's VM** (base-image.md §1), so its network, files and cookies stay inside the space boundary like everything else the space does.
 
