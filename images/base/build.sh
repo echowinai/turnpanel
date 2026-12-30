@@ -120,7 +120,7 @@ mkdir -p "$WORK/share/pi-extension"
 cp "$REPO/packages/pi-extension/package.json" "$WORK/share/pi-extension/"
 (cd "$REPO/packages/pi-extension" && tar -cf - --exclude='*.test.*' src) | tar -xf - -C "$WORK/share/pi-extension"
 cp "$HERE/guest/install-pi-extension.sh" "$HERE/guest/build-inside.sh" "$HERE/guest/glibc-programs" "$HERE/guest/venus-16k-align.patch" \
-  "$HERE/guest/voxl-turnpanel.patch" "$WORK/share/"
+  "$WORK/share/"
 if $REFRESH; then
   echo "==> updating TurnPanel files on a private copy of the dev template"
   mv "$CACHE/dev-$ARCH/refresh.img" "$WORK/base.img"
@@ -136,15 +136,6 @@ fi
 echo "$MESA_SHA256  $CACHE/$MESA_TARBALL" | shasum -a 256 -c - >/dev/null \
   || { echo "build.sh: $MESA_TARBALL does not match the pinned SHA-256. Delete it from $CACHE and try again." >&2; exit 1; }
 
-echo "==> voxl ${VOXL_COMMIT:0:12} source, the live view's encoder"
-VOXL_TARBALL="voxl-$VOXL_COMMIT.tar.gz"
-if [ ! -f "$CACHE/$VOXL_TARBALL" ]; then
-  curl -fsSL -o "$CACHE/$VOXL_TARBALL.part" "https://github.com/tembo/voxl/archive/$VOXL_COMMIT.tar.gz"
-  mv "$CACHE/$VOXL_TARBALL.part" "$CACHE/$VOXL_TARBALL"
-fi
-echo "$VOXL_SHA256  $CACHE/$VOXL_TARBALL" | shasum -a 256 -c - >/dev/null \
-  || { echo "build.sh: $VOXL_TARBALL does not match the pinned SHA-256. Delete it from $CACHE and try again." >&2; exit 1; }
-
 fi
 # Use the same upstream release and checksum pins as packaged servers, for both image architectures.
 case "$ARCH" in
@@ -155,7 +146,6 @@ node "$REPO/scripts/bundle-github-cli.mjs" --platform "$GH_PLATFORM" --out "$WOR
 
 if [ "$BUILD_MODE" != container ]; then
 cp "$CACHE/$MESA_TARBALL" "$WORK/share/mesa.tar.xz"
-cp "$CACHE/$VOXL_TARBALL" "$WORK/share/voxl.tar.gz"
 
 fi
 echo "==> Debian glibc $GLIBC_VERSION ($ARCH)"

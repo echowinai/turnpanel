@@ -297,7 +297,7 @@ func TestHelloStatusAndUnimplementedMethods(t *testing.T) {
 	if status.CPU.Cores < 1 {
 		t.Fatalf("%+v", status)
 	}
-	for _, m := range []string{"browser.start", "browser.stop", "browser.video", "fs.freeze", "fs.thaw", "env.apply", "env.packages"} {
+	for _, m := range []string{"fs.freeze", "fs.thaw", "env.apply", "env.packages"} {
 		if res := r.host.call(m, map[string]any{"packages": []string{"git"}}); res.Error == nil || res.Error.Code != "not_implemented" {
 			t.Errorf("%s: %+v", m, res.Error)
 		}

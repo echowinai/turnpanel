@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/echowinai/turnpanel/apps/guest-agent/internal/browser"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/freeze"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/fs"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/ports"
@@ -40,8 +39,6 @@ type Agent struct {
 	sampler   *system.Sampler
 	ports     ports.Lister
 	mounter   system.Mounter
-	// browser is nil where the agent offers no browser (host mode).
-	browser *browser.Manager
 	// freezer holds /data still for a backup (fs.freeze); nil outside a VM, where the file system is the host's.
 	freezer *freeze.Freezer
 
@@ -96,16 +93,6 @@ func New(cfg Config, logger *log.Logger) (*Agent, error) {
 			}
 		}
 		// In a container the agent is PID 1: when it returns, the container ends with it.
-	}
-	switch {
-	case cfg.Browser != nil:
-		bc := *cfg.Browser
-		bc.Log = logger.Printf
-		a.browser = browser.NewManager(bc)
-	case cfg.Mode == ModeVM:
-		bc := browser.DefaultConfig()
-		bc.Log = logger.Printf
-		a.browser = browser.NewManager(bc)
 	}
 	a.ports = ports.Default()
 	a.files = &fs.Service{Paths: a.paths, Users: a.users}
@@ -179,9 +166,6 @@ func (a *Agent) Run(ctx context.Context) error {
 	// Whatever ends the agent, do not leave members' processes or secret files
 	// behind.
 	defer func() {
-		if a.browser != nil {
-			a.browser.Stop()
-		}
 		a.procs.Terminate(2 * time.Second)
 		a.secrets.RemoveAll()
 	}()

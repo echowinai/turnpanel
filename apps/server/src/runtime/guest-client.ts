@@ -5,16 +5,12 @@ import {
   type ControlMessage,
   type DecodedFrame,
   encodeControl,
-  encodeData,
   FrameDecoder,
   type GuestError,
-  MAX_DATA_PAYLOAD,
   PROTOCOL_VERSION,
 } from "./guest-protocol.js";
 import type {
-  BrowserVideoParams,
   GuestAgentClient,
-  GuestDataStream,
   GuestEvent,
   GuestFileEntry,
   GuestHello,
@@ -261,7 +257,6 @@ export class GuestAgentConnection implements GuestAgentClient {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly outputs = new Map<number, Output>();
-  private readonly dataStreams = new Map<number, DataStream>();
   private readonly eventHandlers = new Set<(e: GuestEvent) => void>();
   private readonly connectionHandlers = new Set<(c: boolean) => void>();
   private readonly requestTimeoutMs: number;
@@ -439,8 +434,6 @@ export class GuestAgentConnection implements GuestAgentClient {
       this.pending.delete(id);
     }
     this.holdOutputs();
-    for (const d of [...this.dataStreams.values()]) d.closed();
-    this.dataStreams.clear();
     if (wasConnected) this.emitConnection(false);
   }
 
@@ -522,9 +515,7 @@ export class GuestAgentConnection implements GuestAgentClient {
 
   private handleFrame(socket: Duplex, frame: DecodedFrame): void {
     if (frame.kind === "data") {
-      const raw = this.dataStreams.get(frame.stream);
-      if (raw) raw.deliver(frame.bytes);
-      else this.outputs.get(frame.stream)?.deliver(frame.seq, frame.bytes);
+      this.outputs.get(frame.stream)?.deliver(frame.seq, frame.bytes);
       return;
     }
     const m: ControlMessage = frame.message;
@@ -969,69 +960,6 @@ export class GuestAgentConnection implements GuestAgentClient {
     },
   };
 
-  // -- the agent browser --------------------------------------------------
-
-  private openDataStream(id: number): GuestDataStream {
-    const socket = this.socket;
-    if (!socket) throw offline();
-    this.dataStreams.get(id)?.closed();
-    const stream: DataStream = new DataStream(
-      id,
-      (bytes) => {
-        if (socket !== this.socket || !this._connected) return;
-        // A frame carries at most MAX_DATA_PAYLOAD bytes, so a big write becomes several.
-        let at = 0;
-        do {
-          const piece = bytes.subarray(at, at + MAX_DATA_PAYLOAD);
-          socket.write(encodeData(id, stream.nextSeq(), piece));
-          at += piece.length;
-        } while (at < bytes.length);
-      },
-      () => {
-        if (this.dataStreams.get(id) === stream) this.dataStreams.delete(id);
-      },
-    );
-    this.dataStreams.set(id, stream);
-    return stream;
-  }
-
-  readonly browser: GuestAgentClient["browser"] = {
-    start: async (opts = {}) => {
-      let cdp: GuestDataStream | undefined;
-      const result = await this.request<{ cdpStream: number; width: number; height: number }>(
-        "browser.start",
-        opts.proxy ? { proxy: opts.proxy } : {},
-        {
-          // The browser takes a few seconds the first time (the display, Chromium's own start).
-          timeoutMs: 60_000,
-          // Registered before later frames are read, so the first DevTools bytes are not lost.
-          onResult: (r) => {
-            cdp = this.openDataStream(r.cdpStream);
-          },
-        },
-      );
-      if (!cdp) throw offline();
-      return { cdp, width: result.width, height: result.height };
-    },
-    stop: async () => {
-      await this.request("browser.stop");
-    },
-    video: async (params: BrowserVideoParams) => {
-      if (!params.on) {
-        await this.request("browser.video", { on: false });
-        return null;
-      }
-      let stream: GuestDataStream | undefined;
-      await this.request<{ videoStream: number }>("browser.video", params, {
-        onResult: (r) => {
-          const existing = this.dataStreams.get(r.videoStream);
-          stream = existing ?? this.openDataStream(r.videoStream);
-        },
-      });
-      return stream ?? null;
-    },
-  };
-
   // -- ports and environment ---------------------------------------------
 
   async probePort(port: number): Promise<boolean> {
@@ -1078,49 +1006,6 @@ export class GuestAgentConnection implements GuestAgentClient {
     );
     if (!proc) throw offline();
     return proc;
-  }
-}
-
-/** One raw stream (see GuestDataStream). */
-class DataStream implements GuestDataStream {
-  private readonly dataHandlers = new Set<(b: Uint8Array) => void>();
-  private readonly closeHandlers = new Set<() => void>();
-  private seq = 0;
-  private done = false;
-
-  constructor(
-    readonly id: number,
-    private readonly send: (bytes: Uint8Array) => void,
-    private readonly onRelease: () => void,
-  ) {}
-
-  nextSeq(): number {
-    return ++this.seq;
-  }
-  deliver(bytes: Uint8Array): void {
-    for (const h of [...this.dataHandlers]) h(bytes);
-  }
-  closed(): void {
-    if (this.done) return;
-    this.done = true;
-    for (const h of [...this.closeHandlers]) h();
-  }
-  onData(handler: (b: Uint8Array) => void): Unsubscribe {
-    this.dataHandlers.add(handler);
-    return () => this.dataHandlers.delete(handler);
-  }
-  onClose(handler: () => void): Unsubscribe {
-    if (this.done) queueMicrotask(handler);
-    this.closeHandlers.add(handler);
-    return () => this.closeHandlers.delete(handler);
-  }
-  write(bytes: Uint8Array): void {
-    if (!this.done) this.send(bytes);
-  }
-  release(): void {
-    this.dataHandlers.clear();
-    this.onRelease();
-    this.closed();
   }
 }
 
