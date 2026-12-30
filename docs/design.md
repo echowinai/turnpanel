@@ -160,8 +160,8 @@ Every theme-dependent token is one `light-dark(pearl, obsidian)` pair in `apps/u
 
 The rail is the one piece of chrome with its own rules (screens.md §1).
 
-- **A tile per space:** 40px, the space's icon (or the first letter of its name) in its splash colour on a 14% splash tint, `radius-sm`. Space icons are 44px on phones and 48px on desktop, with 4px vertical padding and 4px between tiles (a 60px desktop stride) so the rail stays compact.
-- **Selection** is one raised splash-tint pill that moves to the chosen tile on a spring, positioned with `transform` from the stride. In the drawer, where names sit beside tiles, the selected row is a static tint.
+- **A tile per space.** Draw the icon or initial directly on the rail. Keep a 44px box on phones and 48px on desktop, with 4px vertical padding and 4px between tiles. A plain plus follows the spaces outside the scroll area. The panel caret sits in a centred 24px circle.
+- **Selection** uses a 3px bar on the left edge, cyan in dark mode and blue in light mode. It travels between spaces on a spring. In expanded lists with names the selected row keeps a static tint.
 - **Markers** follow the signal hierarchy: a **solid warning dot** (with a count when more than one) for a waiting approval or question; a **hollow accent ring** that pulses quietly for running work; nothing when idle. Colour is never the only signal: every tile's accessible name says what the marker means ("Marketing, 2 waiting for you", "Marketing, work running").
 - **Offline** spaces dim and say so in their name; the tooltip says which node and since when.
 - **The Super Space** is the first space in the scroll area, only for admins, with a host marker on its tile and on everything inside it.
@@ -180,7 +180,7 @@ Motion is a material, not a garnish. A thing moves because it arrived, because i
   - `fold` and `fill`: disclosure (below).
 - **Layout-shift rule (hard):** animate `transform` and `opacity` only. `layout` and `layoutId` are not loaded; anything that changes real geometry reserves its space first (fixed-height status lines, minimum-height stages, `invisible` instead of unmounting).
 - **Disclosure** is the one geometry that moves: a pane a person folds open or shut animates its own height (`fold`) or flex-grow (`fill`), on `springs.card` with a fade, under `AnimatePresence initial={false}`, clipped while travelling. The rule above bans geometry moving under someone; here the change of space is the information they asked for. Under reduced motion the geometry snaps and the fade stays.
-- **Travelling selection.** A selection indicator (the panel's raised pill, the rail's tint) is one element that moves to the chosen item on a spring, positioned with `transform` from measured or fixed offsets. It never vanishes in one place and reappears in another.
+- **Travelling selection.** A selection indicator (the panel's raised pill, the rail's bar) is one element that moves to the chosen item on a spring, positioned with `transform` from measured or fixed offsets. It never vanishes in one place and reappears in another.
 - **Three durations, two curves:** 140ms for hover, press and colour; 240ms for fades and focus rings; 420ms for anything that travels. Curves are `cubic-bezier(.22, 1, .36, 1)` (out) or a gentle spring (`cubic-bezier(.34, 1.56, .64, 1)`, or the kit's `springs.card`). Press feedback is `scale(.97)`; hover never lifts.
 - **Drawers and sheets** slide 24px and fade in; they never bounce.
 - **CSS keyframes** stay for ambient state that outlives a render (the working ring, skeleton pulse). Interactive and entrance motion belongs to the kit.
