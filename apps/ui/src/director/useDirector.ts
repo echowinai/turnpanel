@@ -1,11 +1,13 @@
 import { type UseMutationResult, useQueryClient } from "@tanstack/react-query";
 import type { ApiError, DirectorStatus } from "@turnpanel/api";
 import { useEffect } from "react";
-import { toolKey, useStream, useTool, useToolMutation } from "../api/hooks";
+import { CROSS_SPACE_REFRESH_MS, toolKey, useStream, useTool, useToolMutation } from "../api/hooks";
 import type { ToolInput, ToolName } from "../api/tools";
 
 const CANVAS = ["canvas.get"];
-const OVERVIEW = [...CANVAS, "director.overview", "jobs.recent"];
+/** Each of these asks every space, so they refresh at most once per `CROSS_SPACE_REFRESH_MS`. */
+const CROSS_SPACE = ["director.overview", "jobs.recent"];
+const OVERVIEW = [...CANVAS, ...CROSS_SPACE];
 const ALL = [...OVERVIEW, "director.get", "director.work", "outcomes.list", "outcomes.get"];
 
 /**
@@ -21,13 +23,24 @@ export function useDirectorLive(personId: string) {
     let pending: string[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     let refreshing = false;
+    let crossSpaceAt = 0;
+    let crossSpaceTimer: ReturnType<typeof setTimeout> | undefined;
     function schedule() {
       if (!pending.length || refreshing || timer !== undefined || document.hidden) return;
       timer = setTimeout(async () => {
         timer = undefined;
         if (document.hidden) return;
-        const tools = pending;
+        const wait = crossSpaceAt - Date.now();
+        const crossSpace = pending.length >= OVERVIEW.length;
+        const tools = wait > 0 ? pending.filter((name) => !CROSS_SPACE.includes(name)) : pending;
         pending = [];
+        if (crossSpace && wait > 0) {
+          crossSpaceTimer ??= setTimeout(() => {
+            crossSpaceTimer = undefined;
+            if (OVERVIEW.length > pending.length) pending = OVERVIEW;
+            schedule();
+          }, wait);
+        }
         refreshing = true;
         try {
           await client.invalidateQueries({
@@ -36,6 +49,7 @@ export function useDirectorLive(personId: string) {
           });
         } finally {
           refreshing = false;
+          if (crossSpace && wait <= 0) crossSpaceAt = Date.now() + CROSS_SPACE_REFRESH_MS;
           schedule();
         }
       }, 150);
@@ -51,6 +65,7 @@ export function useDirectorLive(personId: string) {
       unsubscribe();
       document.removeEventListener("visibilitychange", schedule);
       clearTimeout(timer);
+      clearTimeout(crossSpaceTimer);
       pending = [];
     };
   }, [client, stream, personId]);
