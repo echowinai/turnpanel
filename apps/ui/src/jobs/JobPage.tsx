@@ -79,6 +79,7 @@ import {
 import { BACKGROUND_WORD, statusLook, waitingFor as waitingForAnswer } from "./status";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { PendingMessage, type TranscriptContext, TranscriptView } from "./TranscriptView";
+import { OLDER_PAGE } from "./thread-cache";
 import { useJobArchive, usePendingJobArchives } from "./useJobArchive";
 import { useJobTranscript } from "./useJobTranscript";
 import { useTranscriptScroll } from "./useTranscriptScroll";
@@ -185,6 +186,7 @@ export function JobConversation({
     loading,
     error,
     history,
+    trimHistory,
   } = useJobTranscript(space.id, jobId, me?.id ?? "", listedStatus);
   const { older, loadUntil } = history;
   // A takeover changes the owner live (`job.owner`): the page follows it without a reload.
@@ -469,17 +471,44 @@ export function JobConversation({
           (i.type === "request" && i.requestId === targetId)) &&
         !i.resolved,
     );
-  const { end, scroller, showJump, jump, stopFollowing } = useTranscriptScroll(
+  const { end, scroller, following, showJump, jump, stopFollowing } = useTranscriptScroll(
     `${snapshot.lastSeq}:${loading}:${pending.length}`,
     !loading && (!targetId || targetWaiting),
     // Coming back to this job scrolled up (screens.md section 2, "Coming back"): stay put instead of following.
     resumed ? !resumed.atEnd : false,
+    turnActive,
   );
   // Find searches what is drawn, and coming back scrolled up restores a position measured over the whole thread:
   // both draw all of it, loaded first (ticket #112). Otherwise the latest part is drawn and more as you scroll up.
   const [finding, setFinding] = useState(false);
   const [resumedAway] = useState(() => (resumed ? !resumed.atEnd : false));
   const wholeThread = finding || resumedAway;
+  // Only retire history after new work, never while reading older turns, searching or following a link.
+  const checkedAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (loading || embed?.agentName === undefined) return;
+    if (checkedAt.current === null || wholeThread || targetId || history.loadingOlder || !following.current) {
+      checkedAt.current = snapshot.lastSeq;
+      return;
+    }
+    if (turnActive || snapshot.lastSeq - checkedAt.current < OLDER_PAGE) return;
+    checkedAt.current = snapshot.lastSeq;
+    let live = true;
+    void trimHistory(() => live && following.current).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [
+    loading,
+    embed?.agentName,
+    wholeThread,
+    targetId,
+    history.loadingOlder,
+    following,
+    snapshot.lastSeq,
+    turnActive,
+    trimHistory,
+  ]);
   const { loadAll } = history;
   useEffect(() => {
     if (wholeThread && !loading && older) void loadAll().catch(() => {});

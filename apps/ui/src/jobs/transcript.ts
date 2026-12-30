@@ -450,7 +450,9 @@ export class TranscriptStore {
       this.textListeners.set(id, set);
     }
     set.add(listener);
-    return () => set?.delete(listener);
+    return () => {
+      if (set.delete(listener) && !set.size) this.textListeners.delete(id);
+    };
   };
   getText = (id: string): string => this.texts.get(id) ?? "";
 
@@ -825,6 +827,7 @@ export class TranscriptStore {
               harness: snap.harness ?? undefined,
             });
           syncAssistant(event.data.messageId, event.at, true);
+          this.raw.delete(id);
           break;
         }
         case "thinking.delta": {
@@ -905,6 +908,7 @@ export class TranscriptStore {
             });
           break;
         case "turn.ended": {
+          if (event.turnId) starters.delete(event.turnId);
           set({ turnActive: false });
           if (event.turnId && turns[event.turnId]) {
             turns[event.turnId] = {
@@ -939,7 +943,14 @@ export class TranscriptStore {
             activity &&
             replace(key, (it) =>
               it.type === "tool"
-                ? { ...it, ...event.data, status: "running", summary: undefined, endedAt: undefined }
+                ? {
+                    ...it,
+                    ...event.data,
+                    ...trimmedWith(it, event),
+                    status: "running",
+                    summary: undefined,
+                    endedAt: undefined,
+                  }
                 : it,
             )
           )

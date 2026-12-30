@@ -4,9 +4,11 @@ import { ApiError, type DirectorStatus, type DirectorWorkItem, type JobEvent } f
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Outlet, Route, Routes } from "react-router";
 import type { ApiClient } from "../src/api/client";
-import { ApiProvider, createQueryClient } from "../src/api/hooks";
+import { ApiProvider, createQueryClient, StreamProvider } from "../src/api/hooks";
+import { StreamClient } from "../src/api/stream";
 import { TipProvider } from "../src/design/tip";
 import { DirectorPage } from "../src/director/DirectorPage";
+import { useDirector, useDirectorLive } from "../src/director/useDirector";
 import { MotionProvider } from "../src/motion";
 import { makeJob, makeSpace, owner } from "../src/testing/fixtures";
 import "../src/index.css";
@@ -87,8 +89,10 @@ const harness = {
   logins: [],
   permissionModes: [],
 };
+let toolReads = 0;
 const client = {
   async callTool(name: string, input: object) {
+    toolReads++;
     switch (name) {
       case "people.me":
         return { person: owner, caller: "session" };
@@ -100,7 +104,7 @@ const client = {
       case "spaces.get":
         return space;
       case "jobs.get":
-        return { job, events };
+        return { job, events: [...events] };
       case "jobs.feedback":
         return {};
       case "canvas.get":
@@ -141,10 +145,12 @@ const query = createQueryClient(() => {});
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing smoke root");
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") ?? "dark";
-createRoot(root).render(
+const benchmark = new URLSearchParams(location.search).has("benchmark");
+const scene = (
   <MotionProvider>
     <ApiProvider client={client}>
       <QueryClientProvider client={query}>
+        {benchmark && <ShellReaders />}
         <TipProvider>
           <MemoryRouter initialEntries={["/director"]}>
             <div className="signed-in-shell fixed inset-0 flex flex-col responsive-frame">
@@ -159,5 +165,49 @@ createRoot(root).render(
         </TipProvider>
       </QueryClientProvider>
     </ApiProvider>
-  </MotionProvider>,
+  </MotionProvider>
 );
+
+// Model the shell's status readers alongside the real Director page.
+function ShellReaders() {
+  useDirectorLive(owner.id);
+  useDirector();
+  useDirector();
+  return null;
+}
+
+const app = createRoot(root);
+if (benchmark) {
+  const handlers = new Map<(event: unknown) => void, string>();
+  const stream = new StreamClient();
+  stream.open = () => ({ id: "presence", input() {}, sendBinary() {}, close() {} });
+  stream.subscribe = (topic, _after, handle) => {
+    handlers.set(handle, topic);
+    return () => handlers.delete(handle);
+  };
+  const emit = (topic: string, value: unknown) => {
+    for (const [handle, key] of handlers) if (topic === key) handle(value);
+  };
+  let seq = events.length;
+  Object.assign(window, {
+    benchmark: {
+      counts: () => ({ toolReads, subscriptions: handlers.size }),
+      job(kind: string, data: unknown) {
+        seq++;
+        emit(`job:${job.id}`, {
+          id: `evt_${seq}`,
+          jobId: job.id,
+          spaceId: space.id,
+          turnId: "turn_live",
+          seq,
+          at: new Date().toISOString(),
+          kind,
+          data,
+        });
+      },
+      change: () => emit(`director:${owner.id}`, { type: "director.changed" }),
+      unmount: () => app.unmount(),
+    },
+  });
+  app.render(<StreamProvider client={stream}>{scene}</StreamProvider>);
+} else app.render(scene);
