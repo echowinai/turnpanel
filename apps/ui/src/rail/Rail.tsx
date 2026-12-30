@@ -1,6 +1,6 @@
 import {
-  Bars3Icon,
   CheckIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   ClipboardDocumentIcon,
   Cog6ToothIcon,
@@ -267,11 +267,13 @@ export function Rail({
               aria-expanded={panelVisible}
               className={`${NAV_TILE} h-8 !flex-row !gap-0 !py-0`}
             >
-              {panelVisible ? (
-                <Bars3Icon className="size-4" aria-hidden="true" />
-              ) : (
-                <ChevronRightIcon className="size-4" aria-hidden="true" />
-              )}
+              <span className="grid size-6 place-items-center rounded-full bg-well">
+                {panelVisible ? (
+                  <ChevronLeftIcon className="size-4 stroke-2" aria-hidden="true" />
+                ) : (
+                  <ChevronRightIcon className="size-4 stroke-2" aria-hidden="true" />
+                )}
+              </span>
             </button>
           </Tip>
         </div>
@@ -283,13 +285,16 @@ export function Rail({
         <InboxTile expanded={expanded} onNavigate={onNavigate} />
         <DirectorTile expanded={expanded} onNavigate={onNavigate} markers={markers} />
       </div>
+      {!expanded && !editing ? (
+        <hr className="mt-1 w-6 shrink-0 self-center border-0 border-t border-line" />
+      ) : null}
       {editing ? (
         <p className="rail-arrange-hint" aria-hidden="true">
           Drag to reorder
         </p>
       ) : null}
       <div
-        className={`rail-scroll-frame relative min-h-0 flex-1 ${expanded ? "my-1" : ""}`}
+        className={`rail-scroll-frame relative min-h-0 ${expanded ? "my-1 flex-1" : ""}`}
         data-scroll-above={scroll.above || undefined}
         data-scroll-below={scroll.below || undefined}
       >
@@ -352,7 +357,7 @@ export function Rail({
       </div>
 
       <div
-        className={`rail-tools flex w-full shrink-0 flex-col pb-2 ${expanded ? "gap-2 pt-2" : "items-center gap-1"}`}
+        className={`rail-tools flex w-full shrink-0 flex-col pb-2 ${expanded ? "gap-2 pt-2" : "grow items-center gap-1"}`}
       >
         {onNewSpace ? (
           <div className="contents" {...mutedKids}>
@@ -365,6 +370,7 @@ export function Rail({
             />
           </div>
         ) : null}
+        {!expanded ? <div className="grow" /> : null}
         {canEdit && editing ? (
           <div
             ref={arrangeToggle}
@@ -424,13 +430,9 @@ export function Rail({
   );
 }
 
-/**
- * New space at the end of the spaces: a dashed circle with a plus, the size of a space's icon, so it reads as the
- * next space rather than a tool. Never hidden behind hover, and a full tile to tap in the phone drawer.
- */
+/** A plain plus below the list, kept outside the scroller so it stays reachable. */
 function NewSpaceTile({ expanded, onClick }: { expanded: boolean; onClick: () => void }) {
-  const ring =
-    "flex shrink-0 items-center justify-center rounded-full border border-dashed border-ink-subtle/50 text-ink-subtle transition-colors duration-100 group-hover:border-ink-muted group-hover:text-ink";
+  const icon = "flex shrink-0 items-center justify-center";
   if (expanded)
     return (
       <button
@@ -439,9 +441,9 @@ function NewSpaceTile({ expanded, onClick }: { expanded: boolean; onClick: () =>
         title="New space"
         data-rail-new-space=""
         onClick={onClick}
-        className="group flex h-12 w-full items-center gap-3 rounded-sm px-3 text-ink-muted hover:bg-wash hover:text-ink"
+        className="flex h-12 w-full items-center gap-3 rounded-sm px-3 text-ink-muted hover:bg-wash hover:text-ink"
       >
-        <span className={`${ring} size-10`}>
+        <span className={`${icon} size-10`}>
           <PlusIcon aria-hidden="true" className="size-5" />
         </span>
         <span className="text-ui">New space</span>
@@ -458,7 +460,7 @@ function NewSpaceTile({ expanded, onClick }: { expanded: boolean; onClick: () =>
         onClick={onClick}
         className={`${NAV_TILE} group relative outline-none`}
       >
-        <span className={`${ring} size-11 sm:size-12`}>
+        <span className={`${icon} size-11 sm:size-12`}>
           <PlusIcon aria-hidden="true" className="size-5" />
         </span>
       </button>

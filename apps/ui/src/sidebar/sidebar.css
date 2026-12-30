@@ -4,9 +4,9 @@
  * base-content ink, and v1's radius-lg (14px) is v2's radius-md.
  */
 
-/* The selected space on the rail: Sky Prism luminous halo in both Obsidian and Luminous Pearl. */
+/* The travelling selection bar uses the same accent across spaces. */
 :root {
-  --color-rail-selected: light-dark(#1e74d9, #58c4ff);
+  --color-rail-selected: light-dark(#1e74d9, #65edff);
 }
 
 /* Rail tiles: icon over a 12px label on a 14px tile. The tile is the hit area and the hover ground; the
@@ -22,25 +22,16 @@
 .sidebar-nav-rail:active {
   transform: scale(0.97);
 }
-.sidebar-nav-rail[data-rail-selected] {
-  isolation: isolate;
-}
 .sidebar-nav-rail[data-rail-selected]::before {
   content: "";
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: color-mix(in oklab, var(--color-splash) 12%, transparent);
+  left: 0;
+  top: calc(50% - 12px);
+  width: 3px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--color-rail-selected);
   pointer-events: none;
-}
-:root[data-theme="dark"] .sidebar-nav-rail[data-rail-selected]::before {
-  background: color-mix(in oklab, var(--color-splash) 19%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .sidebar-nav-rail[data-rail-selected]::before {
-    background: color-mix(in oklab, var(--color-splash) 19%, transparent);
-  }
 }
 .sidebar-nav-rail .sidebar-nav-icon,
 .sidebar-nav-rail .sidebar-nav-label {
@@ -92,53 +83,6 @@
   pointer-events: none;
 }
 
-/* A space's tile is its icon alone, a circle: hover and selection belong to the icon, and the selection is a
-   circular halo around it (still the tile's own ::before, so the travelling indicator moves it as before). The
-   doubled :root outranks the selection fill's dark-mode rules above. */
-:root:root .sidebar-nav-rail.rail-space:hover {
-  background: transparent;
-}
-:root:root .sidebar-nav-rail.rail-space[data-rail-selected]::before {
-  inset: auto;
-  top: calc(50% - 26px);
-  left: calc(50% - 26px);
-  width: 52px;
-  height: 52px;
-  border-radius: 9999px;
-  background: color-mix(in oklab, var(--color-rail-selected) 14%, transparent);
-  box-shadow:
-    0 0 0 2px var(--color-rail-selected),
-    0 0 0 4px color-mix(in oklab, var(--color-rail-selected) 14%, transparent);
-}
-@media (min-width: 640px) {
-  :root:root .sidebar-nav-rail.rail-space[data-rail-selected]::before {
-    top: calc(50% - 28px);
-    left: calc(50% - 28px);
-    width: 56px;
-    height: 56px;
-  }
-}
-.rail-space-icon {
-  transition: filter 140ms ease;
-}
-.sidebar-nav-rail.rail-space[data-rail-selected] .rail-space-icon {
-  border-color: transparent;
-}
-.sidebar-nav-rail.rail-space:hover .rail-space-icon {
-  filter: brightness(0.96) saturate(1.1);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-rail-selected) 35%, transparent);
-}
-.sidebar-nav-rail.rail-space:focus-visible {
-  outline: none;
-}
-.sidebar-nav-rail.rail-space:focus-visible .rail-space-icon {
-  box-shadow:
-    0 0 0 2px var(--color-rail),
-    0 0 0 4px color-mix(in oklab, var(--color-rail-selected) 60%, transparent);
-}
-.sidebar-nav-rail.rail-space[data-rail-selected]:hover .rail-space-icon {
-  box-shadow: none;
-}
 .rail-scroll {
   scrollbar-width: none;
 }
@@ -178,6 +122,10 @@
 @media (max-height: 400px) {
   .space-rail .rail-tool-row {
     height: 2rem;
+  }
+
+  .space-rail > hr {
+    display: none;
   }
 
   .space-rail .rail-tools {

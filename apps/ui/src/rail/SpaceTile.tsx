@@ -78,17 +78,13 @@ export function SpaceGlyph({
   );
 }
 
-/**
- * A space on the rail: its icon, large, in a circle of its own splash colour, with no name under it
- * (the tooltip and the drawer carry the name). Emoji, image or first letter.
- */
+/** Keep the full hit area around the bare glyph. The tooltip carries the name. */
 export function RailGlyph({ space }: { space: Space }) {
   return (
     <span
       aria-hidden="true"
       data-glyph={glyphKind(space)}
-      style={{ background: TILE_TINT }}
-      className="rail-space-icon flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[color-mix(in_oklab,var(--color-splash)_28%,var(--color-line))] font-display text-[19px] font-semibold leading-none text-splash-ink sm:size-12 sm:text-[20px]"
+      className="rail-space-icon flex size-11 shrink-0 items-center justify-center overflow-hidden font-display text-[19px] font-semibold leading-none text-splash-ink sm:size-12 sm:text-[20px]"
     >
       <SpaceIconContent space={space} imageClass="size-6 object-contain sm:size-7" />
     </span>

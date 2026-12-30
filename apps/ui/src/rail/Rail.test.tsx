@@ -142,7 +142,7 @@ describe("Rail", () => {
       expect(computer?.parentElement).toBe(marketingItem?.parentElement);
       expect(computer?.className).toBe(marketingItem?.className);
       expect(computer?.nextElementSibling).toBe(marketingItem);
-      expect(container.querySelectorAll("hr")).toHaveLength(expanded ? 1 : 0);
+      expect(container.querySelectorAll(".rail-scroll hr")).toHaveLength(0);
       unmount();
     }
   });
@@ -339,6 +339,18 @@ describe("Rail", () => {
           );
           const list = page.getByRole("region", { name: "Space list" });
           const pinned = page.getByRole("button", { name: "New space" });
+          const caret = page.getByRole("button", { name: /sidebar$/ }).locator("svg");
+          const offset = await caret.evaluate((svg) => {
+            const icon = svg.getBoundingClientRect();
+            const rail = svg.closest("nav")?.getBoundingClientRect();
+            const button = svg.closest("button")?.getBoundingClientRect();
+            if (!rail || !button) return null;
+            return [
+              icon.x + icon.width / 2 - (rail.x + rail.width / 2),
+              icon.y + icon.height / 2 - (button.y + button.height / 2),
+            ];
+          });
+          expect(offset).toEqual([0, 0]);
           const pinnedTop = (await pinned.boundingBox())?.y;
           const dimensions = await list.evaluate((el) => ({
             visible: el.clientHeight,
@@ -425,7 +437,7 @@ describe("Rail", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Marketing");
   });
 
-  it("draws a space as its icon alone, large, in a circle", () => {
+  it("draws a space as a bare icon with the full hit area", () => {
     const icons = [
       makeSpace({ id: "spc_emoji", name: "Emoji", icon: "\u{1F4E3}" }),
       makeSpace({ id: "spc_letter", name: "Letter", icon: null }),
@@ -444,7 +456,11 @@ describe("Rail", () => {
       "letter",
       "image",
     ]);
-    for (const glyph of glyphs) expect(glyph).toHaveClass("size-11", "sm:size-12", "rounded-full");
+    for (const glyph of glyphs) {
+      expect(glyph).toHaveClass("size-11", "sm:size-12");
+      expect(glyph).not.toHaveClass("rounded-full");
+      expect(glyph).not.toHaveClass("border");
+    }
   });
 
   it("shows no name under a space's icon and keeps the whole name in the accessible name", () => {
@@ -454,7 +470,7 @@ describe("Rail", () => {
     expect(screen.getByRole("link", { name: "Field research" })).toBeInTheDocument();
   });
 
-  it("marks the open space for the travelling selection and tints its icon and label", () => {
+  it("marks only the open space for the travelling bar", () => {
     renderRail();
     const open = screen.getByRole("link", { name: "Marketing" });
     expect(open).toHaveAttribute("data-rail-selected");
@@ -462,10 +478,12 @@ describe("Rail", () => {
     expect(screen.getByRole("link", { name: "Field notes" })).not.toHaveAttribute("data-rail-selected");
   });
 
-  it("shows v1's toggle at the top when it is given one, and says what the next press does", async () => {
+  it("centres the panel caret in a circle and announces the next action", async () => {
     const onTogglePanel = vi.fn();
     const { rerender } = renderRail({ onTogglePanel, panelVisible: true });
-    await userEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+    const toggle = screen.getByRole("button", { name: "Hide sidebar", expanded: true });
+    expect(toggle.querySelector("svg")?.parentElement).toHaveClass("rounded-full", "place-items-center");
+    await userEvent.click(toggle);
     expect(onTogglePanel).toHaveBeenCalledTimes(1);
     rerender(
       <ApiProvider client={quietClient}>

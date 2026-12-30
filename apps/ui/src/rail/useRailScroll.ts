@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 const EDGE_SIZE = 24;
 const EDGE_TOLERANCE = 1;
-/** Room kept around a revealed tile, so its selection halo and marker glow stay inside the scroller. */
+/** Room kept around a revealed tile, so its marker glow stays inside the scroller. */
 const REVEAL_MARGIN = 8;
 
 export function useRailScroll(selectedId: string | undefined, activeIndex: number, editing: boolean) {
