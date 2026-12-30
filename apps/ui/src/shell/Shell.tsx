@@ -26,6 +26,7 @@ import { splashStyle, swatchFor } from "../design/splash";
 import { applySavedTheme, toggleTheme } from "../design/theme";
 import { Tip } from "../design/tip";
 import { toast } from "../design/toast";
+import { useDirectorLive } from "../director/useDirector";
 import { useAccountsLive } from "../harnesses/accounts-live";
 import { NotificationsListener } from "../inbox/NotificationsListener";
 import { useJobArchive } from "../jobs/useJobArchive";
@@ -95,6 +96,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
   const queryClient = useQueryClient();
   const railLayout = useRailLayout();
   useWorkspaceStream();
+  useDirectorLive(me.id);
   useAccountsLive();
 
   const location = useLocation();

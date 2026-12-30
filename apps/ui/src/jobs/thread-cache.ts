@@ -139,6 +139,38 @@ export class Thread {
     this.store.apply(fresh);
   }
 
+  /**
+   * A Director tab can follow background work for days. Keep recent complete turns in memory,
+   * leaving older ones pageable. Ask for just the boundary event to get the server's exact
+   * pinned requests and usage totals. Never replace newer events with a stale response.
+   */
+  async trimHistory(api: Api, stillFollowing: () => boolean): Promise<void> {
+    if (this.events.length <= 5 * OLDER_PAGE || this.loadingOlder) return;
+    let at = this.events.length - 2 * OLDER_PAGE;
+    while (at > 0 && this.events[at]?.kind !== "turn.started") at--;
+    const boundary = this.events[at];
+    if (!boundary || at < OLDER_PAGE) return;
+    const page = await this.get(api, { beforeSeq: boundary.seq + 1, limit: 1, light: true });
+    if (
+      !stillFollowing() ||
+      this.loadingOlder ||
+      this.events[at] !== boundary ||
+      page.from !== boundary.seq ||
+      !page.older ||
+      !page.earlier ||
+      !page.pinned
+    )
+      return;
+    this.job = page.job;
+    this.events = this.events.slice(at);
+    this.from = boundary.seq;
+    this.older = true;
+    this.earlier = page.earlier;
+    this.pinned = page.pinned;
+    this.streaming = new Set(this.events.map(deltaKey).filter((k): k is string => k !== null));
+    this.rebuild();
+  }
+
   /** The page before the earliest held; resolves at once when there is none. */
   loadOlder(api: Api): Promise<void> {
     if (!this.older) return Promise.resolve();

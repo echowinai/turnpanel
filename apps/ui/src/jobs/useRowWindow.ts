@@ -152,21 +152,30 @@ export function useRowWindow(
     return () => observer.disconnect();
   }, []);
 
-  const showMore = useCallback(() => {
-    if (start > 0) {
-      capture();
-      firstKey.current = keys[Math.max(0, start - MORE_ROWS)] ?? null;
-      redraw();
-    }
-    // Fetched while the rows above are still being drawn, so the top is never reached empty-handed.
-    if (history?.older && !history.loadingOlder && start - MORE_ROWS <= MORE_ROWS) {
-      capture();
-      void history.loadOlder().catch(() => {});
-    }
-  }, [start, keys, capture, history]);
+  // Folded Director turns can keep the sentinel visible through thousands of events.
+  // Allow one automatic network page per visit to the top. The button always works.
+  const prefetched = useRef(false);
+  const showMore = useCallback(
+    (automatic = false) => {
+      if (start > 0) {
+        capture();
+        firstKey.current = keys[Math.max(0, start - MORE_ROWS)] ?? null;
+        redraw();
+      }
+      // Fetched while the rows above are still being drawn, so the top is never reached empty-handed.
+      if (history?.older && !history.loadingOlder && start - MORE_ROWS <= MORE_ROWS) {
+        if (automatic && prefetched.current) return;
+        prefetched.current = true;
+        capture();
+        void history.loadOlder().catch(() => {});
+      }
+    },
+    [start, keys, capture, history],
+  );
 
   useEffect(() => {
-    if (nearTop && !all) showMore();
+    if (!nearTop) prefetched.current = false;
+    else if (!all) showMore(true);
   }, [nearTop, all, showMore]);
 
   return {
@@ -176,7 +185,7 @@ export function useRowWindow(
     /** Rows above the first drawn one, or older history, remain. */
     more: start > 0 || history?.older === true,
     loading: history?.loadingOlder === true,
-    showMore,
+    showMore: () => showMore(),
     /** Rows before this index were drawn before; rows above it came from history. */
     previousStart: previousStart.current,
   };

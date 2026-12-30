@@ -611,7 +611,7 @@ export type JobEvent = JobEventDraft & {
   seq: number;
   at: string;
   /**
-   * Set only on an event in a light page of `jobs.get` whose large strings (tool output, file contents, diffs, MCP
+   * Set on a light page or live view event whose large strings (tool output, file contents, diffs, MCP
    * data) were shortened for the first load (job-events.md section 4, "Reading a thread"). Read the event by its
    * seq without `light` for all of it. Stored events never carry it.
    */

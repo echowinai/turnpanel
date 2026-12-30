@@ -101,7 +101,10 @@ function layout(scroller: HTMLElement) {
   return { rect, rowAt: (y: number) => rows().find((r) => r.getBoundingClientRect().bottom > y) };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function draw(events: JobEvent[], props: { history?: ThreadHistory; all?: boolean; reveal?: string } = {}) {
   const store = new TranscriptStore();
@@ -149,6 +152,39 @@ describe("a long transcript", () => {
   it("draws the row a notification points at, however far up it is", () => {
     draw(turns(100), { reveal: "u3" });
     expect(screen.getByText("Question 3")).toBeInTheDocument();
+  });
+
+  it("doesn't drain history when folded activity keeps the top visible", async () => {
+    let intersect: (near: boolean) => void = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          intersect = (near) => callback([{ isIntersecting: near }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const history: ThreadHistory = {
+      older: true,
+      loadingOlder: false,
+      loadOlder: vi.fn(async () => {}),
+      loadAll: vi.fn(async () => {}),
+      loadUntil: vi.fn(async () => false),
+      loadWhole: vi.fn(async () => {}),
+    };
+    const { rerender } = draw(turns(1), { history });
+    act(() => intersect(true));
+    expect(history.loadOlder).toHaveBeenCalledOnce();
+    rerender({ history: { ...history, loadingOlder: true } });
+    rerender({ history: { ...history } });
+    expect(history.loadOlder).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    expect(history.loadOlder).toHaveBeenCalledTimes(2);
+    act(() => intersect(false));
+    act(() => intersect(true));
+    expect(history.loadOlder).toHaveBeenCalledTimes(3);
   });
 
   it("asks for the page before once every row held is drawn", async () => {

@@ -1,53 +1,113 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ApiClient } from "../api/client";
+import { ApiProvider, StreamProvider } from "../api/hooks";
+import { StreamClient } from "../api/stream";
+import { useDirector, useDirectorLive } from "./useDirector";
 
-const stream = vi.hoisted(() => ({
-  topics: [] as (string | null)[],
-  handlers: new Map<string, (event: unknown) => void>(),
-}));
-
-vi.mock("../api/hooks", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../api/hooks")>();
-  return {
-    ...actual,
-    useTool: () => ({ data: undefined }),
-    useStreamTopic: (topic: string | null, _after: unknown, onEvent: (event: unknown) => void) => {
-      stream.topics.push(topic);
-      if (topic) stream.handlers.set(topic, onEvent);
+function setup() {
+  const client = new QueryClient();
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  const callTool = vi.fn(async () => ({ available: true }));
+  const stream = new StreamClient();
+  const unsubscribe = vi.fn();
+  const subscribe = vi.spyOn(stream, "subscribe").mockReturnValue(unsubscribe);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <ApiProvider client={{ callTool } as unknown as ApiClient}>
+        <StreamProvider client={stream}>{children}</StreamProvider>
+      </ApiProvider>
+    </QueryClientProvider>
+  );
+  const tools = [
+    "director.get",
+    "director.work",
+    "director.overview",
+    "canvas.get",
+    "outcomes.list",
+    "outcomes.get",
+    "jobs.recent",
+    "jobs.list",
+  ];
+  for (const name of tools) client.setQueryData(["tool", name, null, {}], {});
+  const stale = () => tools.filter((name) => client.getQueryState(["tool", name, null, {}])?.isInvalidated);
+  const { unmount } = renderHook(
+    () => {
+      useDirectorLive("usr_avery");
+      useDirector();
+      useDirector();
+      useDirector(false);
     },
-  };
-});
-vi.mock("../auth/session", () => ({ useSession: () => ({ data: { id: "usr_avery" } }) }));
-
-const { toolKey } = await import("../api/hooks");
-const { useDirector } = await import("./useDirector");
+    { wrapper },
+  );
+  const change = (scope?: string) => subscribe.mock.calls[0]?.[2]({ type: "director.changed", scope });
+  return { callTool, change, subscribe, unsubscribe, unmount, invalidate, stale };
+}
 
 beforeEach(() => {
-  stream.topics.length = 0;
-  stream.handlers.clear();
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
-describe("useDirector", () => {
-  it("follows the person's own Director topic and refetches director.get when it changes", () => {
-    const client = new QueryClient();
-    const invalidate = vi.spyOn(client, "invalidateQueries");
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    );
-    renderHook(() => useDirector(), { wrapper });
-    expect(stream.topics).toContain("director:usr_avery");
-    stream.handlers.get("director:usr_avery")?.({ type: "director.changed" });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: toolKey("director.get", null, {}) });
+describe("Director live updates", () => {
+  it("shares one personal subscription and refreshes a burst once at the widest scope", async () => {
+    const { callTool, change, subscribe, stale, invalidate } = setup();
+    expect(subscribe).toHaveBeenCalledExactlyOnceWith("director:usr_avery", undefined, expect.any(Function));
+    change("canvas");
+    change();
+    change("overview");
+    change();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(callTool).toHaveBeenCalledExactlyOnceWith("director.get", {}, expect.anything());
+    expect(stale()).toEqual([
+      "director.work",
+      "director.overview",
+      "canvas.get",
+      "outcomes.list",
+      "outcomes.get",
+      "jobs.recent",
+    ]);
   });
 
-  it("doesn't subscribe when it isn't wanted", () => {
-    const client = new QueryClient();
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    );
-    renderHook(() => useDirector(false), { wrapper });
-    expect(stream.topics.every((t) => t === null)).toBe(true);
+  it("keeps canvas and overview changes scoped and defers work in a hidden tab", async () => {
+    const { change, stale } = setup();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    change("canvas");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(stale()).toEqual([]);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(stale()).toEqual(["canvas.get"]);
+    change("overview");
+    change("canvas");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(stale()).toEqual(["director.overview", "canvas.get", "jobs.recent"]);
+  });
+
+  it("queues one follow-up during a slow refresh and cancels pending work on sign-out", async () => {
+    const { change, invalidate, unmount, unsubscribe } = setup();
+    const wait = Promise.withResolvers<void>();
+    invalidate.mockReturnValueOnce(wait.promise);
+    change();
+    await vi.advanceTimersByTimeAsync(200);
+    change();
+    change();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    wait.resolve();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    change();
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(invalidate).toHaveBeenCalledTimes(2);
   });
 });

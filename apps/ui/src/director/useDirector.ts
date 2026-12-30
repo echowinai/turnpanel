@@ -1,37 +1,63 @@
 import { type UseMutationResult, useQueryClient } from "@tanstack/react-query";
 import type { ApiError, DirectorStatus } from "@turnpanel/api";
-import { toolKey, useStreamTopic, useTool, useToolMutation } from "../api/hooks";
+import { useEffect } from "react";
+import { toolKey, useStream, useTool, useToolMutation } from "../api/hooks";
 import type { ToolInput, ToolName } from "../api/tools";
-import { useSession } from "../auth/session";
+
+const CANVAS = ["canvas.get"];
+const OVERVIEW = [...CANVAS, "director.overview", "jobs.recent"];
+const ALL = [...OVERVIEW, "director.get", "director.work", "outcomes.list", "outcomes.get"];
 
 /**
- * `director.get` (director.md section 10): whether this person has a Director here, and its state. The person's
- * `director:<personId>` topic says when it changed, so every view follows at once; the poll is the fallback.
+ * One subscription in the signed-in shell serves the rail, palette, page and settings.
+ * A delegated job can change several times in a burst. Refresh once per window, retaining
+ * the widest scope, and queue changes during a fetch instead of cancelling it repeatedly.
  */
-export function useDirector(enabled = true) {
+export function useDirectorLive(personId: string) {
   const client = useQueryClient();
-  const me = useSession().data?.id;
-  useStreamTopic(enabled && me ? `director:${me}` : null, undefined, (raw) => {
-    const scope = (raw as { scope?: string } | null)?.scope;
-    if (scope === "canvas") {
-      void client.invalidateQueries({ queryKey: ["tool", "canvas.get"] });
-      return;
+  const stream = useStream();
+  useEffect(() => {
+    if (!stream) return;
+    let pending: string[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let refreshing = false;
+    function schedule() {
+      if (!pending.length || refreshing || timer !== undefined || document.hidden) return;
+      timer = setTimeout(async () => {
+        timer = undefined;
+        if (document.hidden) return;
+        const tools = pending;
+        pending = [];
+        refreshing = true;
+        try {
+          await client.invalidateQueries({
+            predicate: ({ queryKey: [key, name] }) =>
+              key === "tool" && typeof name === "string" && tools.includes(name),
+          });
+        } finally {
+          refreshing = false;
+          schedule();
+        }
+      }, 150);
     }
-    if (scope === "overview") {
-      void client.invalidateQueries({ queryKey: ["tool", "director.overview"] });
-      void client.invalidateQueries({ queryKey: ["tool", "jobs.recent"] });
-      void client.invalidateQueries({ queryKey: ["tool", "canvas.get"] });
-      return;
-    }
-    void client.invalidateQueries({ queryKey: toolKey("director.get", null, {}) });
-    // Director's work list, outcomes, canvas, systems overview, and all-spaces jobs follow the same live topic.
-    void client.invalidateQueries({ queryKey: ["tool", "director.work"] });
-    void client.invalidateQueries({ queryKey: ["tool", "outcomes.list"] });
-    void client.invalidateQueries({ queryKey: ["tool", "outcomes.get"] });
-    void client.invalidateQueries({ queryKey: ["tool", "canvas.get"] });
-    void client.invalidateQueries({ queryKey: ["tool", "director.overview"] });
-    void client.invalidateQueries({ queryKey: ["tool", "jobs.recent"] });
-  });
+    const unsubscribe = stream.subscribe(`director:${personId}`, undefined, (raw) => {
+      const scope = (raw as { scope?: string } | null)?.scope;
+      const tools = scope === "canvas" ? CANVAS : scope === "overview" ? OVERVIEW : ALL;
+      if (tools.length > pending.length) pending = tools;
+      schedule();
+    });
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      unsubscribe();
+      document.removeEventListener("visibilitychange", schedule);
+      clearTimeout(timer);
+      pending = [];
+    };
+  }, [client, stream, personId]);
+}
+
+/** The status shared by every Director view. Polling is the fallback (director.md section 10). */
+export function useDirector(enabled = true) {
   return useTool("director.get", {}, { staleTime: 15_000, refetchInterval: 30_000, retry: false, enabled });
 }
 
