@@ -2,6 +2,7 @@ import { z } from "zod";
 import { harnessCommand } from "./commands.js";
 import { elicitationAction, mcpToolResult } from "./mcp.js";
 import { capabilityChange } from "./tools/apps.js";
+import { workerNeed } from "./tools/requests.js";
 
 // References (job-events.md §2, "References")
 export const personRef = z.object({ type: z.literal("person"), id: z.string() });
@@ -147,6 +148,13 @@ export const directorAnswer = z.object({ jobId: z.string(), reason: z.string().m
 export type DirectorAnswer = z.infer<typeof directorAnswer>;
 
 export const requestSubject = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("worker_need"),
+    need: workerNeed,
+    ownerId: z.string(),
+    directorJobId: z.string(),
+    key: z.string(),
+  }),
   z.object({
     kind: z.literal("app_install"),
     appId: z.string(),
@@ -333,7 +341,11 @@ export const JOB_EVENT_DATA = {
   "turn.started": z.object({ by: actorRef, messageId: z.string() }),
   "message.user": z.object({ messageId: z.string(), text: z.string(), attachments: z.array(attachment) }),
   "message.delta": z.object({ messageId: z.string(), text: z.string() }),
-  "message.assistant": z.object({ messageId: z.string(), text: z.string() }),
+  "message.assistant": z.object({
+    messageId: z.string(),
+    text: z.string(),
+    phase: z.enum(["commentary", "final"]).optional(),
+  }),
   "thinking.delta": z.object({ messageId: z.string(), text: z.string() }),
   thinking: z.object({ messageId: z.string(), text: z.string(), hidden: z.boolean().optional() }),
   "turn.ended": z.object({

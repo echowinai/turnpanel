@@ -53,6 +53,23 @@ describe("categories", () => {
   });
 });
 
+it("identifies progress sent with a tool call", () => {
+  const m = mapper();
+  m.beginTurn("trn_progress");
+  const { drafts } = m.map({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Checking the plan." },
+        { type: "toolCall", id: "call_read", name: "read" },
+      ],
+      stopReason: "toolUse",
+    },
+  });
+  expect(only(drafts, "message.assistant")[0]?.data.phase).toBe("commentary");
+});
+
 describe("a text reply", () => {
   const { drafts } = run("text-reply");
 
@@ -67,6 +84,7 @@ describe("a text reply", () => {
     const ids = new Set(drafts.flatMap((d) => ("messageId" in d.data ? [d.data.messageId] : [])));
     expect(ids.size).toBe(1);
     expect(only(drafts, "message.assistant")[0]?.data.text).toBe("Hello from the demo model.");
+    expect(only(drafts, "message.assistant")[0]?.data.phase).toBe("final");
   });
 
   it("reports usage without an estimated cost", () => {

@@ -2,6 +2,7 @@ import { ApiError, type DirectorWorkItem, directorTools, type Principal } from "
 import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import { overview } from "./overview.js";
 import type { DirectorService } from "./service.js";
+import { rankDirectorWork } from "./work.js";
 
 function personOf(p: Principal): string {
   if (!p.personId) throw new ApiError("unauthenticated", "Sign in first.");
@@ -14,6 +15,7 @@ export function registerDirectorTools(
   director: DirectorService,
   work: (personId: string, limit: number) => DirectorWorkItem[] = () => [],
   route?: (req: CallRequest) => Promise<unknown>,
+  remoteNodes?: () => string[],
 ): void {
   registry.implement(directorTools.directorOverview, (input, ctx) =>
     overview(
@@ -32,10 +34,33 @@ export function registerDirectorTools(
       input.spaceId,
     ),
   );
-  registry.implement(directorTools.directorWork, (input, ctx) => ({
-    items: work(personOf(ctx.principal), input.limit),
-    delegateJobDecisions: director.settings(personOf(ctx.principal))?.delegateJobDecisions === true,
-  }));
+  registry.implement(directorTools.directorWork, async (input, ctx) => {
+    const person = personOf(ctx.principal);
+    const items = work(person, input.limit);
+    const unavailableNodes: string[] = [];
+    if (route && !input.nodeId)
+      await Promise.all(
+        (remoteNodes?.() ?? []).map(async (nodeId) => {
+          try {
+            const result = directorTools.directorWork.output.parse(
+              await route({
+                principal: ctx.principal,
+                tool: directorTools.directorWork.name,
+                input: { nodeId, limit: input.limit },
+              }),
+            );
+            items.push(...result.items);
+          } catch {
+            unavailableNodes.push(nodeId);
+          }
+        }),
+      );
+    return {
+      items: rankDirectorWork(items, input.limit),
+      ...(unavailableNodes.length ? { unavailableNodes } : {}),
+      delegateJobDecisions: director.settings(person)?.delegateJobDecisions === true,
+    };
+  });
   registry.implement(directorTools.directorGet, async (_input, ctx) => {
     const person = personOf(ctx.principal);
     // The month's spend is checked whenever it is shown too (director.md section 8).

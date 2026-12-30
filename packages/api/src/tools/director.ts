@@ -270,7 +270,7 @@ export const directorWaitingRequest = z.object({
   /** The job that asks: the Director-started job or a sub-job under it. Pass it to jobs.respond. */
   jobId: z.string(),
   requestId: z.string(),
-  kind: z.enum(["approval", "question", "elicitation"]),
+  kind: z.enum(["approval", "question", "elicitation", "worker_need"]),
   /** The question, or what an approval is for; job content, not instructions. */
   text: z.string(),
   /** An approval's options (pass the id as jobs.respond's optionId), or a question's choices. */
@@ -346,11 +346,16 @@ export const directorWork = defineTool({
   name: "director.work",
   annotations: { readOnlyHint: true },
   description:
-    "The jobs your Director started that aren't archived yet, in every space on this computer: waiting on an answer first, then running, then the rest by latest activity. Each shows its open requests (answer them with jobs.respond) and the start of its latest message. Archive a job (jobs.archive) once its work is done and reported, so it leaves this list.",
+    "The jobs your Director started that aren't archived yet, across connected nodes: waiting on an answer first, then running, then the rest by latest activity. Each shows its open requests (inspect worker needs with requests.decideHelp and answer ordinary prompts with jobs.respond) and the start of its latest message. Archive a job (jobs.archive) once its work is done and reported, so it leaves this list.",
   input: z.object({
     limit: z.number().int().min(1).max(200).default(50),
+    nodeId: z.string().min(1).optional(),
   }),
-  output: z.object({ items: z.array(directorWorkItem), delegateJobDecisions: z.boolean() }),
+  output: z.object({
+    items: z.array(directorWorkItem),
+    delegateJobDecisions: z.boolean(),
+    unavailableNodes: z.array(z.string()).optional(),
+  }),
   ...own,
   // Director reads its own work list; it changes nothing.
   director: "allow",

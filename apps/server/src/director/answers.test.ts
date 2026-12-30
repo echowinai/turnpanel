@@ -50,6 +50,22 @@ describe("directorMayAnswer", () => {
   const child = job("job_child", { parentJobId: "job_started" });
   const mine = job("job_mine");
 
+  it("reserves desktop sharing for the person even on delegated jobs", () => {
+    expect(
+      ask(
+        deps({
+          wait: 0,
+          pending: {
+            kind: "elicitation",
+            createdAt: new Date(NOW - 60000).toISOString(),
+            forPerson: null,
+            data: { server: "desktop", mode: "form" },
+          },
+        }),
+        started,
+      ),
+    ).toMatchObject({ allowed: false, code: "forbidden" });
+  });
   it("cannot approve its own terminal command, host approval, or question even after the waiting period", () => {
     const dTerminal = deps({
       wait: 0,

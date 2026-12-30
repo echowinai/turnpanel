@@ -411,7 +411,18 @@ export class PiEventMapper {
     const text = content
       .map((part) => (part.type === "text" && typeof part.text === "string" ? part.text : ""))
       .join("");
-    if (text) out.push({ kind: "message.assistant", data: { messageId, text } });
+    if (text)
+      out.push({
+        kind: "message.assistant",
+        data: {
+          messageId,
+          text,
+          phase:
+            content.some((part) => part.type === "toolCall") || message?.stopReason === "toolUse"
+              ? "commentary"
+              : "final",
+        },
+      });
 
     const usage = obj(message, "usage");
     if (usage) {

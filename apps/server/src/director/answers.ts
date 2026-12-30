@@ -56,6 +56,8 @@ export function directorMayAnswer(
   const pending = deps.pending(call.spaceId, call.job.id, call.requestId);
   // Nothing open: the job service says so in its own words.
   if (!pending) return { allowed: true, startedByDirector: false };
+  if (pending.kind === "elicitation" && pending.data?.server === "desktop")
+    return never("Only your person can share a desktop with a job.");
   if (call.job.id === call.principal.jobId || call.spaceId === call.principal.directorSpaceId) {
     if (pending.kind === "elicitation" && pending.data?.server === "terminal")
       return never("Only your person can approve your terminal command.");

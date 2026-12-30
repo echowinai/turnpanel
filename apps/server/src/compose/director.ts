@@ -1,6 +1,7 @@
 import {
   type AuditRecordInput,
   DIRECTOR_PLAN_PATH,
+  directorTools,
   type Job,
   type Principal,
   type WorkspaceRole,
@@ -19,7 +20,7 @@ import { DirectorService, type OpenConfirm } from "../director/service.js";
 import { DirectorStore } from "../director/store.js";
 import { registerDirectorTools } from "../director/tools.js";
 import { DirectorWaker } from "../director/waker.js";
-import { directorWork, lastMessage } from "../director/work.js";
+import { directorWork, lastMessage, needsHeartbeat, OPEN_NEED } from "../director/work.js";
 import type { JobService } from "../jobs/job-service.js";
 import { InboxTaskStore } from "../notifications/inbox-tasks.js";
 import type { NotificationService } from "../notifications/service.js";
@@ -88,7 +89,7 @@ export function composeDirector(o: {
   bringUp(space: SpaceRecord): Promise<void>;
   destroySpace(space: SpaceRecord): Promise<unknown>;
   space(spaceId: string): { db: Database; jobs: JobService };
-  requests: Pick<RequestService, "decideOne">;
+  requests: Pick<RequestService, "decideOne" | "find">;
   workspaceRole(personId: string): WorkspaceRole | undefined;
   hostAccess(): boolean;
   organizationOn(): boolean;
@@ -195,6 +196,15 @@ export function composeDirector(o: {
       });
     },
   });
+  const remoteNodes = () => [
+    ...new Set(
+      o.store
+        .all({ includeArchived: false })
+        .filter((s) => s.kind !== "director" && s.homeNodeId !== o.nodeId)
+        .map((s) => s.homeNodeId),
+    ),
+  ];
+  const missedChecks = new Map<string, number>();
   registerDirectorTools(
     o.registry,
     service,
@@ -205,6 +215,7 @@ export function composeDirector(o: {
         limit,
       ),
     o.route,
+    remoteNodes,
   );
   const outcomeStoreFor = (personId: string): OutcomeStore | undefined => {
     const s = store.get(personId);
@@ -305,22 +316,25 @@ export function composeDirector(o: {
     hub: o.hub ?? { tap: () => () => {} },
     notifications: o.notifications ?? { observe: () => () => {} },
     director: service,
+    ownsDirectorSpace: (id) => o.store.get(id)?.homeNodeId === o.nodeId,
     job: findJob,
     onError: (error) => o.wakeError?.(error),
     autoAllowing: (spaceId, jobId, requestId) => o.space(spaceId).jobs.autoAllowing(jobId, requestId),
+    serviceFailed: (spaceId, serviceId) => {
+      const space = o.localSpaces?.().find((s) => s.id === spaceId);
+      return !space || new ServiceStore(space.db).get(serviceId)?.status === "failed";
+    },
     requestOpen: (spaceId, jobId, requestId) =>
-      Boolean(o.space(spaceId).jobs.pendingRequest(jobId, requestId)),
+      // Remote notices have already been inspected on the worker node.
+      o.store.get(spaceId)?.homeNodeId !== o.nodeId ||
+      Boolean(
+        o.space(spaceId).jobs.pendingRequest(jobId, requestId) ||
+          o.requests.find(spaceId, jobId, requestId)?.request.kind === "worker_need",
+      ),
     deliver: (spaceId, jobId, note) => o.space(spaceId).jobs.deliverNote(jobId, note, o.wakeError),
     personMessageWaiting: (spaceId, jobId) => o.space(spaceId).jobs.hasPersonMessageWaiting(jobId),
     lastMessage: (spaceId, jobId) => lastMessage(o.space(spaceId).db, jobId),
     liveWork: (personId) => {
-      // If the cluster has non-director spaces on remote nodes, let heartbeats poll them.
-      if (
-        o.store
-          .all({ includeArchived: false })
-          .some((s) => s.kind !== "director" && s.homeNodeId !== o.nodeId)
-      )
-        return true;
       return (o.localSpaces?.() ?? []).some((space) => {
         if (space.kind === "director") return false;
         try {
@@ -331,6 +345,7 @@ export function composeDirector(o: {
                  or exists (select 1 from json_each(jobs.tasks) where value ->> 'status' = 'running')
                  or exists (select 1 from jobs child where child.parent_job_id = jobs.id
                    and child.archived_at is null and child.status in ('running', 'starting', 'waiting'))
+                 or exists (select 1 from job_events e where e.job_id=jobs.id and ${OPEN_NEED})
                  or exists (select 1 from pending_requests pr where pr.job_id = jobs.id and pr.resolved_at is null)
                )
              limit 1`,
@@ -340,6 +355,40 @@ export function composeDirector(o: {
           return false;
         }
       });
+    },
+    remoteWork: async (personId, spaceId, jobId, since) => {
+      const route = o.route;
+      if (!route) return false;
+      // The work list orders requests and live tasks ahead of the newest result.
+      const checks = await Promise.all(
+        remoteNodes().map(async (nodeId) => {
+          const key = `${jobId}:${nodeId}`;
+          const after = missedChecks.get(key) ?? since;
+          try {
+            const result = directorTools.directorWork.output.parse(
+              await route({
+                principal: {
+                  caller: "director",
+                  origin: "internal",
+                  personId,
+                  jobId,
+                  directorSpaceId: spaceId,
+                  spaces: "all",
+                },
+                tool: directorTools.directorWork.name,
+                input: { nodeId, limit: 1 },
+              }),
+            );
+            missedChecks.delete(key);
+            return needsHeartbeat(result.items[0], after);
+          } catch {
+            // Recheck the missed interval on reconnect, without waking the model for an outage.
+            missedChecks.set(key, after);
+            return false;
+          }
+        }),
+      );
+      return checks.some(Boolean);
     },
     claimDueOutcomes: (personId, nowMs) => outcomeStoreFor(personId)?.claimDue(nowMs) ?? [],
     ...(o.spaceName ? { spaceName: o.spaceName } : {}),
@@ -417,6 +466,24 @@ export function composeDirector(o: {
     const event = raw as { kind?: string; spaceId?: string; jobId?: string };
     if (!event?.kind || !event.spaceId || !event.jobId) return;
     const directorOwner = service.ownerOf(event.spaceId);
+    if (
+      directorOwner &&
+      (event.kind === "job.permission_mode" || event.kind === "job.model") &&
+      service.settings(directorOwner)?.jobId === event.jobId
+    ) {
+      const { to, options } = (raw as { data: { to: string; options?: Record<string, string | boolean> } })
+        .data;
+      store.update(
+        directorOwner,
+        event.kind === "job.permission_mode"
+          ? { permissionMode: to }
+          : {
+              model: to,
+              modelOptions: Object.fromEntries(Object.entries(options ?? {}).map(([k, v]) => [k, String(v)])),
+            },
+      );
+      o.hub?.publish(`director:${directorOwner}`, { type: "director.changed" });
+    }
     if (directorOwner && REQUEST_KINDS.has(event.kind))
       o.hub?.publish(`director:${directorOwner}`, { type: "director.changed" });
     // A request opened or closed under a job Director started: its work list follows.

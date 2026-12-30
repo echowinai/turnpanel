@@ -407,7 +407,9 @@ export class DirectorService {
         harness,
         model,
         modelOptions,
-        ...(input.permissionMode !== undefined ? { permissionMode: input.permissionMode } : {}),
+        ...(input.permissionMode !== undefined || harnessChanged
+          ? { permissionMode: input.permissionMode ?? null }
+          : {}),
         ...(input.budgetUsdMonth !== undefined ? { budgetUsdMonth: input.budgetUsdMonth } : {}),
         ...(input.heartbeatMinutes !== undefined ? { heartbeatMinutes: input.heartbeatMinutes } : {}),
         ...(input.delegateJobDecisions !== undefined

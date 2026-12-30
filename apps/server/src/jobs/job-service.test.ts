@@ -100,6 +100,31 @@ function setup(
   return { service, harness, events, kinds, hub };
 }
 
+it("persists desktop permission for the owner until archive, transfer or service revocation", async () => {
+  const { service, harness } = setup();
+  const job = await service.start({ owner: sam.id, createdBy: sam, message: msg("Inspect the desktop") });
+  harness.last.reply("Done");
+  await settle();
+  db.run(
+    "insert into services (id,name,definition,authorization,created_by,created_at,updated_at) values ('svc_lab','desktop-sam','{}',?,'{}',?,?)",
+    [sam.id, job.createdAt, job.createdAt],
+  );
+  service.grantDesktop(job.id, sam.id, "svc_lab");
+  const restored = setup({ restart: true }).service;
+  const approved = () => restored.hasDesktopGrant(job.id, sam.id, "svc_lab");
+  expect(approved()).toBe(true);
+  expect(restored.hasDesktopGrant(job.id, priya.id, "svc_lab")).toBe(false);
+  await restored.archive(job.id, sam, false);
+  await restored.archive(job.id, sam, true);
+  expect(approved()).toBe(false);
+  restored.grantDesktop(job.id, sam.id, "svc_lab");
+  for (const id of [priya.id, sam.id]) db.run("update jobs set owner_id = ? where id = ?", [id, job.id]);
+  expect(approved()).toBe(false);
+  restored.grantDesktop(job.id, sam.id, "svc_lab");
+  db.run("update services set authorization = 'pending' where id = 'svc_lab'");
+  expect(approved()).toBe(false);
+});
+
 describe("usage after a turn", () => {
   it("reads the owner's account again when a turn ends, at most once a minute", async () => {
     const read = vi.fn(async (_job: Job) => {});

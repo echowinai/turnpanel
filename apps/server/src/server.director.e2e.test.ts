@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { newId } from "@turnpanel/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FAKE_CAPABILITIES, FakeHarness } from "./testing/fake-harness.js";
 import { type OwnerServer, startOwnerServer, waitFor } from "./testing/owner-server.js";
@@ -433,6 +434,34 @@ describe("Director", () => {
     expect(other.body.items).not.toContainEqual(expect.objectContaining({ title: alert.title }));
   });
 
+  it("prepares an explicit agent before starting and asks once for a rollout", async () => {
+    const director = await asDirector();
+    const work = owner.server.superSpaceId;
+    const blocked = await director(
+      "jobs.start",
+      { harness: "codex", message: { text: "Check the notes" } },
+      work,
+    );
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.details).toMatchObject({
+      preparation: { status: "host_install_required", changed: false },
+    });
+    const started = await director(
+      "jobs.start",
+      { harness: "pi", message: { text: "Review the notes" } },
+      work,
+    );
+    expect(started.status).toBe(200);
+    expect(started.body.harness).toBe("pi");
+    const asked = await director("harnesses.ensure", { harness: "pi", spaces: [work, newId("space")] });
+    expect(asked.body.code).toBe("confirmation_pending");
+    const { requestId } = asked.body.details as { requestId: string };
+    const allowed = await owner.tool<ToolBody>("director.confirm", { requestId, allow: true });
+    expect(allowed.status).toBe(200);
+    const single = await director("harnesses.ensure", { harness: "pi", spaces: [work] });
+    expect(single.body.items).toMatchObject([{ space: work, status: "ready", changed: false }]);
+  });
+
   it("waits for its person on a confirm-tier call, then runs it when they allow", async () => {
     const director = await asDirector();
     const work = owner.server.superSpaceId;
@@ -516,6 +545,34 @@ describe("Director", () => {
     }
   });
 
+  it("uploads, previews and downloads the same private chat attachment only for the owner", async () => {
+    const director = await asDirector();
+    const path = "/space/.jobs/uploads/sample/brief.txt";
+    const bytes = Buffer.from("Studio brief");
+    const put = async (action: string, offset: number) =>
+      owner.tool(
+        "files.write",
+        {
+          path,
+          encoding: "base64",
+          content: action === "chunk" ? bytes.toString("base64") : "",
+          makeDirs: true,
+          upload: { action, offset, size: bytes.length, id: "brief" },
+        },
+        spaceId,
+      );
+    expect((await put("chunk", 0)).status).toBe(200);
+    expect((await put("finish", bytes.length)).status).toBe(200);
+    expect((await director("files.read", { path }, spaceId)).body.content).toBe("Studio brief");
+    for (const download of [0, 1]) {
+      const url = `${owner.server.url}/api/v1/spaces/${spaceId}/files/raw?path=${encodeURIComponent(path)}&download=${download}`;
+      const preview = await fetch(url, { headers: { cookie: owner.cookie() } });
+      expect(preview.status).toBe(200);
+      expect(await preview.text()).toBe("Studio brief");
+      expect(preview.headers.get("content-disposition")).toContain(download ? "attachment" : "inline");
+      expect((await fetch(url, { headers: { cookie: noor.cookie } })).status).toBe(404);
+    }
+  });
   it("shares the private plan with the current Director and refuses stale edits", async () => {
     const director = await asDirector();
     const path = "/work/Director/Plan.md";

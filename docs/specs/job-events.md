@@ -43,7 +43,7 @@ interface JobEvent {
 | `turn.started` | `{ by: PersonRef \| AutomationRef \| KeyRef, messageId }`: `messageId` is the `message.user` that follows. A turn the harness started by itself (jobs.md section 3, "Turns a harness starts by itself") has no such message, and `by` is whoever started the job's latest turn before it |
 | `message.user` | `{ messageId, text, attachments: Attachment[] }` |
 | `message.delta` | `{ messageId, text }`: appended assistant text, streamed |
-| `message.assistant` | `{ messageId, text }`: the complete assistant message; supersedes its deltas |
+| `message.assistant` | `{ messageId, text, phase? }` supersedes its deltas. Use `commentary` for text leading into a tool call and `final` for the reply. Older events may omit the phase. |
 | `thinking.delta` | `{ messageId, text }` |
 | `thinking` | `{ messageId, text, hidden?: boolean }`: complete; `hidden` when the harness reports thinking that it doesn't reveal |
 | `turn.ended` | `{ outcome: "done" \| "stopped" \| "failed" \| "interrupted", error?: JobError }`. Codex sandbox configuration failures use `space_sandbox_unavailable` or `host_sandbox_unavailable`, with `retryable: false` (harnesses.md, "Codex Linux sandbox capability") |
@@ -253,3 +253,10 @@ Terminal handoff elicitations may carry `terminalSessionId`. The request panel a
 ## Director public reads
 
 An approval marked `delegatedRead: true` that remains pending needs the person. The flag cannot authorize an action. A verified automatic public read records `director` and its reason on `approval.resolved` (director.md §5.1).
+
+A worker prerequisite uses the existing request.pending and request.resolved pair. The worker_need subject holds a single typed resource, name, reason, owning person, original Director job and a key derived from that resource. Keep one open request per resource and job, with a maximum of three attempts per resource over the job's lifetime. A stopped or archived worker cannot resume through an old request. Only a verified result can be approved.
+
+
+### Single yes-or-no requests
+
+In the request panel and transcript, a form with one boolean field offers direct answers so confirming takes one click. For an `allow` permission, Allow sends true and Decline refuses the request. Other booleans offer Yes and No, where No sends false. Decline and dismissal never send form content. Keep the question, description and sharing scope visible. Desktop sharing offers a separate Allow for this job action that also sends `rememberForJob: true`. Terminal handoffs retain their dedicated actions.

@@ -23,6 +23,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { type ActorRef, directorToolSummary } from "@turnpanel/api";
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ALWAYS_ALLOW_WARNING } from "../composer/always-allow";
 import { PersonAvatar } from "../design/avatar";
 import { Button } from "../design/button";
@@ -40,6 +41,7 @@ import type { BackgroundItem } from "./background";
 import { ElicitationCard } from "./Elicitation";
 import { between, formatDuration, formatMessageTimestamp } from "./format";
 import { HelperReportCard } from "./HelperReportCard";
+import { JobOrbit } from "./JobOrbit";
 import { HistoryButton, type MessageActions, REVEAL } from "./MessageActions";
 import { CopyButton, MessageMarkdown } from "./markdown";
 import { Prose } from "./prose";
@@ -615,6 +617,12 @@ const AssistantText = memo(function AssistantText({
   if (item.interim) {
     // An update that is only line breaks (models sometimes write a bare `<br>` between tool calls) says nothing.
     if (text.split(/<br\s*\/?>/i).every((part) => !part.trim())) return null;
+    if (ctx.mergeRuns)
+      return (
+        <div className="min-w-0 text-ui text-ink-muted" data-message-id={item.messageId}>
+          <Prose text={text} host={ctx.host} streaming={!item.complete} />
+        </div>
+      );
     // v1's interim text: an update between tool calls sits in the quiet activity timeline with the calls, marked
     // with a brain in the same small square as their icons, so it reads as the agent thinking aloud, not the reply.
     return (
@@ -822,12 +830,7 @@ function mergeRuns(rows: Row[], expandEdits: boolean): Row[] {
     pending = undefined;
   }
   if (pending) joined.push({ kind: "run", run: pending });
-  return joined.map((row, i) => {
-    if (row.kind !== "run") return row;
-    const continued = joined[i - 1]?.kind === "run";
-    const followed = joined[i + 1]?.kind === "run";
-    return continued || followed ? { kind: "run", run: { ...row.run, continued, followed } } : row;
-  });
+  return joined;
 }
 
 /** Parts a quiet run leaves out: its empty replies and events the harness sent that TurnPanel doesn't show. */
@@ -859,7 +862,10 @@ function quietRuns(
       opener?.type === "systemNote" &&
       opener.turnId !== undefined &&
       opener.turnId === row.run.turnId &&
-      parts.every((p) => p.type !== "assistant" || !textOf(p.messageId).trim()) &&
+      parts.every(
+        (p) =>
+          p.type !== "assistant" || (director && p.phase === "commentary") || !textOf(p.messageId).trim(),
+      ) &&
       !parts.some(
         (p) =>
           p.type === "approval" ||
@@ -1197,36 +1203,50 @@ function AgentRun({
   turn: TurnStats | undefined;
 }) {
   const a = ctx.actions;
-  const assistants = run.parts.filter(
-    (p): p is Extract<Item, { type: "assistant" }> => p.type === "assistant",
+  const live = last && (ctx.turnActive ?? turnActive);
+  // A run whose job waits in the background isn't finished: it stays open like a working one (ticket #12's fold).
+  const open = live || (last && (ctx.background?.items.length ?? 0) > 0);
+  const folded = useMemo(
+    () =>
+      foldSteps(run.parts, {
+        ended: !open,
+        director: ctx.mergeRuns,
+        textOf: (messageId) => ctx.store.getText(`a:${messageId}`),
+        standsAlone: ctx.expandEdits
+          ? (part) => callsOf(part).some((c) => opensByDefault(c.category, true))
+          : undefined,
+      }),
+    [run.parts, open, ctx.store, ctx.expandEdits, ctx.mergeRuns],
+  );
+  const sequence = ctx.mergeRuns ? folded.flatMap((p) => (p.type === "step" ? p.parts : [p])) : run.parts;
+  const assistants = sequence.filter(
+    (p): p is Extract<Item, { type: "assistant" }> =>
+      p.type === "assistant" &&
+      (!ctx.mergeRuns ||
+        (!p.interim && (p.complete || !live) && !!ctx.store.getText(`a:${p.messageId}`).trim())),
   );
   const lastAssistant = assistants.at(-1);
   const startedAt = assistants[0]?.at;
   // Named for the harness that wrote it, which isn't the job's harness now if the job switched since.
   const writer = assistants[0]?.harness;
   const name = writer && ctx.labelOf ? ctx.labelOf(writer) : ctx.harnessLabel;
-  const live = last && (ctx.turnActive ?? turnActive);
   const showFooter = assistants.length > 0 && !live && !run.followed;
-  // A run whose job waits in the background isn't finished: it stays open like a working one (ticket #12's fold).
-  const open = live || (last && (ctx.background?.items.length ?? 0) > 0);
   const copyText = () => assistants.map((p) => ctx.store.getText(`a:${p.messageId}`)).join("\n\n");
   const mine: Rating | undefined = ratings?.[a.personId];
   const reason = a.busyReason;
   const mayRetry = lastAssistant && lastAssistant.messageId === latestAssistantId && userBefore;
-  const folded = useMemo(
-    () =>
-      foldSteps(run.parts, {
-        ended: !open,
-        textOf: (messageId) => ctx.store.getText(`a:${messageId}`),
-        standsAlone: ctx.expandEdits
-          ? (part) => callsOf(part).some((c) => opensByDefault(c.category, true))
-          : undefined,
-      }),
-    [run.parts, open, ctx.store, ctx.expandEdits],
-  );
   const legacySandboxFailure = folded.some(
     (part) => part.type === "turnEnd" && part.error?.message.startsWith(LEGACY_CODEX_SANDBOX_ERROR),
   );
+  const content = renderRunParts(
+    legacySandboxFailure
+      ? folded.filter((part) => part.type !== "notice" || part.code !== "harness_start_failed")
+      : folded,
+    ctx,
+    live,
+    turn,
+  );
+  if (!content.length) return null;
   return (
     <article aria-label={`${name} says`} className="group flex min-w-0 flex-col gap-2 break-words">
       {run.continued ? (
@@ -1235,12 +1255,7 @@ function AgentRun({
         />
       ) : (
         <div className="flex h-6 w-full min-w-0 items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-sm border border-[color-mix(in_oklab,var(--color-accent)_32%,transparent)] bg-[color-mix(in_oklab,var(--color-accent)_14%,var(--color-sheet))] text-micro leading-none text-accent-deep"
-          >
-            {"✦"}
-          </span>
+          <JobOrbit compact />
           <div className="shrink-0 font-display text-ui font-semibold text-ink">{name}</div>
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Timestamp value={startedAt} />
@@ -1261,18 +1276,10 @@ function AgentRun({
         </div>
       )}
       <div className="min-w-0 sm:pl-8">
-        <div className={RUN_COLUMN}>
-          {renderRunParts(
-            legacySandboxFailure
-              ? folded.filter((part) => part.type !== "notice" || part.code !== "harness_start_failed")
-              : folded,
-            ctx,
-            open,
-          )}
-        </div>
+        <div className={RUN_COLUMN}>{content}</div>
         {showFooter ? (
           <div className={`mt-3 flex items-center gap-x-2 ${ctx.mergeRuns ? "flex-wrap" : ""}`}>
-            <Stats stats={turn} />
+            {ctx.mergeRuns ? null : <Stats stats={turn} />}
             <span className={`ml-auto flex items-center gap-0.5 ${ctx.mergeRuns ? "shrink-0" : ""}`}>
               {lastAssistant && a.canAct ? (
                 <span className={`flex items-center ${REVEAL}`}>
@@ -1325,32 +1332,196 @@ function ContinuedAt({ at }: { at: string | undefined }) {
   );
 }
 
-/** A reply, stop, open request or running tool is a boundary, wherever it occurs in the turn. */
-function renderRunParts(parts: (RunPart | Step)[], ctx: TranscriptContext, live = false) {
+function traceOnly(part: RunPart) {
+  return (
+    (part.type === "tool" || part.type === "toolGroup") &&
+    !callsOf(part).some((c) => c.childJobId || (c.approval && !c.approval.resolved))
+  );
+}
+
+function renderRunParts(parts: (RunPart | Step)[], ctx: TranscriptContext, live = false, turn?: TurnStats) {
   if (!ctx.mergeRuns) return parts.map((p) => renderPart(p, ctx, live));
+  const sequence = parts.flatMap((p) => (p.type === "step" ? p.parts : [p]));
   const rows: React.ReactNode[] = [];
-  let chain: (RunPart | Step)[] = [];
-  function flush() {
-    const notes = chain.filter(directorNote);
-    const latest = notes.at(-1);
-    if (latest) {
-      rows.push(
-        <DirectorActivity key={chain[0]?.key} parts={chain} notes={notes} at={latest.at} ctx={ctx} />,
-      );
-    } else {
-      for (const p of chain) rows.push(renderPart(p, ctx, live));
+  const progress: RunPart[] = [];
+  let reply = false;
+  let failed = false;
+  for (const part of sequence) {
+    if (part.type === "thinking" || directorNote(part)) continue;
+    if (traceOnly(part)) {
+      if (callsOf(part).some((c) => c.status === "error")) failed = true;
+      progress.push(part);
+      continue;
     }
-    chain = [];
-  }
-  for (const p of parts) {
-    if (activityPart(p, !!ctx.expandEdits)) chain.push(p);
-    else {
-      flush();
-      rows.push(renderPart(p, ctx, live));
+    if (part.type === "assistant") {
+      if (live && !part.complete) continue;
+      if (!ctx.store.getText(`a:${part.messageId}`).trim()) continue;
+      if (part.interim) {
+        progress.push(part);
+        continue;
+      }
+      reply = true;
     }
+    rows.push(renderPart(part, ctx, live));
   }
-  flush();
+  if (!live && progress.length && (reply || failed || progress.some((p) => p.type === "assistant"))) {
+    rows.push(
+      <ProgressDetails key="progress" parts={progress} ctx={ctx} turn={turn} failed={failed && !reply} />,
+    );
+  }
   return rows;
+}
+
+function ProgressDetails({
+  parts,
+  ctx,
+  turn,
+  failed,
+}: {
+  parts: RunPart[];
+  ctx: TranscriptContext;
+  turn: TurnStats | undefined;
+  failed: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ms = between(turn?.startedAt, turn?.endedAt);
+  const label = failed
+    ? "An action failed"
+    : ms && ms > 0
+      ? `Worked for ${formatDuration(ms)}`
+      : "Work details";
+  return (
+    <div className="min-w-0 text-ui text-ink-muted">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={`flex w-fit items-center gap-1 py-1 hover:text-ink coarse:min-h-11 ${failed ? "text-warning-ink" : ""}`}
+      >
+        <ChevronDownIcon aria-hidden="true" className={`size-3.5 ${open ? "" : "-rotate-90"}`} />
+        {label}
+      </button>
+      {open && (
+        <div className={`mt-1 border-l border-line pl-3 ${RUN_COLUMN}`}>
+          {parts.map((p) => renderPart(p, ctx))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type WorkUpdate = { key: string; parts: RunPart[]; notes: DirectorNote[] };
+/** Partition before windowing so Work can show activity outside the visible chat viewport. */
+function directorTimeline(rows: Row[]) {
+  const chat: Row[] = [];
+  const updates: WorkUpdate[] = [];
+  let chain: RunPart[] = [];
+  const flush = () => {
+    const notes = chain.filter(directorNote);
+    const first = notes[0];
+    if (first) updates.push({ key: first.key, parts: chain, notes });
+    chain = [];
+  };
+  for (const row of rows) {
+    if (row.kind === "compaction") {
+      flush();
+      updates.push({ key: row.block.key, parts: [row.block], notes: [] });
+      continue;
+    }
+    if (row.kind !== "run") {
+      flush();
+      chat.push(row);
+      continue;
+    }
+    const parts: RunPart[] = [];
+    for (const p of row.run.parts) {
+      if (directorNote(p)) {
+        // Legacy notes can start a new action without a turn id. Its tools cannot
+        // retroactively turn the preceding reply into commentary.
+        const previous = parts.at(-1);
+        if (previous?.type === "assistant" && !previous.phase)
+          parts[parts.length - 1] = { ...previous, phase: "final" };
+        chain.push(p);
+        continue;
+      }
+      if (p.type === "notice" && (p.code === "compaction_started" || p.code === "compacted")) {
+        flush();
+        updates.push({ key: p.key, parts: [p], notes: [] });
+        continue;
+      }
+      if (traceOnly(p)) {
+        if (chain.length) chain.push(p);
+      } else if (p.type !== "thinking" && !(p.type === "assistant" && p.phase === "commentary")) flush();
+      parts.push(p);
+    }
+    flush();
+    if (
+      parts.some(
+        (p) =>
+          p.type !== "thinking" &&
+          (!traceOnly(p) || (!row.run.quiet && callsOf(p).some((c) => c.status === "error"))),
+      )
+    ) {
+      chat.push({ kind: "run", run: { ...row.run, parts, quiet: false } });
+    }
+  }
+  return {
+    rows: chat.map(
+      (r, i): Row =>
+        r.kind !== "run"
+          ? r
+          : {
+              kind: "run",
+              run: {
+                ...r.run,
+                continued: chat[i - 1]?.kind === "run",
+                followed: chat[i + 1]?.kind === "run",
+              },
+            },
+    ),
+    updates,
+  };
+}
+
+function RecentActivity({ updates, ctx }: { updates: WorkUpdate[]; ctx: TranscriptContext }) {
+  const [open, setOpen] = useState(false);
+  const [limit, setLimit] = useState(12);
+  if (!updates.length) return null;
+  return (
+    <section className="min-w-0 rounded-md border border-line bg-sheet text-ui">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-10 w-full items-center gap-2 px-3 text-ink-muted hover:text-ink coarse:min-h-11"
+      >
+        <ClockIcon className="size-4" aria-hidden="true" />
+        Recent activity
+        <ChevronDownIcon aria-hidden="true" className={`ml-auto size-4 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-2 border-t border-line p-3">
+          {updates
+            .slice(-limit)
+            .reverse()
+            .map(({ key, parts, notes }) => {
+              const last = notes.at(-1);
+              const first = parts[0];
+              if (last)
+                return <DirectorActivity key={key} parts={parts} notes={notes} at={last.at} ctx={ctx} />;
+              if (first?.type === "notice" && first.code === "compaction")
+                return <CompactionDivider key={key} text={first.text} />;
+              return first && renderPart(first, ctx);
+            })}
+          {limit < updates.length && (
+            <button type="button" className="py-2 text-primary" onClick={() => setLimit(limit + 12)}>
+              Show older activity
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function DirectorActivity({
@@ -1436,13 +1607,6 @@ function QuietRun({ run, ctx }: { run: Run; ctx: TranscriptContext }) {
       ),
     [run.parts, ctx.store],
   );
-  if (ctx.mergeRuns && directorNote(run.parts[0])) {
-    return (
-      <div className="min-w-0 sm:pl-8" data-quiet-run>
-        <div className={RUN_COLUMN}>{renderRunParts(run.parts, ctx)}</div>
-      </div>
-    );
-  }
   const total = notes.reduce((n, p) => n + p.count, 0);
   const first = notes[0];
   const latest = notes.at(-1);
@@ -1734,12 +1898,14 @@ const TranscriptRow = memo(
  * loading older pages of `history` before they reach the top (useRowWindow).
  */
 export function TranscriptView({
+  workTarget,
   snapshot,
   ctx,
   history,
   all,
   reveal,
 }: {
+  workTarget?: HTMLDivElement | null | undefined;
   snapshot: Snapshot;
   ctx: TranscriptContext;
   /** The thread's older pages; without it, the snapshot is all there is. */
@@ -1756,9 +1922,11 @@ export function TranscriptView({
     [snapshot.items, answersPinned, responder, requestHost],
   );
   const turnLive = ctx.turnActive ?? snapshot.turnActive;
-  const rows = useMemo(() => {
+  const { rows, updates } = useMemo(() => {
     const quiet = quietRuns(toRows(blocks), (id) => ctx.store.getText(`a:${id}`), turnLive, !!ctx.mergeRuns);
-    return ctx.mergeRuns ? mergeRuns(quiet, !!ctx.expandEdits) : quiet;
+    return ctx.mergeRuns
+      ? directorTimeline(mergeRuns(quiet, !!ctx.expandEdits))
+      : { rows: quiet, updates: [] };
   }, [blocks, ctx.store, turnLive, ctx.mergeRuns, ctx.expandEdits]);
   const keys = useMemo(() => rows.map(rowKey), [rows]);
   const targets = useMemo(() => rows.map((r) => targetsOf(r).join(" ")), [rows]);
@@ -1790,7 +1958,7 @@ export function TranscriptView({
     );
   const streaming =
     (tail?.type === "assistant" && !tail.complete) || (tail?.type === "thinking" && !tail.complete);
-  const heartbeat = active && !waiting && !streaming;
+  const heartbeat = !ctx.mergeRuns && active && !waiting && !streaming;
   const background = !active && ctx.background?.items.length ? ctx.background : undefined;
   const runningTool = tail?.type === "tool" && tail.status === "running" ? tail.category : undefined;
   const groupTail =
@@ -1813,6 +1981,7 @@ export function TranscriptView({
       aria-relevant="additions"
       className="flex flex-col gap-6"
     >
+      {workTarget && createPortal(<RecentActivity updates={updates} ctx={ctx} />, workTarget)}
       <div ref={win.sentinel} aria-hidden="true" className="h-px -mb-6" />
       {win.more ? (
         <div className="-mb-2 flex justify-center">
@@ -1859,7 +2028,7 @@ export function TranscriptView({
           <BackgroundWait items={background.items} open={background.open} onStop={background.onStop} />
         ) : null}
       </div>
-      {snapshot.modelLoading ? (
+      {snapshot.modelLoading && !ctx.mergeRuns ? (
         <QuietLine icon={CubeIcon}>
           Loading {snapshot.modelLoading.model} on {snapshot.modelLoading.node}
           {snapshot.modelLoading.progress !== undefined

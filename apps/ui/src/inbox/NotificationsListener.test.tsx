@@ -5,7 +5,7 @@ import { type SocketLike, StreamClient } from "../api/stream";
 import { clearToasts, DEFAULT_TOAST_DURATION_MS, Toaster } from "../design/toast";
 import { marketing } from "../testing/fixtures";
 import { renderPage } from "../testing/harness";
-import { InboxBadge, useInboxCounts } from "./counts";
+import { inboxLabel, useInboxCounts } from "./counts";
 import { NotificationsListener } from "./NotificationsListener";
 
 afterEach(() => {
@@ -28,18 +28,18 @@ class Socket implements SocketLike {
   }
 }
 
-function Badge() {
-  return <InboxBadge counts={useInboxCounts().data} />;
+function InboxCount() {
+  return <span>{inboxLabel("Inbox", useInboxCounts().data)}</span>;
 }
 
-it("refreshes the inbox badges when a notification arrives on the stream", async () => {
+it("refreshes the inbox count when a notification arrives on the stream", async () => {
   const socket = new Socket();
   const stream = new StreamClient({ url: "ws://example.test/stream", socket: () => socket });
   let unread = 0;
   const { callTool } = renderPage(
     <StreamProvider client={stream}>
       <NotificationsListener />
-      <Badge />
+      <InboxCount />
     </StreamProvider>,
     {
       tools: {
@@ -62,7 +62,7 @@ it("refreshes the inbox badges when a notification arrives on the stream", async
   });
   const sub = socket.sent.find((frame) => frame.topic === "workspace:notifications");
   expect(sub).toBeDefined();
-  expect(document.querySelector("[data-inbox-badge]")).toBeNull();
+  expect(screen.getByText("Inbox")).toBeInTheDocument();
   unread = 1;
   act(() =>
     socket.onmessage?.({
@@ -91,7 +91,7 @@ it("refreshes the inbox badges when a notification arrives on the stream", async
       }),
     }),
   );
-  await waitFor(() => expect(document.querySelector("[data-inbox-badge]")).toHaveTextContent("1"));
+  expect(await screen.findByText(/Inbox, 1 unread/)).toBeInTheDocument();
   act(() => stream.close());
 });
 

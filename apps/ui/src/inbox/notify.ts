@@ -34,9 +34,6 @@ export const PRIORITY_WORDS: Record<Priority, string> = {
   urgent: "Urgent",
 };
 
-/** A badge's figure: the count, capped so it fits on a tile. */
-export const badgeCount = (n: number): string => (n > 99 ? "99+" : String(n));
-
 /** Which heading a notification sits under: today, yesterday, a weekday in the last week, then earlier. */
 export function dayGroup(iso: string, now: Date = new Date()): string {
   const at = new Date(iso);
