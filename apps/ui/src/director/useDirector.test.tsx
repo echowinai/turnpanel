@@ -3,7 +3,7 @@ import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../api/client";
-import { ApiProvider, StreamProvider } from "../api/hooks";
+import { ApiProvider, CROSS_SPACE_REFRESH_MS, StreamProvider } from "../api/hooks";
 import { StreamClient } from "../api/stream";
 import { useDirector, useDirectorLive } from "./useDirector";
 
@@ -89,6 +89,22 @@ describe("Director live updates", () => {
     change("canvas");
     await vi.advanceTimersByTimeAsync(200);
     expect(stale()).toEqual(["director.overview", "canvas.get", "jobs.recent"]);
+  });
+
+  it("refreshes the views that ask every space at most once per window", async () => {
+    const { change, invalidate } = setup();
+    const asked = (name: string) =>
+      invalidate.mock.calls.filter(([f]) => f?.predicate?.({ queryKey: ["tool", name] } as never)).length;
+    for (let i = 0; i < 20; i++) {
+      change();
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    expect(asked("director.work")).toBeGreaterThan(10);
+    expect(asked("director.overview")).toBe(1);
+    expect(asked("jobs.recent")).toBe(1);
+    await vi.advanceTimersByTimeAsync(CROSS_SPACE_REFRESH_MS);
+    expect(asked("director.overview")).toBe(2);
+    expect(asked("jobs.recent")).toBe(2);
   });
 
   it("queues one follow-up during a slow refresh and cancels pending work on sign-out", async () => {
