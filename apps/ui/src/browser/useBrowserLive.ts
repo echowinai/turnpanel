@@ -2,27 +2,10 @@ import type { BrowserInput, BrowserLiveState } from "@turnpanel/api/browser-live
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useStream, useStreamStatus } from "../api/hooks";
 import type { StreamStatus } from "../api/stream";
-import type { DecodedPicture, DecoderLike } from "./frames";
+import { type Codecs, webCodecs } from "./frames";
 import { browserView } from "./warm-view";
 
-/** The two WebCodecs pieces the view needs. Tests pass their own. */
-export interface Codecs {
-  createDecoder(output: (picture: DecodedPicture) => void, error: (e: unknown) => void): DecoderLike;
-  chunk(init: { type: "key" | "delta"; timestamp: number; data: Uint8Array }): unknown;
-}
-
-export function webCodecs(): Codecs | null {
-  if (typeof VideoDecoder === "undefined" || typeof EncodedVideoChunk === "undefined") return null;
-  return {
-    createDecoder: (output, error) =>
-      new VideoDecoder({
-        output: (f) => output(f as unknown as DecodedPicture),
-        error,
-      }) as unknown as DecoderLike,
-    chunk: (init) => new EncodedVideoChunk(init),
-  };
-}
-
+export { type Codecs, webCodecs } from "./frames";
 export type BrowserTab = BrowserLiveState["tabs"][number];
 
 /** One viewer's live connection to the space's browser: state, pictures on a canvas, and input up. */

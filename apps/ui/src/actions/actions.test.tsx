@@ -47,6 +47,13 @@ function api(o: { me?: Me; spaces?: Space[]; env?: ActionEnv; visible?: Set<stri
 }
 
 describe("the UI's action handlers", () => {
+  it("only offers Desktop for sandboxed spaces", () => {
+    for (const kind of ["local", "super", "director", "regular"] as const) {
+      const { actions } = api({ spaces: [{ ...garden, kind }] });
+      expect(actions.check("desktop.open", {}).ok).toBe(kind === "regular");
+    }
+  });
+
   it("has a handler for every registered action", () => {
     expect(Object.keys(ACTION_HANDLERS).sort()).toEqual([...ACTION_IDS].sort());
   });
@@ -54,11 +61,7 @@ describe("the UI's action handlers", () => {
   it("names only pages that exist", () => {
     for (const a of ACTIONS) {
       const params: Record<string, string> =
-        a.id === "people.open"
-          ? { personId: sam.id }
-          : a.id === "jobs.open" || a.id === "jobs.browser"
-            ? { jobId: JOB }
-            : {};
+        a.id === "people.open" ? { personId: sam.id } : a.id === "jobs.open" ? { jobId: JOB } : {};
       const link = actionLink(a, params, SPACE) as string;
       const matched = matchRoutes(routes, new URL(link, "http://turnpanel.test").pathname) ?? [];
       expect(matched.at(-1)?.route.path, `${a.id} → ${link}`).not.toBe("*");

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { runsOnHost } from "@turnpanel/api";
+import { envTools, runsOnHost } from "@turnpanel/api";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useCan } from "../api/capabilities";
@@ -394,14 +394,17 @@ function Packages() {
   const can = useCan(space);
   const env = useTool("space.env.get", {}, { space: space.id });
   const refresh = () => void client.invalidateQueries({ queryKey: toolKey("space.env.get", space.id) });
+  const desktop = useToolMutation("desktop.prepare", { space: space.id, onSuccess: refresh });
   const add = useToolMutation("space.env.add", { space: space.id, onSuccess: refresh });
   const remove = useToolMutation("space.env.remove", { space: space.id, onSuccess: refresh });
   const [name, setName] = useState("");
+  const lastChange = add.submittedAt > remove.submittedAt ? add : remove;
+  const problem = lastChange.data?.error ?? env.data?.error;
   return (
     <Group
       title="System packages"
       note="Alpine packages added to the base image for this space."
-      actions={env.data?.pending ? <Chip tone="warning">Waits for the next restart</Chip> : null}
+      actions={env.data?.pending ? <Chip tone="warning">Pending verification</Chip> : null}
     >
       <Loaded
         query={env}
@@ -410,6 +413,58 @@ function Packages() {
       >
         {(d) => (
           <div className="flex flex-col gap-1 rounded-md bg-well p-1">
+            {space.sandbox === "container" && can("space.env.add") ? (
+              <div className="flex flex-wrap gap-2 p-1">
+                {can("desktop.prepare") ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={desktop.isPending || add.isPending || remove.isPending}
+                    onClick={() => desktop.mutate({})}
+                  >
+                    {desktop.isPending ? "Preparing desktop…" : "Prepare desktop"}
+                  </Button>
+                ) : null}
+                {can("desktop.prepare") && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={desktop.isPending || add.isPending || remove.isPending}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Prepare your desktop and import this space’s shared Chromium profile, including saved sessions, into your account? Only one member can import it. Existing profiles are left untouched.",
+                        )
+                      )
+                        desktop.mutate({ importProfile: true });
+                    }}
+                  >
+                    Import browser profile
+                  </Button>
+                )}
+                {desktop.data?.serviceId ? (
+                  <Link
+                    className="text-ui text-ink underline"
+                    to={`/spaces/${space.id}/automations/services/${desktop.data.serviceId}`}
+                  >
+                    Desktop service
+                  </Link>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={
+                    desktop.isPending ||
+                    add.isPending ||
+                    remove.isPending ||
+                    (!d.pending && envTools.packageSets.browser.every((p) => d.packages.includes(p)))
+                  }
+                  onClick={() => add.mutate({ sets: ["browser"] })}
+                >
+                  Add browser
+                </Button>
+              </div>
+            ) : null}
             {d.packages.length === 0 ? (
               <p className="px-4 py-3 text-ui text-ink-muted">No extra packages.</p>
             ) : (
@@ -459,7 +514,27 @@ function Packages() {
           </div>
         )}
       </Loaded>
-      <Outcome error={add.error ?? remove.error} />
+      {space.sandbox === "container" && (
+        <p className="text-ui text-ink-muted">
+          Import the shared profile before opening Chromium for the first time. Chromium relies on container
+          isolation because its own sandbox cannot run here. Only visit sites you trust.
+        </p>
+      )}
+      <Outcome error={desktop.error} />
+      {desktop.data ? (
+        <p className="text-ui text-ink-muted">
+          {desktop.data.profile &&
+            {
+              missing: "No shared profile found in this container. ",
+              existing: "Your Chromium profile already exists. Nothing was changed. ",
+              claimed: "This space’s profile has already been claimed. ",
+              imported: "Profile imported. Open Chromium in Desktop after installing the browser. ",
+            }[desktop.data.profile]}
+          {desktop.data.next}
+        </p>
+      ) : null}
+      <Outcome error={lastChange.error} />
+      {problem && env.data?.pending ? <p role="alert">{problem}</p> : null}
     </Group>
   );
 }
@@ -511,7 +586,7 @@ function Logs() {
   );
 }
 
-/** How long an idle harness process lives, how many jobs run at once, and the agent browser's limits. */
+/** How long an idle harness process lives, how many jobs run at once, and job limits. */
 function Limits() {
   const space = useSpace();
   const client = useQueryClient();
@@ -526,8 +601,6 @@ function Limits() {
     idle: string;
     limit: string;
     subLimit: string;
-    tabs: string;
-    cdp: boolean;
     auto: boolean;
     autoLimit: string;
   } | null>(null);
@@ -543,8 +616,6 @@ function Limits() {
             idle: String(d.idleTimeoutMinutes),
             limit: String(d.concurrentJobLimit),
             subLimit: String(d.maxSubagents ?? 0),
-            tabs: String(d.browserMaxTabs),
-            cdp: d.browserCdp,
             auto: d.autoContinue,
             autoLimit: String(d.autoContinueLimit),
           };
@@ -553,21 +624,16 @@ function Limits() {
             v.idle !== saved.idle ||
             v.limit !== saved.limit ||
             v.subLimit !== saved.subLimit ||
-            v.tabs !== saved.tabs ||
-            v.cdp !== saved.cdp ||
             v.auto !== saved.auto ||
             v.autoLimit !== saved.autoLimit;
           const errors = {
             idle: whole(v.idle, 10080),
             limit: /^\d+$/.test(v.limit) && Number(v.limit) <= 100 ? null : "Use 0 to 100.",
             subLimit: /^\d+$/.test(v.subLimit) && Number(v.subLimit) <= 100 ? null : "Use 0 to 100.",
-            tabs: whole(v.tabs, 100),
             autoLimit: whole(v.autoLimit, 20),
           };
-          const invalid = Boolean(
-            errors.idle || errors.limit || errors.subLimit || errors.tabs || errors.autoLimit,
-          );
-          const num = (key: "idle" | "limit" | "subLimit" | "tabs" | "autoLimit", label: string) => (
+          const invalid = Boolean(errors.idle || errors.limit || errors.subLimit || errors.autoLimit);
+          const num = (key: "idle" | "limit" | "subLimit" | "autoLimit", label: string) => (
             <input
               aria-label={label}
               className={`${field} !bg-sheet sm:!w-24`}
@@ -589,8 +655,6 @@ function Limits() {
                     idleTimeoutMinutes: Number(v.idle),
                     concurrentJobLimit: Number(v.limit),
                     maxSubagents: Number(v.subLimit),
-                    browserMaxTabs: Number(v.tabs),
-                    browserCdp: v.cdp,
                     autoContinue: v.auto,
                     autoContinueLimit: Number(v.autoLimit),
                   },
@@ -624,23 +688,6 @@ function Limits() {
                   }
                 >
                   {num("subLimit", "Max sub-agents at once")}
-                </SettingRow>
-                <SettingRow
-                  label="Browser tabs"
-                  hint={errors.tabs ?? "The most the agent browser keeps open."}
-                >
-                  {num("tabs", "Browser tabs, most")}
-                </SettingRow>
-                <SettingRow
-                  label="Raw DevTools access"
-                  hint="Lets a job send DevTools commands to the browser. Cookies and storage stay off limits."
-                >
-                  <Switch
-                    label="Allow raw DevTools access for agents"
-                    checked={v.cdp}
-                    disabled={!mayEdit}
-                    onCheckedChange={(cdp) => setForm({ ...v, cdp })}
-                  />
                 </SettingRow>
                 <SettingRow
                   label="Continue after usage limits"

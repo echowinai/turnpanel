@@ -127,6 +127,7 @@ export const uiTools = {
   "space.migrations.cancel": migrationTools.spaceMigrationsCancel,
   "space.migrations.retry": migrationTools.spaceMigrationsRetry,
   "nodes.list": nodeTools.nodesList,
+  "spaces.move": nodeTools.spacesMove,
   "terminal.start": terminalTools.terminalStart,
   "terminal.send": terminalTools.terminalSend,
   "terminal.read": terminalTools.terminalRead,
@@ -177,6 +178,7 @@ export const uiTools = {
   "blobs.get": jobTools.blobsGet,
   "ui.respond": surfaceTools.uiRespond,
   "requests.dismiss": requestTools.requestsDismiss,
+  "requests.decideHelp": requestTools.requestsDecideHelp,
   "requests.cleanup": requestTools.requestsCleanup,
 
   "files.list": fileTools.filesList,
@@ -226,6 +228,7 @@ export const uiTools = {
   "automations.update": automationTools.automationsUpdate,
   "automations.rotateSecret": automationTools.automationsRotateSecret,
   "automations.setWebhookSecret": automationTools.automationsSetWebhookSecret,
+  "desktop.prepare": serviceTools.desktopPrepare,
   "services.list": serviceTools.servicesList,
   "services.get": serviceTools.servicesGet,
   "services.create": serviceTools.servicesCreate,

@@ -302,8 +302,6 @@ describe("runtime settings", () => {
           idleTimeoutMinutes: 30,
           concurrentJobLimit: 3,
           maxSubagents: 0,
-          browserMaxTabs: 8,
-          browserCdp: false,
           autoContinue: true,
           autoContinueLimit: 5,
         },
