@@ -131,6 +131,11 @@ beforeEach(() => {
   forgetNewJobDrafts();
 });
 
+async function openPicker(label: string) {
+  const button = await screen.findByRole("button", { name: new RegExp(`^${label}: `) });
+  await userEvent.click(button);
+}
+
 describe("the new job page", () => {
   it("takes a prompt that arrives while the page is already open (the checklist card lives here)", async () => {
     const { router } = show();
@@ -154,24 +159,54 @@ describe("the new job page", () => {
 
   it("shows the composer and launch choices on the new job page", async () => {
     show();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    await openPicker("Harness");
     expect(await screen.findByRole("heading", { name: "New job" })).toBeInTheDocument();
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     expect(within(choices).getByRole("radio", { name: /pi/ })).toBeChecked();
-    expect(screen.getByText("Model")).toBeInTheDocument();
+    await openPicker("Model");
     expect(await screen.findByRole("radiogroup", { name: "Model" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Model: / })).not.toBeInTheDocument();
-    expect(screen.getByText("Working folder")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Model: / })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Working folder: /work" })).toBeInTheDocument();
     expect(screen.getByLabelText("Message pi")).toHaveAttribute("placeholder", "What would you like to do?");
     expect(screen.getByRole("button", { name: "Start job" })).toBeDisabled();
-    expect(screen.getByText("Permissions")).toBeInTheDocument();
+    await openPicker("Permissions");
     const perms = screen.getByRole("radiogroup", { name: "Permissions" });
     expect(within(perms).getByRole("radio", { name: /Ask first/ })).toBeChecked();
-    expect(screen.queryByRole("button", { name: "Permissions: Ask first" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Permissions: Ask first" })).toBeInTheDocument();
+  });
+
+  it("previews on mouse hover without moving draft focus and dismisses on leave", async () => {
+    show();
+    const user = userEvent.setup();
+    const input = await screen.findByLabelText("Message pi");
+    await user.type(input, "Keep typing");
+    const trigger = await screen.findByRole("button", { name: /^Harness:/ });
+    await user.hover(trigger);
+    const picker = await screen.findByRole("dialog", { name: "Harness" });
+    expect(input).toHaveFocus();
+    await user.hover(picker);
+    await user.unhover(picker);
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("Keep typing");
+  });
+
+  it("opens with the keyboard and returns focus to the trigger on Escape", async () => {
+    show();
+    const trigger = await screen.findByRole("button", { name: /^Permissions:/ });
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog", { name: "Permissions" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
   it("starts the job with the message, the harness and the working folder", async () => {
     const { start, router } = show();
     await userEvent.type(await screen.findByLabelText("Message pi"), "Tidy the folder");
+    await openPicker("Working folder");
     await userEvent.click(screen.getAllByRole("button", { name: /^Choose folder/ })[0] as HTMLElement);
     const dialog = await screen.findByRole("dialog");
     const folders = within(dialog).getByRole("listbox", { name: "Folders" });
@@ -195,6 +230,7 @@ describe("the new job page", () => {
 
   it("lists a chosen folder under Recent folders, one click to return to it, and Use /work to reset", async () => {
     show();
+    await openPicker("Working folder");
     await userEvent.click(
       (await screen.findAllByRole("button", { name: /^Choose folder/ }))[0] as HTMLElement,
     );
@@ -206,9 +242,11 @@ describe("the new job page", () => {
     );
     await userEvent.click(await within(dialog).findByRole("button", { name: "Use this folder" }));
     expect(await screen.findByText("/work/reports", { selector: "span" })).toBeInTheDocument();
+    await openPicker("Working folder");
     expect(screen.queryByText("Recent folders")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Use /work" }));
     expect(await screen.findByText("/work", { selector: "span" })).toBeInTheDocument();
+    await openPicker("Working folder");
     expect(screen.queryByRole("button", { name: "Use /work" })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "/work/reports" }));
     expect(await screen.findByText("/work/reports", { selector: "span" })).toBeInTheDocument();
@@ -232,6 +270,7 @@ describe("the new job page", () => {
       },
     });
     await userEvent.type(await screen.findByLabelText("Message pi"), "go");
+    await openPicker("Working folder");
     await userEvent.click(
       (await screen.findAllByRole("button", { name: /^Choose folder/ }))[0] as HTMLElement,
     );
@@ -251,6 +290,7 @@ describe("the new job page", () => {
   it("starts on the mode chosen on the page, when the person may set it", async () => {
     const { start } = show();
     await userEvent.type(await screen.findByLabelText("Message pi"), "go");
+    await openPicker("Permissions");
     const perms = screen.getByRole("radiogroup", { name: "Permissions" });
     await userEvent.click(within(perms).getByRole("radio", { name: /Auto/ }));
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
@@ -264,10 +304,13 @@ describe("the new job page", () => {
 
   it("offers each installed harness and won't start on one that needs a sign-in", async () => {
     const { start } = show(undefined, [pi, claude]);
+    await openPicker("Harness");
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await userEvent.click(within(choices).getByRole("radio", { name: /Claude Code/ }));
-    expect(within(choices).getByRole("radio", { name: /Claude Code/ })).toBeChecked();
-    expect(within(choices).getByText("Sign in to use")).toBeInTheDocument();
+    await openPicker("Harness");
+    const selected = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
+    expect(within(selected).getByRole("radio", { name: /Claude Code/ })).toBeChecked();
+    expect(within(selected).getByText("Sign in to use")).toBeInTheDocument();
     // Signing in is the one thing to do: no model, permissions, folder or composer to fill in first.
     const signIn = screen.getByRole("region", { name: "Sign in to Claude Code" });
     expect(within(signIn).getByText("You're not signed in to Claude Code")).toBeInTheDocument();
@@ -277,7 +320,7 @@ describe("the new job page", () => {
     expect(screen.queryByLabelText("Message Claude Code")).toBeNull();
     expect(screen.queryByRole("button", { name: "Start job" })).toBeNull();
     // Back on a harness that needs no sign-in, everything returns.
-    await userEvent.click(within(choices).getByRole("radio", { name: /pi/ }));
+    await userEvent.click(within(selected).getByRole("radio", { name: /pi/ }));
     expect(await screen.findByLabelText("Message pi")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /Sign in to/ })).toBeNull();
     expect(start).not.toHaveBeenCalled();
@@ -310,6 +353,7 @@ describe("the new job page", () => {
         }),
       },
     });
+    await openPicker("Harness");
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     expect(within(choices).getByRole("radio", { name: /Claude Code/ })).toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Sign in to Claude Code" }));
@@ -324,6 +368,7 @@ describe("the new job page", () => {
 
   it("offers TurnPanel's models for pi and links to custom models settings", async () => {
     const { router } = show(undefined, [pi, claudeReady]);
+    await openPicker("Model");
     expect(await screen.findByRole("radio", { name: /qwen3-8b/ })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: /Sonnet 5.5/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Custom models" }));
@@ -333,8 +378,10 @@ describe("the new job page", () => {
 
   it("offers Claude Code's own models and effort for Claude Code, and starts on the choice", async () => {
     const { start } = show(undefined, [pi, claudeReady]);
+    await openPicker("Harness");
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await userEvent.click(within(choices).getByRole("radio", { name: /Claude Code/ }));
+    await openPicker("Model");
     const list = await screen.findByRole("radiogroup", { name: "Model" });
     expect(within(list).getAllByRole("radio")).toHaveLength(2);
     expect(screen.queryByText("qwen3-8b")).not.toBeInTheDocument();
@@ -359,11 +406,18 @@ describe("the new job page", () => {
 
   it("resets the model to the new harness's default when the harness changes", async () => {
     const { start } = show(undefined, [pi, claudeReady]);
+    await openPicker("Harness");
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await userEvent.click(within(choices).getByRole("radio", { name: /Claude Code/ }));
+    await openPicker("Model");
     await userEvent.click(await screen.findByRole("radio", { name: "Sonnet 5.5" }));
-    await userEvent.click(within(choices).getByRole("radio", { name: /pi/ }));
-    await userEvent.click(within(choices).getByRole("radio", { name: /Claude Code/ }));
+    await openPicker("Harness");
+    const again = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
+    await userEvent.click(within(again).getByRole("radio", { name: /pi/ }));
+    await openPicker("Harness");
+    const reset = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
+    await userEvent.click(within(reset).getByRole("radio", { name: /Claude Code/ }));
+    await openPicker("Model");
     expect(await screen.findByRole("radio", { name: /Default.*Opus 5.5/ })).toBeChecked();
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "hello");
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
@@ -394,8 +448,10 @@ describe("the new job page", () => {
         }),
       },
     });
+    await openPicker("Harness");
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await waitFor(() => expect(within(choices).getByRole("radio", { name: /Claude Code/ })).toBeChecked());
+    await openPicker("Model");
     expect(await screen.findByRole("radio", { name: "Sonnet 5.5" })).toBeChecked();
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "Tidy the folder");
     await userEvent.click(screen.getByRole("button", { name: "Start job" }));
@@ -431,9 +487,12 @@ describe("the new job page", () => {
         }),
       },
     });
+    await openPicker("Harness");
     const choices = await screen.findByRole("radiogroup", { name: "Who should do this job?" });
     await waitFor(() => expect(within(choices).getByRole("radio", { name: /Claude Code/ })).toBeChecked());
+    await openPicker("Model");
     expect(await screen.findByRole("radio", { name: "Sonnet 5.5" })).toBeChecked();
+    await openPicker("Permissions");
     const perms = screen.getByRole("radiogroup", { name: "Permissions" });
     expect(within(perms).getByRole("radio", { name: /Auto/ })).toBeChecked();
     await userEvent.type(screen.getByLabelText("Message Claude Code"), "Tidy the folder");
@@ -496,7 +555,9 @@ describe("adding a harness beside the choices", () => {
         "jobs.start": start,
       },
     });
+    await openPicker("Harness");
     await user.click(await screen.findByRole("radio", { name: /Claude Code/ }));
+    await openPicker("Model");
     await user.click(
       within(await screen.findByRole("radiogroup", { name: "Model" })).getByRole("radio", {
         name: "Sonnet 5.5",
@@ -506,6 +567,7 @@ describe("adding a harness beside the choices", () => {
       within(await screen.findByRole("radiogroup", { name: "Effort" })).getByRole("radio", { name: "Low" }),
     );
     await user.type(screen.getByLabelText("Message Claude Code"), "Keep my garden plan");
+    await openPicker("Working folder");
     await user.click(screen.getAllByRole("button", { name: /^Choose folder/ })[0] as HTMLElement);
     const folders = await screen.findByRole("dialog");
     await user.dblClick(await within(folders).findByRole("option", { name: "garden" }));
@@ -523,6 +585,7 @@ describe("adding a harness beside the choices", () => {
     await user.click(screen.getByRole("button", { name: "Attach files" }));
     click.mockRestore();
     expect(await screen.findByText("garden.txt")).toBeInTheDocument();
+    await openPicker("Harness");
     await user.click(screen.getByRole("button", { name: "Add a harness" }));
     expect(view.router.state.location.pathname).toBe("/spaces/spc_marketing/settings/tools");
     expect(screen.getByRole("heading", { name: "Harnesses" })).toBeInTheDocument();
@@ -530,6 +593,7 @@ describe("adding a harness beside the choices", () => {
     rows.push({ ...pi, id: "cursor", label: "Cursor" });
     await act(() => view.router.navigate(-1));
     expect(await screen.findByLabelText("Message Claude Code")).toHaveValue("Keep my garden plan");
+    await openPicker("Harness");
     expect(await screen.findByRole("radio", { name: /Cursor/ })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Claude Code/ })).toBeChecked();
     expect(screen.getByText("garden.txt")).toBeInTheDocument();
@@ -556,6 +620,7 @@ describe("adding a harness beside the choices", () => {
     const { router } = show(undefined, [pi, claudeReady], {
       visible: ["jobs.start", "harnesses.list", "providers.set"],
     });
+    await openPicker("Harness");
     const plus = await screen.findByRole("button", { name: "Add a harness" });
     expect(plus).toHaveAttribute("title", "Add a harness");
     expect(plus).not.toHaveAttribute("aria-haspopup");
@@ -567,6 +632,7 @@ describe("adding a harness beside the choices", () => {
   it("hides the entry when no setup action is allowed", async () => {
     show(undefined, [pi], { visible: ["jobs.start", "harnesses.list"] });
     await screen.findByLabelText("Message pi");
+    await openPicker("Harness");
     expect(screen.queryByRole("button", { name: "Add a harness" })).not.toBeInTheDocument();
   });
 });

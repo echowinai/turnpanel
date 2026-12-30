@@ -16,7 +16,7 @@ import { floatLayer } from "../design/button";
 import { formatBytes } from "../design/format";
 import { Check, Chip, ErrorBlock, RowsSkeleton } from "../design/kit";
 import { availability, hostedReason, type ModelEntry } from "./availability";
-import { ModelPickerSurface, useModelPickerSheet } from "./ModelPickerSurface";
+import { ModelPickerSurface, modelRowTrigger, useModelPickerSheet } from "./ModelPickerSurface";
 
 const CAPABILITIES = ["vision", "tools", "reasoning"] as const;
 const DEFAULT = "__default__";
@@ -43,6 +43,7 @@ export function ModelPicker({
   allowDefault = true,
   requireCapabilities = [],
   className = "",
+  compactRow = false,
   presentation = "field",
   defaultLabel = "The space's default",
 }: {
@@ -58,6 +59,7 @@ export function ModelPicker({
    * `field` is the full-width input; `chip` is the composer's model control with a truncating label; `row` is the phone options sheet's full-width row;
    * `tiles` renders inline button-style choice rectangles directly on the page.
    */
+  compactRow?: boolean;
   presentation?: "field" | "chip" | "row" | "tiles";
   /** What the control says while no model is chosen. */
   defaultLabel?: string;
@@ -222,15 +224,7 @@ export function ModelPicker({
               />
             </button>
           ) : presentation === "row" ? (
-            <button
-              type="button"
-              aria-label={`${label}: ${shown}`}
-              className="flex h-10 w-full min-w-0 items-center gap-2 rounded-sm bg-well px-3 text-ui text-ink transition-[background-color,transform] duration-[140ms] hover:bg-wash active:scale-[.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-splash/50 pointer-coarse:h-11"
-            >
-              <Indicator aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-muted" />
-              <span className="min-w-0 flex-1 truncate text-left">{shown}</span>
-              <ChevronUpIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
-            </button>
+            modelRowTrigger(`${label}: ${shown}`, Indicator, shown, compactRow)
           ) : (
             <button
               type="button"

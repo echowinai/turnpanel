@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetComposerDraftsForTests } from "../composer/drafts";
@@ -77,6 +77,7 @@ const claudeHarness = {
 };
 
 function show({
+  director = false,
   caps = {},
   turnActive = false,
   role = "owner",
@@ -85,6 +86,7 @@ function show({
   ownerId = "usr_sam",
   voiceOff = false,
 }: {
+  director?: boolean;
   caps?: Record<string, boolean>;
   turnActive?: boolean;
   role?: "owner" | "member";
@@ -93,6 +95,8 @@ function show({
   ownerId?: string;
   voiceOff?: boolean;
 } = {}) {
+  const write = vi.fn(() => ({}));
+  const send = vi.fn(async () => ({ delivered: "turn" as const }));
   const compact = vi.fn(() => ({ ok: true }));
   const setModel = vi.fn((input: unknown) => ({ ok: true, model: (input as { model: string }).model }));
   const setPermissionMode = vi.fn((input: unknown) => ({
@@ -103,7 +107,7 @@ function show({
   const store = new TranscriptStore();
   const view = renderPage(
     <JobComposer
-      space={marketing}
+      space={director ? { ...marketing, kind: "director", id: "spc_director" } : marketing}
       jobId="job_1"
       job={makeJob({
         id: "job_1",
@@ -122,12 +126,13 @@ function show({
       voice={
         { active: false, blocked: null, off: voiceOff, label: "Talk to this job", start: vi.fn() } as never
       }
-      onSend={async () => ({ delivered: "turn" as const })}
+      onSend={send}
       onStop={async () => ({})}
     />,
     {
       me: { id: "usr_sam", role },
       tools: {
+        "files.write": write,
         "jobs.compact": compact,
         "jobs.setModel": setModel,
         "jobs.setPermissionMode": setPermissionMode,
@@ -162,7 +167,7 @@ function show({
       },
     },
   );
-  return { compact, setModel, setPermissionMode, ...view };
+  return { write, send, compact, setModel, setPermissionMode, ...view };
 }
 
 beforeEach(() => {
@@ -171,6 +176,45 @@ beforeEach(() => {
 });
 
 describe("a job's composer", () => {
+  it.each([true, false])("reserves the single progress line for Director (director=%s)", (director) => {
+    show({ director, turnActive: true });
+    const activity = within(screen.getByRole("group", { name: "Agent activity" }));
+    expect(activity.getByRole("button", { name: "Stop" })).toBeVisible();
+    if (director) {
+      expect(activity.getByRole("status")).toHaveTextContent("Thinking…");
+      expect(document.querySelector(".engine-dock")).toBeNull();
+    } else {
+      expect(document.querySelector(".engine-dock")).toBeVisible();
+    }
+  });
+
+  it("uploads a pasted file once in Director, previews it and sends the preserved draft", async () => {
+    const { write, send } = show({ director: true });
+    const field = screen.getByPlaceholderText("Message Director…");
+    const file = new File(["x"], "plan.png", { type: "image/png" });
+    fireEvent.paste(field, {
+      clipboardData: {
+        getData: () => "",
+        items: [{ kind: "file", type: file.type, getAsFile: () => file }],
+        files: [file],
+      },
+    });
+    await userEvent.type(field, "Review this");
+    await userEvent.click(await screen.findByRole("button", { name: "Preview plan.png" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(field).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: "Review this",
+          attachments: [expect.objectContaining({ name: "plan.png" })],
+        }),
+      ),
+    );
+    expect(write).toHaveBeenCalledTimes(1);
+  });
   it("calls jobs.compact from the sliders menu where the harness can compact", async () => {
     const { compact } = show();
     await userEvent.click(screen.getByRole("button", { name: "Tools and configuration" }));

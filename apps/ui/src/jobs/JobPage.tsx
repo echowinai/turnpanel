@@ -30,7 +30,6 @@ import { useCan } from "../api/capabilities";
 import { toolKey, useApi, useTool, useToolMutation } from "../api/hooks";
 import { useSession } from "../auth/session";
 import { useSignInMethods } from "../auth/turnpanel";
-import { JobBrowserStrip } from "../browser/JobBrowserStrip";
 import { rememberAlwaysAllow } from "../composer/always-allow";
 import { JobPermissionControl, useJobPermission } from "../composer/job-slots";
 import { usePhoneComposer } from "../composer/Region";
@@ -128,6 +127,7 @@ export interface JobEmbed {
    * with nothing from a person between them also show as one, with a time where each later part began.
    */
   agentName?: string;
+  workTarget?: HTMLDivElement | null;
   aboveComposer?: ReactNode;
 }
 interface JobViewProps {
@@ -305,7 +305,8 @@ export function JobConversation({
   // A notification points at an approval, a question or a message (notifications.md); a background task in the
   // job's Background tasks list points at the call that started it.
   // Embedded, the address is the app's page, whose parameters aren't about this job.
-  const targetId = embed ? null : (params.get("request") ?? params.get("message") ?? params.get("call"));
+  const targetId =
+    embed && !embed.page ? null : (params.get("request") ?? params.get("message") ?? params.get("call"));
   const [signingIn, setSigningIn] = useState(false);
   const switchHarness = useToolMutation("jobs.switchHarness", {
     space: space.id,
@@ -875,16 +876,17 @@ export function JobConversation({
         ? {
             items: background,
             // Embedded, the address is the app's page: there is nowhere here to open a call or another job.
-            open: embed
-              ? undefined
-              : (item) =>
-                  item.jobId
-                    ? navigate(`/spaces/${space.id}/jobs/${item.jobId}`)
-                    : item.callId
-                      ? navigate({
-                          search: `?call=${encodeURIComponent(item.callId)}`,
-                        })
-                      : undefined,
+            open:
+              embed && !embed.page
+                ? undefined
+                : (item) =>
+                    item.jobId
+                      ? navigate(`/spaces/${space.id}/jobs/${item.jobId}`)
+                      : item.callId
+                        ? navigate({
+                            search: `?${new URLSearchParams({ ...Object.fromEntries([...params].filter(([key]) => key !== "message" && key !== "request")), call: item.callId })}`,
+                          })
+                        : undefined,
             onStop:
               !appReadOnly && !subagent && can("jobs.stopTask") && (isOwner || isAdmin)
                 ? async (item) => {
@@ -958,6 +960,11 @@ export function JobConversation({
         automationHref: (id) => `/spaces/${space.id}/automations/${id}`,
         // Closing what a job left open stops its owner's processes: the owner or a space admin decides.
         mayCleanup: !appReadOnly && can("requests.cleanup") && (isOwner || isAdmin),
+        decideHelp:
+          !appReadOnly && isOwner && can("requests.decideHelp")
+            ? async (requestId, decision) =>
+                api.callTool("requests.decideHelp", { jobId, requestId, decision }, { space: space.id })
+            : undefined,
         cleanup: async ({ requestId, close }) => {
           await cleanupAsync({ jobId, requestId, close });
         },
@@ -981,6 +988,7 @@ export function JobConversation({
       },
     }),
     [
+      api,
       host,
       store,
       harness,
@@ -994,6 +1002,7 @@ export function JobConversation({
       retryAsync,
       preferences.expandEdits,
       harnessLabel,
+      params,
       embed?.agentName,
       harnesses.data,
       turnActive,
@@ -1171,6 +1180,7 @@ export function JobConversation({
       ) : (
         <AppViewContext.Provider value={appViews}>
           <TranscriptView
+            workTarget={embed?.workTarget}
             snapshot={snapshot}
             ctx={ctx}
             history={history}
@@ -1242,6 +1252,7 @@ export function JobConversation({
   const composer = (bare: boolean) => (
     <TypingReporter spaceId={space.id} jobId={jobId}>
       <JobComposer
+        store={store}
         space={space}
         jobId={jobId}
         job={job}
@@ -1640,7 +1651,6 @@ export function JobConversation({
           {jumpButton}
           <TypingIndicator spaceId={space.id} jobId={jobId} />
         </div>
-        <JobBrowserStrip spaceId={space.id} jobId={jobId} items={snapshot.items} />
         {voice.live ? (
           <div className="mx-auto w-full max-w-[860px] px-4 pt-1 sm:px-8">{voice.live}</div>
         ) : null}
