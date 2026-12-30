@@ -1,4 +1,17 @@
-# The agent browser
+# Chromium on Desktop
+
+**Desktop transition.** The member desktop replaces the shared agent browser. Disable browser warm-up, CDP tools and shared live subscriptions. Chromium is an optional Wayland application. Both Desktop and desktop.step launch it with the same member profile. Keep host Chromium for app tests. Desktop Chromium relies on container isolation. Nested user namespaces and setuid helpers are blocked, so explain the absence of a Chromium sandbox in Runtime. The following shared browser design is historical.
+
+### Desktop streaming
+
+Reuse the Annex B frame format, adaptive relay and WebCodecs decoder described in §3. Sway capture uses the optional Alpine wf-recorder package because the VM encoder captures X11. Encode 1280 × 800 at up to 30 fps, with no B-frames, repeated headers and a keyframe every second for resynchronization. Stop the shared encoder when its last video subscriber leaves.
+
+### Importing a shared profile
+
+A signed-in space manager chooses Import browser profile under Settings > Runtime after moving the space data into a container. Do this before first launching Chromium. The action prepares the desktop, then copies the previous user data directory into the member’s private `~/.config/chromium`. Install the optional browser separately. The import claims the source only once per space because it can contain authenticated sessions. Keep the old data for recovery. Never merge with an existing destination. A site may require sign-in again.
+
+
+## Historical shared browser
 
 A real Chromium that agents drive and people can watch and take over. It runs **inside each space's VM** (base-image.md §1), so its network, files and cookies stay inside the space boundary like everything else the space does.
 
@@ -203,3 +216,5 @@ Claude Code, Codex and others may bring their own browser tools. They run inside
 ## 8. From v1
 
 v1's Electron `webContents` browser (`browser-session.ts`, GPU texture streaming, `browser-rtc-*`) is not ported. The tool set and its behaviour (snapshots with refs, handoff, CDP for debugging) carry over with registry names; v1 opened in mobile by default, v2 opens in desktop (section 3). v1 browser profiles are not migrated: they live in Electron's partition format, and sign-ins are redone once per space.
+
+The desktop uses a separate member-owned headless Sway display at 1280 × 800. Desktop preparation does not launch a browser, stream the desktop to a viewer or authorize input on a host.

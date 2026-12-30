@@ -16,10 +16,10 @@ export interface TurnCleanupDeps {
     terminalId: string,
     reason: "idle-after-turn" | "person",
   ): Promise<boolean>;
-  tabs(spaceId: string, jobId: string): JobTab[];
-  closeTabs(spaceId: string, jobId: string, tabIds: readonly string[]): Promise<string[]>;
+  tabs?(spaceId: string, jobId: string): JobTab[];
+  closeTabs?(spaceId: string, jobId: string, tabIds: readonly string[]): Promise<string[]>;
   /** The job was archived or deleted: close every tab it opened (its terminals are stopped by the terminal service). */
-  closeAllTabs(spaceId: string, jobId: string): Promise<unknown>;
+  closeAllTabs?(spaceId: string, jobId: string): Promise<unknown>;
   /** Whether a process of the job listens on a port (the guest attributes ports to a job, not to one terminal). */
   listens(spaceId: string, jobId: string): Promise<boolean>;
   /** Shows the prompt on the job, replacing an open one; answers its request id. */
@@ -96,7 +96,7 @@ export class TurnCleanup {
     this.generation.delete(key);
     this.kept.delete(key);
     this.d.withdraw(spaceId, jobId);
-    void this.d.closeAllTabs(spaceId, jobId).catch(() => {});
+    void this.d.closeAllTabs?.(spaceId, jobId).catch(() => {});
   }
 
   /**
@@ -139,7 +139,9 @@ export class TurnCleanup {
     const terminals = this.d
       .terminals(spaceId, jobId)
       .filter((t) => !t.personHas && !kept.has(`terminal:${t.terminalId}`));
-    const tabs = this.d.tabs(spaceId, jobId).filter((t) => !t.personHas && !kept.has(`tab:${t.tabId}`));
+    const tabs = (this.d.tabs?.(spaceId, jobId) ?? []).filter(
+      (t) => !t.personHas && !kept.has(`tab:${t.tabId}`),
+    );
     const listens = terminals.length > 0 && (await this.d.listens(spaceId, jobId).catch(() => true));
     if (!this.current(spaceId, jobId, gen)) return;
 
@@ -209,7 +211,7 @@ export class TurnCleanup {
       else if (await this.d.stopTerminal(spaceId, jobId, id, "person")) closed.push(item.id);
     }
     if (tabIds.length)
-      for (const id of await this.d.closeTabs(spaceId, jobId, tabIds)) closed.push(`tab:${id}`);
+      for (const id of (await this.d.closeTabs?.(spaceId, jobId, tabIds)) ?? []) closed.push(`tab:${id}`);
     await this.d.answered(spaceId, jobId, close.length > 0, personId);
     return { closed, kept: keptNow };
   }

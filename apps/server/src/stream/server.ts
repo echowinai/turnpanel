@@ -24,6 +24,7 @@ import {
 } from "@turnpanel/api/voice-live";
 import type { Broker } from "../broker/broker.js";
 import type { LiveViewer } from "../browser/live.js";
+import type { DesktopPort } from "../services/desktop-view.js";
 import type { Hub } from "./hub.js";
 import { PresenceBook } from "./presence.js";
 
@@ -84,6 +85,7 @@ export interface StreamDeps {
   onInput?(principal: Principal, topic: Topic, input: unknown): void;
   /** The live browser view behind `browser:<spaceId>`. Without it that topic delivers nothing. */
   browser?: BrowserStreamPort;
+  desktop?: DesktopPort;
   /** Without it, voice topics are refused. */
   voice?: VoiceTopicHooks;
   /** Without it, terminal topics are refused. */
@@ -125,6 +127,7 @@ interface Subscription {
   remote?: { send(rawFrame: string): void };
   unsubscribe: () => void;
   /** Set for `browser:<spaceId>`: where its input goes. */
+  desktop?: ReturnType<DesktopPort>;
   browser?: { spaceId: string; viewer: LiveViewer };
   /** Set for a terminal topic. */
   terminal?: { spaceId: string; terminalId: string };
@@ -160,6 +163,8 @@ function topicAccess(topic: Topic, deps: ConnectionDeps): { tool: AnyTool | null
       if (!spaceId) throw new ApiError("not_found", "That terminal doesn't exist.");
       return { tool: terminalTools.terminalOpen, spaceId };
     }
+    case "desktop":
+      return { tool: terminalTools.terminalOpen, spaceId: t.id };
     case "space-runtime":
     case "browser":
       return { tool: spaceTools.spacesGet, spaceId: t.id };
@@ -242,6 +247,10 @@ export class StreamConnection {
       }
       if (sub.remote) {
         sub.remote.send(raw);
+        return;
+      }
+      if (sub.desktop) {
+        sub.desktop.input(frame.input);
         return;
       }
       if (sub.browser && this.deps.browser) {
@@ -342,6 +351,57 @@ export class StreamConnection {
       }
       return;
     }
+    if (parsed.kind === "desktop") {
+      try {
+        if (
+          !this.deps.desktop ||
+          !parsed.id ||
+          this.principal.caller !== "session" ||
+          !this.principal.personId
+        )
+          throw new ApiError("forbidden", "Sign in to view your desktop.");
+        let seq = 0;
+        const desktop = this.deps.desktop(parsed.id, this.principal.personId, {
+          authorize: () => this.authorise(topic),
+          buffered: () => this.socket.bufferedAmount?.() ?? 0,
+          frame: (payload, video) => {
+            const bytes = encodeLiveFrame(
+              id,
+              video ?? {
+                seq: ++seq,
+                codec: "jpeg",
+                keyframe: true,
+                width: 1280,
+                height: 800,
+                captureTime: Date.now(),
+                payload,
+              },
+            );
+            if (this.socket.sendBinary) this.socket.sendBinary(bytes);
+            else
+              this.send({
+                op: "event",
+                sub: id,
+                event: { desktopFrame: Buffer.from(bytes).toString("base64") },
+              });
+          },
+          state: (event) => this.send({ op: "event", sub: id, event }),
+          error: (message) => {
+            this.subs.delete(id);
+            this.send({ op: "error", sub: id, code: "unavailable", message });
+          },
+        });
+        this.subs.set(id, { topic, unsubscribe: desktop.close, desktop });
+      } catch (err) {
+        const e = ApiError.from(err);
+        this.send({ op: "error", sub: id, code: e.code, message: e.message });
+      }
+      return;
+    }
+    if (parsed.kind === "browser" && !this.deps.browser) {
+      this.send({ op: "error", sub: id, code: "unavailable", message: "Open Desktop instead." });
+      return;
+    }
     if (parsed.kind === "browser" && parsed.id && this.deps.browser) {
       const spaceId = parsed.id;
       const viewer: LiveViewer = {
@@ -421,8 +481,9 @@ export class StreamConnection {
       // Not found here: ask the other nodes, which is how a job id alone is located.
       return this.deps.locateJob(parsed.id) ? undefined : {};
     }
-    // The live browser view is binary frames, which the node link doesn't carry.
+    // Desktop JPEGs cross the JSON node link as base64 and return to binary at the origin.
     if (
+      parsed.kind === "desktop" ||
       parsed.kind === "space-jobs" ||
       parsed.kind === "space-runtime" ||
       parsed.kind === "space-presence" ||
@@ -456,7 +517,21 @@ export class StreamConnection {
         frame,
         ...(target.nodeId ? { nodeId: target.nodeId } : {}),
         onFrame: (data) => {
-          if (!this.closed) this.socket.send(data);
+          if (this.closed || cancelled) return;
+          if (topic.startsWith("desktop:")) {
+            const frame = JSON.parse(data);
+            if (frame.sub !== id) return;
+            if (frame.op === "event" && typeof frame.event?.desktopFrame === "string") {
+              if ((this.socket.bufferedAmount?.() ?? 0) < 512 * 1024)
+                this.socket.sendBinary?.(Buffer.from(frame.event.desktopFrame, "base64"));
+              return;
+            }
+            if (frame.op === "error") {
+              entry.unsubscribe();
+              this.subs.delete(id);
+            }
+          }
+          this.socket.send(data);
         },
         onEnd: () => {
           if (cancelled || this.subs.get(id) !== entry) return;

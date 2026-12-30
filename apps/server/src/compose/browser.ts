@@ -9,7 +9,6 @@ import {
   GuestBrowserFiles,
   HostBrowserFiles,
   HostChromiumBackend,
-  registerBrowserTools,
 } from "../browser/index.js";
 import type { JobBlobs } from "../jobs/blobs.js";
 import type { JobService } from "../jobs/job-service.js";
@@ -205,6 +204,5 @@ export function composeBrowser(o: {
     },
   });
 
-  registerBrowserTools(o.registry, { service: (id) => manager.service(id) });
   return manager;
 }

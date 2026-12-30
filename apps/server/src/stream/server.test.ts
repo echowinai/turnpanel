@@ -176,3 +176,46 @@ describe("the stream", () => {
     expect(sent[0]).toMatchObject({ op: "error", code: "invalid_input" });
   });
 });
+
+it("relays a private desktop through the home node and closes the viewer on disconnect", async () => {
+  const deps = { broker: new Broker(facts), hub: new Hub(), locateJob: () => undefined, replayJob: () => [] };
+  const inputs: unknown[] = [];
+  let closed = false;
+  const home = new StreamServer({
+    ...deps,
+    desktop: (space, person, viewer) => {
+      expect(person).toBe("usr_sam");
+      expect(space).toBe("spc_alpha");
+      viewer.frame(Uint8Array.of(255, 216, 1));
+      return {
+        input: (value) => inputs.push(value),
+        close: () => {
+          closed = true;
+        },
+      };
+    },
+  });
+  const origin = new StreamServer({
+    ...deps,
+    remote: {
+      otherHome: () => "node_two",
+      open: async ({ onFrame, principal, frame }) => {
+        const peer = home.connect({ send: onFrame, close: () => {} }, principal);
+        peer.handle(frame);
+        return { send: (raw) => peer.handle(raw), close: () => home.disconnect(peer) };
+      },
+    },
+  });
+  const frames: Uint8Array[] = [];
+  const conn = origin.connect(
+    { send: () => {}, sendBinary: (f) => frames.push(f), close: () => {} },
+    session("usr_sam"),
+  );
+  conn.handle(JSON.stringify({ op: "sub", id: "desk", topic: "desktop:spc_alpha" }));
+  await Promise.resolve();
+  expect(Array.from(frames[0]?.slice(-3) ?? [])).toEqual([255, 216, 1]);
+  conn.handle(JSON.stringify({ op: "input", sub: "desk", input: { action: "take" } }));
+  expect(inputs).toEqual([{ action: "take" }]);
+  origin.disconnect(conn);
+  expect(closed).toBe(true);
+});

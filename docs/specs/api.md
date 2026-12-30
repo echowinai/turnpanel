@@ -1,6 +1,11 @@
 # API
 
+**Desktop transition.** The `desktop:<spaceId>` stream requires a signed-in session with space act access. Begin with full-display JPEG in the existing live frame format. A subscribed viewer can request H.264 or JPEG with {action: "video", codec} and acknowledge painted H.264 sequences with {action: "ack", seq}. These playback messages do not grant control. Only the controlling session can send desktop actions. A paste carries plain text. Copy and cut have a request ID and return a matching clipboard response on that subscription only. Limit text to 128 KiB of UTF-8. Clear pending requests on control loss and disconnect. Scroll events use buttons 4 and 5 and an optional positive distance of up to 1600 desktop pixels. An optional importProfile flag on desktop.prepare requests one-time migration by a signed-in manager. Retire the shared browser stream and tools.
+
+
 One API serves every caller: the web UI, the desktop shell, the CLI, MCP clients, harnesses, programs, apps and other nodes. It is defined once in `packages/api` (zod schemas), from which the server's routes, the typed client, the CLI, the MCP tool lists, the app SDK types and the reference docs are generated.
+
+The optional `moveSpaceId` on `nodes.list` includes completed and failed moves for the requested space. The caller must be a workspace administrator.
 
 ## 1. Transports
 
@@ -64,7 +69,7 @@ One WebSocket per client, multiplexing subscriptions:
 // client → server
 { op: "sub", id: string, topic: Topic, afterSeq?: number }
 { op: "unsub", id: string }
-{ op: "input", sub: string, input: unknown }   // only on topics that take input (browser:<spaceId>, voice:<sessionId>)
+{ op: "input", sub: string, input: unknown }   // only on topics that take input (desktop:<spaceId>, voice:<sessionId>)
 { op: "ping" }                                 // heartbeat
 // server → client
 { op: "event", sub: string, event: unknown }
@@ -87,7 +92,7 @@ The client puts every subscription back after the socket drops, a job topic afte
 | `workspace:notifications` | Notifications for the signed-in person |
 | `workspace:accounts` | `{ type: "account.changed", personId, service }` when the signed-in person's accounts with a harness or GitHub change (which is in use, by hand or by automatic switching; added, renamed, moved, removed, out of usage), so open account lists and the Usage widget read again (harnesses.md §6); `{ type: "usage.changed", personId, harness }` when a newer usage reading of one of their accounts (or a failed refresh) is in the server's cache, so an open Usage widget reads `harnesses.usage` again from that cache (harnesses.md §9, "Snapshots"). Each person gets only their own; no account names or numbers, never a credential |
 | `workspace:import` | Progress of the v1 import: the step that changed and the overall state (organization admins; v1-migration.md) |
-| `browser:<spaceId>` | The space's live browser view: binary frames (H.264 from a VM, JPEG from a space on the host), JSON state events, and input up the same subscription (browser.md §3, below) |
+| `desktop:<spaceId>` | Member desktop JPEGs and control state. Send input on the same subscription. |
 | `voice:<sessionId>` | One voice session (voice.md §3): microphone audio goes up as binary frames, speech comes down as binary frames, and state, transcripts and errors are JSON events. Only the person who started the session may subscribe |
 | `actions:<personId>` | Actions a job, program or app asked this person's open windows to do (actions.md §4). Only that person may subscribe |
 | `director:<personId>` | This person's Director changed: its state, settings, budget or open requests (director.md §10). Only that person may subscribe |
@@ -97,7 +102,7 @@ The client puts every subscription back after the socket drops, a job topic afte
 
 Subscriptions are authorised on `sub` and re-checked when a person's access changes; a lost right ends the subscription with an error.
 
-**The browser topic.** Reading the space is enough to watch; taking control needs Act (`canControl` in the state event says which). JSON events are `{ type: "state", status, tabs, watching, video, controller, handoff, canControl, viewers, acting }` (each tab with `loading`), `{ type: "notice", code, message }`. Video is sent as **binary WebSocket messages**, one per frame, all multi-byte integers big endian (`encodeLiveFrame` and `decodeLiveFrame` in `packages/api/src/browser-live.ts` are the reference):
+**The desktop topic.** An authorized session sees its own member display. The event carries control and browser availability. JPEGs use the existing binary live frame header.
 
 | Offset | Size | Field |
 |---|---|---|
@@ -115,7 +120,7 @@ Subscriptions are authorised on `sub` and re-checked when a person's access chan
 
 A paused viewer keeps its state subscription, but receives no pictures and creates no capture demand. Pausing releases control when that person has no other active view. Resuming rejoins its chosen codec relay, starting capture if needed and receiving a decodable keyframe. Other viewers and agents are unchanged.
 
-A viewer starts decoding at a keyframe, and asks for one (`{ type: "keyframe" }`) after a gap. Input messages (`op: "input"`) are `{ type }` of `take`, `give_back`, `signin_unavailable`, `keyframe`, `ack { seq }` (the newest frame the viewer has put on its canvas, sent for every picture; the relay measures how long frames take to reach the screen from it, browser.md §3, and it is not activity), `pause { paused: boolean }`, `watch { tabId }`, `mouse { action: "move" | "down" | "up", x, y, button, clickCount, modifiers }`, `wheel { x, y, dx, dy, modifiers }`, `key { action, key, code, text?, modifiers }`, `paste { text }`, `resize { width, height }`, `navigate { url }`, `history { action: "back" | "forward" | "reload" | "stop" }`, `new_tab { url? }` (opens a tab owned by `person:<personId>`, watches it, goes to `url` when given; starts the browser if it is off), `close_tab { tabId }` and `device { device: "mobile" | "desktop" }`; coordinates are the frame's own pixels, and `modifiers` is CDP's bit set (Alt 1, Control 2, Meta 4, Shift 8). Everything that drives the page is refused unless this viewer has control. A refusal comes back as a `notice` event on the subscription, not an `error` frame, so the subscription stays (the client drops a subscription on an error frame).
+Each JPEG is independently decodable. The desktopInput schema defines take, release, pointer, scroll, key, text and browser launch messages.
 
 **Voice frames.** Audio is sent as binary WebSocket messages, one frame per message, in both directions. Layout (`packages/api/src/voice-live.ts`, shared by the server and the UI): byte 0 version (1), byte 1 kind (2 = audio), byte 2 codec (0 = 16 bit signed PCM, little endian, mono), byte 3 length N of the subscription id, bytes 4 to 7 sequence number, bytes 8 to 11 sample rate in Hz (both unsigned, big endian), then the subscription id (UTF-8, the `id` the client gave in its `sub` frame) and the samples. Up: 16 kHz, in frames of 20 ms. Down: 24 kHz. PCM is used both ways because it needs no codec in the browser and costs 32 KB/s up and 48 KB/s down, which is nothing next to a screen share; the codec byte leaves room for Opus later. Receivers ignore versions and codecs they don't know. The client's other messages on the topic (`barge_in`, `mute`, `commit`) go up as JSON `input`.
 
@@ -207,10 +212,11 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `ports.confirm` (with `share`, answers a request to share on the local network), `ports.settings` | act | ✔ | | | | |
 | `ports.mine` (the caller's forwards in every space, for a device to restore) | self | ✔ | ✔ | | | |
 | `space.env.get` | read | ✔ | ✔ | ✔ | ✔ | |
+| `space.env.search` | read | ✔ | ✔ | ✔ | | |
 | `space.env.add`, `space.env.remove` (system packages) | manage | ✔ | ✔ | ✔ | | |
 | `jobs.list`, `jobs.get` (paged events, forward after a seq or back from the latest, plain or in the job view's light form: job-events.md section 4, "Reading a thread") | read | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.recent` (the most recently active jobs across the spaces you can read, paged), `jobs.search` (titles and message text across those spaces, or one with `spaceId`, paged) | read, organization scope | ✔ | ✔ | ✔ | ✔ | |
-| `jobs.subAgentOptions` (answers `{ unrestricted, default: { harness, model } \| null, harnesses: [{ harness, label, allModels, models: [{ id, name }] }], notInstalled: [{ harness, label, ownModels? }] }`: the installed harnesses and models a job may start a sub-agent on with `jobs.start`, after the space's `subagent_harnesses` list, and the catalogue's harnesses not installed in the space, for the job to recommend, jobs.md §3) | read | ✔ | ✔ | ✔ | ✔ | |
+| `jobs.subAgentOptions` (answers `{ unrestricted, default: { harness, model } \| null, harnesses: [{ harness, label, allModels, models: [{ id, name }] }], notInstalled: [{ harness, label, ownModels?, next }] }`: the installed harnesses and models a job may start a sub-agent on with `jobs.start`, after the space's `subagent_harnesses` list, and the catalogue's harnesses not installed in the space, with next action `prepare`, `blocked` or `ask_admin`, jobs.md §3) | read | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.start`, `jobs.send`, `jobs.resume`, `jobs.stop`, `jobs.stopTask`, `jobs.archive` (`jobs.start` takes `notifyParent` and `wakeParent` for a sub-job, jobs.md "Helpers report back"; `jobs.start` and `jobs.send` attachments accept optional `fromSpace` to stage a file from another space via `files.transfer` without duplicating identical files; `jobs.send` and `jobs.resume` are the job's owner's alone and `jobs.stop`/`jobs.stopTask`/`jobs.archive` the owner's or a space admin's, jobs.md section 9) | act | ✔ | ✔ | ✔ | ✔ | ✔ (manifest-declared) |
 | `jobs.compact`, `jobs.setModel` | act | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.commands` (the slash commands the job's harness last reported, harnesses.md section 10) | read | ✔ | ✔ | ✔ | ✔ | |
@@ -238,6 +244,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `skills.remove`, `skills.rollback` | manage | ✔ | | | | |
 | `skills.copy` (a skill and all its files into another space; the broker also decides `skills.edit` in that space, so it needs a member's rights there and a credential that covers it; a taken name answers `conflict` until the call says replace or keep both) | read | ✔ | ✔ | | | |
 | `skills.install`, `skills.review`, `skills.configure` (whether agents' changes apply at once) | space_admin | ✔ | | | | |
+| `harnesses.ensure` (workspace batch, self), `harnesses.prepare` (one space, act), see harnesses.md | self or act | ✔ | | | | |
 | `harnesses.setChannel` (`{ harness, channel: "pinned" \| "latest" }`, per space; latest is available for npm-managed harnesses, [harnesses.md §6](harnesses.md)) | space_admin | ✔ | | | | |
 | `harnesses.sync.get` (the harness sync setting, the native folders read and the last sync's summary, memory-and-skills.md §10) | read | ✔ | | | | |
 | `harnesses.sync.set` (skills, memory, which harnesses, project instruction files) | space_admin | ✔ | | | | |
@@ -292,7 +299,6 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `providers.usage` (tokens and estimated cost on providers' models; a space's for its members, every space's for organization admins) | read | ✔ | | | | |
 | `web.search` (web.md; also from the app, for the Web settings test search) | read, `sink` | ✔ | ✔ | ✔ | ✔ | ✔ (declared) |
 | `web.fetch` (web.md) | read, `sink` | | ✔ | ✔ | ✔ | ✔ (declared) |
-| `browser.*` (browser.md §4) | act (`browser.clearData` manage, `browser.sites` read) | `browser.clearData` and `browser.sites` only | | ✔ (`browser.clearData` too) | ✔ (`browser.clearData` too) | |
 | `ui.describe`, `ui.show`, `ui.update` (surfaces.md) | act | | | ✔ | ✔ | |
 | `ui.respond` (a person's answer on a surface) | act | ✔ | | | | |
 | `requests.dismiss` ("Not now" on an app install a job asked for, job-events.md "Requests") | manage | ✔ | | | | |
@@ -333,6 +339,14 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 
 Every error is `{ code, message, details? }`: `code` is stable and machine-readable (`not_found`, `forbidden`, `invalid_input`, `conflict`, `rate_limited`, `space_offline`, `vm_restarting`, `quota_exceeded`, `unavailable_in_air_gap`, `confirmation_pending` (a Director call waiting for its person to allow it, with `details.requestId`, director.md §4.1)), and `message` says what happened and what to do, in plain words. HTTP status codes follow the code. Harnesses get the same object as the tool result's error.
 
+### Container placement
+
+`machine.get.containerNode` is the optional paired node ID. On paired profiles new regular spaces and capacity requests default to that node. `spaces.move` accepts an explicit boolean `convertToContainer` (default false). Workspace admin access, Director confirmation and host-folder acknowledgements still apply. Check the completed move's error field for target startup warnings.
+
+### System package operations
+
+`space.env.search` takes a package name fragment in `query` and returns up to 100 matches in a running container. Add and remove take a nonempty combination of `packages` and `sets` (desktop, browser). They require Manage and cannot modify the host. Get, add and remove return desired `packages` and `pending`. A responding guest supplies `applied` constraints and `installed` versions. A recorded change can still be pending with an `error`. A stopped container reconciles on start. Clients must check verification before reporting success.
+
 ## 9. Rate limits
 
 Per credential and per tool class, with `rate_limited` and a `retryAfter` in seconds. Defaults are generous for sessions and job tokens, tighter for API keys and apps, and configurable by admins.
@@ -362,3 +376,17 @@ internal usage.spaceQuery with the same broker privacy. See [usage.md](usage.md)
 The destination volume is checked before every chunk against the remaining declared size. A shortage says `Not enough space in this space: 600 MB free`. Writes use bounded chunks on the host and guest, staging beside the destination and publishing atomically; `ifAbsent` refuses an existing destination. Existing path, app grant, read-only mount and protected-folder checks still apply. Guarded instruction, memory and skill files use the existing bounded secret-checked inline write. Proxy requests are below 1 MiB including base64 and metadata, so a 1 GB request-body allowance is unnecessary, including through tunnels. An administrator's proxy must permit 1 MiB requests and ordinary tool routes.
 
 `uploadFile` is the shared client implementation, rejecting oversize sources before reading or sending bytes, retrying transient failures, supporting a reusable session ID, acknowledged-byte progress, speed, time left and cancellation. Composer references stay paths under `/space/.jobs/uploads/`, never file contents in prompts. Previews keep bounded reads and HTTP byte ranges. App file uploads use granted filesystem paths and available disk space, independently of the app database and key/value quotas.
+
+### Worker coordination
+
+`requests.help` is a space act tool for job tokens, taking kind, name and reason. `requests.decideHelp` is a space act tool for sessions and Director, taking jobId, requestId and decision (inspect, prepare or decline). Inspect returns the recorded request. Preparing calls the existing tools under the deciding principal. Unsupported, pending, failed and sign-in states do not approve the request.
+
+### Optional desktop
+
+`desktop.prepare` accepts `{ importProfile?: boolean }` with an explicit container target and Manage access for the signed-in member or their Director. Return `status` (blocked, approval_required, stopped, starting or ready), `next`, optional `serviceId` and optional `profile` import outcome. Install packages through `space.env.add`. Never mark a pending installation ready. Bundle the driver with the optional desktop. The signed-in member alone authorizes the service. Use `services.get` to check current health and the existing start and stop tools for control.
+
+### Desktop control in a job
+
+`desktop.step` is a space act tool for job tokens only. Both direct MCP and `tools.call` go through the registry. Only list the tool for jobs. Start with `{ "action": "observe" }`. Unless the owner already approved this job, the first observation asks the signed-in owner to share the member’s container display. An accepted form with `allow: true` permits the current turn. Only an explicit `rememberForJob: true` also authorizes later turns of the same job. No screenshot leaves the display before authorization through this tool. A denied or cancelled request cannot produce an observation. Only one job in a space can hold or request control at once. A competing job gets a conflict and cannot release the holder’s lease.
+
+Each observation returns a single-use frame ID, window list, detected accessibility controls and, when focused, window dimensions and a JPEG. The HTTP result uses `jpeg` for base64 data. MCP emits a native image content block alongside text metadata and omits the bytes from structured content. The Pi extension does the same through `tools_call`. Each input must present the latest frame. The tool accepts launch, focus, click, double, right, scroll, key and type. Coordinates refer to the window image in pixels. The contract in `packages/api/src/tools/services.ts` fixes the available applications and keys. Release on completion. Observe again after uncertain results. Never replay a failed input automatically.

@@ -190,7 +190,7 @@ func (m *Manager) Start(sink Sink, proxy string) (Started, error) {
 func (m *Manager) startSession(proxy string) (*session, error) {
 	if !m.Available() {
 		return nil, protocol.Errf(protocol.CodeNotImplemented,
-			"this space's image has no browser installed (chromium, Xvfb and GStreamer). Update the base image.")
+			"This space needs Chromium and a display. Install the browser and desktop package sets with space.env.add.")
 	}
 	if err := m.prepareProfile(); err != nil {
 		return nil, protocol.Errf(protocol.CodeInternal, "could not prepare the browser profile: %v", err)

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AnyTool, type Principal, portTools, serviceTools } from "@turnpanel/api";
+import { type AnyTool, envTools, type Principal, portTools, serviceTools } from "@turnpanel/api";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeLauncher } from "../automations/test-kit.js";
 import { Broker } from "../broker/broker.js";
@@ -29,7 +29,7 @@ afterEach(() => {
   cleanup = [];
 });
 
-function build() {
+function build(container = true, pending = false) {
   const launcher = new FakeLauncher();
   const db = Database.openMemory("space");
   const dir = mkdtempSync(join(tmpdir(), "tp-service-tools-"));
@@ -56,6 +56,7 @@ function build() {
   const tools = [
     ...Object.values(serviceTools).filter((t) => typeof t === "object" && t !== null && "exposure" in t),
     portTools.portsForward,
+    envTools.spaceEnvAdd,
   ] as AnyTool[];
   const registry = new ToolRegistry(new Broker(facts), audit, tools);
   const forwards: number[] = [];
@@ -63,15 +64,26 @@ function build() {
     forwards.push(input.port);
     return { needsConfirmation: true } as never;
   });
+  const installed: string[] = [];
+  registry.implement(envTools.spaceEnvAdd, (input) => {
+    expect(input.sets).toEqual(["desktop"]);
+    const packages = [...envTools.packageSets.desktop];
+    return { pending, packages, installed: pending ? {} : Object.fromEntries(packages.map((p) => [p, "1"])) };
+  });
   const reviews: string[] = [];
   registerServiceTools(registry, {
+    isContainer: () => container,
+    installDesktop: async (_, member) => {
+      installed.push(member);
+      return `/home/m-${member}/desktop`;
+    },
     requestReview: (_, personId) => reviews.push(personId),
     space: () => sup,
     shortIdOf: (p) => SHORT[p],
   });
   const call = (principal: Principal, tool: string, input: unknown = {}) =>
     registry.call({ principal, tool, space: "spc_alpha", input });
-  return { call, launcher, audit, forwards, reviews };
+  return { call, launcher, audit, forwards, reviews, installed };
 }
 
 describe("services.* tools", () => {
@@ -79,6 +91,28 @@ describe("services.* tools", () => {
   const director = directorOf("usr_sam", "spc_private");
   const job = jobToken("usr_sam", "spc_alpha", "job_site");
   const ref = { id: "site" };
+  it("prepares one personal desktop on explicit request, awaiting the member's consent", async () => {
+    const { call, installed, launcher } = build();
+    expect(installed).toEqual([]);
+    const prep = await call(director, "desktop.prepare");
+    expect(prep).toMatchObject({ status: "approval_required" });
+    expect(installed).toEqual(["sam01"]);
+    expect(await call(owner, "desktop.prepare")).toEqual(prep);
+    expect(launcher.processes).toHaveLength(0);
+    await expect(call(job, "desktop.prepare")).rejects.toMatchObject({ code: "forbidden" });
+    await expect(call(director, "desktop.prepare", { runAs: "space" })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+  });
+  it("keeps desktop files out of other runtimes and incomplete installs", async () => {
+    const unsupported = build(false);
+    await expect(unsupported.call(owner, "desktop.prepare")).rejects.toMatchObject({ code: "invalid_input" });
+    const waiting = build(true, true);
+    expect(await waiting.call(owner, "desktop.prepare")).toMatchObject({ status: "blocked" });
+    expect(waiting.installed).toEqual([]);
+    expect(unsupported.installed).toEqual([]);
+    expect(await waiting.call(owner, "services.list")).toMatchObject({ items: [] });
+  });
   async function authorized() {
     const kit = build();
     const { service } = (await kit.call(owner, "services.create", {

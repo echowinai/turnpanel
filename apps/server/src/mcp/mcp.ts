@@ -8,7 +8,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { type AnyTool, ApiError, type Principal, toolAnnotations } from "@turnpanel/api";
+import { type AnyTool, ApiError, type Principal, serviceTools, toolAnnotations } from "@turnpanel/api";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../http/app.js";
@@ -46,21 +46,17 @@ export interface McpDeps {
 
 /**
  * What `?tools=core` lists (api.md section 6): the proxy tools that reach every other tool, the job's orientation and
- * title, and the browser's main tools, as managed pi gets them (harnesses.md section 4). For a harness whose model
+ * title, and desktop control, as managed pi gets them (harnesses.md section 4). For a harness whose model
  * takes few tool definitions (Antigravity): every tool still answers when called by name, it just isn't listed.
  */
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
+  "desktop.step",
+  "requests.help",
   "tools.search",
   "tools.describe",
   "tools.call",
   "context.get",
   "jobs.setTitle",
-  "browser.open",
-  "browser.snapshot",
-  "browser.click",
-  "browser.type",
-  "browser.scroll",
-  "browser.back",
 ]);
 
 /** What a Director's `?tools=core` adds (director.md §3): the tools it uses on most turns. */
@@ -69,6 +65,9 @@ export const DIRECTOR_CORE_TOOLS: ReadonlySet<string> = new Set([
   "jobs.recent",
   "jobs.search",
   "jobs.subAgentOptions",
+  "requests.decideHelp",
+  "harnesses.ensure",
+  "files.transfer",
   "skills.use",
   "jobs.start",
   "jobs.send",
@@ -174,6 +173,16 @@ function buildServer(
     }
     try {
       const result = await deps.registry.call({ principal, tool: tool.name, space, input: args, requestId });
+      if (tool.name === "desktop.step" || (tool.name === "tools.call" && args.name === "desktop.step")) {
+        const { jpeg, ...metadata } = serviceTools.desktopStep.output.parse(result);
+        return {
+          content: [
+            { type: "text" as const, text: JSON.stringify(metadata) },
+            ...(jpeg ? [{ type: "image" as const, mimeType: "image/jpeg", data: jpeg }] : []),
+          ],
+          structuredContent: metadata,
+        };
+      }
       const passed = integrationResult(result);
       if (passed) return passed;
       return {
