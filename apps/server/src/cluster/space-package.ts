@@ -72,11 +72,14 @@ function skipped(relativePath: string, name: string): boolean {
   );
 }
 
-export function hashFile(path: string): Promise<string> {
+export function hashFile(path: string, onChunk?: (size: number) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const h = createHash("sha256");
     createReadStream(path)
-      .on("data", (c) => h.update(c))
+      .on("data", (c) => {
+        h.update(c);
+        onChunk?.(c.length);
+      })
       .on("end", () => resolve(h.digest("hex")))
       .on("error", reject);
   });
@@ -111,6 +114,7 @@ export interface BuildOptions {
   /** Moves can't take shared host folders along; their rows are dropped from the copy. */
   dropHostFolders?: boolean;
   refuseLinks?: boolean;
+  onHash?: (processed: number, total: number) => void;
 }
 
 export async function buildSpacePackage(opts: BuildOptions): Promise<SpacePackage> {
@@ -148,11 +152,21 @@ export async function buildSpacePackage(opts: BuildOptions): Promise<SpacePackag
         copyDatabase(f.source, source, opts);
       }
       const st = statSync(source);
+      let processed = 0;
+      const report = f.path === "disks/data.img" ? opts.onHash : undefined;
       files.push({
         path: f.path,
         size: st.size,
         mode: st.mode & 0o777,
-        sha256: await hashFile(source),
+        sha256: await hashFile(
+          source,
+          report
+            ? (size) => {
+                processed += size;
+                report(processed, st.size);
+              }
+            : undefined,
+        ),
         source,
       });
     }

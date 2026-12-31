@@ -31,7 +31,7 @@ const RUNTIMES: Record<
   vm: {
     value: "vm",
     label: "VM",
-    hint: "Its own virtual machine and kernel, the strongest wall. Slower to start and reserves memory.",
+    hint: "Deprecated. Choose a container when available. A VM has its own kernel and reserves memory.",
   },
 };
 

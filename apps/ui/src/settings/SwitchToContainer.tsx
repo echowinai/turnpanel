@@ -18,6 +18,7 @@ import {
   SettingsList,
   SettingsSkeleton,
 } from "../design/kit";
+import { MigrationProgress } from "../spaces/MigrationProgress";
 import { useSpace } from "../spaces/SpaceLayout";
 import { spacePath } from "../spaces/sections";
 import { MigrationRows, MigrationWarnings } from "./Migrate";
@@ -26,6 +27,76 @@ type SwitchInput = ToolInput<"space.migrate">;
 
 type Destination = ToolOutput<"nodes.list">["items"][number];
 type Move = ToolOutput<"nodes.list">["moves"][number];
+
+const phases = {
+  preparing: "Preparing the move",
+  pausing: "Pausing jobs",
+  stopping: "Stopping the VM",
+  copying: "Copying and verifying files",
+  switching: "Switching to the new node",
+  starting: "Starting the container",
+  done: "Switch complete",
+  failed: "Switch failed",
+};
+
+const moveSteps = [
+  "preparing",
+  "pausing",
+  "stopping",
+  "checking",
+  "copying",
+  "verifying",
+  "switching",
+  "starting",
+];
+
+function movePhase(move: Move) {
+  const transfer = move.transfer;
+  if (transfer?.hashing) return { key: "checking", label: "Checking the VM disk" };
+  if (transfer && transfer.processed === transfer.total)
+    return { key: "verifying", label: "Verifying files and importing the disk" };
+  return { key: move.state, label: transfer ? "Copying files" : phases[move.state] };
+}
+
+function MoveProgress({ move }: { move: Move }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - Date.parse(move.startedAt)) / 1000));
+  const elapsed =
+    seconds >= 3600
+      ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds / 60) % 60}m`
+      : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  const transfer = move.transfer;
+  const { key, label } = movePhase(move);
+  const percent =
+    transfer && transfer.total > 0 && key !== "verifying"
+      ? Math.floor((100 * transfer.processed) / transfer.total)
+      : undefined;
+  return (
+    <div className="flex flex-col gap-3 rounded-md bg-well p-4">
+      <div className="flex flex-wrap justify-between gap-2">
+        <strong role="status">{label}</strong>
+        <span className="font-mono text-ink-muted">{elapsed} elapsed</span>
+      </div>
+      <MigrationProgress
+        step={moveSteps.indexOf(key) + 1}
+        steps={moveSteps.length}
+        label={percent === undefined ? "Switch step" : transfer?.hashing ? "Disk check" : "File copy"}
+        percent={percent}
+      />
+      {transfer ? (
+        <span className="font-mono text-micro">
+          {formatBytes(transfer.processed)} of {formatBytes(transfer.total)}{" "}
+          {transfer.hashing ? "checked" : "processed"}
+        </span>
+      ) : null}
+      <p className="text-ink-muted">You can close this dialog. Follow the switch in Runtime.</p>
+    </div>
+  );
+}
 
 export function useContainerSupport(
   space: Pick<Space, "id" | "homeNodeId" | "homeNodeName" | "role" | "sandbox">,
@@ -56,8 +127,10 @@ export function useContainerSupport(
   );
   const remote = can("spaces.move") && !local && targets.length > 0;
   const known = Boolean(node || containers || remote);
-  const why = [containers?.reason, containers?.howToFix].filter(Boolean).join(" ");
+  const mac = (node?.platform ?? machine.data?.platform) === "darwin";
+  const why = [containers?.reason, mac ? null : containers?.howToFix].filter(Boolean).join(" ");
   return {
+    mac,
     known,
     available: local || remote,
     remote,
@@ -67,6 +140,15 @@ export function useContainerSupport(
       ? `Containers can't run on ${space.homeNodeName}: ${why} Connect a Linux container node to switch this space.`
       : `Containers can't run on ${space.homeNodeName}. Connect a Linux container node to switch this space.`,
   };
+}
+
+function CodexNotice() {
+  return (
+    <Callout tone="warning" title="Codex permissions change in containers">
+      Ask first and Ask when unsure need a sandbox that containers block. Codex can only run here with Always
+      allow, which lets it act without asking. Switching leaves your permission settings unchanged.
+    </Callout>
+  );
 }
 
 function RemoteSwitch({
@@ -84,7 +166,9 @@ function RemoteSwitch({
   record?: Move;
   refresh: () => void;
 }) {
-  const [selected, select] = useState(targets[0]?.id);
+  const [selected, select] = useState(
+    record && targets.some((t) => t.id === record.to) ? record.to : targets[0]?.id,
+  );
   const [submitted, setSubmitted] = useState<Move>();
   const [ack, setAck] = useState(false);
   const target = targets.find((t) => t.id === (record && !record.finishedAt ? record.to : selected));
@@ -101,7 +185,7 @@ function RemoteSwitch({
   return (
     <FormDialog open={open} onOpenChange={onOpenChange} title={`Switch ${space.name} to a container`}>
       <div className="flex flex-col gap-4 text-ui">
-        {(targets.length > 1 || !target) && !running ? (
+        {(targets.length > 1 || !target) && !running && !done ? (
           <Select
             label="Container node"
             value={target?.id ?? ""}
@@ -113,16 +197,31 @@ function RemoteSwitch({
             }}
           />
         ) : null}
-        <p>
-          Move {space.name} from {space.homeNodeName} to {target?.name ?? "a Linux container node"}. Its ID,
-          jobs, history, files, members and secrets move with it.
-        </p>
-        <p>
-          The VM stops during copying and verification. The original disk stays on {space.homeNodeName} for
-          recovery. The container shares the destination’s Linux kernel and has no GPU. Import the shared
-          browser profile in Runtime before opening Chromium.
-        </p>
-        {running ? <p role="status">Switch in progress · {current.state}</p> : null}
+        {running ? (
+          <>
+            <p>
+              {space.homeNodeName} → {target?.name ?? current.to}
+            </p>
+            <MoveProgress move={current} />
+          </>
+        ) : done ? (
+          <p role="status">
+            Switch complete. Import the shared browser profile in Runtime before opening Chromium.
+          </p>
+        ) : (
+          <>
+            <p>
+              Move {space.name} from {space.homeNodeName} to {target?.name ?? "a Linux container node"}. Its
+              ID, jobs, history, files, members and secrets move with it.
+            </p>
+            <p>
+              The VM stops during copying and verification. The original disk stays on {space.homeNodeName}{" "}
+              for recovery. The container shares the destination’s Linux kernel and has no GPU. Import the
+              shared browser profile in Runtime before opening Chromium.
+            </p>
+            <CodexNotice />
+          </>
+        )}
         {current?.error ? (
           <Callout tone="warning" title={done ? "Moved with a warning" : "Switch failed"}>
             {current.error}
@@ -261,6 +360,7 @@ export function SwitchToContainerDialog({
           </ul>
         </section>
 
+        <CodexNotice />
         <Callout title="While it switches">
           {name} pauses while its files are copied: new jobs wait and running ones finish first. That takes
           about as long as copying {plan.data ? formatBytes(plan.data.bytes.copy) : "its files"}. If anything
@@ -329,26 +429,39 @@ export function SwitchToContainerDialog({
 export function SwitchToContainer() {
   const space = useSpace();
   const can = useCan(space);
-  const support = useContainerSupport(space);
-  const [open, setOpen] = useState(false);
+  // The home node and sandbox change before startup finishes. Keep polling the
+  // original move while its dialog is open so startup warnings remain visible.
+  const [review, setReview] = useState<Space>();
+  const source = review?.id === space.id ? review : space;
+  const open = review?.id === space.id;
+  const setOpen = (value: boolean) => setReview(value ? space : undefined);
+  const support = useContainerSupport(source);
   const client = useQueryClient();
-  const record = support.nodes.data?.moves.find((m) => m.spaceId === space.id && m.from === space.homeNodeId);
+  const record = support.nodes.data?.moves.find(
+    (m) => m.spaceId === space.id && m.convertToContainer !== false && m.from === source.homeNodeId,
+  );
   useEffect(() => {
     if (record?.state !== "done") return;
     for (const name of ["spaces.list", "spaces.get", "space.settings.get", "space.runtime"])
       void client.invalidateQueries({ queryKey: ["tool", name] });
   }, [client, record?.state]);
-  if (space.kind !== "regular" || space.sandbox !== "vm" || !can("space.migrate")) return null;
+  if (space.kind !== "regular" || source.sandbox !== "vm" || !can("space.migrate")) return null;
   if (!support.known) return null;
   const moving = record && !record.finishedAt;
-  const remote = support.remote || Boolean(moving);
+  const remote =
+    support.remote ||
+    Boolean(moving) ||
+    Boolean(record && !support.available) ||
+    (open && record?.state === "done");
   return (
     <Group
       title="Switch to a container"
       note={
-        remote
-          ? "Move this space to a connected Linux node while keeping its address and history."
-          : "A container starts quickly and shares its host’s Linux kernel."
+        support.mac
+          ? "VM spaces are deprecated. Migrate this space to a container on a connected Linux node."
+          : remote
+            ? "Move this space to a connected Linux node while keeping its address and history."
+            : "A container starts quickly and shares its host’s Linux kernel."
       }
     >
       <SettingsList label="Switch to a container">
@@ -356,12 +469,14 @@ export function SwitchToContainer() {
           label="Run this space in a container"
           hint={
             moving
-              ? `Switch in progress · ${record.state}`
-              : remote
-                ? `Run on ${support.targets.map((t) => t.name).join(", ")}. Review the move first.`
-                : support.available
-                  ? "Copies everything into a container space and archives this VM. You see what changes first."
-                  : support.reason
+              ? movePhase(record).label
+              : !support.available && record?.error
+                ? `${record.error} ${support.reason}`
+                : remote
+                  ? `Run on ${support.targets.map((t) => t.name).join(", ")}. Review the move first.`
+                  : support.available
+                    ? "Copies everything into a container space and archives this VM. You see what changes first."
+                    : support.reason
           }
         >
           <Button
@@ -376,7 +491,7 @@ export function SwitchToContainer() {
       </SettingsList>
       {remote && open ? (
         <RemoteSwitch
-          space={space}
+          space={source}
           open={open}
           onOpenChange={setOpen}
           targets={support.targets}

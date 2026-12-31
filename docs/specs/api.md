@@ -5,7 +5,7 @@
 
 One API serves every caller: the web UI, the desktop shell, the CLI, MCP clients, harnesses, programs, apps and other nodes. It is defined once in `packages/api` (zod schemas), from which the server's routes, the typed client, the CLI, the MCP tool lists, the app SDK types and the reference docs are generated.
 
-The optional `moveSpaceId` on `nodes.list` includes completed and failed moves for the requested space. The caller must be a workspace administrator.
+The optional `moveSpaceId` on `nodes.list` includes completed and failed moves for the requested space. The caller must be a workspace administrator. Conversion moves include `convertToContainer: true`. While copying, the sending node also reports `transfer` with VM disk bytes checked when `hashing` is true, otherwise logical package bytes processed and total, including sparse ranges and resumed files. Verification can cause a retry.
 
 ## 1. Transports
 

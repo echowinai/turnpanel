@@ -674,6 +674,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const superUrl = () => `http://127.0.0.1:${superInternalPort}`;
   let appRef: ReturnType<typeof createApp> | undefined;
   const manager = new SpaceManager({
+    movingFromHere: (id) => clusterParts?.service.moves.movingFromHere(id) ?? false,
     dataDir,
     store,
     contexts,

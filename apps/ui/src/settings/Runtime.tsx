@@ -915,6 +915,7 @@ export function RuntimeSettings() {
   const container = regular && space.sandbox === "container";
   return (
     <>
+      {regular ? <SwitchToContainer /> : null}
       <Group title="Status">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui">
           <StatusDot look={DOT[space.status] ?? "none"} />
@@ -967,7 +968,6 @@ export function RuntimeSettings() {
         ) : null}
       </Group>
       {regular ? <Resources /> : null}
-      {regular ? <SwitchToContainer /> : null}
       {regular ? <Packages /> : null}
       <Limits />
       <Logs />

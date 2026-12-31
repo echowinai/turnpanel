@@ -67,6 +67,7 @@ export interface SpaceManagerDeps {
   dataDirOf?(space: SpaceRecord): string;
   /** How many VMs start at once when the node starts (space-runtime.md §3). */
   startConcurrency?: number;
+  movingFromHere?(id: string): boolean;
 }
 
 /**
@@ -210,6 +211,8 @@ export class SpaceManager implements SpaceLifecycle {
 
   private async bringUpQueued(space: SpaceRecord, opts: { waitForBaseImage?: boolean }): Promise<void> {
     if (space.homeNodeId !== this.deps.localNodeId || !this.deps.store.get(space.id)) return;
+    if (this.deps.movingFromHere?.(space.id))
+      throw new ApiError("conflict", "Wait for the space to finish moving before starting it.");
     if (opts.waitForBaseImage === false) return this.bringUpNow(space);
     try {
       await this.bringUpNow(space);
@@ -551,7 +554,13 @@ export class SpaceManager implements SpaceLifecycle {
     };
     const mine = this.deps.store
       .all({ includeArchived: false })
-      .filter((s) => s.kind === "regular" && s.homeNodeId === this.deps.localNodeId && idle(s.id));
+      .filter(
+        (s) =>
+          s.kind === "regular" &&
+          s.homeNodeId === this.deps.localNodeId &&
+          idle(s.id) &&
+          !this.deps.movingFromHere?.(s.id),
+      );
     const limit = this.deps.startConcurrency ?? 3;
     let next = 0;
     const worker = async () => {

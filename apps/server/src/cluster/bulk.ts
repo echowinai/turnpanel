@@ -289,6 +289,7 @@ export async function sendPackage(
   let done = 0;
   const chunk = opts.chunkBytes ?? CHUNK_BYTES;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    opts.onProgress?.(done, total);
     for (const f of files) {
       let offset = progress[f.path] ?? 0;
       done += offset;
@@ -310,6 +311,8 @@ export async function sendPackage(
         opts.onProgress?.(done, total);
       }
     }
+    // Resumed files and trailing sparse ranges can finish without a final PUT.
+    opts.onProgress?.(done, total);
     const verdict = JSON.parse(
       (await call(`/bulk/commit?id=${encodeURIComponent(opts.id)}`, { method: "POST" })).body.toString(
         "utf8",
@@ -323,7 +326,7 @@ export async function sendPackage(
     const bad = new Set(verdict.bad ?? []);
     files = files.filter((f) => bad.has(f.path));
     progress = {};
-    done = 0;
+    done = total - files.reduce((sum, file) => sum + file.size, 0);
   }
   throw new ApiError(
     "internal",

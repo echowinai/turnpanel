@@ -87,7 +87,9 @@ The plan is what the admin confirms, and `space.migrate` takes the same input an
 
 ### 5.1 Switching to a container
 
-When the source cannot host containers, offer a move to an online container node through `spaces.move` with `convertToContainer` (cluster.md §6). This preserves the space ID, jobs, histories and disk contents. Explain the destination and downtime, keep the stopped VM disk for recovery, and show the move record and any failure. Require explicit acknowledgement before leaving host folders behind. Never force running jobs to stop on the first attempt. A move back to a VM is not supported. Migrate to a new space remains a separate, same-node operation.
+Before either switch, explain that Codex in a container requires Always allow because the nested sandbox is unavailable (harnesses.md). Never change job permissions during conversion.
+
+When the source cannot host containers, offer a move to an online container node through `spaces.move` with `convertToContainer` (cluster.md §6). This preserves the space ID, jobs, histories and disk contents. Explain the destination and downtime, keep the stopped VM disk for recovery, and show the move phase, elapsed time, copy progress in bytes when available, and any failure. Closing the dialog leaves the move running. Require explicit acknowledgement before leaving host folders behind. Never force running jobs to stop on the first attempt. A move back to a VM is not supported. Migrate to a new space remains a separate, same-node operation.
 
 #### Same-node switch
 

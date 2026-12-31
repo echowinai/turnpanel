@@ -53,6 +53,14 @@ export const spaceMove = z.object({
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
   error: z.string().nullable(),
+  convertToContainer: z.boolean().optional(),
+  transfer: z
+    .object({
+      hashing: z.boolean().optional(),
+      processed: z.number().nonnegative(),
+      total: z.number().nonnegative(),
+    })
+    .optional(),
   /** Shared host folders that don't move with the space. */
   droppedFolders: z.array(z.string()),
 });

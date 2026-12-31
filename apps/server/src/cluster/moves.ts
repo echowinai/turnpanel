@@ -74,6 +74,8 @@ export interface MoveView {
   error: string | null;
   /** Shared host folders that do not move with the space. */
   droppedFolders: string[];
+  convertToContainer?: boolean;
+  transfer?: { processed: number; total: number; hashing?: boolean };
 }
 
 export interface MoveOptions {
@@ -177,6 +179,11 @@ export class SpaceMover {
     );
   }
 
+  /** The startup sweep must not boot a source disk that a resumed move is reading. */
+  movingFromHere(spaceId: string): boolean {
+    return this.row(spaceId, { open: true })?.from_node === this.deps.selfId;
+  }
+
   /** Moves that are not finished, for the Nodes page and for resuming. */
   list(opts: { all?: boolean; spaceId?: string } = {}): MoveView[] {
     const rows = this.deps.directory.db.all<MoveRow>(
@@ -186,7 +193,11 @@ export class SpaceMover {
     return rows.map((r) => this.view(r));
   }
 
+  // High frequency counters stay on the sender. Only phase changes need directory replication.
+  private readonly transfers = new Map<string, NonNullable<MoveView["transfer"]>>();
+
   private view(r: MoveRow): MoveView {
+    const transfer = r.state === "copying" && this.transfers.get(r.space_id);
     return {
       spaceId: r.space_id,
       from: r.from_node,
@@ -195,6 +206,8 @@ export class SpaceMover {
       startedAt: r.started_at,
       finishedAt: r.finished_at,
       error: r.error,
+      convertToContainer: Boolean(r.convert_to_container),
+      ...(transfer ? { transfer } : {}),
       droppedFolders: [],
     };
   }
@@ -446,6 +459,7 @@ export class SpaceMover {
           toNode: row.to_node,
           id: `${row.space_id}.${Date.parse(row.started_at)}`,
           kind: "move",
+          onProgress: (processed, total) => this.transfers.set(row.space_id, { processed, total }),
           spaceId: row.space_id,
         },
         async (transferKey) => {
@@ -456,22 +470,31 @@ export class SpaceMover {
             nodeSecretKey: keyOf(this.deps.nodeSecretKey),
             packageKey: transferKey,
             dropHostFolders: true,
+            onHash: (processed, total) =>
+              this.transfers.set(row.space_id, { processed, total, hashing: true }),
             refuseLinks: Boolean(row.convert_to_container),
           });
           return { files: built.files, dirs: built.dirs };
         },
       );
     } finally {
+      this.transfers.delete(row.space_id);
       built?.cleanup();
     }
   }
 
   private async waitForTarget(row: MoveRow): Promise<void> {
     for (let i = 0; i < 50; i += 1) {
-      const answer = (await this.deps.links.request(row.to_node, "space.move.ready", {
-        spaceId: row.space_id,
-      })) as { ready: boolean };
-      if (answer.ready) return;
+      // On startup we resume before the peer handshake. Give the link the same
+      // grace period as directory replication, including a drop during the request.
+      try {
+        const answer = (await this.deps.links.request(row.to_node, "space.move.ready", {
+          spaceId: row.space_id,
+        })) as { ready: boolean };
+        if (answer.ready) return;
+      } catch (error) {
+        if (!(error instanceof ApiError && error.code === "unavailable") || i === 49) throw error;
+      }
       await new Promise((r) => setTimeout(r, 200));
     }
     throw new ApiError(
