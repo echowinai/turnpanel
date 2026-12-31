@@ -3,6 +3,7 @@ import {
   DIRECTOR_PLAN_PATH,
   directorTools,
   type Job,
+  newId,
   type Principal,
   type WorkspaceRole,
 } from "@turnpanel/api";
@@ -19,7 +20,7 @@ import { readGrant } from "../director/public-reads.js";
 import { DirectorService, type OpenConfirm } from "../director/service.js";
 import { DirectorStore } from "../director/store.js";
 import { registerDirectorTools } from "../director/tools.js";
-import { DirectorWaker } from "../director/waker.js";
+import { DirectorWaker, type RemoteWake } from "../director/waker.js";
 import { directorWork, lastMessage, needsHeartbeat, OPEN_NEED } from "../director/work.js";
 import type { JobService } from "../jobs/job-service.js";
 import { InboxTaskStore } from "../notifications/inbox-tasks.js";
@@ -99,6 +100,7 @@ export function composeDirector(o: {
   audit: { record(input: AuditRecordInput): unknown };
   hub?: Hub;
   wakeError?(error: unknown): void;
+  relayWake?(nodeId: string, wake: RemoteWake): Promise<boolean>;
   /** The spaces homed on this node, for the budget and the waker. */
   localSpaces?(): BudgetSpace[];
   mayManageServices?(spaceId: string, personId: string): boolean;
@@ -312,10 +314,85 @@ export function composeDirector(o: {
       return undefined;
     }
   };
+  const readRemote = async (
+    personId: string,
+    spaceId: string,
+    jobId: string,
+    nodeId: string,
+    limit: number,
+  ) => {
+    if (!o.route) throw new Error("Director routing unavailable");
+    return directorTools.directorWork.output.parse(
+      await o.route({
+        principal: {
+          caller: "director",
+          origin: "internal",
+          personId,
+          jobId,
+          directorSpaceId: spaceId,
+          spaces: "all",
+        },
+        tool: directorTools.directorWork.name,
+        input: { nodeId, limit },
+      }),
+    );
+  };
+  // A replicated Inbox change is a hint only. Check open requests on the authoritative
+  // worker at startup and on changes, including while that worker runs an older release.
+  const checked = new Map<string, string>();
+  const checking = new Set<string>();
+  const hints = new Map<string, string>();
+  // Rowids are local cursors only. Read every new request in a burst, even when
+  // a later notification on another node is unrelated to the waiting job.
+  const newest = () =>
+    o.cluster.get<{ n: number }>("select coalesce(max(rowid),0) n from notifications")?.n ?? 0;
+  let cursor = newest();
   const waker = new DirectorWaker({
+    recoverRequests(personId, spaceId, jobId, receive) {
+      if (!o.route) return;
+      for (const nodeId of remoteNodes()) {
+        const key = `${jobId}:${nodeId}`;
+        const marker = hints.get(`${personId}:${nodeId}`) ?? "";
+        if (checking.has(key) || checked.get(key) === marker) continue;
+        checking.add(key);
+        void readRemote(personId, spaceId, jobId, nodeId, 50)
+          .then(({ items }) => {
+            if (stopped) return;
+            for (const item of items) {
+              if (o.store.get(item.spaceId)?.homeNodeId !== nodeId) continue;
+              const signals = item.waiting
+                .filter((r) => r.kind !== "worker_need")
+                .map((r) => ({
+                  id: newId("message"),
+                  spaceId: item.spaceId,
+                  jobId: r.jobId,
+                  requestId: r.requestId,
+                  kind:
+                    r.kind === "approval"
+                      ? "job.needs_approval"
+                      : r.kind === "question"
+                        ? "job.question"
+                        : "job.input",
+                }));
+              if (signals.length && !receive({ personId, directorJobId: jobId, signals })) return;
+            }
+            checked.set(key, marker);
+          })
+          .catch(() => {
+            /* Retry after the link recovers. */
+          })
+          .finally(() => checking.delete(key));
+      }
+    },
     hub: o.hub ?? { tap: () => () => {} },
     notifications: o.notifications ?? { observe: () => () => {} },
     director: service,
+    remoteSettings: (personId) => store.get(personId),
+    relay: async (spaceId, wake) => {
+      const home = o.store.get(spaceId)?.homeNodeId;
+      if (!home || home === o.nodeId || !o.relayWake) return false;
+      return o.relayWake(home, wake);
+    },
     ownsDirectorSpace: (id) => o.store.get(id)?.homeNodeId === o.nodeId,
     job: findJob,
     onError: (error) => o.wakeError?.(error),
@@ -357,28 +434,14 @@ export function composeDirector(o: {
       });
     },
     remoteWork: async (personId, spaceId, jobId, since) => {
-      const route = o.route;
-      if (!route) return false;
+      if (!o.route) return false;
       // The work list orders requests and live tasks ahead of the newest result.
       const checks = await Promise.all(
         remoteNodes().map(async (nodeId) => {
           const key = `${jobId}:${nodeId}`;
           const after = missedChecks.get(key) ?? since;
           try {
-            const result = directorTools.directorWork.output.parse(
-              await route({
-                principal: {
-                  caller: "director",
-                  origin: "internal",
-                  personId,
-                  jobId,
-                  directorSpaceId: spaceId,
-                  spaces: "all",
-                },
-                tool: directorTools.directorWork.name,
-                input: { nodeId, limit: 1 },
-              }),
-            );
+            const result = await readRemote(personId, spaceId, jobId, nodeId, 1);
             missedChecks.delete(key);
             return needsHeartbeat(result.items[0], after);
           } catch {
@@ -392,6 +455,31 @@ export function composeDirector(o: {
     },
     claimDueOutcomes: (personId, nowMs) => outcomeStoreFor(personId)?.claimDue(nowMs) ?? [],
     ...(o.spaceName ? { spaceName: o.spaceName } : {}),
+  });
+  const detachInbox = o.cluster.observe(() => {
+    try {
+      const end = newest();
+      if (end === cursor) return;
+      if (end < cursor) {
+        checked.clear();
+        cursor = end;
+        return;
+      }
+      const rows = o.cluster.all<{ id: string; user_id: string; home_node_id: string }>(
+        `select n.id,n.user_id,s.home_node_id from notifications n join spaces s on s.id=n.space_id
+         where n.rowid>? and n.rowid<=? and n.request is not null and s.home_node_id<>? order by n.rowid`,
+        [cursor, end, o.nodeId],
+      );
+      cursor = end;
+      const people = new Set<string>();
+      for (const row of rows) {
+        hints.set(`${row.user_id}:${row.home_node_id}`, row.id);
+        people.add(row.user_id);
+      }
+      for (const person of people) waker.recover(person);
+    } catch (error) {
+      o.wakeError?.(error);
+    }
   });
   // What a Director creates is marked as its own (director.md sections 7 and 14).
   o.registry.observeDirectorCalls(({ tool, spaceId, input, result }) => {
@@ -510,6 +598,7 @@ export function composeDirector(o: {
       clearTimeout(overviewDebounce);
       overviewDebounce = undefined;
     }
+    detachInbox();
     detachHub?.();
     stopWaker();
   };

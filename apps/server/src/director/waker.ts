@@ -8,6 +8,7 @@ import {
   type OutcomeSummary,
   type SystemNote,
 } from "@turnpanel/api";
+import { z } from "zod";
 import type { NotificationCandidate } from "../notifications/service.js";
 import type { Hub } from "../stream/hub.js";
 import { startedByDirector } from "./answers.js";
@@ -78,9 +79,32 @@ const RECOVERY = new Map([
   ["queued_not_sent", "has unsent messages"],
 ]);
 
+// Only identifiers and fixed event kinds cross the node link. Director reads the details through brokered tools.
+const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/);
+const signal = z.object({
+  id: identifier,
+  spaceId: identifier,
+  jobId: identifier.optional(),
+  requestId: identifier.optional(),
+  kind: z
+    .string()
+    .refine(
+      (k) => WORK_NOTICES.has(k) || ["custom", "job.result", "job.interrupted", "job.stopped"].includes(k),
+    ),
+});
+export const remoteWake = z.object({
+  personId: identifier,
+  directorJobId: identifier,
+  signals: z.array(signal).min(1).max(MAX_EVENTS),
+});
+export type RemoteWake = z.infer<typeof remoteWake>;
+
 export interface WakerDeps {
   hub: Pick<Hub, "tap">;
   notifications: { observe(fn: (c: NotificationCandidate) => void): () => void };
+  relay?(directorSpaceId: string, wake: RemoteWake): Promise<boolean>;
+  /** Read the replicated settings even on worker nodes where host jobs are disabled. */
+  remoteSettings?(personId: string): DirectorSettings | undefined;
   ownsDirectorSpace?(spaceId: string): boolean;
   director: {
     /** The settings of a Director that may be woken now, else undefined. */
@@ -102,6 +126,12 @@ export interface WakerDeps {
   deliver(spaceId: string, jobId: string, note: SystemNote): void;
   /** Whether something the person's Director started is running or waiting on this node. */
   liveWork(personId: string): boolean;
+  recoverRequests?(
+    personId: string,
+    spaceId: string,
+    jobId: string,
+    receive: (wake: RemoteWake) => boolean,
+  ): void;
   remoteWork?(personId: string, spaceId: string, jobId: string, since: number): Promise<boolean>;
   /** Claims active outcomes due for a scheduled check-in, advancing each to its next check slot. */
   claimDueOutcomes?(personId: string, nowMs: number): OutcomeSummary[];
@@ -115,6 +145,9 @@ export interface WakerDeps {
 }
 
 interface Pending {
+  remote?: Omit<z.infer<typeof signal>, "id">;
+  relayId?: string;
+  directorJobId?: string;
   headline: string;
   rank: number;
   line: string;
@@ -144,6 +177,8 @@ interface Queue {
  * work it started is still going.
  */
 export class DirectorWaker {
+  private readonly seen = new Set<string>();
+  private readonly forwarding = new Set<Pending>();
   private readonly queues = new Map<string, Queue>();
   private readonly lastSent = new Map<string, number>();
   private readonly lastHeartbeat = new Map<string, number>();
@@ -211,6 +246,8 @@ export class DirectorWaker {
     this.ready = false;
     this.inbox.length = 0;
     this.queues.clear();
+    this.seen.clear();
+    this.forwarding.clear();
     this.statuses.clear();
     for (const off of this.detach.splice(0)) off();
     if (this.timer !== undefined)
@@ -230,7 +267,7 @@ export class DirectorWaker {
    */
   private onNotification(c: NotificationCandidate): void {
     if (!WORK_NOTICES.has(c.kind) && !(c.kind.startsWith("custom:") && c.priority !== "info")) return;
-    const s = this.localDirector(c.personId);
+    const s = this.target(c.personId);
     if (!s) return;
     if (c.spaceId && c.spaceId === s.spaceId) return;
     if (c.source.kind === "job" && c.source.id) {
@@ -259,6 +296,16 @@ export class DirectorWaker {
         : !c.request
           ? { key: JSON.stringify([c.kind, c.spaceId, c.source.kind, c.source.id, line]) }
           : {}),
+      ...(c.spaceId
+        ? {
+            remote: {
+              spaceId: c.spaceId,
+              kind: c.kind.startsWith("custom:") ? "custom" : c.kind,
+              jobId: c.request?.jobId ?? (c.source.kind === "job" ? c.source.id : undefined),
+              requestId: c.request?.requestId,
+            },
+          }
+        : {}),
       headline: this.headline(c.spaceId, c.title),
       immediate,
       ...(notBefore !== undefined ? { notBefore } : {}),
@@ -313,9 +360,19 @@ export class DirectorWaker {
     const job = this.d.job(spaceId, id);
     if (!job || job.archivedAt || job.origin?.kind === "harness_subagent") return;
     if (!startedByDirector(job, (pid) => this.d.job(spaceId, pid))) return;
-    if (!this.localDirector(job.ownerId)) return;
+    if (!this.target(job.ownerId)) return;
     const title = job.title ?? update.job.title ?? "A job";
     this.add(job.ownerId, `Your job "${title}" ${words} (${this.where(spaceId, job.id)}).`, {
+      remote: {
+        spaceId,
+        jobId: id,
+        kind:
+          status === "paused_usage_limit"
+            ? "job.usage_paused"
+            : DISRUPTIONS.has(status)
+              ? `job.${status}`
+              : "job.result",
+      },
       headline: this.headline(spaceId, title, words),
       rank: DISRUPTIONS.has(status) ? 1 : 3,
       immediate: DISRUPTIONS.has(status),
@@ -345,7 +402,7 @@ export class DirectorWaker {
     const job = this.d.job(spaceId, event.jobId);
     if (!job || job.archivedAt) return;
     if (!startedByDirector(job, (id) => this.d.job(spaceId, id))) return;
-    if (!this.localDirector(job.ownerId)) return;
+    if (!this.target(job.ownerId)) return;
     const title = job.title ?? "A job";
     if (worker) {
       const requestId = event.data?.requestId;
@@ -389,6 +446,17 @@ export class DirectorWaker {
         ),
         rank: forPerson ? 0 : 2,
         immediate: true,
+        remote: {
+          spaceId,
+          jobId: job.id,
+          requestId,
+          kind:
+            opened.kind === "approval"
+              ? "job.needs_approval"
+              : opened.kind === "question"
+                ? "job.question"
+                : "job.input",
+        },
         request: { spaceId, jobId: job.id, requestId },
         key: `${job.id}:request:${requestId}`,
         strong: true,
@@ -404,6 +472,7 @@ export class DirectorWaker {
         job.ownerId,
         `Your job "${title}" ${recovery} (${this.where(spaceId, job.id)}).${detail} Check jobs_get before acting. If automatic recovery is pending, wait for it. Never duplicate work or undo a deliberate stop.`,
         {
+          remote: { spaceId, jobId: job.id, kind: "job.interrupted" },
           headline: this.headline(spaceId, title, recovery),
           rank: 1,
           immediate: true,
@@ -434,6 +503,7 @@ export class DirectorWaker {
         key: `${job.id}:end`,
         strong: true,
         headline: this.headline(spaceId, title, words),
+        remote: { spaceId, jobId: job.id, kind: DISRUPTIONS.has(outcome) ? `job.${outcome}` : "job.result" },
         rank: DISRUPTIONS.has(outcome) ? 1 : 3,
         immediate: DISRUPTIONS.has(outcome),
       },
@@ -456,6 +526,13 @@ export class DirectorWaker {
   private add(personId: string, line: string, opts: Omit<Pending, "line" | "at">): void {
     const now = this.now();
     const entry: Pending = { line, at: now, ...opts };
+    if (opts.remote && this.d.relay) {
+      const target = this.target(personId);
+      if (target?.spaceId && target.jobId && this.d.ownsDirectorSpace?.(target.spaceId) === false) {
+        entry.directorJobId = target.jobId;
+        entry.relayId = newId("message");
+      }
+    }
     const queue = this.queues.get(personId);
     const last = this.lastSent.get(personId);
     const dueAt =
@@ -484,10 +561,57 @@ export class DirectorWaker {
     this.queues.set(personId, { events: [entry], dueAt, folded: 0 });
   }
 
+  private target(personId: string) {
+    const s = this.d.remoteSettings?.(personId);
+    if (s?.spaceId && this.d.ownsDirectorSpace?.(s.spaceId) === false)
+      return this.d.relay && s.enabled && !s.pausedReason && s.jobId ? s : undefined;
+    return this.localDirector(personId);
+  }
+
+  /** A false acknowledgement leaves the work on the source for revalidation and retry. */
+  receive(wake: RemoteWake): boolean {
+    if (!this.ready) return false;
+    const s = this.localDirector(wake.personId);
+    if (!s?.spaceId || !s.jobId || s.jobId !== wake.directorJobId) return true;
+    if (this.d.personMessageWaiting?.(s.spaceId, s.jobId)) return false;
+    for (const item of wake.signals) {
+      const key = item.requestId
+        ? JSON.stringify([s.jobId, item.spaceId, item.jobId, item.requestId])
+        : item.id;
+      if (this.seen.has(key)) continue;
+      this.seen.add(key);
+      if (this.seen.size > 2048) this.seen.delete(this.seen.values().next().value ?? "");
+      const { spaceId, jobId, requestId, kind } = item;
+      const where = jobId ? this.where(spaceId, jobId) : this.spaceLabel(spaceId);
+      const action = requestId
+        ? `Request ${requestId}. Inspect jobs_get for the current request and options before deciding. Use jobs_respond only when permitted. Leave personal approvals to your person.`
+        : jobId
+          ? "Check jobs_get before acting. Respect deliberate stops and avoid duplicate work."
+          : "Check current notifications and state before acting.";
+      this.add(wake.personId, `Remote ${kind} in ${where}. ${action}`, {
+        headline: this.headline(spaceId, kind.replace(/[._]/g, " ")),
+        rank: requestId ? 0 : 2,
+        immediate: true,
+        ...(jobId && requestId
+          ? { key: `${jobId}:request:${requestId}`, request: { spaceId, jobId, requestId } }
+          : {}),
+      });
+    }
+    this.schedule();
+    return true;
+  }
+
   private localDirector(personId: string) {
     const settings = this.d.director.active(personId);
     if (settings?.spaceId && this.d.ownsDirectorSpace?.(settings.spaceId) === false) return undefined;
     return settings;
+  }
+
+  recover(personId: string): void {
+    if (!this.ready || !this.d.recoverRequests) return;
+    const s = this.localDirector(personId);
+    if (s?.spaceId && s.jobId)
+      this.d.recoverRequests(personId, s.spaceId, s.jobId, (wake) => this.receive(wake));
   }
 
   /** Sends what is due and the heartbeats. Public so tests can drive it. */
@@ -496,6 +620,7 @@ export class DirectorWaker {
     const now = this.now();
     for (const personId of this.d.director.enabledPeople()) {
       try {
+        this.recover(personId);
         this.heartbeat(personId, now);
         this.outcomeChecks(personId, now);
       } catch (error) {
@@ -517,19 +642,25 @@ export class DirectorWaker {
     for (const [personId, queue] of this.queues) {
       if (now < queue.dueAt) continue;
       try {
-        const s = this.localDirector(personId);
+        const s = this.target(personId);
         // Off, paused or over budget: nothing wakes it, and what happened meanwhile isn't kept for later.
         if (!s?.spaceId || !s.jobId) {
           this.queues.delete(personId);
           continue;
         }
         // The person's own message goes first; the note follows, with whatever arrives meanwhile.
-        if (this.d.personMessageWaiting?.(s.spaceId, s.jobId)) continue;
+        const away = this.d.ownsDirectorSpace?.(s.spaceId) === false;
+        if (!away && this.d.personMessageWaiting?.(s.spaceId, s.jobId)) continue;
         // A space opening or closing must not block requests from another space.
         const retry: Pending[] = [];
         const future: Pending[] = [];
         const ready: Pending[] = [];
         for (const event of queue.events) {
+          if (event.directorJobId && event.directorJobId !== s.jobId) continue;
+          if (this.forwarding.has(event)) {
+            retry.push(event);
+            continue;
+          }
           if (event.notBefore !== undefined && now < event.notBefore) {
             future.push(event);
             continue;
@@ -554,6 +685,29 @@ export class DirectorWaker {
         ready.sort((a, b) => Number(!!b.request) - Number(!!a.request));
         while (ready.length) {
           const batch = ready.slice(0, MAX_EVENTS);
+          if (away && this.d.relay) {
+            ready.splice(0, batch.length);
+            const signals = batch.flatMap((e) =>
+              e.remote && e.relayId ? [{ ...e.remote, id: e.relayId }] : [],
+            );
+            if (!signals.length) continue;
+            for (const entry of batch) this.forwarding.add(entry);
+            retry.push(...batch);
+            const wake = { personId, directorJobId: s.jobId, signals };
+            void this.d
+              .relay(s.spaceId, wake)
+              .then((accepted) => {
+                if (!accepted || this.queues.get(personId) !== queue) return;
+                queue.events = queue.events.filter((e) => !batch.includes(e));
+                if (!queue.events.length) this.queues.delete(personId);
+              })
+              .catch((error) => this.d.onError?.(error))
+              .finally(() => {
+                for (const entry of batch) this.forwarding.delete(entry);
+              });
+            this.lastSent.set(personId, now);
+            continue;
+          }
           this.d.deliver(
             s.spaceId,
             s.jobId,

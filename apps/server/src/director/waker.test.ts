@@ -2,7 +2,7 @@ import type { Job, SystemNote } from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import type { NotificationCandidate } from "../notifications/service.js";
 import type { DirectorSettings } from "./store.js";
-import { DirectorWaker, GATHER_MS, MIN_GAP_MS } from "./waker.js";
+import { DirectorWaker, GATHER_MS, MIN_GAP_MS, type RemoteWake, remoteWake } from "./waker.js";
 
 const PERSON = "usr_avery";
 const DSPACE = "spc_director";
@@ -55,6 +55,7 @@ function setup(
     live?: boolean;
     remoteWork?: () => Promise<boolean>;
     remote?: boolean;
+    relay?: (spaceId: string, wake: RemoteWake) => Promise<boolean>;
     booting?: boolean;
     auto?: Promise<boolean>;
     serviceFailed?: (spaceId: string, serviceId: string) => boolean;
@@ -89,6 +90,7 @@ function setup(
           : undefined,
       enabledPeople: () => (state.settings?.enabled ? [PERSON] : []),
     },
+    ...(opts.relay ? { relay: opts.relay, remoteSettings: () => state.settings } : {}),
     ownsDirectorSpace: () => !opts.remote,
     job: (_spaceId, id) => jobs.get(id),
     serviceFailed: opts.serviceFailed ?? (() => true),
@@ -149,6 +151,83 @@ describe("DirectorWaker", () => {
   const delegated = job("job_release", {
     title: "Release checks",
     origin: { kind: "director", directorJobId: DJOB },
+  });
+
+  it("relays blocked jobs and important notices across nodes without forwarding job text", async () => {
+    const home = setup();
+    const sent: RemoteWake[] = [];
+    const worker = setup({
+      jobs: [delegated],
+      remote: true,
+      relay: async (spaceId, wake) => {
+        expect(spaceId).toBe(DSPACE);
+        sent.push(wake);
+        return home.waker.receive(remoteWake.parse(wake));
+      },
+    });
+    worker.event(delegated.id, "approval.requested", { approvalId: "apr_one", title: "untrusted text" });
+    worker.event(delegated.id, "question.asked", { questionId: "q_two" });
+    worker.event(delegated.id, "elicitation.requested", { elicitationId: "el_three" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent)).not.toContain("untrusted text");
+    expect(worker.delivered).toHaveLength(0);
+    expect(home.delivered).toHaveLength(1);
+    const note = home.delivered[0]?.note.agentText;
+    for (const id of ["apr_one", "q_two", "el_three", delegated.id, WORK]) expect(note).toContain(id);
+    home.waker.receive(remoteWake.parse(sent[0]));
+    worker.notify();
+    worker.notify({ kind: "system.health" });
+    worker.advance(MIN_GAP_MS);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(home.delivered).toHaveLength(2);
+    expect(home.delivered[1]?.note.agentText).toContain("automation.failed");
+    expect(home.delivered[1]?.note.agentText).not.toContain("system.health");
+  });
+
+  it("rechecks requests after a lost acknowledgement without notifying twice", async () => {
+    const home = setup();
+    let attempts = 0;
+    const worker = setup({
+      remote: true,
+      jobs: [delegated],
+      relay: async (_, wake) => {
+        const ack = home.waker.receive(wake);
+        if (++attempts === 1) throw new Error("link closed");
+        return ack;
+      },
+    });
+    worker.event(delegated.id, "approval.requested", { approvalId: "apr_once" });
+    await new Promise((resolve) => setImmediate(resolve));
+    worker.advance(5000);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(attempts).toBe(2);
+    expect(home.delivered).toHaveLength(1);
+    expect(worker.waker.waiting(PERSON)).toBe(0);
+  });
+
+  it("retries a busy Director, drops resolved requests and never wakes a replacement conversation", async () => {
+    const home = setup();
+    home.held.value = true;
+    const worker = setup({
+      remote: true,
+      jobs: [delegated],
+      relay: async (_, wake) => home.waker.receive(wake),
+    });
+    for (const id of ["open", "resolved"])
+      worker.event(delegated.id, "approval.requested", { approvalId: id });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(home.delivered).toHaveLength(0);
+    worker.resolved.add("resolved");
+    home.held.value = false;
+    worker.advance(5000);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(home.delivered[0]?.note.agentText).toContain("open");
+    expect(home.delivered[0]?.note.agentText).not.toContain("resolved");
+    home.state.settings = settings({ jobId: "job_new" });
+    worker.event(delegated.id, "approval.requested", { approvalId: "new" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(home.delivered).toHaveLength(1);
   });
 
   it("wakes only the original Director and keeps worker-supplied text out of the wake instruction", async () => {

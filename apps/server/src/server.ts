@@ -73,6 +73,7 @@ import { composeSettings, defaultProxySocket } from "./compose/settings.js";
 import { TlsController } from "./compose/tls.js";
 import { composeVoice } from "./compose/voice.js";
 import { composeWeb } from "./compose/web.js";
+import { remoteWake } from "./director/waker.js";
 import { GvproxyForwarder } from "./egress/index.js";
 import { GithubAccounts, gitEnvFor, githubIdentity } from "./github/accounts.js";
 import { GithubCli } from "./github/cli.js";
@@ -876,6 +877,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   };
   directorParts = composeDirector({
     mayManageServices,
+    relayWake: async (home, wake) => {
+      if (!clusterParts) return false;
+      return (await clusterParts.service.nodeLinks.request(home, "director.wake", wake, 15000)) === true;
+    },
     wakeError: (error) => unexpected("Director wake-up", error),
     cluster,
     registry,
@@ -2296,6 +2301,20 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     log: (line) => nodeLog.child("cluster").info(line),
   });
   await clusterParts.start();
+  clusterParts.service.nodeLinks.handle("director.wake", async (value, peer) => {
+    const wake = remoteWake.parse(value);
+    const signals = wake.signals.filter(({ spaceId }) => {
+      const space = store.get(spaceId);
+      return (
+        space &&
+        space.kind !== "director" &&
+        space.homeNodeId === peer.id &&
+        broker.effectiveSpaceRole(wake.personId, spaceId) !== undefined
+      );
+    });
+    if (!signals.length) return true;
+    return director.waker.receive({ ...wake, signals });
+  });
   clusterParts.service.nodeLinks.handle("director.workerWaiting", async (value, peer) => {
     const { spaceId, jobId, requestId, ownerId, directorJobId } = value as Record<string, string>;
     if (
