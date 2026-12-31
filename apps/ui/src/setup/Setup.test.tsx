@@ -223,6 +223,30 @@ describe("the setup pages", () => {
   });
 
   it.each([
+    ["server", "harnesses", "picnic", "1 model"],
+    ["personal", "models", "picnic, meadow", "2 models"],
+  ])("reports the saved provider count during %s setup", async (variant, step, models, count) => {
+    renderPage(<p />, {
+      routes,
+      path: `/setup/${step}`,
+      getJson: () => ({ needsOwner: false, variant }),
+      tools: {
+        ...base,
+        "spaces.list": () => ({ items: [superSpace] }),
+        "providers.list": () => ({ items: [], presets: [] }),
+        "providers.set": (input) => input,
+      },
+    });
+    if (step === "harnesses")
+      await userEvent.click(await screen.findByRole("button", { name: "Add a model" }));
+    await userEvent.type(await screen.findByLabelText("Provider name"), "setup-loopback");
+    await userEvent.type(screen.getByLabelText("Address"), "http://127.0.0.1:9000/v1");
+    await userEvent.type(screen.getByLabelText(/Models to offer/), models);
+    await userEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    expect(await screen.findByText(`Saved: setup-loopback (${count}).`)).toBeVisible();
+  });
+
+  it.each([
     ["server", "harnesses"],
     ["personal", "models"],
   ])("connects Pi explicitly in Computer during %s setup", async (variant, step) => {

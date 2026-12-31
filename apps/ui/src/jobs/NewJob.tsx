@@ -157,13 +157,14 @@ export function NewJob() {
   const last = (jobs.data?.items ?? [])
     .filter((j) => j.ownerId === me?.id && installedIds.has(j.harness))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const configured = settings.data?.defaultHarnessModel;
   const byDefault: DefaultHarnessModel = last
     ? {
         harness: last.harness,
         model: last.model,
         ...(last.modelOptions ? { modelOptions: last.modelOptions } : {}),
       }
-    : (settings.data?.defaultHarnessModel ?? { harness: "pi", model: null });
+    : (configured ?? { harness: "pi", model: null });
   const [mode, setMode] = useState<string | null>(saved?.mode ?? null);
   const [folder, setFolder] = useState<FolderValue>(saved?.folder ?? DEFAULT_FOLDER);
   useEffect(() => {
@@ -246,7 +247,8 @@ export function NewJob() {
           setMenu(null);
         }}
         spaceId={space.id}
-        defaultLabel="Choose model"
+        allowDefault={false}
+        spaceDefaultId={configured?.harness === h.id ? configured.model : null}
       />
     ) : (
       <HarnessModelPicker

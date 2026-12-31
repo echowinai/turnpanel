@@ -232,6 +232,8 @@ describe("a job's composer", () => {
   it("switches the model through jobs.setModel where the harness can", async () => {
     const { setModel } = show();
     await userEvent.click(screen.getAllByRole("button", { name: /^Model: / })[0] as HTMLElement);
+    expect(await screen.findByRole("radio", { name: /qwen3-8b/ })).toBeChecked();
+    expect(screen.queryByRole("radio", { name: /space.s default/i })).toBeNull();
     await userEvent.click(await screen.findByRole("radio", { name: /gemma/ }));
     await waitFor(() =>
       expect(setModel).toHaveBeenCalledWith({ jobId: "job_1", model: "custom/gemma" }, expect.anything()),

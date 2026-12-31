@@ -266,6 +266,54 @@ describe("the new job page", () => {
     );
   });
 
+  it.each([null, { harness: "claude-code", model: "custom/qwen3-8b" }])(
+    "keeps the sole model selected without a usable Pi default (%j)",
+    async (defaultHarnessModel) => {
+      show(undefined, [pi], { tools: { "space.settings.get": () => ({ defaultHarnessModel }) } });
+      await openPicker("Model");
+      expect(await screen.findByRole("radio", { name: /qwen3-8b/ })).toBeChecked();
+      expect(screen.getAllByRole("radio")).toHaveLength(1);
+      expect(screen.queryByText("Space default")).toBeNull();
+    },
+  );
+
+  it("does not silently replace a missing configured model", async () => {
+    show(undefined, [pi], {
+      tools: {
+        "space.settings.get": () => ({ defaultHarnessModel: { harness: "pi", model: "custom/missing" } }),
+      },
+    });
+    await screen.findByRole("button", { name: "Model: custom/missing" });
+    await openPicker("Model");
+    expect(await screen.findByRole("radio", { name: /qwen3-8b/ })).not.toBeChecked();
+    expect(screen.queryByText(/Space default|Configured default/)).toBeNull();
+  });
+
+  it("lets a job switch back to the concrete space default", async () => {
+    const { start } = show(undefined, [pi], {
+      tools: {
+        "space.settings.get": () => ({ defaultHarnessModel: { harness: "pi", model: "custom/qwen3-8b" } }),
+        "models.list": () => ({
+          ...LOCAL_MODELS,
+          items: [...LOCAL_MODELS.items, { ...LOCAL_MODELS.items[0], id: "custom/picnic", name: "Picnic" }],
+        }),
+      },
+    });
+    await openPicker("Model");
+    expect(await screen.findByRole("radio", { name: /qwen3-8b.*Space default/ })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: /Picnic/ }));
+    await openPicker("Model");
+    expect(screen.getByRole("radio", { name: /Picnic/ })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: /Space default/ }));
+    await userEvent.type(screen.getByLabelText("Message pi"), "Plan a picnic{Enter}");
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith(
+        expect.objectContaining({ model: "custom/qwen3-8b" }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it("offers recovery in the empty model picker without claiming a default", async () => {
     const { router } = show(undefined, [pi], {
       tools: { "models.list": () => ({ ...LOCAL_MODELS, items: [] }) },

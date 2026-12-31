@@ -43,6 +43,7 @@ export function ModelPicker({
   spaceId,
   label = "Model",
   allowDefault = true,
+  spaceDefaultId,
   requireCapabilities = [],
   className = "",
   compactRow = false,
@@ -54,6 +55,8 @@ export function ModelPicker({
   spaceId?: string;
   label?: string;
   allowDefault?: boolean;
+  /** Identify the concrete default tile when jobs require an explicit model id. */
+  spaceDefaultId?: string | null;
   requireCapabilities?: ("vision" | "tools" | "reasoning")[];
   /** Extra classes for the control, for a ground other than the sheet. */
   className?: string;
@@ -188,6 +191,9 @@ export function ModelPicker({
                     <span className="min-w-0 truncate text-micro text-ink-subtle">{sub}</span>
                     <Capabilities model={m} />
                   </span>
+                  {a.selectable && m.id === spaceDefaultId ? (
+                    <span className="text-micro text-ink-muted">Space default</span>
+                  ) : null}
                   {a.why ? <span className="block text-micro text-ink-muted">{a.why}</span> : null}
                 </RadioGroup.Item>
               );

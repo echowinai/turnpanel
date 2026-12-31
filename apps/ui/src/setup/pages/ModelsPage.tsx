@@ -101,7 +101,7 @@ export function ProviderForm({
       },
       {
         onSuccess: (p) => {
-          const line = `${p.name} (${p.models.length} models)`;
+          const line = `${p.name} (${p.models.length} ${p.models.length === 1 ? "model" : "models"})`;
           setAdded((a) => [...a, line]);
           onSaved?.(line);
           setApiKey("");
