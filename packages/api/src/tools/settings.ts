@@ -267,7 +267,7 @@ export type TelemetryEnvelope = z.infer<typeof telemetryEnvelope>;
 export const settingsTelemetryPreview = defineTool({
   name: "settings.telemetryPreview",
   description:
-    "Show what telemetry would send: the organization details as they are now, the events that follow actions, and what goes around them. Nothing is sent.",
+    "Show what telemetry would send: the organization details as they are now, the events that follow actions, and what goes around them. Installed harnesses are those in spaces this node hosts, not on other nodes. Nothing is sent.",
   input: z.object({}),
   output: z.object({
     events: z.array(telemetryEvent),

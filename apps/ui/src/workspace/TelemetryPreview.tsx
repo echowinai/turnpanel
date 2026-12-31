@@ -29,6 +29,10 @@ export function TelemetryPreview({ preview }: { preview: TelemetryPreviewData })
             </li>
           ))}
         </ul>
+        <p>
+          Installed agents are those in spaces this server runs itself. Spaces on other nodes aren't looked
+          at.
+        </p>
       </section>
       <section className="flex flex-col gap-1">
         <h4 className="font-semibold text-ink">Events when something happens</h4>

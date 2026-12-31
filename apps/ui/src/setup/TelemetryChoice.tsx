@@ -36,8 +36,9 @@ function Choice({ settings }: { settings: Settings }) {
         <div className="flex min-w-0 flex-col gap-1 text-ui text-ink-muted">
           <p>
             {linked ? "Counts linked to your TurnPanel account" : "Anonymous counts"} that help improve
-            TurnPanel: version and platform, rough sizes, installed agents, and when a space is created, a job
-            starts or a setup page is finished. Never prompts, files, secrets, names or addresses.
+            TurnPanel: version and platform, rough sizes, the agents installed in this server's spaces, and
+            when a space is created, a job starts or a setup page is finished. Never prompts, files, secrets,
+            names or addresses.
           </p>
           <p>{TELEMETRY_TIMING}</p>
           {preview.data && preview.data.envelope.destination !== "turnpanel" ? (

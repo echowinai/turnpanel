@@ -125,6 +125,21 @@ describe("telemetry through the server", () => {
     expect(events.find((e) => e.name === "workspace.harnesses")?.props).toEqual({ kinds: ["pi", "codex"] });
   });
 
+  it("never sends what was waiting when turned off, even if turned on again at once", async () => {
+    const events = await run(async (owner) => {
+      // This start queued the organization's details, and these two follow them.
+      await makeSpace(owner, "Drafts");
+      expect((await owner.tool("onboarding.set", { step: "email", status: "done" })).status).toBe(200);
+      expect((await owner.tool("settings.set", { telemetry: { enabled: false } })).status).toBe(200);
+      expect((await owner.tool("settings.set", { telemetry: { enabled: true } })).status).toBe(200);
+      expect((await owner.tool("onboarding.set", { step: "models", status: "skipped" })).status).toBe(200);
+    });
+    // Only what happened after it was turned on again.
+    expect(events.map((e) => [e.name, e.props])).toEqual([
+      ["onboarding.step", { step: "models", outcome: "skipped" }],
+    ]);
+  });
+
   it("sends nothing once opted out, including what was waiting", async () => {
     const events = await run(async (owner) => {
       // This start queued the organization's details; opting out before they go drops them.

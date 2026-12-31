@@ -27,6 +27,7 @@ async function setup(
     maxQueue?: number;
     facts?: () => { name: string; props: Record<string, unknown> }[];
     factsEveryMs?: number;
+    consent?: () => { allowed: boolean; marker: string };
   } = {},
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), "tp-tel-"));
@@ -48,6 +49,7 @@ async function setup(
     ...(o.maxQueue ? { maxQueue: o.maxQueue } : {}),
     ...(o.facts ? { facts: o.facts } : {}),
     ...(o.factsEveryMs ? { factsEveryMs: o.factsEveryMs } : {}),
+    ...(o.consent ? { consent: o.consent } : {}),
     flushEveryMs: 60 * 60_000,
   });
   return { service, fake, config };
@@ -329,5 +331,122 @@ describe("telemetry", () => {
       destination: "collector",
       accountLinked: false,
     });
+  });
+});
+
+/** The organization's stored choice, changed as another node or the settings page would change it. */
+function stored() {
+  const state = { allowed: true, marker: "first" };
+  let changes = 0;
+  return {
+    consent: () => ({ ...state }),
+    set(allowed: boolean) {
+      state.allowed = allowed;
+      state.marker = `change-${++changes}`;
+    },
+  };
+}
+
+const names = (events: readonly { name: string }[]) => events.map((e) => e.name);
+const sent = (fake: FakeAddon | undefined) =>
+  fake?.state.telemetry.flatMap((t) => names(t.batch.events)) ?? [];
+
+describe("turning telemetry off drops what is waiting", () => {
+  it("sends none of it when turned on again before anything else happened", async () => {
+    const choice = stored();
+    const { service, fake } = await setup({ consent: choice.consent });
+    service.emit("space.created");
+    choice.set(false);
+    choice.set(true);
+    await service.flush();
+    expect(sent(fake)).toEqual([]);
+    service.emit("job.started");
+    await service.flush();
+    expect(sent(fake)).toEqual(["job.started"]);
+  });
+
+  it("drops it at once when told the setting changed here", async () => {
+    const { service, config } = await setup();
+    service.emit("space.created");
+    config.values.telemetry = false;
+    service.consentChanged();
+    expect(service.queued()).toHaveLength(0);
+    config.values.telemetry = true;
+    service.consentChanged();
+    expect(service.queued()).toHaveLength(0);
+  });
+
+  it("obeys a change made through another node, though this one is still configured on", async () => {
+    const choice = stored();
+    const facts = vi.fn(() => [{ name: "workspace.size", props: {} }]);
+    const { service, fake, config } = await setup({ consent: choice.consent, facts });
+    service.emit("space.created");
+    choice.set(false);
+    expect(config.values.telemetry).toBe(true);
+    await service.flush();
+    service.start();
+    service.emit("job.started");
+    expect(facts).not.toHaveBeenCalled();
+    expect(service.queued()).toHaveLength(0);
+    await service.stop();
+    expect(sent(fake)).toEqual([]);
+  });
+
+  it("sends no further batch once turned off while one is on its way, even if turned on again", async () => {
+    const choice = stored();
+    const batches: string[][] = [];
+    let service: TelemetryService | undefined;
+    const collector: typeof fetch = async (_url, init) => {
+      batches.push(names(JSON.parse(String(init?.body)).events));
+      if (batches.length === 1) {
+        choice.set(false);
+        choice.set(true);
+        // Something that happens after it was turned on again must not be lost with the old queue.
+        service?.emit("job.started");
+      }
+      return new Response("{}");
+    };
+    ({ service } = await setup({
+      consent: choice.consent,
+      fetch: collector,
+      env: { TURNPANEL_TELEMETRY_COLLECTOR: "http://127.0.0.1:9/events" },
+    }));
+    for (let i = 0; i < 600; i++) service.emit("space.created");
+    await service.flush();
+    expect(batches).toHaveLength(1);
+    expect(names(service.queued())).toEqual(["job.started"]);
+    await service.flush();
+    expect(batches[1]).toEqual(["job.started"]);
+  });
+
+  it("sends nothing when turned off while the account token is being read", async () => {
+    const choice = stored();
+    const { service, fake } = await setup({
+      consent: choice.consent,
+      accountToken: async () => {
+        choice.set(false);
+        return "device-token";
+      },
+    });
+    service.emit("space.created");
+    await service.flush();
+    expect(sent(fake)).toEqual([]);
+    expect(service.queued()).toHaveLength(0);
+  });
+
+  it("treats a choice it can't read as off", async () => {
+    let broken = false;
+    const { service, fake } = await setup({
+      consent: () => {
+        if (broken) throw new Error("the database is closed");
+        return { allowed: true, marker: "first" };
+      },
+    });
+    service.emit("space.created");
+    broken = true;
+    expect(() => service.emit("job.started")).not.toThrow();
+    await service.flush();
+    expect(sent(fake)).toEqual([]);
+    expect(service.queued()).toHaveLength(0);
   });
 });

@@ -503,6 +503,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       restartTls: () => tlsController.restart(),
       tlsStatus: () => tlsController.status(),
       airGapChanged: (enabled) => settingsHooks.airGapChanged(enabled),
+      // The telemetry service is made later; settings are only changed once the server is serving.
+      telemetryChanged: () => telemetry.consentChanged(),
       directorChanged: (enabled) => settingsHooks.directorChanged(enabled),
     },
   });
@@ -1000,6 +1002,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
     accountToken: async () => (telemetryLinked() ? await account.deviceToken() : undefined),
     accountLinked: telemetryLinked,
+    consent: () => settingsService.telemetryConsent(),
     log: (line) => nodeLog.child("telemetry").info(line),
     facts: () =>
       previewTelemetry(settingsParts.telemetryFacts()).events.map((e) => ({
