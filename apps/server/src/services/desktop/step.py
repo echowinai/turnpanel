@@ -59,7 +59,7 @@ def controls(window):
     # containing a detectable password field.
     Atspi.set_timeout(60, 60)
     deadline = time.monotonic() + .25
-    found = []
+    found, masks = [], []
     try:
         desktop = Atspi.get_desktop(0)
         for i in range(min(64, desktop.get_child_count())):
@@ -77,7 +77,15 @@ def controls(window):
                 role = item.get_role_name()
                 if states.contains(Atspi.StateType.SHOWING) or states.contains(Atspi.StateType.FOCUSED):
                     if item.get_role() == Atspi.Role.PASSWORD_TEXT:
-                        stop("Protected input detected. Ask the person to take over.")
+                        # Omit the entire subtree, including accessible names and text.
+                        # If geometry is unavailable, obscure the image but keep
+                        # keyboard navigation and window switching available.
+                        try:
+                            bounds = item.get_extents(Atspi.CoordType.WINDOW)
+                        except (GLib.Error, AttributeError, TypeError):
+                            bounds = None
+                        masks.append(protected_box(window, bounds))
+                        continue
                     if len(found) < 120 and role in {"push button", "button", "link", "entry", "text",
                             "combo box", "menu item", "toggle button", "page tab", "check box", "radio button"}:
                         bounds = item.get_extents(Atspi.CoordType.WINDOW)
@@ -89,7 +97,19 @@ def controls(window):
                                for j in reversed(range(min(item.get_child_count(), 128))))
     except (GLib.Error, AttributeError, TypeError):
         pass
-    return found
+    return found, masks
+
+
+def protected_box(window, bounds):
+    width, height = window["width"], window["height"]
+    if bounds and bounds.width > 0 and bounds.height > 0:
+        # Pad the field to cover rounding and clip to the visible client.
+        left, top = max(0, bounds.x - 8), max(0, bounds.y - 8)
+        right = min(width, bounds.x + bounds.width + 8)
+        bottom = min(height, bounds.y + bounds.height + 8)
+        if left < right and top < bottom:
+            return left, top, right - left, bottom - top
+    return 0, 0, width, height
 
 
 def pixels(*target):
@@ -100,7 +120,7 @@ def pixels(*target):
     return loader.get_pixbuf()
 
 
-def capture(window, *, observing=False):
+def capture(window, masks, *, observing=False):
     pix = pixels("-T", window["handle"])
     size = window["width"], window["height"]
     if (pix.get_width(), pix.get_height()) != size:
@@ -119,6 +139,9 @@ def capture(window, *, observing=False):
         pix = pixels("-g", f"{x},{y} {width}x{height}")
         if (pix.get_width(), pix.get_height()) != size:
             stop("Window resized. Observe again.")
+    # Mask before producing either the model image or the verification thumbnail.
+    for box in masks:
+        pix.new_subpixbuf(*box).fill(0x242936ff)
     small = pix.scale_simple(128, 80, GdkPixbuf.InterpType.BILINEAR)
     return pix, small.get_pixels()
 
@@ -159,8 +182,8 @@ def act(request, previous, send):
     window = focused(items)
     if not window or window != previous.get("window"):
         stop("Window changed. Observe again.")
-    controls(window)
-    verify(window, base64.b64decode(previous["thumb"]), capture(window)[1], request)
+    _, masks = controls(window)
+    verify(window, base64.b64decode(previous["thumb"]), capture(window, masks)[1], request)
     guard(window)
     if action == "type":
         type_text(send, request["text"])
@@ -213,8 +236,8 @@ def observe(session):
         dict(id=w["id"], app=w["app"][:120], title=w["title"][:180], focused=w["focused"]) for w in items])
     current = focused(items)
     if current:
-        result["controls"] = controls(current)
-        frame = capture(current, observing=True)
+        result["controls"], masks = controls(current)
+        frame = capture(current, masks, observing=True)
         if frame is None:
             return False
         image, thumb = frame
