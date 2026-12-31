@@ -106,10 +106,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function draw(events: JobEvent[], props: { history?: ThreadHistory; all?: boolean; reveal?: string } = {}) {
+function draw(
+  events: JobEvent[],
+  props: { history?: ThreadHistory; all?: boolean; reveal?: string } = {},
+  director = false,
+) {
   const store = new TranscriptStore();
   store.apply(events);
-  const ctx = context(store);
+  const ctx = { ...context(store), mergeRuns: director };
   const client = { callTool: vi.fn() } as unknown as ApiClient;
   const queries = createQueryClient(() => {});
   const tree = (p: typeof props) => (
@@ -152,6 +156,55 @@ describe("a long transcript", () => {
   it("draws the row a notification points at, however far up it is", () => {
     draw(turns(100), { reveal: "u3" });
     expect(screen.getByText("Question 3")).toBeInTheDocument();
+  });
+
+  function shortDirector() {
+    let intersect = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          intersect = () => callback([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const history: ThreadHistory = {
+      older: true,
+      from: 2000,
+      loadingOlder: false,
+      loadOlder: vi.fn(async () => {}),
+      loadAll: vi.fn(async () => {}),
+      loadUntil: vi.fn(async () => false),
+      loadWhole: vi.fn(async () => {}),
+    };
+    const view = draw(turns(1), { history }, true);
+    layout(view.main());
+    act(intersect);
+    return { view, history };
+  }
+
+  it("fills short Director conversations across activity pages without draining history", () => {
+    const { history, view } = shortDirector();
+    expect(history.loadOlder).toHaveBeenCalledOnce();
+    const page = (from: number) => view.rerender({ history: { ...history, from } });
+    page(2000);
+    expect(history.loadOlder).toHaveBeenCalledOnce();
+    page(1700);
+    expect(history.loadOlder).toHaveBeenCalledTimes(2);
+    page(1400);
+    page(1100);
+    page(800);
+    expect(history.loadOlder).toHaveBeenCalledTimes(4);
+  });
+
+  it("stops fetching Director pages once visible messages fill the viewport", () => {
+    const { history, view } = shortDirector();
+    view.store.apply(turns(3, 2));
+    view.rerender({ history: { ...history, from: 700 } });
+    expect(rowCount()).toBe(8);
+    expect(history.loadOlder).toHaveBeenCalledOnce();
   });
 
   it("doesn't drain history when folded activity keeps the top visible", async () => {

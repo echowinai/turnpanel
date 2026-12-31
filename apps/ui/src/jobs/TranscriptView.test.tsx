@@ -1454,6 +1454,7 @@ describe("quiet turns (director.md section 6)", () => {
     expect(screen.queryByRole("article")).toBeNull();
     expect(screen.getByRole("button", { name: "Recent activity" })).toBeVisible();
     expect(screen.queryByText("Checking schedules.")).toBeNull();
+    expect(document.querySelector("[data-row-key]:empty")).toBeNull();
   });
 
   it("separates progress, final answers and maintenance even on historical playback", async () => {

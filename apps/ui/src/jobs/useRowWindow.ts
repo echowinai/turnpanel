@@ -73,9 +73,14 @@ export function restoreAnchor(box: HTMLElement, scroller: HTMLElement, anchor: A
  */
 export function useRowWindow(
   keys: readonly string[],
-  options: { all?: boolean | undefined; reveal?: number | undefined; history?: ThreadHistory | undefined },
+  options: {
+    fillViewport?: boolean | undefined;
+    all?: boolean | undefined;
+    reveal?: number | undefined;
+    history?: ThreadHistory | undefined;
+  },
 ) {
-  const { all, reveal, history } = options;
+  const { all, reveal, history, fillViewport } = options;
   const box = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const firstKey = useRef<string | null>(null);
@@ -152,9 +157,9 @@ export function useRowWindow(
     return () => observer.disconnect();
   }, []);
 
-  // Folded Director turns can keep the sentinel visible through thousands of events.
-  // Allow one automatic network page per visit to the top. The button always works.
-  const prefetched = useRef(false);
+  // A page can consist entirely of Director activity. Bound the extra work
+  // per visit and require the history cursor to advance before fetching again.
+  const prefetched = useRef<{ pages: number; from: number | undefined }>({ pages: 0, from: undefined });
   const showMore = useCallback(
     (automatic = false) => {
       if (start > 0) {
@@ -164,17 +169,30 @@ export function useRowWindow(
       }
       // Fetched while the rows above are still being drawn, so the top is never reached empty-handed.
       if (history?.older && !history.loadingOlder && start - MORE_ROWS <= MORE_ROWS) {
-        if (automatic && prefetched.current) return;
-        prefetched.current = true;
+        const { pages, from } = prefetched.current;
+        if (automatic && pages > 0) {
+          if (
+            !fillViewport ||
+            start > 0 ||
+            pages >= 4 ||
+            from === undefined ||
+            history.from === undefined ||
+            history.from >= from
+          )
+            return;
+          const s = scrollerOf(box.current);
+          if (!s?.clientHeight || s.scrollHeight > s.clientHeight + 1) return;
+        }
+        prefetched.current = { pages: pages + 1, from: history.from };
         capture();
         void history.loadOlder().catch(() => {});
       }
     },
-    [start, keys, capture, history],
+    [start, keys, capture, history, fillViewport],
   );
 
   useEffect(() => {
-    if (!nearTop) prefetched.current = false;
+    if (!nearTop) prefetched.current = { pages: 0, from: undefined };
     else if (!all) showMore(true);
   }, [nearTop, all, showMore]);
 

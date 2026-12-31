@@ -1456,7 +1456,7 @@ function ProgressDetails({
 
 type WorkUpdate = { key: string; parts: RunPart[]; notes: DirectorNote[] };
 /** Partition before windowing so Work can show activity outside the visible chat viewport. */
-function directorTimeline(rows: Row[]) {
+function directorTimeline(rows: Row[], store: TranscriptContext["store"]) {
   const chat: Row[] = [];
   const updates: WorkUpdate[] = [];
   let chain: RunPart[] = [];
@@ -1503,6 +1503,7 @@ function directorTimeline(rows: Row[]) {
       parts.some(
         (p) =>
           p.type !== "thinking" &&
+          (p.type !== "assistant" || !p.complete || !!store.getText(`a:${p.messageId}`).trim()) &&
           (!traceOnly(p) || (!row.run.quiet && callsOf(p).some((c) => c.status === "error"))),
       )
     ) {
@@ -1969,7 +1970,7 @@ export function TranscriptView({
   const { rows, updates } = useMemo(() => {
     const quiet = quietRuns(toRows(blocks), (id) => ctx.store.getText(`a:${id}`), turnLive, !!ctx.mergeRuns);
     return ctx.mergeRuns
-      ? directorTimeline(mergeRuns(quiet, !!ctx.expandEdits))
+      ? directorTimeline(mergeRuns(quiet, !!ctx.expandEdits), ctx.store)
       : { rows: quiet, updates: [] };
   }, [blocks, ctx.store, turnLive, ctx.mergeRuns, ctx.expandEdits]);
   const keys = useMemo(() => rows.map(rowKey), [rows]);
@@ -1983,7 +1984,12 @@ export function TranscriptView({
     () => (reveal ? targets.findIndex((t) => t.split(" ").includes(reveal)) : -1),
     [reveal, targets],
   );
-  const win = useRowWindow(keys, { all, reveal: revealAt >= 0 ? revealAt : undefined, history });
+  const win = useRowWindow(keys, {
+    fillViewport: ctx.mergeRuns,
+    all,
+    reveal: revealAt >= 0 ? revealAt : undefined,
+    history,
+  });
   // Rows there when the transcript first draws are where the person arrives, not news: only later ones rise in.
   // (No exit animation, so a row that goes, or is regrouped into another, leaves at once and nothing shifts later.)
   const mounted = useRef(false);
@@ -2061,17 +2067,19 @@ export function TranscriptView({
           })}
         </LoadWholeContext.Provider>
       </div>
-      {/* The heartbeat row is reserved through thinking, streaming and idle, so a phase change never moves the page. */}
-      <div
-        className={`-mt-3 shrink-0 sm:pl-8 ${background ? "min-h-7" : "h-7"}`}
-        aria-hidden={!heartbeat && !background}
-      >
-        {heartbeat ? (
-          <ThinkingIndicator category={runningTool ?? groupTail} label={doing} />
-        ) : background ? (
-          <BackgroundWait items={background.items} open={background.open} onStop={background.onStop} />
-        ) : null}
-      </div>
+      {/* Regular jobs reserve a heartbeat row. Director shows progress in its composer. */}
+      {!ctx.mergeRuns || background ? (
+        <div
+          className={`-mt-3 shrink-0 sm:pl-8 ${background ? "min-h-7" : "h-7"}`}
+          aria-hidden={!heartbeat && !background}
+        >
+          {heartbeat ? (
+            <ThinkingIndicator category={runningTool ?? groupTail} label={doing} />
+          ) : background ? (
+            <BackgroundWait items={background.items} open={background.open} onStop={background.onStop} />
+          ) : null}
+        </div>
+      ) : null}
       {snapshot.modelLoading && !ctx.mergeRuns ? (
         <QuietLine icon={CubeIcon}>
           Loading {snapshot.modelLoading.model} on {snapshot.modelLoading.node}
