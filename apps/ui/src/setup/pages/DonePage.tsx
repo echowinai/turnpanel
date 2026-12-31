@@ -29,7 +29,7 @@ export function DonePage() {
   const harnesses = useTool("harnesses.list", {}, { space: firstSpace?.id, enabled: Boolean(firstSpace) });
   const invites = useTool("people.invites", {}, { enabled: !personal });
   const people = useTool("people.list", {}, { enabled: !personal });
-  const models = useTool("models.list", {});
+  const models = useTool("models.list", { spaceId: firstSpace?.id });
   const setPreferences = useToolMutation("preferences.set");
   const desktop = desktopLayout();
   const [tour, setTour] = useState(true);

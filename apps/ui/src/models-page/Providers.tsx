@@ -17,6 +17,7 @@ import { Callout, Check, Chip, ConfirmDialog, Group, Loaded, Outcome } from "../
 import { Time } from "../design/time";
 import { hostedReason } from "../models/availability";
 import { useShellSpaces } from "../shell/context";
+import { PiQuickStart } from "./PiQuickStart";
 import { ProviderEditor } from "./ProviderEditor";
 import { KINDS, type ProviderInfo, type ProviderKind } from "./provider-kinds";
 
@@ -266,6 +267,7 @@ export function Providers({
   const can = useCan();
   const providers = useTool("providers.list", {}, { enabled: can("providers.list") });
   const [adding, setAdding] = useState<ProviderKind | null>(null);
+  const { spaces } = useShellSpaces();
   const canSet = can("providers.set");
   const connected = new Set((providers.data?.items ?? []).map((p) => p.kind));
   const usageRows = useTool("providers.usage", { days: 30 }, { enabled: can("providers.list") });
@@ -285,6 +287,7 @@ export function Providers({
   };
   return (
     <>
+      {canSet && providers.data?.presets?.length ? <PiQuickStart spaces={spaces} /> : null}
       <Group
         title="Online providers"
         note="Online models send your prompts to the provider. Keys are write-only and never leave the server."

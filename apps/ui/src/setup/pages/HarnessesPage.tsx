@@ -10,6 +10,7 @@ import { HarnessSignInButton } from "../../harnesses/HarnessLogin";
 import { HarnessLogo } from "../../harnesses/HarnessLogo";
 import { type HarnessInfo, myAccount, needsSignIn } from "../../harnesses/harness";
 import { BackgroundAgentPicker } from "../../models-page/BackgroundAgentPicker";
+import { PiQuickStart } from "../../models-page/PiQuickStart";
 import { GithubDeviceSignIn } from "../../people/GithubDeviceSignIn";
 import { AGENT_LINES } from "../AgentGrid";
 import { useSetup } from "../context";
@@ -29,7 +30,7 @@ export function HarnessesPage() {
   const personId = me?.id ?? "";
   const spaceId = firstSpace?.id;
   const harnesses = useTool("harnesses.list", {}, { space: spaceId, enabled: Boolean(spaceId) });
-  const models = useTool("models.list", {});
+  const models = useTool("models.list", { spaceId: firstSpace?.id });
   const [adding, setAdding] = useState<Record<string, "adding" | string>>({});
   const items = harnesses.data?.items ?? [];
   const byId = new Map(items.map((h) => [h.id, h]));
@@ -155,7 +156,10 @@ export function HarnessesPage() {
         </ul>
       </Rise>
       <Rise>
-        <details id="custom-model" className="group rounded-md border border-line bg-sheet p-3">
+        <div id="custom-model" className="mb-3">
+          {firstSpace && <PiQuickStart spaces={[firstSpace]} />}
+        </div>
+        <details className="group rounded-md border border-line bg-sheet p-3">
           <summary className="cursor-pointer rounded-xs text-ui font-medium text-ink">
             Use your own model (any OpenAI-compatible endpoint)
           </summary>
@@ -219,7 +223,7 @@ function DefaultHarness({ spaceId, ready }: { spaceId: string; ready: HarnessInf
     saved && ready.some((h) => h.id === saved.harness) ? saved.harness : (preferred?.id ?? "pi");
   const anyModel = harness === "pi";
   const own = useTool("harnesses.models", { harness }, { space: spaceId, enabled: !anyModel });
-  const piModels = useTool("models.list", {}, { enabled: anyModel });
+  const piModels = useTool("models.list", { spaceId }, { enabled: anyModel });
   const options = anyModel
     ? (piModels.data?.items ?? []).map((m) => ({ value: m.id, label: m.name }))
     : (own.data?.items ?? []).map((m) => ({ value: m.id, label: m.label }));

@@ -405,3 +405,68 @@ describe("the background agent", () => {
     );
   });
 });
+
+describe("Pi provider setup", () => {
+  const preset = {
+    name: "public-demo",
+    label: "Public demo",
+    kind: "openai_compatible",
+    baseUrl: "https://models.example.org/v1",
+    model: { id: "demo/free", tools: true },
+  };
+  function setup(defaultHarnessModel: unknown) {
+    const save = vi.fn(() => ({}));
+    const settings = vi.fn(() => ({}));
+    renderPage(<ModelsPage />, {
+      ...shell(),
+      path: "/?tab=providers",
+      tools: {
+        ...baseTools(),
+        "providers.list": () => ({
+          items: [],
+          presets: [
+            preset,
+            { ...preset, name: "keyed", label: "Keyed", keyUrl: "https://models.example.org/keys" },
+          ],
+        }),
+        "providers.set": save,
+        "space.settings.get": () => ({ defaultHarnessModel }),
+        "space.settings.set": settings,
+      },
+    });
+    return { save, settings };
+  }
+  it("requires deliberate setup, saves without credentials and selects the scoped model", async () => {
+    const { save, settings } = setup(null);
+    const button = await screen.findByRole("button", { name: "Set as Pi default" });
+    expect(save).not.toHaveBeenCalled();
+    await userEvent.click(button);
+    await screen.findByText("Saved as the default for new Pi jobs.");
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spaceId: marketing.id,
+        createOnly: true,
+        clearKey: true,
+        models: [preset.model],
+      }),
+      expect.anything(),
+    );
+    expect(settings).toHaveBeenCalledWith(
+      { defaultHarnessModel: { harness: "pi", model: "public-demo/demo/free" } },
+      expect.anything(),
+    );
+  });
+  it("does not change an existing default or forward a key to the anonymous endpoint", async () => {
+    const { save, settings } = setup({ harness: "pi", model: "local/demo" });
+    const picker = await screen.findByRole("combobox", { name: "Pi provider" });
+    await userEvent.click(picker);
+    await userEvent.click(await screen.findByRole("option", { name: "Keyed" }));
+    await userEvent.type(screen.getByLabelText(/Keyed API key/), "example-draft");
+    await userEvent.click(picker);
+    await userEvent.click(await screen.findByRole("option", { name: /Public demo/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Add to Pi" }));
+    await screen.findByText("Saved. Choose this model when starting a Pi job.");
+    expect(JSON.stringify(save.mock.calls)).not.toContain("example-draft");
+    expect(settings).not.toHaveBeenCalled();
+  });
+});

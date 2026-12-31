@@ -4,6 +4,7 @@ import { useTool, useToolMutation } from "../../api/hooks";
 import { Button, field } from "../../design/button";
 import { Labeled, Outcome, Select } from "../../design/kit";
 import { OutcomeBlock, Rise, StepFooter, StepHeading } from "../../design/onboarding";
+import { PiQuickStart } from "../../models-page/PiQuickStart";
 import { ConnectFlow } from "../../workspace/Account";
 import { useSetup } from "../context";
 
@@ -11,8 +12,8 @@ type Kind = "openai_compatible" | "anthropic" | "openrouter" | "google";
 
 /** Pi's models (screens.md section 3): a provider, an endpoint of your own, or a TurnPanel account. */
 export function ModelsPage() {
-  const { advance, back, isLast, skipCost } = useSetup();
-  const models = useTool("models.list", {});
+  const { firstSpace, advance, back, isLast, skipCost } = useSetup();
+  const models = useTool("models.list", { spaceId: firstSpace?.id });
   const [added, setAdded] = useState<string[]>([]);
   const items = models.data?.items ?? [];
   const providers = [
@@ -32,6 +33,7 @@ export function ModelsPage() {
         </Rise>
       ) : null}
       <Rise className="flex flex-col gap-3">
+        {firstSpace && <PiQuickStart spaces={[firstSpace]} />}
         <h2 className="font-display text-h3 font-semibold">Online provider</h2>
         <p className="text-ui text-ink-muted">The key is stored and never shown again.</p>
         <ProviderForm onSaved={(line) => setAdded((a) => [...a, line])} />
@@ -83,7 +85,7 @@ export function ProviderForm({
         name,
         kind,
         ...(baseUrl ? { baseUrl } : {}),
-        apiKey,
+        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
         models: modelNames
           .split(/[\n,]+/)
           .map((m) => m.trim())
@@ -117,7 +119,11 @@ export function ProviderForm({
           <Select
             label="Kind"
             value={kind}
-            onValueChange={setKind}
+            onValueChange={(k: Kind) => {
+              setApiKey("");
+              setBaseUrl("");
+              setKind(k);
+            }}
             options={[
               { value: "anthropic", label: "Anthropic" },
               { value: "openai_compatible", label: "OpenAI-compatible" },
@@ -146,7 +152,7 @@ export function ProviderForm({
           autoComplete="off"
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
-          required
+          required={kind !== "openai_compatible"}
         />
       </Labeled>
       <Labeled label="Models to offer" hint="One per line or separated by commas.">
