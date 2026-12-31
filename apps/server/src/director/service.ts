@@ -583,6 +583,16 @@ export class DirectorService {
       .map((s) => s.personId);
   }
 
+  setAgentPreferences(personId: string, agentPreferences: directorTools.AgentPreferences) {
+    const reason = this.unavailable(personId);
+    if (reason) throw new ApiError("unavailable", unavailableWords(reason));
+    this.d.store.ensure(personId);
+    const saved = this.d.store.update(personId, { agentPreferences });
+    this.d.audit?.(personId, "director.settings_changed", { agentPreferenceCount: agentPreferences.length });
+    this.d.changed?.(personId);
+    return saved.agentPreferences;
+  }
+
   /** The person's settings, if they have ever turned Director on. */
   settings(personId: string): DirectorSettings | undefined {
     return this.d.store.get(personId);

@@ -7,6 +7,8 @@
 
 The new and changed screens of v2. Visual rules come from TurnPanel's `design.md` (Prism Substrate: Obsidian dark by default with Luminous Pearl in light, tone-separated surfaces with hairlines and a 1px specular prism edge, one prismatic primary action, the space's own splash colour, the motion kit, the UX psychology review gate); this spec says what each screen contains and how it behaves. Every screen works at phone width, and every new page or dialog is registered as an action (actions.md), which puts it in the command palette and lets agents link to it.
 
+Director setup explains that agent preferences are optional and managed in Director chat. The first greeting offers to set them.
+
 Director settings include **Delegate job decisions**, off by default and revocable by the signed-in member. It directs Director to review ordinary one-time job commands it would otherwise hand off because they use an existing authenticated client. Director reads its member’s current preference before each such decision and records its reason through the existing jobs.respond path. Routine authorized PR and merge decisions retain their existing behavior. The preference changes guidance. The server independently enforces its existing authority and person-only restrictions.
 
 When `machine.get.containerNode` is present, New space offers Container and the existing host option where authorized. Explain that the paired Linux node runs the container. Capacity is measured on that node. Keep local hardware information on the Mac. The offline banner calls a Lima container node “Container host” and keeps its hostname in the tooltip.

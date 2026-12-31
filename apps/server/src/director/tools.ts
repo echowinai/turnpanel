@@ -1,4 +1,11 @@
-import { ApiError, type DirectorWorkItem, directorTools, type Principal } from "@turnpanel/api";
+import {
+  ApiError,
+  type DirectorWorkItem,
+  directorTools,
+  harnessTools,
+  jobTools,
+  type Principal,
+} from "@turnpanel/api";
 import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import { overview } from "./overview.js";
 import type { DirectorService } from "./service.js";
@@ -17,6 +24,41 @@ export function registerDirectorTools(
   route?: (req: CallRequest) => Promise<unknown>,
   remoteNodes?: () => string[],
 ): void {
+  registry.implement(directorTools.directorRoutingSet, ({ preferences }, ctx) => ({
+    preferences: director.setAgentPreferences(personOf(ctx.principal), preferences),
+  }));
+  registry.implement(directorTools.directorRouting, async ({ spaceId }, ctx) => {
+    const preferences = director.settings(personOf(ctx.principal))?.agentPreferences ?? [];
+    const { items } = harnessTools.harnessesAccounts.output.parse(await ctx.call("harnesses.accounts", {}));
+    const accounts = items.map(({ harness, label, accountScope, state, method, checkedAt }) => ({
+      harness,
+      label,
+      accountScope,
+      state,
+      method,
+      checkedAt,
+    }));
+    if (!spaceId || !preferences.length) return { preferences, accounts };
+    const tool = jobTools.jobsSubAgentOptions.name;
+    const options = jobTools.jobsSubAgentOptions.output.parse(
+      await (route
+        ? route({ tool, input: {}, space: spaceId, principal: ctx.principal })
+        : ctx.call(tool, {}, spaceId)),
+    );
+    const availability = preferences.map(({ harness, model }) => {
+      const option = options.harnesses.find((h) => h.harness === harness);
+      if (!option) {
+        const missing = options.notInstalled.find((entry) => entry.harness === harness);
+        return missing?.next === "prepare" ? ("offer_install" as const) : ("unavailable" as const);
+      }
+      const account = accounts.find((a) => a.harness === harness);
+      if (account?.accountScope === "space") return "verify_login" as const;
+      if (account?.state === "signed_out") return "sign_in" as const;
+      if (account && account.state !== "signed_in") return "verify_login" as const;
+      return option.models.some((m) => m.id === model) ? ("listed" as const) : ("unlisted" as const);
+    });
+    return { preferences, accounts, availability };
+  });
   registry.implement(directorTools.directorOverview, (input, ctx) =>
     overview(
       route

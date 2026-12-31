@@ -135,6 +135,10 @@ describe("Director", () => {
     expect(launch?.mcp.url).toMatch(/\/mcp\?tools=core$/);
     const guidance = launch?.guidance?.join("\n");
     expect(guidance).toContain("terminal_run");
+    expect(guidance).toContain("director_routing_set");
+    expect(guidance).toMatch(
+      /offer_install.*Wait for the person's reply.*On acceptance call harnesses_ensure.*sign_in_required.*On decline/,
+    );
     expect(guidance).toContain("director_overview");
     expect(guidance).toContain("/work/Director/Plan.md");
     expect(guidance).toContain("notify_send");
@@ -289,6 +293,26 @@ describe("Director", () => {
     };
   };
 
+  it("saves personal agent preferences, checks the target and restores default routing", async () => {
+    const director = await asDirector();
+    const initial = await director("director.routing");
+    expect(initial.body).toMatchObject({ preferences: [], accounts: expect.any(Array) });
+    expect(JSON.stringify(initial.body)).not.toContain("accountLabel");
+    const preferences = [
+      { harness: "codex", model: "example", guidance: "Review" },
+      { harness: "pi", model: "local/example", guidance: "Summaries" },
+    ];
+    expect((await director("director.routing.set", { preferences })).body).toEqual({ preferences });
+    const target = await director("director.routing", { spaceId: owner.server.superSpaceId });
+    expect(target.body).toMatchObject({ preferences, availability: ["unavailable", expect.any(String)] });
+    expect(
+      (await director("director.routing.set", { preferences: [{ ...preferences[0], model: " " }] })).status,
+    ).toBeGreaterThanOrEqual(400);
+    expect((await owner.tool("director.routing", {})).body).toMatchObject({ preferences });
+    expect((await director("director.routing.set", { preferences: [] })).body).toEqual({ preferences: [] });
+    expect((await director("director.routing")).body).toEqual(initial.body);
+  });
+
   it("requires the member session to delegate job decisions and exposes revocation to Director", async () => {
     const director = await asDirector();
     expect((await director("director.work")).body.delegateJobDecisions).toBe(false);
@@ -321,7 +345,14 @@ describe("Director", () => {
     try {
       await mcp.connect(transport);
       const names = (await mcp.listTools()).tools.map((t) => t.name);
-      expect(names).toEqual(expect.arrayContaining(["skills_use", "jobs_subAgentOptions"]));
+      expect(names).toEqual(
+        expect.arrayContaining([
+          "skills_use",
+          "jobs_subAgentOptions",
+          "director_routing",
+          "director_routing_set",
+        ]),
+      );
       expect(names).not.toContain("services_list");
       const guide = await mcp.callTool({ name: "skills_use", arguments: { skill: "turnpanel-director" } });
       expect(guide.structuredContent).toMatchObject({

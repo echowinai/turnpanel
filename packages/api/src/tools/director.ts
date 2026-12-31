@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { jobStatus } from "../job-events.js";
 import { defineTool, exposedTo } from "../tool.js";
+import { harnessAccount } from "./harnesses.js";
 
 /** The person's own Director (director.md §10). Every tool here is the person's alone and never Director's own. */
 
@@ -340,6 +341,55 @@ export const directorOverview = defineTool({
   access: "workspace_admin",
   director: "allow",
   auditInput: ["spaceId", "limit"],
+});
+
+export const agentPreferences = z
+  .array(
+    z.object({
+      harness: z.string().trim().min(1).max(100),
+      model: z.string().trim().min(1).max(256),
+      guidance: z.string().trim().max(500),
+    }),
+  )
+  .max(24);
+export type AgentPreferences = z.infer<typeof agentPreferences>;
+
+export const directorRouting = defineTool({
+  name: "director.routing",
+  description:
+    "Read your ordered agent preferences and current account states. With spaceId, check each preference against jobs.subAgentOptions there. For offer_install, ask before installing or falling back on interactive tasks. Unknown or space-specific sign-ins need harnesses.loginStatus. Preferences never restrict other choices.",
+  annotations: { readOnlyHint: true },
+  input: z.object({ spaceId: z.string().min(1).optional() }),
+  output: z.object({
+    preferences: agentPreferences,
+    accounts: z.array(
+      harnessAccount.pick({
+        harness: true,
+        label: true,
+        accountScope: true,
+        state: true,
+        method: true,
+        checkedAt: true,
+      }),
+    ),
+    availability: z
+      .array(z.enum(["listed", "unlisted", "sign_in", "verify_login", "offer_install", "unavailable"]))
+      .optional(),
+  }),
+  ...own,
+  access: "workspace_admin",
+  director: "allow",
+});
+
+export const directorRoutingSet = defineTool({
+  name: "director.routing.set",
+  description:
+    "Replace your personal ordered harness/model preferences only on explicit standing instructions in chat. Preserve unrelated entries. Use [] to restore ordinary selection. Guidance describes when to prefer a pair.",
+  input: z.object({ preferences: agentPreferences }),
+  output: z.object({ preferences: agentPreferences }),
+  ...own,
+  access: "workspace_admin",
+  director: "allow",
 });
 
 export const directorWork = defineTool({
