@@ -21,6 +21,7 @@ export interface DirectorAnswerDeps {
   answerAfterMinutes(personId: string): number | null;
   /** Whether the person has that job open right now (the space's presence). */
   viewing(personId: string, spaceId: string, jobId: string): boolean;
+  delegateJobDecisions?(personId: string): boolean;
   clock?: () => Date;
 }
 
@@ -56,8 +57,12 @@ export function directorMayAnswer(
   const pending = deps.pending(call.spaceId, call.job.id, call.requestId);
   // Nothing open: the job service says so in its own words.
   if (!pending) return { allowed: true, startedByDirector: false };
-  if (pending.kind === "elicitation" && pending.data?.server === "desktop")
-    return never("Only your person can share a desktop with a job.");
+  if (
+    pending.kind === "elicitation" &&
+    pending.data?.server === "desktop" &&
+    (pending.data.mode !== "form" || call.job.ownerId !== personId || !deps.delegateJobDecisions?.(personId))
+  )
+    return never("Leave desktop sharing to the owner unless they enabled Delegate job decisions.");
   if (call.job.id === call.principal.jobId || call.spaceId === call.principal.directorSpaceId) {
     if (pending.kind === "elicitation" && pending.data?.server === "terminal")
       return never("Only your person can approve your terminal command.");

@@ -102,7 +102,7 @@ Service edits follow the member review rules in services.md §3. Director can pr
 
 ## 5. Approvals and questions on the person's jobs
 
-Director settings include **Delegate job decisions**, off by default and revocable by the signed-in member. It directs Director to review ordinary one-time job commands it would otherwise hand off because they use an existing authenticated client. This includes a local script whose client uses its existing credential internally for an authorized local request without revealing the secret to Director. With delegation off or unavailable, Director hands that decision to the person. Secret entry, inspection and disclosure are outside this preference. Director reads its member’s current preference before each such decision and records its reason through the existing jobs.respond path. Routine authorized PR and merge decisions retain their existing behavior. The preference changes guidance. The server independently enforces its existing authority and person-only restrictions.
+Director settings include **Delegate job decisions**, off by default and revocable by the signed-in member. It directs Director to review ordinary one-time job commands it would otherwise hand off because they use an existing authenticated client. This includes a local script whose client uses its existing credential internally for an authorized local request without revealing the secret to Director. With delegation off or unavailable, Director hands that decision to the person. Secret entry, inspection and disclosure are outside this preference. Director reads its member’s current preference before each such decision and records its reason through the existing jobs.respond path. Routine authorized PR and merge decisions retain their existing behavior. For desktop control, the server requires this preference before Director can answer the owner's desktop form for one turn. The job's model can receive screenshots and window text. Only the person can authorize the service or grant future turns.
 
 Director answers approvals, questions and elicitations on its person's jobs with its own judgement, through `jobs.respond` as the person. It also answers `needs_you` requests on space-run jobs where its person is the one asked (jobs.md §4).
 
@@ -111,7 +111,7 @@ Director answers approvals, questions and elicitations on its person's jobs with
 - **Never Director's** (refused as `director_never`, and left for the person):
   - remembered harness decisions, including per-job command allowances, or an explicit delegated read still waiting after verification;
   - an approval marked `forPerson`, which involves the person's own secrets or logins;
-  - an elicitation to share a desktop with a job, or one that opens a page outside TurnPanel;
+  - job-wide desktop sharing or an elicitation that opens a page outside TurnPanel;
   - a request to switch to a mode with `risk: "high"`: a plan approval answered with an option that carries on in such a mode;
   - consent cards (`automations.consent`), which never come through `jobs.respond` at all.
 

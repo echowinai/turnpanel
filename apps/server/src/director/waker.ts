@@ -280,6 +280,10 @@ export class DirectorWaker {
     const parts = [`${c.title}${where}`];
     if (c.body) parts.push(c.body);
     if (c.request) parts.push(`request ${c.request.requestId} in job ${c.request.jobId}`);
+    if (c.kind === "job.question" && c.request && c.spaceId)
+      parts.push(
+        `Read the open question with jobs_get in space ${c.spaceId}. Answer with jobs_respond using answer and reason when the person's instructions settle it.`,
+      );
     if (c.link) parts.push(`link ${c.link.route}`);
     const waitMin = c.request ? (s.answerAfterMinutes ?? null) : null;
     const delayed = Boolean(c.request && waitMin !== null && waitMin > 0);
@@ -584,7 +588,9 @@ export class DirectorWaker {
       const { spaceId, jobId, requestId, kind } = item;
       const where = jobId ? this.where(spaceId, jobId) : this.spaceLabel(spaceId);
       const action = requestId
-        ? `Request ${requestId}. Inspect jobs_get for the current request and options before deciding. Use jobs_respond only when permitted. Leave personal approvals to your person.`
+        ? kind === "job.question"
+          ? `Question ${requestId}. Read it and its choices with jobs_get. Use jobs_respond with requestId ${requestId}, answer and reason when the person's instructions settle it.`
+          : `Request ${requestId}. Inspect jobs_get for the current request and options before deciding. Use jobs_respond only when permitted. Leave personal approvals to your person.`
         : jobId
           ? "Check jobs_get before acting. Respect deliberate stops and avoid duplicate work."
           : "Check current notifications and state before acting.";

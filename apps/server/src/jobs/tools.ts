@@ -832,15 +832,21 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         ? { kind: "approval", optionId: input.optionId, ...(feedback ? { feedback } : {}) }
         : { kind: "question", answer: input.answer as string };
     const job = requireOwner(ctx.principal, ctx.spaceId, input.jobId, "answer its approvals and questions");
-    if (
-      space(ctx.spaceId).jobs.pendingRequest(input.jobId, input.requestId)?.data?.server === "desktop" &&
-      (ctx.principal.caller !== "session" || job.ownerId !== ctx.principal.personId)
-    )
-      throw new ApiError(
-        "forbidden",
-        "Only the signed-in job owner may share their desktop.",
-        ctx.principal.caller === "director" ? { reason: "director_never" } : undefined,
-      );
+    if (space(ctx.spaceId).jobs.pendingRequest(input.jobId, input.requestId)?.data?.server === "desktop") {
+      const { caller, personId } = ctx.principal;
+      const oneTurn =
+        caller === "director" &&
+        deps.directorMayAnswer &&
+        answer.kind === "elicitation" &&
+        (answer.action !== "accept" ||
+          (answer.content?.allow === true && (answer.content.rememberForJob ?? false) === false));
+      if (job.ownerId !== personId || (caller !== "session" && !oneTurn))
+        throw new ApiError(
+          "forbidden",
+          "Only the signed-in owner can share for the whole job. Their Director may approve one turn with allow set to true.",
+          caller === "director" ? { reason: "director_never" } : undefined,
+        );
+    }
     let director: { jobId: string; reason: string } | undefined;
     let directorStarted = false;
     if (ctx.principal.caller === "director") {

@@ -621,6 +621,7 @@ export function composeDirector(o: {
           {
             pending: (spaceId, jobId, requestId) => o.space(spaceId).jobs.pendingRequest(jobId, requestId),
             job: findJob,
+            delegateJobDecisions: (id) => service.settings(id)?.delegateJobDecisions === true,
             answerAfterMinutes: (personId) => {
               const s = service.settings(personId);
               return s ? s.answerAfterMinutes : 10;

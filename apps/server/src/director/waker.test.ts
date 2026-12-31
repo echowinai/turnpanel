@@ -175,6 +175,7 @@ describe("DirectorWaker", () => {
     expect(home.delivered).toHaveLength(1);
     const note = home.delivered[0]?.note.agentText;
     for (const id of ["apr_one", "q_two", "el_three", delegated.id, WORK]) expect(note).toContain(id);
+    expect(note).toContain("requestId q_two, answer and reason");
     home.waker.receive(remoteWake.parse(sent[0]));
     worker.notify();
     worker.notify({ kind: "system.health" });
@@ -695,6 +696,25 @@ describe("DirectorWaker", () => {
     t.held.value = false;
     t.advance(5_000);
     expect(t.delivered.map((d) => d.note.kind)).toEqual(["director.heartbeat"]);
+  });
+
+  it("prompts Director to answer a member job question after the configured wait", () => {
+    const mine = job("job_mine", { status: "waiting" });
+    const t = setup({ settings: settings({ answerAfterMinutes: 1 }), jobs: [mine] });
+    t.notify({
+      spaceId: WORK,
+      kind: "job.question",
+      priority: "urgent",
+      title: "A job has a question",
+      source: { kind: "job", id: mine.id },
+      request: { kind: "question", jobId: mine.id, requestId: "apr_format", summary: null, options: [] },
+    });
+    t.advance(55_000);
+    expect(t.delivered).toHaveLength(0);
+    t.advance(5_000);
+    const note = t.delivered[0]?.note.agentText;
+    for (const part of ["apr_format", mine.id, WORK, "jobs_get", "jobs_respond", "answer and reason"])
+      expect(note).toContain(part);
   });
 
   it("holds a person's own job request until answerAfterMinutes elapses, and drops it if answered sooner", async () => {

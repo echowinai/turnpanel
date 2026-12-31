@@ -101,7 +101,9 @@ describe("agent guidance", () => {
     expect(job).toContain("desktop_step");
     for (const director of [agentGuidance([], true), directorGuidance("Sam")]) {
       expect(director.join(" ")).toContain("desktop-automation");
-      expect(director.join(" ")).toContain("Leave service authorization and desktop sharing to the person");
+      expect(director.join(" ")).toContain("Leave service authorization and job-wide sharing to the person");
+      expect(director.join(" ")).toContain("delegateJobDecisions is true");
+      expect(director.join(" ")).toContain("content {allow:true}");
     }
   });
 
