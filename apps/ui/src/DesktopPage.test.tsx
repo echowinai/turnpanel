@@ -198,3 +198,34 @@ it("opens a view-only preview only for the controlling job and closes it on rele
     cleanup();
   }
 });
+
+it("resubscribes after a node outage but stops on access loss", async () => {
+  const open = vi.fn((_topic: string, _handlers: Parameters<StreamClient["open"]>[1]) => ({
+    input: vi.fn(),
+    close: vi.fn(),
+  }));
+  const stream = { open, close: vi.fn(), onStatusChange: () => () => {} } as unknown as StreamClient;
+  try {
+    renderPage(
+      <StreamProvider client={stream}>
+        <JobDesktopPreview space={marketing.id} jobId="job_demo" />
+      </StreamProvider>,
+    );
+    await waitFor(() => expect(open).toHaveBeenCalledOnce());
+    vi.useFakeTimers();
+    act(() => {
+      open.mock.calls[0]?.[1].onError?.("unavailable", "Node offline");
+      vi.advanceTimersByTime(1000);
+    });
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(open.mock.calls[1]?.[0]).toBe(`desktop-job:${marketing.id}`);
+    act(() => {
+      open.mock.calls[1]?.[1].onError?.("forbidden", "Access revoked");
+      vi.advanceTimersByTime(30000);
+    });
+    expect(open).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    cleanup();
+  }
+});

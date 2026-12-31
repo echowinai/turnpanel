@@ -21,19 +21,33 @@ export function useDesktopJob(space: string | null) {
   useEffect(() => {
     setActive(null);
     if (!space || !stream) return;
-    const channel = stream.open(`desktop-job:${space}`, {
-      onEvent(value) {
-        const event = desktopJobEvent.safeParse(value);
-        setActive(event.success ? { space, jobId: event.data.jobId } : null);
-      },
-      onBinary() {},
-      onError: () => setActive(null),
-    });
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let delay = 1000;
+    const subscribe = () =>
+      stream.open(`desktop-job:${space}`, {
+        onEvent(value) {
+          delay = 1000;
+          const event = desktopJobEvent.safeParse(value);
+          setActive(event.success ? { space, jobId: event.data.jobId } : null);
+        },
+        onBinary() {},
+        onError(code) {
+          setActive(null);
+          // The node link can drop while the browser socket stays connected.
+          if (code !== "unavailable") return;
+          retry = setTimeout(() => {
+            channel = subscribe();
+          }, delay);
+          delay = Math.min(delay * 2, 15000);
+        },
+      });
+    let channel = subscribe();
     const stop = stream.onStatusChange((status) => {
       if (status !== "open") setActive(null);
     });
     return () => {
       stop();
+      clearTimeout(retry);
       channel.close();
     };
   }, [space, stream]);
