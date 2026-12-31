@@ -1,5 +1,7 @@
 # Models
 
+Offer free inference presets through providers.list. Pollinations Classic supports keyless experiments on public data. OpenRouter Free, NVIDIA NIM for prototyping and Groq require a key. Connect only on explicit selection and scope the provider to the selected space. Use its first model as the Pi default only for a space without a configured harness or with Pi and no selected model. Never change an explicit model or fall back to a different public service on failure.
+
 Server Edition connects agents to external providers, including inference endpoints managed by the operator. It does not host chat models. There is no local chat model picker, catalogue/download/import UI, prewarming, placement, load/unload control or generation benchmark. Existing chat weights are left on disk and are never loaded or resumed automatically. Existing `local/` chat selections must be changed to a provider; they are never silently replaced by a potentially billable provider.
 
 ## 1. Kinds of model

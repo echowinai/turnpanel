@@ -1,5 +1,7 @@
 # Configuration, outside calls and air-gapped mode
 
+The Pi presets use configured Pollinations Classic, OpenRouter, NVIDIA NIM and Groq addresses. In air-gap mode omit them and block their public endpoints for inference, discovery and connection tests, including previously saved OpenAI-compatible entries.
+
 **Container profile.** Set `TURNPANEL_BASE_IMAGE` to a trusted absolute rootfs archive path ending in `.tar.gz`. Package searches and changes use local caches only under air-gap mode or any space network policy other than open. Build with `--preload` on a connected builder to include requested packages and dependencies. The mutable apk cache belongs to each space. Provisioning the Lima development node itself requires network access.
 
 Where settings come from, every call TurnPanel makes to anything outside the organization, the TurnPanel account connection, telemetry, and air-gapped mode. Calls to TurnPanel's own services are the TurnPanel add-on's (addon.md), not core's.

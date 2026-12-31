@@ -295,7 +295,7 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `models.list` | read | ✔ | ✔ | ✔ | ✔ | |
 | `voice.start` (voice.md), `voice.preview`, `voice.stop`, `voice.settings.get`, `voice.settings.set` | act (start, preview), self | ✔ | | | | |
 | `voice.defaults.set` (Gemini Live voice and language defaults) | workspace_admin | ✔ | | | | |
-| `providers.list`, `providers.set`, `providers.remove` (keys and secret headers are write-only), `providers.discover` (`GET /models` of a saved or draft provider), `providers.test` (a tiny chat and tool call, models.md §1.1) | workspace_admin | ✔ | | | | |
+| `providers.list` (includes available Pi presets), `providers.set` (with `createOnly`, reject existing entries before modifying keys), `providers.remove` (keys and secret headers are write-only), `providers.discover` (`GET /models` of a saved or draft provider), `providers.test` (a tiny chat and tool call, models.md §1.1) | workspace_admin | ✔ | | | | |
 | `providers.usage` (tokens and estimated cost on providers' models; a space's for its members, every space's for organization admins) | read | ✔ | | | | |
 | `web.search` (web.md; also from the app, for the Web settings test search) | read, `sink` | ✔ | ✔ | ✔ | ✔ | ✔ (declared) |
 | `web.fetch` (web.md) | read, `sink` | | ✔ | ✔ | ✔ | ✔ (declared) |
