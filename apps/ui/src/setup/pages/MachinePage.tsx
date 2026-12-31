@@ -121,7 +121,7 @@ export function MachinePage() {
                     <OutcomeBlock tone="warning" title="This machine can't run sandboxes">
                       You can continue setup. For isolated jobs,{" "}
                       {linux
-                        ? "ask an administrator to enable containers on Linux"
+                        ? "check the requirements in Details or use a Linux host with container support"
                         : "pair this Mac with a Linux node"}
                       . Jobs on this computer can change your files.
                       <details>

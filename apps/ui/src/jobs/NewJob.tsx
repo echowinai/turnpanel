@@ -24,7 +24,7 @@ import { HarnessSignInButton } from "../harnesses/HarnessLogin";
 import { HarnessLogo } from "../harnesses/HarnessLogo";
 import { accountWhere, type HarnessInfo, loginWords, needsSignIn } from "../harnesses/harness";
 import { SignInFirst } from "../harnesses/SignInFirst";
-import { usableModel } from "../models/availability";
+import { providerSettingsHref, usableModel } from "../models/availability";
 import { HarnessModelPicker, harnessModelLabel } from "../models/HarnessModelPicker";
 import { ModelPicker } from "../models/ModelPicker";
 import { GettingStarted } from "../onboarding/checklist";
@@ -101,6 +101,7 @@ export function NewJob() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const location = useLocation();
+  const providerSettings = providerSettingsHref(space.id);
   const draftId = `${space.id}:${location.key}`;
   const saved = drafts.get(draftId);
   const can = useCan(space);
@@ -339,7 +340,7 @@ export function NewJob() {
                   <>
                     Pi needs a model for this space.{" "}
                     {can("providers.set") ? (
-                      <Link className="link" to="/settings/models?tab=providers">
+                      <Link className="link" to={providerSettings}>
                         Connect a model
                       </Link>
                     ) : (
@@ -496,7 +497,7 @@ export function NewJob() {
                     size="sm"
                     variant="ghost"
                     className="text-ink-muted"
-                    onClick={() => navigate("/settings/models?tab=providers")}
+                    onClick={() => navigate(providerSettings)}
                   >
                     <Cog6ToothIcon className="size-3.5" aria-hidden="true" />
                     <span>Custom models</span>

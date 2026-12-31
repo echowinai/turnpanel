@@ -35,10 +35,10 @@ export function ModelsPage() {
         </Rise>
       ) : null}
       <Rise className="flex flex-col gap-3">
-        {firstSpace && <PiQuickStart spaces={[firstSpace]} />}
-        <h2 className="font-display text-h3 font-semibold">Online provider</h2>
+        <h2 className="font-display text-h3 font-semibold">Your own provider</h2>
         <p className="text-ui text-ink-muted">The key is stored and never shown again.</p>
-        <ProviderForm onSaved={(line) => setAdded((a) => [...a, line])} />
+        <ProviderForm defaultKind="openai_compatible" onSaved={(line) => setAdded((a) => [...a, line])} />
+        {firstSpace && <PiQuickStart spaces={[firstSpace]} />}
       </Rise>
       <Rise className="flex flex-col gap-3">
         <h2 className="font-display text-h3 font-semibold">A TurnPanel account</h2>
@@ -85,6 +85,7 @@ export function ProviderForm({
   const [added, setAdded] = useState<string[]>([]);
   const save = (e: FormEvent) => {
     e.preventDefault();
+    if (set.isPending || !modelNames.split(/[,\n]/).some((m) => m.trim())) return;
     set.mutate(
       {
         name,

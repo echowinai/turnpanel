@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HARNESS_CATALOGUE } from "@turnpanel/api";
 import { Outlet } from "react-router";
@@ -140,6 +140,21 @@ describe("online providers", () => {
     lastUsedAt: null,
   };
 
+  it("focuses the failed space provider before an organization provider with the same name", async () => {
+    renderPage(<ModelsPage />, {
+      ...shell(`/?tab=providers&space=${marketing.id}&provider=anthropic`),
+      tools: {
+        ...baseTools(),
+        "providers.list": () => ({
+          items: [provider, { ...provider, id: "prv_other", spaceId: marketing.id }],
+        }),
+      },
+    });
+    const changes = await screen.findAllByRole("button", { name: "Change anthropic" });
+    expect(changes[0]).toHaveFocus();
+    expect(changes[0]?.closest("li")).toHaveTextContent(`Only ${marketing.name}`);
+  });
+
   it("shows each provider's status, and connects a new one with a write-only key", async () => {
     const set = vi.fn((i: unknown) => ({ ...provider, ...(i as object), id: "prv_2" }));
     renderPage(<ModelsPage />, {
@@ -243,7 +258,22 @@ describe("online providers", () => {
       },
       expect.anything(),
     );
-    await userEvent.click(await screen.findByRole("checkbox", { name: "qwen3-32b" }));
+    const box = await screen.findByRole("checkbox", { name: "qwen3-32b" });
+    const save = screen.getByRole("button", { name: "Save provider" });
+    expect(save).toBeDisabled();
+    const form = box.closest("form");
+    if (!form) throw new Error("Missing provider form");
+    fireEvent.submit(form);
+    expect(set).not.toHaveBeenCalled();
+    await userEvent.click(box);
+    expect(box).toBeChecked();
+    expect(save).toBeEnabled();
+    await userEvent.click(screen.getByText("qwen3-32b", { selector: "label span" }));
+    expect(box).not.toBeChecked();
+    expect(save).toBeDisabled();
+    box.focus();
+    await userEvent.keyboard(" ");
+    expect(box).toBeChecked();
     const offered = screen.getByRole("list", { name: "Models offered" });
     expect(within(offered).getByText(/32K context/)).toBeInTheDocument();
 
@@ -438,6 +468,10 @@ describe("Pi provider setup", () => {
   }
   it("requires deliberate setup, saves without credentials and selects the scoped model", async () => {
     const { save, settings } = setup(null);
+    const chooser = await screen.findByRole("combobox", { name: "Pi provider" });
+    expect(screen.queryByRole("button", { name: "Set as Pi default" })).toBeNull();
+    await userEvent.click(chooser);
+    await userEvent.click(await screen.findByRole("option", { name: /Public demo/ }));
     const button = await screen.findByRole("button", { name: "Set as Pi default" });
     expect(save).not.toHaveBeenCalled();
     await userEvent.click(button);

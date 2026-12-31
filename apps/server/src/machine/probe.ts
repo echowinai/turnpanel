@@ -125,7 +125,7 @@ export function vmView(caps: RuntimeCapabilities | undefined): {
     reason: r?.reason ?? "This machine can't run space VMs.",
     howToFix:
       caps.reason === "no_kvm" && process.arch !== "x64"
-        ? "Check that the Linux host supports KVM and provides /dev/kvm, or use containers."
+        ? "Check that the Linux host supports KVM and provides /dev/kvm."
         : (r?.fix ?? null),
   };
 }
@@ -149,11 +149,11 @@ const CONTAINER_REASONS: Record<
   },
   no_user_namespaces: {
     reason: "This system doesn't let TurnPanel's account make user namespaces.",
-    fix: "Ask your administrator to allow unprivileged user namespaces for the TurnPanel container helper.",
+    fix: "Allow unprivileged user namespaces for the TurnPanel container helper.",
   },
   no_subids: {
     reason: "TurnPanel's account has no subordinate user ids for the people in a container.",
-    fix: "Ask your administrator to assign unused subordinate UID and GID ranges to the Linux account running TurnPanel.",
+    fix: "Assign unused subordinate UID and GID ranges to the Linux account running TurnPanel.",
   },
   no_newuidmap: {
     reason: "newuidmap and newgidmap aren't installed.",

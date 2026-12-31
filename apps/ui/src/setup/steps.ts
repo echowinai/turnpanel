@@ -86,7 +86,7 @@ const DEFINITIONS = {
     server: {
       label: "Address and HTTPS",
       headline: "Decide how your team reaches it.",
-      blurb: "Your own domain with a certificate, the tunnel, or this network only.",
+      blurb: "Use your own domain with HTTPS or stay on this network.",
       skipCost: "Skipping keeps it on this network over plain HTTP, so passkeys will not work yet.",
     },
   },

@@ -107,7 +107,7 @@ export function useChecklist(space: Space | null, variant: "personal" | "server"
       : [
           {
             id: "ready",
-            title: "Your organization",
+            title: "Your space",
             detail: space ? space.name : "Create a space to start.",
             done: Boolean(space),
           },

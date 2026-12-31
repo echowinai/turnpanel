@@ -262,8 +262,19 @@ describe("the new job page", () => {
     expect(start).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: "Connect a model" })).toHaveAttribute(
       "href",
-      "/settings/models?tab=providers",
+      "/settings/models?tab=providers&space=spc_marketing",
     );
+  });
+
+  it("offers recovery in the empty model picker without claiming a default", async () => {
+    const { router } = show(undefined, [pi], {
+      tools: { "models.list": () => ({ ...LOCAL_MODELS, items: [] }) },
+    });
+    await openPicker("Model");
+    await screen.findByText(/No online or custom providers/);
+    expect(screen.queryByText("Configured default")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Custom models" }));
+    expect(router.state.location.search).toBe("?tab=providers&space=spc_marketing");
   });
 
   it("explains restricted launch access and keeps model guidance visible", async () => {
@@ -403,7 +414,7 @@ describe("the new job page", () => {
     expect(screen.queryByRole("radio", { name: /Sonnet 5.5/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Custom models" }));
     expect(router.state.location.pathname).toBe("/settings/models");
-    expect(router.state.location.search).toBe("?tab=providers");
+    expect(router.state.location.search).toBe("?tab=providers&space=spc_marketing");
   });
 
   it("offers Claude Code's own models and effort for Claude Code, and starts on the choice", async () => {

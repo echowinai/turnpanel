@@ -218,6 +218,7 @@ describe("the setup pages", () => {
       tools: { ...base, "tunnel.status": () => ({ enabled: false, reason: accountTools.ADDON_MISSING }) },
     });
     await screen.findByRole("radio", { name: /Local network only/ });
+    expect(screen.queryByText(/the tunnel/i)).toBeNull();
     expect(screen.queryByRole("radio", { name: /TurnPanel tunnel/ })).toBeNull();
   });
 
@@ -259,6 +260,14 @@ describe("the setup pages", () => {
         }),
       },
     });
+    if (step === "harnesses") {
+      await userEvent.click(await screen.findByRole("button", { name: "Add a model" }));
+      expect(screen.getByLabelText("Provider name")).toHaveFocus();
+    }
+    const chooser = await screen.findByRole("combobox", { name: "Pi provider" });
+    expect(screen.queryByRole("button", { name: "Set as Pi default" })).toBeNull();
+    await userEvent.click(chooser);
+    await userEvent.click(await screen.findByRole("option", { name: /Sample/ }));
     const button = await screen.findByRole("button", { name: "Set as Pi default" });
     expect(connect).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
@@ -487,6 +496,26 @@ describe("the setup pages", () => {
     expect(screen.queryByText("Create your account")).toBeNull();
   });
 
+  it("gives the Linux owner a direct path when both isolation options are unavailable", async () => {
+    renderPage(<p />, {
+      routes,
+      path: "/setup/machine",
+      ...withOwner,
+      tools: {
+        ...base,
+        "machine.get": () =>
+          machine(false, {
+            platform: "linux",
+            vms: { available: false, reason: "Missing KVM" },
+            containers: { available: false, reason: "Missing namespaces" },
+          }),
+      },
+    });
+    const warning = await screen.findByText(/check the requirements in Details/);
+    expect(screen.queryByText(/ask an administrator to enable containers/i)).toBeNull();
+    await userEvent.click(within(warning).getByText("Details"));
+    expect(screen.getByText(/Missing namespaces/)).toHaveAttribute("open");
+  });
   it("shows a paired container node without prompting for a local VM image", async () => {
     renderPage(<p />, {
       routes,

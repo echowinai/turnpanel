@@ -17,7 +17,7 @@ import { COMPOSER_MODEL_CHIP } from "../composer/faces";
 import { floatLayer } from "../design/button";
 import { formatBytes } from "../design/format";
 import { Check, Chip, ErrorBlock, RowsSkeleton } from "../design/kit";
-import { availability, hostedReason, type ModelEntry } from "./availability";
+import { availability, hostedReason, type ModelEntry, providerSettingsHref } from "./availability";
 import { ModelPickerSurface, modelRowTrigger, useModelPickerSheet } from "./ModelPickerSurface";
 
 const CAPABILITIES = ["vision", "tools", "reasoning"] as const;
@@ -79,7 +79,7 @@ export function ModelPicker({
   const input = { ...(spaceId ? { spaceId } : {}), capabilities: capabilities as never[] };
   const can = useCan();
   const recovery = can("providers.set") ? (
-    <Link className="link" to="/settings/models?tab=providers">
+    <Link className="link" to={providerSettingsHref(spaceId)}>
       Connect a model
     </Link>
   ) : (
@@ -153,7 +153,7 @@ export function ModelPicker({
             }}
             className="grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-1.5"
           >
-            {allowDefault && !q ? (
+            {allowDefault && online.length > 0 && !q ? (
               <RadioGroup.Item value={DEFAULT} className={TILE_FACE(value === null)}>
                 <span className="flex w-full items-center gap-2 text-ui font-semibold text-ink">
                   <span className="min-w-0 flex-1 truncate">The space's default</span>

@@ -280,7 +280,11 @@ describe("failures, retries and stops", () => {
     expect(only(drafts, "notice").map((d) => d.data.code)).toEqual(["retrying"]);
     expect(only(drafts, "turn.ended")[0]?.data).toEqual({
       outcome: "failed",
-      error: { code: "provider_error", message: "500: upstream exploded", retryable: true },
+      error: {
+        code: "provider_error",
+        message: expect.stringContaining("temporarily unavailable"),
+        retryable: true,
+      },
     });
   });
 

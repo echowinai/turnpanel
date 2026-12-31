@@ -21,7 +21,7 @@ import {
   TrashIcon,
   XCircleIcon,
 } from "@heroicons/react/24/outline";
-import { type ActorRef, directorToolSummary } from "@turnpanel/api";
+import { type ActorRef, directorToolSummary, providerFailureMessage } from "@turnpanel/api";
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ALWAYS_ALLOW_WARNING } from "../composer/always-allow";
@@ -89,6 +89,7 @@ export interface TranscriptContext {
   wide?: boolean | undefined;
   /** The agent's name above its replies: the job's harness now. */
   harnessLabel: string;
+  modelSettings?: string | null;
   /** Any harness's name by id, for replies written before the job switched harness. */
   labelOf?: ((harnessId: string) => string) | undefined;
   /**
@@ -157,13 +158,34 @@ function childLink(call: ToolCall, ctx: TranscriptContext): { href: string; open
   return call.childJobId ? jobLink(call.childJobId, ctx) : undefined;
 }
 
-function ModelRecovery() {
+function ModelRecovery({ ctx, message }: { ctx: TranscriptContext; message: string }) {
+  const href = ctx.modelSettings ?? "/settings/models?tab=providers";
   return (
     <>
-      The model could not connect. Check its provider and key, then send your message again.{" "}
-      <a className="link" href="/settings/models?tab=providers">
-        Check models
-      </a>
+      {providerFailureMessage(message)}{" "}
+      {ctx.modelSettings === null ? (
+        "Ask an administrator for help with provider settings."
+      ) : (
+        <a
+          className="link"
+          href={href}
+          onClick={(event) => {
+            if (
+              !ctx.host.navigate ||
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            event.preventDefault();
+            ctx.host.navigate(href);
+          }}
+        >
+          Check models
+        </a>
+      )}
     </>
   );
 }
@@ -1140,7 +1162,7 @@ function renderPart(part: RunPart | Step, ctx: TranscriptContext, live = false):
       if (part.error.code === "provider_error")
         return (
           <Callout key={part.key} tone="danger" role="alert" title="Model unavailable">
-            <ModelRecovery />
+            <ModelRecovery ctx={ctx} message={part.error.message} />
           </Callout>
         );
       if (part.error.code === "harness_failed" && part.error.message.includes(LEGACY_CODEX_SANDBOX_ERROR))
@@ -1158,7 +1180,7 @@ function renderPart(part: RunPart | Step, ctx: TranscriptContext, live = false):
       if (part.outcome === "failed" && part.error?.code === "provider_error")
         return (
           <Callout key={part.key} tone="danger" role="alert" title="Job failed">
-            <ModelRecovery />
+            <ModelRecovery ctx={ctx} message={part.error.message} />
           </Callout>
         );
       // Older turns recorded this exact startup failure before it had a specific code.

@@ -1,4 +1,10 @@
-import { type ApprovalOption, type IdKind, type JobEventDraft, newId } from "@turnpanel/api";
+import {
+  type ApprovalOption,
+  type IdKind,
+  type JobEventDraft,
+  newId,
+  providerFailureMessage,
+} from "@turnpanel/api";
 import type { PiRecord } from "./rpc.js";
 
 /** At most this much of a tool's output goes into `tool.output` events (job-events.md §2). */
@@ -547,10 +553,6 @@ export class PiEventMapper {
     this.thoughts.clear();
     const aborted = e.aborted === true;
     const failed = !aborted && this.lastStop === "error";
-    const message =
-      this.lastError && /api[ _-]?key|\/login\b|node_modules/i.test(this.lastError)
-        ? "Check the model provider and its key in Settings, Models."
-        : this.lastError;
     this.turnId = undefined;
     out.push({
       kind: "turn.ended",
@@ -561,7 +563,7 @@ export class PiEventMapper {
               outcome: "failed",
               error: {
                 code: "provider_error",
-                message: message ?? "The model request failed.",
+                message: providerFailureMessage(this.lastError ?? ""),
                 retryable: true,
               },
             }

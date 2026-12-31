@@ -2,6 +2,8 @@
 
 One format for everything a job produces, whichever harness runs it. The job view, transcripts, MCP resources, Activity, notifications, redaction and usage reporting all read this format and nothing else. Harness adapters are the only code that knows a harness's own output format.
 
+Provider failures keep the code `provider_error`. Pi emits fixed guidance for rejected access, throttling, temporary service failures or other request failures. Never echo the upstream body, credentials or paths. This distinction changes presentation only, preserving agent sign-in, usage pauses and retries.
+
 ## 1. The envelope
 
 ```ts

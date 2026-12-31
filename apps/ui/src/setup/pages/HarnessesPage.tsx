@@ -84,7 +84,17 @@ export function HarnessesPage() {
         }
       />
       <Rise>
-        <div id="custom-model" className="mb-3">
+        <details id="custom-model" className="group rounded-md border border-line bg-sheet p-3">
+          <summary className="cursor-pointer rounded-xs text-ui font-medium text-ink">
+            Use your own model (any OpenAI-compatible endpoint)
+          </summary>
+          <div className="mt-3">
+            <ProviderForm defaultKind="openai_compatible" />
+          </div>
+        </details>
+      </Rise>
+      <Rise>
+        <div className="mb-3">
           <PiQuickStart spaces={[firstSpace]} />
         </div>
         <ul aria-label="Agents" className="flex flex-col gap-2.5">
@@ -122,9 +132,20 @@ export function HarnessesPage() {
                     on ? (
                       <CheckCircleIcon aria-label="Connected" className="size-5 text-accent-deep" />
                     ) : (
-                      <a href="#custom-model" className="text-ui font-medium link">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const details = document.getElementById("custom-model");
+                          if (details instanceof HTMLDetailsElement) {
+                            details.open = true;
+                            details.querySelector("input")?.focus();
+                            details.scrollIntoView?.({ block: "start" });
+                          }
+                        }}
+                        className="text-ui font-medium link"
+                      >
                         Add a model
-                      </a>
+                      </button>
                     )
                   ) : !h?.installed ? (
                     <Button
@@ -163,16 +184,6 @@ export function HarnessesPage() {
             );
           })}
         </ul>
-      </Rise>
-      <Rise>
-        <details className="group rounded-md border border-line bg-sheet p-3">
-          <summary className="cursor-pointer rounded-xs text-ui font-medium text-ink">
-            Use your own model (any OpenAI-compatible endpoint)
-          </summary>
-          <div className="mt-3">
-            <ProviderForm defaultKind="openai_compatible" />
-          </div>
-        </details>
       </Rise>
       {ready.length > 0 ? (
         <Rise>

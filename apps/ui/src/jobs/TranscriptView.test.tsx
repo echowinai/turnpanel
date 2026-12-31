@@ -57,6 +57,8 @@ function setup(
     /** The job runs as the page reads it (its status), whatever its turn events say. */
     jobActive?: boolean;
     sender?: TranscriptContext["sender"];
+    modelSettings?: string | null;
+    navigate?: (route: string) => void;
     signIn?: () => void;
     mergeRuns?: boolean;
   } = {},
@@ -89,7 +91,9 @@ function setup(
     labelOf: (id) => ({ "claude-code": "Claude Code", codex: "Codex" })[id] ?? id,
     archived: false,
     actions,
-    host: { onOutcome: async () => {}, navigate: () => {} } as never,
+    modelSettings:
+      options.modelSettings === undefined ? "/settings/models?tab=providers" : options.modelSettings,
+    host: { onOutcome: async () => {}, navigate: options.navigate ?? (() => {}) } as never,
     surfaceHost: () => ({ onOutcome: async () => {}, navigate: () => {} }) as never,
     responder: {
       respond: async () => ({}),
@@ -158,11 +162,38 @@ describe("the transcript view", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in to Claude Code" }));
     expect(signIn).toHaveBeenCalledOnce();
   });
-  it("offers model recovery without rendering raw provider errors", () => {
+  it.each([
+    [401, "rejected access"],
+    [429, "rate limiting"],
+    [503, "temporarily unavailable"],
+  ] as const)("protects provider details for restricted viewers (%i)", (status, guidance) => {
     setup(
       {},
       {
         turnActive: true,
+        modelSettings: null,
+        events: () => [
+          ev(
+            "error",
+            { code: "provider_error", message: `${String(status)}: private-example`, retryable: true },
+            "t1",
+          ),
+        ],
+      },
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(guidance);
+    expect(screen.getByRole("alert")).toHaveTextContent("administrator");
+    expect(screen.queryByText(/private-example|Check models/)).toBeNull();
+  });
+  it("offers model recovery without rendering raw provider errors", async () => {
+    const navigate = vi.fn();
+    const modelSettings = "/settings/models?tab=providers&space=spc_1&provider=office";
+    setup(
+      {},
+      {
+        turnActive: true,
+        navigate,
+        modelSettings,
         events: () => [
           ev(
             "turn.ended",
@@ -180,7 +211,8 @@ describe("the transcript view", () => {
       },
     );
     expect(screen.queryByText(/vendor|login/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Check models" })).toBeVisible();
+    await userEvent.click(screen.getByRole("link", { name: "Check models" }));
+    expect(navigate).toHaveBeenCalledWith(modelSettings);
   });
   it("draws markdown tables, headings, blockquotes and code with a language label and copy", async () => {
     setup();

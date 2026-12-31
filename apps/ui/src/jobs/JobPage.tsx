@@ -46,6 +46,7 @@ import { previewableKind, rawFileUrl } from "../files/raw";
 import { refreshAccountViews } from "../harnesses/accounts-live";
 import { HarnessSignInDialog } from "../harnesses/HarnessLogin";
 import { HarnessLogo } from "../harnesses/HarnessLogo";
+import { providerSettingsHref } from "../models/availability";
 import { TypingIndicator, TypingReporter } from "../people/PresenceViews";
 import { useJobOwners } from "../people/useJobOwners";
 import { ShellLayoutContext } from "../shell/context";
@@ -844,10 +845,14 @@ export function JobConversation({
     onSuccess: () => refreshAccountViews(client),
     onError: (e) => toast({ title: "Couldn't switch the account", body: e.message, tone: "error" }),
   });
+  const modelSettings = can("providers.set")
+    ? providerSettingsHref(space.id, snapshot.model ?? job?.model)
+    : null;
   const ctx: TranscriptContext = useMemo(
     () => ({
       store,
       wide: Boolean(embed?.wide),
+      modelSettings,
       harnessLabel: embed?.agentName ?? harnessLabel,
       labelOf: (id: string) =>
         embed?.agentName ?? harnesses.data?.items.find((h) => h.id === id)?.label ?? id,
@@ -988,6 +993,7 @@ export function JobConversation({
       },
     }),
     [
+      modelSettings,
       api,
       host,
       store,

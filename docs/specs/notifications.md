@@ -2,6 +2,8 @@
 
 How TurnPanel tells a person something happened when they aren't looking at it: a job needs them, an automation failed, a model finished downloading.
 
+For `job.failed` with a provider error, use the same safe guidance as the transcript before storing or delivering notifications. Older or remote events can contain raw provider responses. Inbox also replaces previously stored HTTP failure bodies with safe guidance, including in tooltips.
+
 ## 1. The model
 
 A **notification** is for one person, names the **kind** it is, has a **priority**, and is delivered on the channels that person's rules choose for that kind and priority (decided 2026-11-19, ticket #195).

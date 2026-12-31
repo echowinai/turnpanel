@@ -4,6 +4,14 @@ import type { Tone } from "../design/kit";
 
 export type ModelEntry = ToolOutput<"models.list">["items"][number];
 
+/** Scope setup to the current space. Only qualified IDs identify a provider. */
+export function providerSettingsHref(spaceId?: string, model?: string | null) {
+  const params = new URLSearchParams({ tab: "providers" });
+  if (spaceId) params.set("space", spaceId);
+  if (model?.includes("/")) params.set("provider", model.slice(0, model.indexOf("/")));
+  return `/settings/models?${params}`;
+}
+
 export function usableModel(model: ModelEntry) {
   return model.kind === "local" ? model.state === "loaded" : availability(model)?.selectable === true;
 }

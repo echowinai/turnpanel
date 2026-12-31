@@ -5,16 +5,22 @@ import { useApi, useTool } from "../api/hooks";
 import { Button, field } from "../design/button";
 import { Labeled, Select } from "../design/kit";
 
-export function PiQuickStart({ spaces }: { spaces: Space[] }) {
+export function PiQuickStart({
+  spaces,
+  initialSpaceId,
+}: {
+  spaces: Space[];
+  initialSpaceId?: string | null;
+}) {
   const api = useApi();
   const client = useQueryClient();
   const providers = useTool("providers.list", {});
-  const [selected, select] = useState("");
+  const [selected, select] = useState(initialSpaceId ?? "");
   const [name, pick] = useState("");
   const [key, setKey] = useState("");
   const space = spaces.find((s) => s.id === selected) ?? spaces[0];
   const presets = providers.data?.presets ?? [];
-  const preset = presets.find((p) => p.name === name) ?? presets[0];
+  const preset = presets.find((p) => p.name === name);
   const settings = useTool("space.settings.get", {}, { space: space?.id, enabled: !!space && !!preset });
   const current = settings.data?.defaultHarnessModel;
   const isDefault = !current || (current.harness === "pi" && !current.model);
@@ -66,7 +72,7 @@ export function PiQuickStart({ spaces }: { spaces: Space[] }) {
       );
     },
   });
-  if (!space || !preset) return null;
+  if (!space || !presets.length) return null;
   function reset() {
     setKey("");
     save.reset();
@@ -76,22 +82,32 @@ export function PiQuickStart({ spaces }: { spaces: Space[] }) {
       className="flex flex-col gap-3 rounded-md border border-line bg-sheet p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!save.isPending && !save.data && !connected && settings.data && (!preset.keyUrl || key.trim()))
+        if (
+          preset &&
+          !save.isPending &&
+          !save.data &&
+          !connected &&
+          settings.data &&
+          (!preset.keyUrl || key.trim())
+        )
           save.mutate();
       }}
     >
-      <h3 className="text-ui font-semibold">Try Pi with a free tier</h3>
+      <h3 className="text-ui font-semibold">Optional external providers for Pi</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <Labeled label="Pi provider">
           <Select
             label="Pi provider"
             disabled={save.isPending}
-            value={preset.name}
+            value={preset?.name ?? ""}
             onValueChange={(id) => {
               reset();
               pick(id);
             }}
-            options={presets.map((p) => ({ value: p.name, label: p.label + (p.keyUrl ? "" : " · No key") }))}
+            options={[
+              { value: "", label: "Choose a provider" },
+              ...presets.map((p) => ({ value: p.name, label: p.label + (p.keyUrl ? "" : " · No key") })),
+            ]}
           />
         </Labeled>
         <Labeled label="Use in space">
@@ -107,60 +123,68 @@ export function PiQuickStart({ spaces }: { spaces: Space[] }) {
           />
         </Labeled>
       </div>
-      <p className="break-all text-micro text-ink-muted">
-        {new URL(preset.baseUrl).hostname} · {preset.model.id}
-      </p>
-      <p className="text-ui text-ink-muted">
-        Everyone in {space.name} can use this provider. Prompts, files in context and tool results may reach
-        external models.{" "}
-        {preset.keyUrl
-          ? preset.name === "nvidia"
-            ? "NVIDIA offers free access for development and testing."
-            : preset.name === "groq-oss"
-              ? "Use a free-plan key. Paid accounts may incur charges."
-              : "OpenRouter chooses a free model for each request."
-          : "Use public data only. Small prompts and occasional requests work best. Longer jobs may hit limits."}
-      </p>
-      {save.error && (
-        <p role="alert" className="text-ui text-error-ink">
-          {save.error.message}
-        </p>
-      )}
-      {save.data || connected ? (
-        <p role="status" className="text-ui text-ink-muted">
-          {save.data ?? "This provider is already configured. Manage it under Online providers."}
-        </p>
-      ) : (
+      {preset ? (
         <>
-          {preset.keyUrl && (
-            <Labeled
-              label={`${preset.label} API key`}
-              hint={
-                <a className="link" href={preset.keyUrl} target="_blank" rel="noreferrer">
-                  Get a key
-                </a>
-              }
-            >
-              <input
-                className={field}
-                type="password"
-                autoComplete="off"
-                required
-                disabled={save.isPending}
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-              />
-            </Labeled>
+          <p className="break-all text-micro text-ink-muted">
+            {new URL(preset.baseUrl).hostname} · {preset.model.id}
+          </p>
+          <p className="text-ui text-ink-muted">
+            Everyone in {space.name} can use this provider. Prompts, files in context and tool results may
+            reach external models.{" "}
+            {preset.keyUrl
+              ? preset.name === "nvidia"
+                ? "NVIDIA offers free access for development and testing."
+                : preset.name === "groq-oss"
+                  ? "Use a free-plan key. Paid accounts may incur charges."
+                  : "OpenRouter chooses a free model for each request."
+              : "Use public data only. Small prompts and occasional requests work best. Longer jobs may hit limits."}
+          </p>
+          {save.error && (
+            <p role="alert" className="text-ui text-error-ink">
+              {save.error.message}
+            </p>
           )}
-          {settings.error && <p role="alert">{settings.error.message}</p>}
-          <Button
-            type="submit"
-            className="self-start"
-            disabled={save.isPending || !settings.data || (!!preset.keyUrl && !key.trim())}
-          >
-            {save.isPending ? "Saving…" : isDefault ? "Set as Pi default" : "Add to Pi"}
-          </Button>
+          {save.data || connected ? (
+            <p role="status" className="text-ui text-ink-muted">
+              {save.data ?? "This provider is already configured. Manage it under Online providers."}
+            </p>
+          ) : (
+            <>
+              {preset.keyUrl && (
+                <Labeled
+                  label={`${preset.label} API key`}
+                  hint={
+                    <a className="link" href={preset.keyUrl} target="_blank" rel="noreferrer">
+                      Get a key
+                    </a>
+                  }
+                >
+                  <input
+                    className={field}
+                    type="password"
+                    autoComplete="off"
+                    required
+                    disabled={save.isPending}
+                    value={key}
+                    onChange={(e) => setKey(e.target.value)}
+                  />
+                </Labeled>
+              )}
+              {settings.error && <p role="alert">{settings.error.message}</p>}
+              <Button
+                type="submit"
+                className="self-start"
+                disabled={save.isPending || !settings.data || (!!preset.keyUrl && !key.trim())}
+              >
+                {save.isPending ? "Saving…" : isDefault ? "Set as Pi default" : "Add to Pi"}
+              </Button>
+            </>
+          )}
         </>
+      ) : (
+        <p className="text-ui text-ink-muted">
+          Choose a provider to review where your prompts and files may be sent.
+        </p>
       )}
     </form>
   );

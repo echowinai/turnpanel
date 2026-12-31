@@ -1,4 +1,4 @@
-import type { notificationTools } from "@turnpanel/api";
+import { type notificationTools, providerFailureMessage } from "@turnpanel/api";
 import { localUsageNotice } from "../jobs/status";
 
 export type Notification = notificationTools.NotificationView;
@@ -24,9 +24,16 @@ export function popupRoute(
   return route.split("?")[0] === pathname ? null : route;
 }
 
-/** The body as the person should read it: a usage pause's resume time in their own clock. */
-export const notificationBody = (n: Pick<Notification, "title" | "body">): string =>
-  n.title === "Paused: usage limit" ? localUsageNotice(n.body ?? "") : (n.body ?? "");
+/** Older notifications stored the upstream HTTP failure after an optional job title.
+ * Drop the entire untrusted body, including any apparent title, when displaying those rows. */
+export function notificationBody(n: Pick<Notification, "title" | "body" | "kind">): string {
+  const body = n.body ?? "";
+  if (n.kind === "job.failed") {
+    const upstream = body.match(/(?:^|: )((?:HTTP(?:\/[\d.]+)?\s+)?[45]\d\d)\s*:/i);
+    if (upstream?.[1]) return providerFailureMessage(upstream[1]);
+  }
+  return n.title === "Paused: usage limit" ? localUsageNotice(body) : body;
+}
 
 export const PRIORITY_WORDS: Record<Priority, string> = {
   info: "Info",
