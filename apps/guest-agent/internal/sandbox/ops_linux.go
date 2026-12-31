@@ -123,18 +123,7 @@ func op(args []string) int {
 		}
 		return 0
 	case "usage":
-		var total int64
-		_ = filepath.WalkDir(args[1], func(_ string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if info, err := d.Info(); err == nil {
-				if st, ok := info.Sys().(*syscall.Stat_t); ok {
-					total += st.Blocks * 512
-				}
-			}
-			return nil
-		})
+		total := diskUsage(args[1])
 		fmt.Println(total)
 		return 0
 	case "userns":
@@ -303,4 +292,32 @@ func Main(args []string) int {
 	}
 	fmt.Fprintln(os.Stderr, "usage: turnpanel-sandbox <config.json> | --check <config.json> | --probe | vmm <turnpanel-vmm> <vm.json> | unpack <image> <folder> | remove <folder> | usage <folder> | userns [--bind <source>:<target>]... [--chdir <dir>] -- <program> [args...]")
 	return 2
+}
+
+// diskUsage counts allocated blocks, as du does, without following symlinks.
+func diskUsage(root string) int64 {
+	var total int64
+	type fileID struct{ device, inode uint64 }
+	seen := make(map[fileID]struct{})
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			if st, ok := info.Sys().(*syscall.Stat_t); ok {
+				// Linked dependency trees can name the same blocks millions of times.
+				if st.Nlink > 1 && !d.IsDir() {
+					key := fileID{uint64(st.Dev), st.Ino}
+					if _, ok := seen[key]; ok {
+						return nil
+					}
+					seen[key] = struct{}{}
+				}
+				total += st.Blocks * 512
+			}
+		}
+		return nil
+	})
+
+	return total
 }

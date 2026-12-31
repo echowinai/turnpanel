@@ -98,8 +98,7 @@ export class SpaceManager implements SpaceLifecycle {
         const off = deps.runtime?.agent(e.spaceId).onEvent((event) => {
           if (event.event === "system.metrics") {
             const reading = event.data as GuestStatus;
-            // A container's /data is a folder on the host's disk, whose size says nothing about the space: its use
-            // is what the runtime measured, against its quota (space-runtime.md section 9.3).
+            // The agent measures free space on /data. Container folders have no enforced quota.
             const space = deps.store.get(e.spaceId);
             const container = space?.sandbox === "container";
             deps.hub.publish(`space:${e.spaceId}:runtime`, {
@@ -111,10 +110,9 @@ export class SpaceManager implements SpaceLifecycle {
                 cpuPercent: reading.cpu.percent,
                 memoryUsedMiB: reading.memory.used / 2 ** 20,
                 memoryTotalMiB: reading.memory.total / 2 ** 20,
-                diskUsedGiB: container
-                  ? (deps.runtime?.metrics(e.spaceId).diskBytes ?? 0) / 2 ** 30
-                  : reading.disk.used / 2 ** 30,
-                diskTotalGiB: container && space ? space.resources.diskGiB : reading.disk.total / 2 ** 30,
+                ...(container ? { containerDiskBytes: deps.runtime?.metrics(e.spaceId).diskBytes ?? 0 } : {}),
+                diskUsedGiB: reading.disk.used / 2 ** 30,
+                diskTotalGiB: reading.disk.total / 2 ** 30,
                 ...(typeof reading.oomKills === "number" ? { oomKills: reading.oomKills } : {}),
               },
             });

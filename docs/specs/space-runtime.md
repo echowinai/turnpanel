@@ -211,7 +211,7 @@ The agent runs in `container` mode (guest-agent.md §1): the VM bring-up without
 
 ### 9.3 What a container doesn't have
 
-- **No disk quota.** A folder on the host's file system has no size of its own. The runtime measures the data folder every 5 minutes (`metrics().diskBytes`); the Runtime settings show it against `diskGiB`. Writes are not stopped.
+- **No disk quota.** A folder on the host's file system has no size of its own. The runtime measures the data folder every 5 minutes (`metrics().diskBytes`); hard-linked files count once by device and inode. Runtime reports the folder separately from free space on the shared filesystem. The configured `diskGiB` does not limit writes or drive low-space alerts.
 - **No own clock or kernel settings:** `system.clock` is refused (`applied: false`), and `sysctl` changes inside are limited to what the network namespace owns.
 - **No GPU** (§9.1).
 - **Data backups.** Restic reads and restores the data folder inside the service user namespace (backups.md). An archive of the root file system alone contains no space data.

@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { useCan } from "../api/capabilities";
 import { toolKey, useTool, useToolMutation } from "../api/hooks";
 import { Button, field } from "../design/button";
-import { formatMiB, pluralise } from "../design/format";
+import { formatBytes, formatMiB, pluralise } from "../design/format";
 import {
   Callout,
   Chip,
@@ -229,7 +229,11 @@ function Resources() {
   return (
     <Group
       title="Resources"
-      note="Changes apply when the space starts. A running space restarts. The disk can grow but not shrink."
+      note={
+        container
+          ? "Disk space is shared with other spaces on this node. Changing CPU or memory restarts a running space."
+          : "Changes apply when the space starts. A running space restarts. The disk can grow but not shrink."
+      }
     >
       {container ? (
         <SettingsList>
@@ -288,22 +292,46 @@ function Resources() {
           {readout(m ? `${formatMiB(m.memoryUsedMiB)} of ${formatMiB(m.memoryTotalMiB)}` : null)}
         </div>
         <div className="flex flex-col gap-2">
-          <Dial
-            label="Disk"
-            unit="GiB"
-            value={disk}
-            min={limits.diskMin}
-            max={limits.diskMax}
-            error={errors.disk}
-            readOnly={!mayEdit}
-            onChange={setDisk}
-          />
-          <Meter
-            label="Disk in use"
-            value={m?.diskUsedGiB ?? 0}
-            max={m?.diskTotalGiB ?? space.resources.diskGiB}
-          />
-          {readout(m ? `${m.diskUsedGiB.toFixed(1)} of ${m.diskTotalGiB.toFixed(0)} GB` : null)}
+          {container ? (
+            <>
+              <span className="font-medium text-ui">Shared disk</span>
+              {m?.containerDiskBytes !== undefined ? (
+                <>
+                  <Meter label="Shared disk in use" value={m.diskUsedGiB} max={m.diskTotalGiB} />
+                  {readout(
+                    `${formatBytes(Math.max(0, m.diskTotalGiB - m.diskUsedGiB) * 2 ** 30)} free on node`,
+                  )}
+                  {readout(
+                    m.containerDiskBytes > 0
+                      ? `${formatBytes(m.containerDiskBytes)} in this space`
+                      : "Measuring this space…",
+                  )}
+                </>
+              ) : (
+                readout(null)
+              )}
+            </>
+          ) : (
+            <>
+              {" "}
+              <Dial
+                label="Disk"
+                unit="GiB"
+                value={disk}
+                min={limits.diskMin}
+                max={limits.diskMax}
+                error={errors.disk}
+                readOnly={!mayEdit}
+                onChange={setDisk}
+              />
+              <Meter
+                label="Disk in use"
+                value={m?.diskUsedGiB ?? 0}
+                max={m?.diskTotalGiB ?? space.resources.diskGiB}
+              />
+              {readout(m ? `${m.diskUsedGiB.toFixed(1)} of ${m.diskTotalGiB.toFixed(0)} GB` : null)}
+            </>
+          )}
         </div>
       </div>
       {showGpu ? (

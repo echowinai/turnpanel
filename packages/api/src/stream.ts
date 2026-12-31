@@ -176,6 +176,8 @@ export const spaceRuntimeEvent = z.object({
       cpuPercent: z.number(),
       memoryUsedMiB: z.number(),
       memoryTotalMiB: z.number(),
+      /** The space folder alone. For containers the disk fields below describe the shared filesystem. */
+      containerDiskBytes: z.number().nonnegative().optional(),
       diskUsedGiB: z.number(),
       diskTotalGiB: z.number(),
       /**
