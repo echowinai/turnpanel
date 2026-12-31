@@ -238,4 +238,96 @@ describe("telemetry", () => {
       expect(off.service.route()).toEqual({ via: "none" });
     });
   });
+
+  it("doesn't even read the organization's details while off", async () => {
+    vi.useFakeTimers();
+    try {
+      const facts = vi.fn(() => [{ name: "workspace.size", props: { spaces: "1" } }]);
+      const { service } = await setup({ facts, factsEveryMs: 1_000, env: { TURNPANEL_TELEMETRY: "off" } });
+      service.start();
+      vi.advanceTimersByTime(3_000);
+      expect(facts).not.toHaveBeenCalled();
+      await service.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends nothing from before it was turned on, and the details at the next daily report", async () => {
+    vi.useFakeTimers();
+    try {
+      const facts = () => [{ name: "workspace.size", props: { spaces: "1" } }];
+      const { service, fake, config } = await setup({
+        facts,
+        factsEveryMs: 1_000,
+        env: { TURNPANEL_TELEMETRY: "off" },
+      });
+      service.start();
+      service.emit("space.created");
+      // What Settings and setup do: the running server's setting changes.
+      config.values.telemetry = true;
+      expect(service.queued()).toHaveLength(0);
+      service.emit("job.started");
+      expect(service.queued().map((e) => e.name)).toEqual(["job.started"]);
+      vi.advanceTimersByTime(1_000);
+      expect(service.queued().map((e) => e.name)).toEqual(["job.started", "workspace.size"]);
+      // Turned off again before the batch went: it is dropped, not kept for later.
+      config.values.telemetry = false;
+      await service.stop();
+      expect(service.queued()).toHaveLength(0);
+      expect(fake?.state.telemetry).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps running when the organization's details can't be read", async () => {
+    const log = vi.fn();
+    const { config, fake } = await setup();
+    const service = new TelemetryService({
+      config,
+      addon: fakeAddonClient(fake),
+      dataDir: dirs[0] as string,
+      build: { version: "1.2.3", edition: "community", os: "linux", arch: "x64" },
+      facts: () => {
+        throw new Error("no such table");
+      },
+      log,
+    });
+    expect(() => service.start()).not.toThrow();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("no such table"));
+    await service.stop();
+  });
+
+  it("says where batches would go and whether they would be linked, even while off", async () => {
+    const off = { TURNPANEL_TELEMETRY: "off" };
+    const describe_ = async (o: Parameters<typeof setup>[0], accountLinked: boolean) => {
+      const { config, fake } = await setup(o);
+      return new TelemetryService({
+        config,
+        addon: fakeAddonClient(fake),
+        dataDir: dirs.at(-1) as string,
+        build: { version: "1.2.3", edition: "community", os: "linux", arch: "x64" },
+        accountLinked: () => accountLinked,
+      }).envelope();
+    };
+    expect(await describe_({ env: off }, false)).toMatchObject({
+      destination: "turnpanel",
+      accountLinked: false,
+    });
+    expect(await describe_({ env: off }, true)).toMatchObject({
+      destination: "turnpanel",
+      accountLinked: true,
+    });
+    expect(await describe_({ env: off, addon: false }, true)).toMatchObject({
+      destination: "none",
+      accountLinked: false,
+    });
+    // A deployment's own collector never gets the account token, so nothing there is linked.
+    const own = { ...off, TURNPANEL_TELEMETRY_COLLECTOR: "http://127.0.0.1:9/events" };
+    expect(await describe_({ env: own }, true)).toMatchObject({
+      destination: "collector",
+      accountLinked: false,
+    });
+  });
 });

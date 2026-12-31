@@ -43,6 +43,8 @@ export interface TelemetryDeps {
    * `telemetryLink`). Undefined sends the batch without it.
    */
   accountToken?: () => Promise<string | undefined>;
+  /** Whether batches would carry that token, for the preview, which never reads it. */
+  accountLinked?: () => boolean;
   fetch?: typeof fetch;
   clock?: () => Date;
   flushEveryMs?: number;
@@ -107,6 +109,25 @@ export class TelemetryService {
     };
   }
 
+  /** What goes around the events in a batch, and where it would go once telemetry is on. */
+  envelope(): {
+    build: TelemetryDeps["build"];
+    destination: "turnpanel" | "collector" | "none";
+    accountLinked: boolean;
+  } {
+    const destination = this.d.config.values.telemetryCollector
+      ? "collector"
+      : this.d.addon.presence() === "absent"
+        ? "none"
+        : "turnpanel";
+    return {
+      build: this.d.build,
+      destination,
+      // A deployment's own collector never gets the token.
+      accountLinked: destination === "turnpanel" && (this.d.accountLinked?.() ?? false),
+    };
+  }
+
   /** Whether an event emitted now would ever be delivered. */
   private accepting(): boolean {
     const route = this.route();
@@ -167,7 +188,17 @@ export class TelemetryService {
   }
 
   private emitFacts(): void {
-    for (const event of this.d.facts?.() ?? []) this.emit(event.name, event.props);
+    // Off means nothing is even counted, not counted and then thrown away.
+    if (this.route().via === "none") {
+      this.queue = [];
+      return;
+    }
+    try {
+      for (const event of this.d.facts?.() ?? []) this.emit(event.name, event.props);
+    } catch (err) {
+      // This runs on a timer: a failure costs one report, never the server.
+      this.d.log?.(`Telemetry couldn't read the organization's details: ${(err as Error).message}`);
+    }
   }
 
   /** Stops the timer and makes one last attempt to deliver what is queued. */

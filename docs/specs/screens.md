@@ -144,6 +144,8 @@ A new organization opens to onboarding, never to an empty page. When `/` finds n
 
 Each page records itself done or skipped with `onboarding.set`, kept for the organization (cluster `onboarding_steps`), so leaving and coming back on any device resumes at the same page, and going back or reloading creates nothing twice (a made space is shown, not made again; an address already invited is left). Every page is the same tools an agent or a script can call. The other journeys (a server set up here, Personal) keep their pages and use the same record once there is an account. Each change is audited as `onboarding.step` (page and outcome only), which telemetry counts as the completion funnel (TELEMETRY.md).
 
+**Product events** (optional, on the Done page of every journey): what telemetry sends and when, **See what would be sent**, and a switch that is off unless the organization already turned telemetry on. Leaving the page changes nothing (config-and-air-gap.md §5). It is not a page of its own, so it adds no `onboarding.step`.
+
 **No spaces** (`apps/ui/src/onboarding/NoSpaces.tsx`): an admin who finished or left setup sees "Make your first space" with **Continue setup** (or **Open setup**) and **Create a space**. Anyone else sees "No spaces yet. You haven't been added to a space yet. Ask <owner's name> to add you." (`onboarding.get` `contact`) with **Copy my email** (their name when they have no email). The product never shows placeholder copy such as "Coming in this build" (design.md principle 7); `scripts/check-repo.mjs` refuses it.
 
 ### 3.2 Layout and recovery

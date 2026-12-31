@@ -246,11 +246,35 @@ export const settingsTestEmail = defineTool({
 export const telemetryEvent = z.object({ name: z.string(), properties: z.record(z.string(), z.unknown()) });
 export type TelemetryEvent = z.infer<typeof telemetryEvent>;
 
+/** An event sent when something happens: what sets it off and what each of its properties holds. */
+export const telemetryActionEvent = z.object({
+  name: z.string(),
+  when: z.string(),
+  properties: z.record(z.string(), z.string()),
+});
+export type TelemetryActionEvent = z.infer<typeof telemetryActionEvent>;
+
+/** What goes around the events in every batch, besides a random installation id and each event's time. */
+export const telemetryEnvelope = z.object({
+  build: z.object({ version: z.string(), edition: z.string(), os: z.string(), arch: z.string() }),
+  /** Where batches go: TurnPanel (through the add-on), the deployment's own collector, or nowhere (no add-on). */
+  destination: z.enum(["turnpanel", "collector", "none"]),
+  /** Batches carry the connected account's token, so they are not anonymous. The token is never shown. */
+  accountLinked: z.boolean(),
+});
+export type TelemetryEnvelope = z.infer<typeof telemetryEnvelope>;
+
 export const settingsTelemetryPreview = defineTool({
   name: "settings.telemetryPreview",
-  description: "Show exactly the events telemetry would send now. Nothing is sent.",
+  description:
+    "Show what telemetry would send: the organization details as they are now, the events that follow actions, and what goes around them. Nothing is sent.",
   input: z.object({}),
-  output: z.object({ events: z.array(telemetryEvent), neverSent: z.array(z.string()) }),
+  output: z.object({
+    events: z.array(telemetryEvent),
+    onAction: z.array(telemetryActionEvent),
+    envelope: telemetryEnvelope,
+    neverSent: z.array(z.string()),
+  }),
   ...adminTool,
   director: "allow",
 });

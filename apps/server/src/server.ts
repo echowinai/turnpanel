@@ -177,6 +177,7 @@ import { runStopSteps } from "./stop-steps.js";
 import { Database } from "./storage/database.js";
 import { Hub } from "./stream/hub.js";
 import { StreamServer } from "./stream/server.js";
+import { installedHarnessKinds } from "./telemetry/harness-kinds.js";
 import { TelemetryService } from "./telemetry/service.js";
 import { registerTerminalTools, TerminalService } from "./terminal/service.js";
 import { fetchManifest as fetchServerManifest, readStatus } from "./updates/apply.js";
@@ -947,6 +948,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     models,
     store,
     version: SERVER_VERSION,
+    harnessKinds: () => installedHarnessKinds(localSpaceDatabases()),
+    // The telemetry service is made just below; this is only asked once the server is serving.
+    telemetryEnvelope: () => telemetry.envelope(),
     proxyListener: defaultProxySocket(dataDir, cfg.proxySocket),
     // The cluster decides the front door (reaching.md §3); a node on its own is its own front door.
     isFrontDoor: () => clusterParts?.service.isFrontDoor() ?? true,
@@ -969,7 +973,21 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       : {}),
   });
 
+  /** The databases of the spaces this node hosts. One that won't open is left out; Health reports it. */
+  function* localSpaceDatabases() {
+    for (const space of store.all({ includeArchived: false })) {
+      if (space.homeNodeId !== node.id) continue;
+      try {
+        yield spaceCtx(space.id).db;
+      } catch (err) {
+        log(`Telemetry left out a space it couldn't open: ${(err as Error).message}`);
+      }
+    }
+  }
+
   // Product events: counts only, delivered through the add-on or a deployment's own collector (addon.md §9).
+  const telemetryLinked = () =>
+    opts.config.values.telemetryLink === true && account.info.features.telemetryLink.available;
   const telemetry = new TelemetryService({
     config: opts.config,
     addon: addon.client,
@@ -980,10 +998,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       os: process.platform,
       arch: process.arch,
     },
-    accountToken: async () =>
-      opts.config.values.telemetryLink && account.info.features.telemetryLink.available
-        ? await account.deviceToken()
-        : undefined,
+    accountToken: async () => (telemetryLinked() ? await account.deviceToken() : undefined),
+    accountLinked: telemetryLinked,
     log: (line) => nodeLog.child("telemetry").info(line),
     facts: () =>
       previewTelemetry(settingsParts.telemetryFacts()).events.map((e) => ({
@@ -1006,7 +1022,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       telemetry.emit(e.action, { step: String(step), outcome: String(status) });
     }
   });
-  telemetry.start();
   const githubAccounts = new GithubAccounts(
     cluster,
     secrets.personSecrets,
@@ -3398,6 +3413,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   notifications.start();
   director.waker.start();
   account.start();
+  // Started here, not where it is made: its first report reads the installed harnesses from the spaces.
+  telemetry.start();
   health.start();
   serverUpdates.start();
   backups.start();
