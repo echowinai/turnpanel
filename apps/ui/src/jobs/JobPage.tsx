@@ -33,6 +33,7 @@ import { useSignInMethods } from "../auth/turnpanel";
 import { rememberAlwaysAllow } from "../composer/always-allow";
 import { JobPermissionControl, useJobPermission } from "../composer/job-slots";
 import { usePhoneComposer } from "../composer/Region";
+import { JobDesktopPreview } from "../DesktopJob";
 import { Button, field, floatLayer, IconButton, menuItem } from "../design/button";
 import { copyText } from "../design/clipboard";
 import { ErrorBlock } from "../design/kit";
@@ -1651,6 +1652,11 @@ export function JobConversation({
       </div>
 
       <div className="sticky bottom-0 z-10 bg-sheet">
+        {space.kind === "regular" &&
+          space.sandbox === "container" &&
+          turnActive &&
+          me &&
+          job?.ownerId === me.id && <JobDesktopPreview space={space.id} jobId={jobId} />}
         {/* Jump back to the newest message. A zero-height rail keeps the control out of the layout: it floats over
             the last rows of the transcript, above the composer, so nothing it could cover moves when it comes. */}
         <div className="pointer-events-none relative z-20 mx-auto w-full max-w-[860px]">

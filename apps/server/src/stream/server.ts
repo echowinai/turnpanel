@@ -69,6 +69,7 @@ export interface StreamDeps {
   /** Input for topics that take it (desktop:<spaceId>). */
   onInput?(principal: Principal, topic: Topic, input: unknown): void;
   desktop?: DesktopPort;
+  desktopJob?: (space: string, person: string, send: (jobId: string | null) => void) => () => void;
   /** Without it, voice topics are refused. */
   voice?: VoiceTopicHooks;
   /** Without it, terminal topics are refused. */
@@ -144,6 +145,7 @@ function topicAccess(topic: Topic, deps: ConnectionDeps): { tool: AnyTool | null
       if (!spaceId) throw new ApiError("not_found", "That terminal doesn't exist.");
       return { tool: terminalTools.terminalOpen, spaceId };
     }
+    case "desktop-job":
     case "desktop":
       return { tool: terminalTools.terminalOpen, spaceId: t.id };
     case "space-runtime":
@@ -319,6 +321,27 @@ export class StreamConnection {
       }
       return;
     }
+    if (parsed.kind === "desktop-job") {
+      if (
+        !this.deps.desktopJob ||
+        !parsed.id ||
+        this.principal.caller !== "session" ||
+        !this.principal.personId
+      ) {
+        this.send({
+          op: "error",
+          sub: id,
+          code: "forbidden",
+          message: "Sign in to see the controlling job.",
+        });
+        return;
+      }
+      const unsubscribe = this.deps.desktopJob(parsed.id, this.principal.personId, (jobId) => {
+        this.send({ op: "event", sub: id, event: { jobId } });
+      });
+      this.subs.set(id, { topic, unsubscribe });
+      return;
+    }
     if (parsed.kind === "desktop") {
       try {
         if (
@@ -428,6 +451,7 @@ export class StreamConnection {
     }
     // Desktop JPEGs cross the JSON node link as base64 and return to binary at the origin.
     if (
+      parsed.kind === "desktop-job" ||
       parsed.kind === "desktop" ||
       parsed.kind === "space-jobs" ||
       parsed.kind === "space-runtime" ||

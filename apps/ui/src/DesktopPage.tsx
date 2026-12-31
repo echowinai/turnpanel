@@ -1,6 +1,7 @@
 import {
   ArrowsPointingInIcon,
   ArrowsPointingOutIcon,
+  ChatBubbleLeftRightIcon,
   ClipboardDocumentIcon,
   CursorArrowRaysIcon,
   GlobeAltIcon,
@@ -15,6 +16,7 @@ import type { Channel } from "./api/stream";
 import { useSession } from "./auth/session";
 import { ServiceApproval } from "./automations/ServiceApproval";
 import { LiveDecoder, webCodecs } from "./browser/frames";
+import { DesktopJobChat, DesktopJobLink, useDesktopJob } from "./DesktopJob";
 import { Button, IconButton } from "./design/button";
 import { Outcome } from "./design/kit";
 import { Tip } from "./design/tip";
@@ -51,7 +53,10 @@ export function DesktopPage() {
   if (space.kind !== "regular") return <Navigate replace to={spacePath(space.id)} />;
   return <Display key={space.id} id={space.id} container={space.sandbox === "container"} />;
 }
-function Display({ id, container }: { id: string; container: boolean }) {
+export function DesktopPreview({ id }: { id: string }) {
+  return <Display id={id} container preview />;
+}
+function Display({ id, container, preview = false }: { id: string; container: boolean; preview?: boolean }) {
   const stream = useStream();
   const channel = useRef<Channel | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -87,7 +92,7 @@ function Display({ id, container }: { id: string; container: boolean }) {
     set({ control: false, browser: false });
     const image = screen.current;
     if (!image) return;
-    const clip = desktopClipboard(image, (input) => channel.current?.input(input));
+    const clip = preview ? null : desktopClipboard(image, (input) => channel.current?.input(input));
     clipboard.current = clip;
     let decoder: LiveDecoder | undefined;
     let attempted = false;
@@ -139,12 +144,13 @@ function Display({ id, container }: { id: string; container: boolean }) {
     };
     const sub = stream.open(`desktop:${id}`, {
       onEvent: (event) => {
+        if (preview) return;
         if (event && typeof event === "object" && "clipboard" in event) {
-          clip.receive(event.clipboard);
+          clip?.receive(event.clipboard);
           return;
         }
         const next = event as typeof state;
-        clip.control(next.control);
+        clip?.control(next.control);
         set(next);
         const queued = requested.current;
         setBusy(!!queued && !next.control);
@@ -173,7 +179,7 @@ function Display({ id, container }: { id: string; container: boolean }) {
         setConnected(true);
       },
       onError: (_, message) => {
-        clip.control(false);
+        clip?.control(false);
         stopVideo();
         setError(message);
         requested.current = null;
@@ -183,7 +189,7 @@ function Display({ id, container }: { id: string; container: boolean }) {
     });
     const stop = stream.onStatusChange((status) => {
       if (status !== "open") {
-        clip.control(false);
+        clip?.control(false);
         stopVideo();
         attempted = false;
         requested.current = null;
@@ -194,7 +200,7 @@ function Display({ id, container }: { id: string; container: boolean }) {
     });
     channel.current = sub;
     return () => {
-      clip.close();
+      clip?.close();
       clipboard.current = null;
       stop();
       stopVideo();
@@ -203,7 +209,7 @@ function Display({ id, container }: { id: string; container: boolean }) {
       image?.removeAttribute("src");
       if (url) URL.revokeObjectURL(url);
     };
-  }, [container, id, stream, attempt, hidden]);
+  }, [container, id, stream, attempt, hidden, preview]);
   const send = (input: DesktopInput) => channel.current?.input(input);
   const take = () => {
     if (requested.current) return;
@@ -249,13 +255,49 @@ function Display({ id, container }: { id: string; container: boolean }) {
     else if (queue.length < 32) queue.push(input);
     else release();
   };
+  const activeJob = useDesktopJob(!preview && container && connected && !state.control ? id : null);
+  const [chat, showChat] = useState(true);
+  if (preview)
+    return (
+      <>
+        <canvas
+          ref={canvas}
+          width={1280}
+          height={800}
+          className={video && connected ? "absolute inset-0 size-full" : "hidden"}
+        />
+        <img
+          ref={screen}
+          alt=""
+          draggable={false}
+          className={!video && connected ? "absolute inset-0 size-full" : "hidden"}
+        />
+        {!connected && (
+          <span className="absolute inset-0 grid place-items-center text-micro text-ink-muted">
+            {error ? "Open Desktop" : "Connecting…"}
+          </span>
+        )}
+      </>
+    );
   const fullLabel = full ? "Exit full screen" : "Full screen";
   const controlLabel = state.control ? "Release control" : "Take control";
   const toolSize = "!size-8 coarse:!size-11";
   return (
     <div ref={panel} className={`flex h-full min-h-0 flex-col bg-sheet ${full ? "fixed inset-0 z-50" : ""}`}>
       <header className="flex shrink-0 items-center gap-1 border-b border-line py-0.5 pl-3 pr-1.5">
-        <h1 className="mr-auto text-ui font-semibold">Desktop</h1>
+        <h1 className="mr-auto min-w-0 truncate text-ui font-semibold">Desktop</h1>
+        {activeJob && (
+          <>
+            <DesktopJobLink space={id} jobId={activeJob} />
+            <IconButton
+              label={chat ? "Hide job chat" : "Show job chat"}
+              className={toolSize}
+              onClick={() => showChat(!chat)}
+            >
+              <ChatBubbleLeftRightIcon className={`size-5 ${chat ? "text-primary" : ""}`} />
+            </IconButton>
+          </>
+        )}
         {connected && busy && (
           <span role="status" className="min-w-0 truncate text-micro text-ink-muted">
             Another session has control.
@@ -327,52 +369,57 @@ function Display({ id, container }: { id: string; container: boolean }) {
           )}
         </fieldset>
       </header>
-      <div className="flex min-h-0 flex-1 items-center justify-center bg-well relative [container-type:size]">
-        {!connected && (
-          <div className="max-w-md space-y-4 p-6 text-center text-ui text-ink-muted">
-            {container && error ? (
-              <DesktopSetup error={error} reconnect={() => retry(attempt + 1)} />
-            ) : (
-              <p role="status">
-                {container ? "Connecting to your desktop…" : "Desktop is available in container spaces."}
-              </p>
+      <div className="@container flex min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col @[52rem]:flex-row">
+          <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center bg-well relative [container-type:size]">
+            {!connected && (
+              <div className="max-w-md space-y-4 p-6 text-center text-ui text-ink-muted">
+                {container && error ? (
+                  <DesktopSetup error={error} reconnect={() => retry(attempt + 1)} />
+                ) : (
+                  <p role="status">
+                    {container ? "Connecting to your desktop…" : "Desktop is available in container spaces."}
+                  </p>
+                )}
+              </div>
             )}
+            <canvas
+              ref={canvas}
+              width={1280}
+              height={800}
+              className={`pointer-events-none absolute aspect-[8/5] w-[min(100cqw,160cqh)] ${video && connected ? "" : "hidden"}`}
+            />
+            <img
+              ref={screen}
+              alt="Live desktop"
+              draggable={false}
+              tabIndex={state.control ? 0 : -1}
+              className={`aspect-[8/5] w-[min(100cqw,160cqh)] select-none ${connected ? "" : "hidden"} touch-none ${video ? "opacity-0" : ""} cursor-default`}
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => mouse("down", e)}
+              onPointerUp={(e) => mouse("up", e)}
+              onPointerMove={(e) => mouse("move", e)}
+              onPointerCancel={release}
+              onWheel={(e) => {
+                if (!state.control || !e.deltaY) return;
+                const height = e.currentTarget.getBoundingClientRect().height;
+                const scale = e.deltaMode === 2 ? 800 : e.deltaMode === 1 ? 40 : 800 / height;
+                const distance = Math.min(1600, Math.abs(e.deltaY) * scale);
+                send({ action: "scroll", button: e.deltaY > 0 ? 5 : 4, distance, ...point(e) });
+              }}
+              onKeyDown={(e) => {
+                if (!state.control) return;
+                if (clipboard.current?.key(e)) return;
+                const input = desktopKey(e);
+                if (input) {
+                  e.preventDefault();
+                  send(input);
+                }
+              }}
+            />
           </div>
-        )}
-        <canvas
-          ref={canvas}
-          width={1280}
-          height={800}
-          className={`pointer-events-none absolute aspect-[8/5] w-[min(100cqw,160cqh)] ${video && connected ? "" : "hidden"}`}
-        />
-        <img
-          ref={screen}
-          alt="Live desktop"
-          draggable={false}
-          tabIndex={state.control ? 0 : -1}
-          className={`aspect-[8/5] w-[min(100cqw,160cqh)] select-none ${connected ? "" : "hidden"} touch-none ${video ? "opacity-0" : ""} cursor-default`}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => mouse("down", e)}
-          onPointerUp={(e) => mouse("up", e)}
-          onPointerMove={(e) => mouse("move", e)}
-          onPointerCancel={release}
-          onWheel={(e) => {
-            if (!state.control || !e.deltaY) return;
-            const height = e.currentTarget.getBoundingClientRect().height;
-            const scale = e.deltaMode === 2 ? 800 : e.deltaMode === 1 ? 40 : 800 / height;
-            const distance = Math.min(1600, Math.abs(e.deltaY) * scale);
-            send({ action: "scroll", button: e.deltaY > 0 ? 5 : 4, distance, ...point(e) });
-          }}
-          onKeyDown={(e) => {
-            if (!state.control) return;
-            if (clipboard.current?.key(e)) return;
-            const input = desktopKey(e);
-            if (input) {
-              e.preventDefault();
-              send(input);
-            }
-          }}
-        />
+          {activeJob && chat && <DesktopJobChat key={activeJob} space={id} jobId={activeJob} />}
+        </div>
       </div>
     </div>
   );

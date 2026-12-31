@@ -67,6 +67,26 @@ function setup() {
 }
 
 describe("job desktop control", () => {
+  it("shows only the member's active controller, replays on join and clears on release and turn end", async () => {
+    const { end, observe, call, ask } = setup();
+    const own = vi.fn(),
+      other = vi.fn(),
+      late = vi.fn();
+    end.watch(space, user, own);
+    end.watch(space, "usr_river", other);
+    ask.mockResolvedValueOnce({ action: "accept", content: { allow: false } });
+    await expect(call({ action: "observe" })).rejects.toMatchObject({ code: "forbidden" });
+    expect(own.mock.calls).toEqual([[null]]);
+    await observe();
+    const leave = end.watch(space, user, late);
+    leave();
+    await call({ action: "release" });
+    await observe();
+    end("job_test");
+    expect(own.mock.calls).toEqual([[null], ["job_test"], [null], ["job_test"], [null]]);
+    expect(other.mock.calls).toEqual([[null]]);
+    expect(late.mock.calls).toEqual([["job_test"]]);
+  });
   it("rejects session tokens, plan mode, another owner and unapproved desktops before capture", async () => {
     const { call, launcher, job, ask, service } = setup();
     const request = { action: "observe" };

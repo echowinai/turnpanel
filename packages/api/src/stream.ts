@@ -20,6 +20,7 @@ export const topic = z.union([
   z.literal("workspace:import"),
   z.literal("workspace:image"),
   z.templateLiteral(["terminal:", z.string(), ":", z.string()]),
+  z.templateLiteral(["desktop-job:", z.string().min(1)]),
   z.templateLiteral(["desktop:", z.string().min(1)]),
   z.templateLiteral(["browser:", z.string()]),
   z.templateLiteral(["voice:", z.string()]),
@@ -27,6 +28,7 @@ export const topic = z.union([
   z.templateLiteral(["director:", z.string()]),
   z.literal("models"),
 ]);
+export const desktopJobEvent = z.object({ jobId: z.string().min(1).nullable() });
 export type Topic = z.infer<typeof topic>;
 
 export const clientFrame = z.discriminatedUnion("op", [
@@ -61,6 +63,7 @@ export type TopicKind =
   | "import"
   | "image"
   | "terminal"
+  | "desktop-job"
   | "desktop"
   | "browser"
   | "voice"
@@ -79,6 +82,7 @@ export function parseTopic(t: Topic): { kind: TopicKind; id?: string } {
   if (t.startsWith("terminal:")) return { kind: "terminal", id: t.slice(9) };
   if (t === "models") return { kind: "models" };
   if (t.startsWith("job:")) return { kind: "job", id: t.slice(4) };
+  if (t.startsWith("desktop-job:")) return { kind: "desktop-job", id: t.slice(12) };
   if (t.startsWith("desktop:")) return { kind: "desktop", id: t.slice(8) };
   if (t.startsWith("browser:")) return { kind: "browser", id: t.slice(8) };
   if (t.startsWith("voice:")) return { kind: "voice", id: t.slice(6) };

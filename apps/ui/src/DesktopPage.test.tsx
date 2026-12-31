@@ -4,6 +4,7 @@ import { Outlet } from "react-router";
 import { expect, it, vi } from "vitest";
 import { StreamProvider } from "./api/hooks";
 import type { StreamClient } from "./api/stream";
+import { JobDesktopPreview } from "./DesktopJob";
 import { DesktopPage } from "./DesktopPage";
 import { marketing, sam, superSpace } from "./testing/fixtures";
 import { renderPage } from "./testing/harness";
@@ -164,4 +165,36 @@ it("reviews the assigned desktop and reconnects only after approval and health",
     { id: "svc_desk", grant: true, revision },
     expect.anything(),
   );
+});
+
+it("opens a view-only preview only for the controlling job and closes it on release", async () => {
+  const input = vi.fn(),
+    close = vi.fn();
+  const open = vi.fn((_topic: string, _handlers: Parameters<StreamClient["open"]>[1]) => ({ input, close }));
+  const stream = { open, close: vi.fn(), onStatusChange: () => () => {} } as unknown as StreamClient;
+  try {
+    renderPage(
+      <StreamProvider client={stream}>
+        <JobDesktopPreview space={marketing.id} jobId="job_demo" />
+      </StreamProvider>,
+    );
+    await waitFor(() => expect(open).toHaveBeenCalledWith(`desktop-job:${marketing.id}`, expect.anything()));
+    const notify = (jobId: string | null) => act(() => open.mock.calls[0]?.[1].onEvent({ jobId }));
+    notify("job_other");
+    expect(screen.queryByLabelText("Desktop preview")).toBeNull();
+    notify("job_demo");
+    await waitFor(() => expect(open).toHaveBeenCalledWith(`desktop:${marketing.id}`, expect.anything()));
+    const link = screen.getByRole("link", { name: "Open live desktop" });
+    expect(link).toHaveAttribute("href", `/spaces/${marketing.id}/desktop`);
+    fireEvent.pointerDown(within(link).getByAltText(""));
+    expect(input).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Minimize desktop preview"));
+    expect(close).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByLabelText("Expand desktop preview"));
+    notify(null);
+    expect(screen.queryByLabelText("Desktop preview")).toBeNull();
+    expect(close).toHaveBeenCalledTimes(2);
+  } finally {
+    cleanup();
+  }
 });

@@ -2267,6 +2267,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     voice: voice.stream,
     terminal: terminals,
     desktop: endDesktopControl.attach,
+    desktopJob: endDesktopControl.watch,
   });
   streamRef = stream;
   clusterParts = composeCluster({

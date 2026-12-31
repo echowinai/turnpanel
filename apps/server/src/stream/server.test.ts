@@ -181,7 +181,17 @@ it("relays a private desktop through the home node and closes the viewer on disc
   const deps = { broker: new Broker(facts), hub: new Hub(), locateJob: () => undefined, replayJob: () => [] };
   const inputs: unknown[] = [];
   let closed = false;
+  let watching = false;
   const home = new StreamServer({
+    desktopJob(space, person, send) {
+      expect(space).toBe("spc_alpha");
+      expect(person).toBe("usr_sam");
+      watching = true;
+      send("job_demo");
+      return () => {
+        watching = false;
+      };
+    },
     ...deps,
     desktop: (space, person, viewer) => {
       expect(person).toBe("usr_sam");
@@ -207,10 +217,15 @@ it("relays a private desktop through the home node and closes the viewer on disc
     },
   });
   const frames: Uint8Array[] = [];
+  const notices: unknown[] = [];
   const conn = origin.connect(
-    { send: () => {}, sendBinary: (f) => frames.push(f), close: () => {} },
+    { send: (raw) => notices.push(JSON.parse(raw)), sendBinary: (f) => frames.push(f), close: () => {} },
     session("usr_sam"),
   );
+  conn.handle(JSON.stringify({ op: "sub", id: "controller", topic: "desktop-job:spc_alpha" }));
+  await Promise.resolve();
+  expect(notices).toEqual([{ op: "event", sub: "controller", event: { jobId: "job_demo" } }]);
+  expect(watching).toBe(true);
   conn.handle(JSON.stringify({ op: "sub", id: "desk", topic: "desktop:spc_alpha" }));
   await Promise.resolve();
   expect(Array.from(frames[0]?.slice(-3) ?? [])).toEqual([255, 216, 1]);
@@ -218,6 +233,7 @@ it("relays a private desktop through the home node and closes the viewer on disc
   expect(inputs).toEqual([{ action: "take" }]);
   origin.disconnect(conn);
   expect(closed).toBe(true);
+  expect(watching).toBe(false);
 });
 
 it("redirects retired browser subscriptions to Desktop without attaching a viewer", () => {

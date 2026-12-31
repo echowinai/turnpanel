@@ -14,6 +14,7 @@ interface Lease {
   started: string;
   abort: AbortController;
   busy: boolean;
+  controlling?: boolean;
   frame?: string;
   state?: unknown;
 }
@@ -119,8 +120,27 @@ export function registerDesktopControl(registry: ToolRegistry, deps: Deps) {
     return { serviceId: service.id, started: `${service.id}/${service.startedAt}`, user: service.user, root };
   }
   const leases = new Map<string, Lease>();
+  const watchers = new Map<string, Set<(jobId: string | null) => void>>();
+  const watch = (space: string, person: string, send: (jobId: string | null) => void) => {
+    const key = `${space}/${person}`;
+    const group = watchers.get(key) ?? new Set();
+    const lease = leases.get(space);
+    send(lease?.controlling && lease.personId === person ? lease.jobId : null);
+    group.add(send);
+    watchers.set(key, group);
+    return () => {
+      group.delete(send);
+      if (!group.size) watchers.delete(key);
+    };
+  };
+  const notify = (space: string, lease: Lease, jobId: string | null) => {
+    for (const send of watchers.get(`${space}/${lease.personId}`) ?? []) send(jobId);
+  };
   const release = (key: string, l: Lease) => {
-    if (leases.get(key) === l) leases.delete(key);
+    if (leases.get(key) === l) {
+      leases.delete(key);
+      if (l.controlling) notify(key, l, null);
+    }
     l.abort.abort();
   };
   registry.implement(
@@ -219,6 +239,11 @@ export function registerDesktopControl(registry: ToolRegistry, deps: Deps) {
         verify();
         const result = await step(deps.launcher(space), active.user, active.root, jobId, lease, input);
         verify();
+        // A pending consent reserves the lease but does not start a preview.
+        if (!lease.controlling) {
+          lease.controlling = true;
+          notify(space, lease, jobId);
+        }
         return result;
       } catch (error) {
         if (first || lease.abort.signal.aborted) release(key, lease);
@@ -249,5 +274,5 @@ export function registerDesktopControl(registry: ToolRegistry, deps: Deps) {
   const end = (jobId: string) => {
     for (const [key, lease] of leases) if (lease.jobId === jobId) release(key, lease);
   };
-  return Object.assign(end, { attach });
+  return Object.assign(end, { attach, watch });
 }
