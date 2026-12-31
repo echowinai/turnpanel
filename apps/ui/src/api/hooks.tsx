@@ -228,6 +228,15 @@ export function useWorkspaceStream() {
     void client.invalidateQueries({ queryKey: ["sign-in", "methods"] });
     void client.invalidateQueries({ queryKey: ["tool", "settings.get"] });
   });
+  const stream = useStream();
+  // The server replays only non-idle markers when the socket reconnects.
+  useEffect(
+    () =>
+      stream?.onStatusChange((status) => {
+        if (status === "open") client.setQueryData<RailMarkers>(RAIL_KEY, {});
+      }),
+    [client, stream],
+  );
   useStreamTopic("workspace:rail", undefined, (event) => {
     const parsed = railMarker.safeParse(event);
     if (!parsed.success) return;

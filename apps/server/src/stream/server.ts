@@ -9,6 +9,7 @@ import {
   parseTopic,
   portTools,
   type RailMarker,
+  railMarker,
   type ServerFrame,
   settingsTools,
   spaceTools,
@@ -94,6 +95,8 @@ interface ConnectionDeps extends StreamDeps {
  * they are, so nothing about the topic is copied here.
  */
 export interface RemoteTopics {
+  /** Connected peers and subsequent reconnects, once per peer rather than per space. */
+  railPeers?(join: (nodeId: string) => void): () => void;
   /** The node a space lives on when it is not this one; undefined when it is here or unknown. */
   otherHome(spaceId: string): string | undefined;
   open(args: {
@@ -166,6 +169,7 @@ export class StreamConnection {
     private readonly socket: StreamSocket,
     readonly principal: Principal,
     private readonly deps: ConnectionDeps,
+    private readonly forwarded = false,
   ) {}
 
   private send(frame: ServerFrame): void {
@@ -429,7 +433,17 @@ export class StreamConnection {
       });
       return;
     }
-    this.subs.set(id, { topic, unsubscribe });
+    const stopRail =
+      parsed.kind === "rail" && !this.forwarded && this.principal.caller === "session"
+        ? this.followRemoteRail(id)
+        : undefined;
+    this.subs.set(id, {
+      topic,
+      unsubscribe: () => {
+        unsubscribe();
+        stopRail?.();
+      },
+    });
     if (parsed.kind === "appearance" && this.deps.appearanceSnapshot)
       this.send({ op: "event", sub: id, event: this.deps.appearanceSnapshot() });
     // The rail has no tool to read, so a new subscriber is told where every space stands right now.
@@ -464,6 +478,69 @@ export class StreamConnection {
       return nodeId ? { nodeId } : undefined;
     }
     return undefined;
+  }
+
+  private followRemoteRail(id: string) {
+    const remote = this.deps.remote;
+    const personId = this.principal.personId;
+    if (!remote?.railPeers || !personId) return;
+    const peers = new Map<string, { close?: () => void }>();
+    const stop = remote.railPeers((nodeId) => {
+      if (peers.has(nodeId)) return;
+      const entry: { close?: () => void } = {};
+      peers.set(nodeId, entry);
+      const current = () => peers.get(nodeId) === entry;
+      const active = new Set<string>();
+      const visible = (spaceId: string) =>
+        remote.otherHome(spaceId) === nodeId &&
+        this.deps.broker.effectiveSpaceRole(personId, spaceId) !== undefined;
+      const end = () => {
+        if (!current()) return;
+        peers.delete(nodeId);
+        // A new subscription only replays non-idle spaces. Clear stale markers first.
+        for (const spaceId of active)
+          if (visible(spaceId))
+            this.send({
+              op: "event",
+              sub: id,
+              event: { spaceId, attention: 0, running: false, offline: false },
+            });
+      };
+      void remote
+        .open({
+          nodeId,
+          principal: this.principal,
+          frame: JSON.stringify({ op: "sub", id, topic: "workspace:rail" }),
+          onEnd: end,
+          onFrame: (raw) => {
+            if (!current()) return;
+            let frame: ServerFrame;
+            try {
+              frame = JSON.parse(raw);
+            } catch {
+              return;
+            }
+            if (frame?.op !== "event" || frame.sub !== id) return;
+            const parsed = railMarker.safeParse(frame.event);
+            if (!parsed.success || !visible(parsed.data.spaceId)) return;
+            const marker = parsed.data;
+            if (marker.running || marker.attention || marker.offline) active.add(marker.spaceId);
+            else active.delete(marker.spaceId);
+            this.send({ op: "event", sub: id, event: marker });
+          },
+        })
+        .then((stream) => {
+          if (current()) entry.close = () => stream.close();
+          else stream.close();
+        })
+        .catch(end);
+    });
+    return () => {
+      stop();
+      const opened = [...peers.values()];
+      peers.clear();
+      for (const peer of opened) peer.close?.();
+    };
   }
 
   private forward(id: string, topic: Topic, afterSeq: number | undefined, target: { nodeId?: string }): void {
@@ -573,8 +650,8 @@ export class StreamServer {
     return this.deps.presence;
   }
 
-  connect(socket: StreamSocket, principal: Principal): StreamConnection {
-    const conn = new StreamConnection(socket, principal, this.deps);
+  connect(socket: StreamSocket, principal: Principal, options?: { forwarded: boolean }): StreamConnection {
+    const conn = new StreamConnection(socket, principal, this.deps, options?.forwarded);
     this.connections.add(conn);
     return conn;
   }

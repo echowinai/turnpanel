@@ -254,3 +254,74 @@ it("redirects retired browser subscriptions to Desktop without attaching a viewe
   });
   server.disconnect(conn);
 });
+
+it("combines rail snapshots and live changes from remote homes without forwarding a second time", async () => {
+  const hub = new Hub();
+  const deps = { broker: new Broker(facts), hub: new Hub(), locateJob: () => undefined, replayJob: () => [] };
+  const busy = { spaceId: "spc_alpha", running: true, attention: 0, offline: false };
+  let join: (nodeId: string) => void = () => {};
+  let drop = () => {};
+  let open = 0;
+  let detached = false;
+  const home = new StreamServer({
+    ...deps,
+    hub,
+    railSnapshot: () => [busy],
+    remote: {
+      otherHome: () => undefined,
+      railPeers: () => {
+        throw Error("rail loop");
+      },
+      open: async () => {
+        throw Error("unexpected hop");
+      },
+    },
+  });
+  const origin = new StreamServer({
+    ...deps,
+    remote: {
+      otherHome: (space) => (space === "spc_alpha" ? "worker" : undefined),
+      railPeers: (listen) => {
+        join = listen;
+        join("worker");
+        return () => {
+          detached = true;
+        };
+      },
+      open: async ({ principal, frame, onFrame, onEnd }) => {
+        open++;
+        const peer = home.connect({ send: onFrame, close: () => {} }, principal, { forwarded: true });
+        peer.handle(frame);
+        drop = () => {
+          home.disconnect(peer);
+          onEnd();
+        };
+        return { send: () => {}, close: () => home.disconnect(peer) };
+      },
+    },
+  });
+  const seen: unknown[] = [];
+  const conn = origin.connect(
+    { send: (raw) => seen.push(JSON.parse(raw).event), close: () => {} },
+    session("usr_sam"),
+  );
+  conn.handle(JSON.stringify({ op: "sub", id: "r", topic: "workspace:rail" }));
+  await Promise.resolve();
+  expect(seen).toEqual([busy]);
+  hub.publish("workspace:rail", { ...busy, personId: "usr_priya", attention: 3 });
+  hub.publish("workspace:rail", { ...busy, personId: "usr_sam", spaceId: "spc_elsewhere" });
+  expect(seen).toHaveLength(1);
+  hub.publish("workspace:rail", { ...busy, personId: "usr_sam", attention: 1 });
+  expect(seen.at(-1)).toEqual({ ...busy, attention: 1 });
+  drop();
+  expect(seen.at(-1)).toEqual({ ...busy, running: false });
+  join("worker");
+  join("worker");
+  await Promise.resolve();
+  expect(open).toBe(2);
+  expect(seen.at(-1)).toEqual(busy);
+  origin.disconnect(conn);
+  expect(detached).toBe(true);
+  hub.publish("workspace:rail", { ...busy, personId: "usr_sam", attention: 2 });
+  expect(seen).toHaveLength(4);
+});

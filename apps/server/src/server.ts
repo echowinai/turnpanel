@@ -2255,6 +2255,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     personName,
     // Jobs and spaces homed on another node are served by that node (cluster.md section 5).
     remote: {
+      railPeers(join) {
+        const links = clusterParts?.service.nodeLinks;
+        if (!links) return () => {};
+        const detach = links.onUp((peer) => join(peer.id));
+        for (const id of links.upNodes()) join(id);
+        return detach;
+      },
       otherHome: (spaceId) => {
         const home = store.get(spaceId)?.homeNodeId;
         return home && home !== node.id ? home : undefined;
@@ -2288,7 +2295,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     directListen: listenAddress,
     // A subscription another node forwards here runs as an ordinary client connection whose socket is the link.
     streams: (socket, principal) => {
-      const conn = stream.connect(socket, principal);
+      const conn = stream.connect(socket, principal, { forwarded: true });
       return {
         handle: (raw) => conn.handle(raw),
         close: () => stream.disconnect(conn),
