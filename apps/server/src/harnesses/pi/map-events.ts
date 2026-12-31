@@ -286,7 +286,7 @@ export class PiEventMapper {
           notice(
             "warning",
             "retrying",
-            `The model request failed, so Pi is trying again (attempt ${num(e, "attempt") ?? "?"} of ${num(e, "maxAttempts") ?? "?"}): ${str(e, "errorMessage") ?? "unknown error"}`,
+            `The model request failed, so Pi is trying again (attempt ${num(e, "attempt") ?? "?"} of ${num(e, "maxAttempts") ?? "?"}).`,
           ),
         );
         return;
@@ -547,7 +547,10 @@ export class PiEventMapper {
     this.thoughts.clear();
     const aborted = e.aborted === true;
     const failed = !aborted && this.lastStop === "error";
-    const message = this.lastError;
+    const message =
+      this.lastError && /api[ _-]?key|\/login\b|node_modules/i.test(this.lastError)
+        ? "Check the model provider and its key in Settings, Models."
+        : this.lastError;
     this.turnId = undefined;
     out.push({
       kind: "turn.ended",

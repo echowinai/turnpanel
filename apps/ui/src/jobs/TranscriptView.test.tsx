@@ -57,6 +57,7 @@ function setup(
     /** The job runs as the page reads it (its status), whatever its turn events say. */
     jobActive?: boolean;
     sender?: TranscriptContext["sender"];
+    signIn?: () => void;
     mergeRuns?: boolean;
   } = {},
 ) {
@@ -83,7 +84,8 @@ function setup(
   };
   const ctx: TranscriptContext = {
     store,
-    harnessLabel: "pi",
+    signIn: options.signIn,
+    harnessLabel: options.signIn ? "Claude Code" : "pi",
     labelOf: (id) => ({ "claude-code": "Claude Code", codex: "Codex" })[id] ?? id,
     archived: false,
     actions,
@@ -137,6 +139,49 @@ function setup(
 let later: (events?: JobEvent[], expandEdits?: boolean) => void = () => {};
 
 describe("the transcript view", () => {
+  it("keeps the agent sign-in action when a login command is mentioned", async () => {
+    const signIn = vi.fn();
+    setup(
+      {},
+      {
+        turnActive: true,
+        signIn,
+        events: () => [
+          ev(
+            "turn.ended",
+            { outcome: "failed", error: { code: "auth_required", message: "Run /login", retryable: false } },
+            "t1",
+          ),
+        ],
+      },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Sign in to Claude Code" }));
+    expect(signIn).toHaveBeenCalledOnce();
+  });
+  it("offers model recovery without rendering raw provider errors", () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        events: () => [
+          ev(
+            "turn.ended",
+            {
+              outcome: "failed",
+              error: {
+                code: "provider_error",
+                message: "No API key. Use /login. See /work/vendor/docs",
+                retryable: true,
+              },
+            },
+            "t1",
+          ),
+        ],
+      },
+    );
+    expect(screen.queryByText(/vendor|login/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Check models" })).toBeVisible();
+  });
   it("draws markdown tables, headings, blockquotes and code with a language label and copy", async () => {
     setup();
     expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();

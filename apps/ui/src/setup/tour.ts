@@ -30,7 +30,7 @@ export type WalkthroughLocation = "main" | "left" | "right" | "top" | "composer"
 export const WALKTHROUGH_ANCHORS: Record<WalkthroughStepId, string> = {
   gestures: "header[data-title-bar-colour]",
   widgets: '[aria-label="Edit widgets"]',
-  rail: 'nav[aria-label="Spaces"]',
+  rail: 'nav[aria-label="Spaces"] a[data-rail-current], nav[aria-label="Spaces"] a[href^="/spaces/"]',
   director: "[data-rail-director]",
   apps: 'nav[aria-label="Space pages"]',
   composer: 'form[aria-label="Message"]',

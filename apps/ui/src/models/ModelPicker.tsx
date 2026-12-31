@@ -10,6 +10,8 @@ import { ChevronUpIcon, CloudIcon, CpuChipIcon } from "@heroicons/react/24/outli
 import { useQueryClient } from "@tanstack/react-query";
 import { RadioGroup } from "radix-ui";
 import { useId, useState } from "react";
+import { Link } from "react-router";
+import { useCan } from "../api/capabilities";
 import { useStreamTopic, useTool } from "../api/hooks";
 import { COMPOSER_MODEL_CHIP } from "../composer/faces";
 import { floatLayer } from "../design/button";
@@ -75,6 +77,14 @@ export function ModelPicker({
   // A filter can hide the chosen model from the list; its name is kept so the control still says what is chosen.
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
   const input = { ...(spaceId ? { spaceId } : {}), capabilities: capabilities as never[] };
+  const can = useCan();
+  const recovery = can("providers.set") ? (
+    <Link className="link" to="/settings/models?tab=providers">
+      Connect a model
+    </Link>
+  ) : (
+    "Ask an administrator to connect a provider."
+  );
   const models = useTool("models.list", input);
 
   // Load states and download progress arrive on the `models` topic; the list is the one place they're read.
@@ -185,9 +195,7 @@ export function ModelPicker({
           </RadioGroup.Root>
         )}
         {online.length === 0 && !models.isPending && !models.isError ? (
-          <p className="text-micro text-ink-muted">
-            No online or custom providers yet. An organization admin can add one in Models.
-          </p>
+          <p className="text-micro text-ink-muted">No online or custom providers yet. {recovery}</p>
         ) : null}
         <p id={`${groupId}-note`} className="sr-only">
           Choose a provider model for this job.
@@ -305,11 +313,12 @@ export function ModelPicker({
                   title="Online"
                   models={[]}
                   value={value}
-                  empty="No online or custom providers yet. An organization admin can add one in Models."
+                  empty="No online or custom providers yet."
                 />
               ) : null}
             </RadioGroup.Root>
           )}
+          {models.isSuccess && online.length === 0 && <div className="px-3 text-ui">{recovery}</div>}
           <p id={`${groupId}-note`} className="sr-only">
             Choose a provider model for this job.
           </p>

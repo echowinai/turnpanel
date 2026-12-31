@@ -1,9 +1,12 @@
-import { accountTools } from "@turnpanel/api";
 import type { ToolOutput } from "../api/tools";
 import { formatPercent } from "../design/format";
 import type { Tone } from "../design/kit";
 
 export type ModelEntry = ToolOutput<"models.list">["items"][number];
+
+export function usableModel(model: ModelEntry) {
+  return model.kind === "local" ? model.state === "loaded" : availability(model)?.selectable === true;
+}
 
 export interface Availability {
   /** Whether a job can be started on it now. A model that is only slow to load is still choosable. */
@@ -90,7 +93,7 @@ export function hostedReason(reason: string | undefined): string {
     case "air_gap":
       return "This organization is air-gapped, so hosted models are off.";
     case "addon_missing":
-      return accountTools.ADDON_MISSING;
+      return "Hosted models require the TurnPanel add-on.";
     case "reconnect_needed":
       return "Connect the TurnPanel account again to use hosted models.";
     default:

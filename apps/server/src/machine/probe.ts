@@ -123,7 +123,10 @@ export function vmView(caps: RuntimeCapabilities | undefined): {
     available: false,
     gpu: false,
     reason: r?.reason ?? "This machine can't run space VMs.",
-    howToFix: r?.fix ?? null,
+    howToFix:
+      caps.reason === "no_kvm" && process.arch !== "x64"
+        ? "Check that the Linux host supports KVM and provides /dev/kvm, or use containers."
+        : (r?.fix ?? null),
   };
 }
 

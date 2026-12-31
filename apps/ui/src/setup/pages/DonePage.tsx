@@ -1,10 +1,12 @@
 import { CheckCircleIcon, MinusCircleIcon } from "@heroicons/react/20/solid";
 import { useState } from "react";
 import { useTool, useToolMutation } from "../../api/hooks";
+import { hasComposerDraft, newJobDraftKey } from "../../composer/drafts";
 import { Button } from "../../design/button";
 import { pluralise } from "../../design/format";
 import { Rise, StepFooter, StepHeading } from "../../design/onboarding";
 import { needsSignIn } from "../../harnesses/harness";
+import { usableModel } from "../../models/availability";
 import { ChecklistItems, useChecklist } from "../../onboarding/checklist";
 import { DoneArt } from "../art";
 import { useSetup } from "../context";
@@ -23,7 +25,8 @@ const desktopLayout = (): boolean =>
  * prompt. On the desktop layout it offers the short tour of the app.
  */
 export function DonePage() {
-  const { variant, firstSpace, me, steps, advance, back } = useSetup();
+  const { variant, firstSpace: project, computer, me, steps, advance, back } = useSetup();
+  const firstSpace = project ?? computer;
   const personal = variant === "personal";
   const { items } = useChecklist(firstSpace, variant);
   const harnesses = useTool("harnesses.list", {}, { space: firstSpace?.id, enabled: Boolean(firstSpace) });
@@ -36,7 +39,9 @@ export function DonePage() {
 
   const personId = me?.id ?? "";
   const connected = (harnesses.data?.items ?? []).filter((h) =>
-    h.id === "pi" ? (models.data?.items.length ?? 0) > 0 : h.installed && !needsSignIn(h, personId),
+    h.id === "pi"
+      ? h.installed && !!models.data?.items.some(usableModel)
+      : h.installed && !needsSignIn(h, personId),
   );
   const waiting = (invites.data?.items ?? []).filter((i) => !i.expired).length;
   const others = Math.max(0, (people.data?.items.length ?? 1) - 1);
@@ -61,7 +66,7 @@ export function DonePage() {
       detail:
         connected.length > 0
           ? connected.map((h) => h.label).join(", ")
-          : "None connected yet. Jobs need one: connect it from the space's Harnesses page.",
+          : "Connect a model in Settings, Models or sign in to an agent in Tools.",
     },
     ...(personal
       ? []
@@ -92,15 +97,33 @@ export function DonePage() {
     advance(
       "done",
       "done",
-      firstSpace ? `/spaces/${firstSpace.id}/jobs/new?prompt=${encodeURIComponent(prompt)}` : "/",
+      firstSpace && hasComposerDraft(newJobDraftKey(firstSpace.id))
+        ? `/spaces/${firstSpace.id}/jobs/new`
+        : firstSpace
+          ? `/spaces/${firstSpace.id}/jobs/new?prompt=${encodeURIComponent(prompt)}`
+          : "/",
     );
   };
 
   return (
     <>
       <StepHeading
-        title={personal ? "You're all set" : "Your organization is ready"}
-        intro="Here is what is set up. The rest waits on a short list in the app."
+        title={
+          agentsLoading
+            ? "Checking your setup"
+            : !firstSpace
+              ? "Add a space to start"
+              : !connected.length
+                ? "Connect an agent to start"
+                : personal
+                  ? "You're all set"
+                  : "Your organization is ready"
+        }
+        intro={
+          connected.length
+            ? "Your agents are configured. The first job will check the connection."
+            : "You can explore TurnPanel and connect an agent later."
+        }
       />
       <Rise>
         <DoneArt />
@@ -165,9 +188,18 @@ export function DonePage() {
       ) : null}
       <StepFooter
         onBack={() => back("done")}
+        secondary={
+          firstSpace && !agentsLoading && !connected.length ? (
+            <Button
+              onClick={() => back(personal || !steps.some((s) => s.id === "invite") ? "done" : "invite")}
+            >
+              Connect an agent
+            </Button>
+          ) : null
+        }
         primary={
           <Button variant="primary" onClick={finish}>
-            {firstSpace ? "Start your first job" : "Open TurnPanel"}
+            {firstSpace && connected.length ? "Start your first job" : "Open TurnPanel"}
           </Button>
         }
       />

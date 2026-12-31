@@ -157,7 +157,17 @@ function childLink(call: ToolCall, ctx: TranscriptContext): { href: string; open
   return call.childJobId ? jobLink(call.childJobId, ctx) : undefined;
 }
 
-/** "Sign in" beside a failure the harness said was a missing sign-in (`auth_required`). */
+function ModelRecovery() {
+  return (
+    <>
+      The model could not connect. Check its provider and key, then send your message again.{" "}
+      <a className="link" href="/settings/models?tab=providers">
+        Check models
+      </a>
+    </>
+  );
+}
+
 function SignInAction({ ctx, code }: { ctx: TranscriptContext; code: string | undefined }) {
   if (code !== "auth_required" || !ctx.signIn) return null;
   return (
@@ -1127,6 +1137,12 @@ function renderPart(part: RunPart | Step, ctx: TranscriptContext, live = false):
         />
       );
     case "error":
+      if (part.error.code === "provider_error")
+        return (
+          <Callout key={part.key} tone="danger" role="alert" title="Model unavailable">
+            <ModelRecovery />
+          </Callout>
+        );
       if (part.error.code === "harness_failed" && part.error.message.includes(LEGACY_CODEX_SANDBOX_ERROR))
         return null;
       return (
@@ -1139,6 +1155,12 @@ function renderPart(part: RunPart | Step, ctx: TranscriptContext, live = false):
         </Callout>
       );
     case "turnEnd": {
+      if (part.outcome === "failed" && part.error?.code === "provider_error")
+        return (
+          <Callout key={part.key} tone="danger" role="alert" title="Job failed">
+            <ModelRecovery />
+          </Callout>
+        );
       // Older turns recorded this exact startup failure before it had a specific code.
       const legacySandboxFailure =
         part.error?.code === "unavailable" && part.error.message.startsWith(LEGACY_CODEX_SANDBOX_ERROR);

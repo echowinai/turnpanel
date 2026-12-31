@@ -1290,7 +1290,7 @@ describe("jobs", () => {
     });
     await settle();
     expect(first.closed).toBe(true);
-    expect(service.get(job.id).status).toBe("idle");
+    expect(service.get(job.id).status).toBe("failed");
 
     // The person signs in again; the next message in the same job runs on a fresh process with the new token.
     kept = "token-new";
@@ -1965,7 +1965,7 @@ describe("jobs carried over without a harness session (imported from v1)", () =>
     }
     expect(harness.sessions).toHaveLength(0);
     // Not counted as a crash. Each message stays in the transcript, its turn ended with the notice under it.
-    expect(service.get("job_v1").status).toBe("idle");
+    expect(service.get("job_v1").status).toBe("failed");
     const recorded = events.read("job_v1", 0, 1000).events;
     const notices = recorded.filter((e) => e.kind === "notice" && e.data.code === "model_unavailable");
     expect(notices).toHaveLength(3);

@@ -1281,10 +1281,7 @@ export class JobService {
     ]);
     this.reportHelperDeath(job, `Could not start or resume: ${errorOf(err).message}`);
     if (errorOf(err).code === "auth_required") this.deps.signedOut?.(job.ownerId, job.harness);
-    if (err instanceof ModelMissing) {
-      this.setStatus(this.get(job.id), "idle");
-      this.admitWaiting();
-    } else if (isSandboxFailure(err)) {
+    if (err instanceof ModelMissing || isSandboxFailure(err)) {
       this.setStatus(this.get(job.id), "failed");
       this.admitWaiting();
     } else this.noteCrash(job, err);
@@ -2795,7 +2792,8 @@ export class JobService {
     if (switching) this.switching.add(job.id);
     const limited = outcome === "failed" && isUsageLimit(error);
     if (limited) this.pauseUsage(this.get(job.id), error?.resetsAt);
-    else this.setStatus(this.get(job.id), outcome === "interrupted" ? "interrupted" : "idle");
+    else
+      this.setStatus(this.get(job.id), outcome === "interrupted" || outcome === "failed" ? outcome : "idle");
     // A helper tells its parent how its turn went; a usage limit is told as a pause, by pauseUsage.
     if (turnId && !limited) this.reportTurnToParent(job, turnId, outcome, error);
     if (switching) {

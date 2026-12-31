@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render as renderDom, screen } from "@testing-library/react";
+import { act, render as renderDom, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,7 +48,7 @@ const show = () =>
   render(
     <MotionProvider>
       <nav aria-label="Spaces">
-        <a href="#space">Space</a>
+        <a href="/spaces/example">Space</a>
       </nav>
       <a href="/director" data-rail-director="">
         Director
@@ -78,6 +78,29 @@ describe("the setup tour", () => {
     vi.restoreAllMocks();
     Reflect.deleteProperty(document, "elementFromPoint");
   });
+
+  it("does not complete an empty tour and can replay when a target appears", async () => {
+    render(
+      <MotionProvider>
+        <Walkthrough />
+      </MotionProvider>,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1400)));
+    expect(document.querySelector("[data-walkthrough-layer]")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    const target = document.createElement("form");
+    target.setAttribute("aria-label", "Message");
+    document.body.append(target);
+    try {
+      act(() => requestWalkthrough());
+      expect(await screen.findByRole("dialog", { name: /step 1 of 1/ }, LATE)).toBeVisible();
+      target.remove();
+      await waitFor(() => expect(document.querySelector("[data-walkthrough-layer]")).toBeNull(), LATE);
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      target.remove();
+    }
+  }, 8000);
 
   it("opens by itself the first time and walks the six steps", async () => {
     show();
@@ -146,7 +169,7 @@ describe("the setup tour", () => {
             Refresh {count}
           </button>
           <nav aria-label="Spaces">
-            <a href="#space">Space</a>
+            <a href="/spaces/example">Space</a>
           </nav>
           <Walkthrough />
         </MotionProvider>
@@ -169,20 +192,20 @@ describe("the setup tour", () => {
           <button type="button">Covered space</button>
         </nav>
         <nav aria-label="Spaces">
-          <button type="button">A space</button>
+          <a href="/spaces/visible">A space</a>
         </nav>
         <Walkthrough />
       </MotionProvider>,
     );
     // jsdom has no layout, so give the rail a box the tour can measure.
-    const rail = screen.getAllByRole("navigation", { name: "Spaces" })[1];
+    const rail = screen.getByRole("link", { name: "A space" });
     if (!rail) throw new Error("Missing visible rail");
     Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => rail });
     rail.getBoundingClientRect = () => new DOMRect(0, 0, 70, 600);
     window.dispatchEvent(new Event("resize"));
     await screen.findByRole("dialog", undefined, LATE);
     expect(document.querySelectorAll("[data-walkthrough-band]")).toHaveLength(4);
-    await userEvent.setup().click(screen.getByRole("button", { name: "A space" }));
+    await userEvent.setup().click(screen.getByRole("link", { name: "A space" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
@@ -331,7 +354,7 @@ function LayoutTour() {
         {String(layout.navOpen)}:{String(layout.statsOpen)}:{layout.page.id}
       </span>
       <nav aria-label="Spaces">
-        <a href="#space">Space</a>
+        <a href="/spaces/example">Space</a>
       </nav>
       <Walkthrough layout={layout} />
     </>

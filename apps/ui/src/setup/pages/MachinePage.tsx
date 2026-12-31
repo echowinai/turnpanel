@@ -119,20 +119,32 @@ export function MachinePage() {
                 <Rise className="flex flex-col gap-3">
                   {sandboxed ? null : (
                     <OutcomeBlock tone="warning" title="This machine can't run sandboxes">
-                      {m.vms.reason}
-                      {m.vms.howToFix ? <> {m.vms.howToFix}</> : null}
-                      {linux && m.containers?.reason ? (
-                        <>
-                          {" "}
-                          Containers can't run either: {m.containers.reason}
-                          {m.containers.howToFix ? <> {m.containers.howToFix}</> : null}
-                        </>
-                      ) : null}
+                      You can continue setup. For isolated jobs,{" "}
+                      {linux
+                        ? "ask an administrator to enable containers on Linux"
+                        : "pair this Mac with a Linux node"}
+                      . Jobs on this computer can change your files.
+                      <details>
+                        <summary className="cursor-pointer">Details</summary>
+                        {m.vms.reason}
+                        {m.vms.howToFix ? <> {m.vms.howToFix}</> : null}
+                        {linux && m.containers?.reason ? (
+                          <>
+                            {" "}
+                            Containers can't run either: {m.containers.reason}
+                            {m.containers.howToFix ? <> {m.containers.howToFix}</> : null}
+                          </>
+                        ) : null}
+                      </details>
                     </OutcomeBlock>
                   )}
                   {m.diskEncryption.state !== "on" ? (
                     <OutcomeBlock tone="warning" title={ENCRYPTION_WORDS[m.diskEncryption.state]}>
-                      To turn it on: {m.diskEncryption.howToEnable}
+                      Encryption helps protect your files if the computer is lost. You can continue setup.
+                      <details>
+                        <summary className="cursor-pointer">Details</summary>
+                        {m.diskEncryption.howToEnable}
+                      </details>
                     </OutcomeBlock>
                   ) : null}
                 </Rise>

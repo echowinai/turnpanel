@@ -31,7 +31,7 @@ describe("the getting-started checklist", () => {
           items: [{ id: owner.id }, { id: "usr_second" }],
         }),
         "models.list": () => ({
-          items: [{ id: "provider/model" }],
+          items: [{ id: "provider/model", kind: "provider", state: "available" }],
         }),
       }),
     });

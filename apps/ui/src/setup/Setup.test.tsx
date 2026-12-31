@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { accountTools } from "@turnpanel/api";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HOST_UNDERSTOOD } from "../spaces/NewSpaceDialog";
-import { makeSpace, marketing, owner } from "../testing/fixtures";
+import { makeSpace, marketing, owner, superSpace } from "../testing/fixtures";
 import { renderPage, type ToolHandler } from "../testing/harness";
 import {
   AgentsPage,
@@ -192,6 +193,90 @@ beforeEach(() => {
 });
 
 describe("the setup pages", () => {
+  it("keeps a malformed batch intact without adding or inviting anyone", async () => {
+    const invite = vi.fn();
+    renderPage(<p />, {
+      routes,
+      path: "/setup/invite",
+      ...withOwner,
+      tools: { ...base, "people.invites": () => ({ items: [] }), "people.invite": invite },
+    });
+    const input = await screen.findByLabelText(/Email addresses/);
+    const batch = "Sam Sample <sam@example.org>, Taylor at example";
+    await userEvent.type(input, batch);
+    await userEvent.click(screen.getByRole("button", { name: "Add to the list" }));
+    expect(input).toHaveValue(batch);
+    expect(screen.queryByRole("list", { name: "To invite" })).toBeNull();
+    expect(invite).not.toHaveBeenCalled();
+  });
+
+  it("omits the tunnel when the add-on is absent", async () => {
+    renderPage(<p />, {
+      routes,
+      path: "/setup/reaching",
+      ...withOwner,
+      tools: { ...base, "tunnel.status": () => ({ enabled: false, reason: accountTools.ADDON_MISSING }) },
+    });
+    await screen.findByRole("radio", { name: /Local network only/ });
+    expect(screen.queryByRole("radio", { name: /TurnPanel tunnel/ })).toBeNull();
+  });
+
+  it.each([
+    ["server", "harnesses"],
+    ["personal", "models"],
+  ])("connects Pi explicitly in Computer during %s setup", async (variant, step) => {
+    let configured = false;
+    const preset = {
+      name: "sample",
+      label: "Sample",
+      kind: "openai_compatible",
+      baseUrl: "https://models.example.org/v1",
+      model: { id: "picnic" },
+    };
+    const connect = vi.fn((input: unknown) => {
+      configured = true;
+      return input;
+    });
+    const settingsSet = vi.fn((input: unknown) => input);
+    renderPage(<p />, {
+      routes,
+      path: `/setup/${step}`,
+      getJson: () => ({ needsOwner: false, variant }),
+      tools: {
+        ...base,
+        "spaces.list": () => ({
+          items: [makeSpace({ id: "spc_director", name: "Director", kind: "director" }), superSpace],
+        }),
+        "providers.list": () => ({ items: [], presets: [preset] }),
+        "providers.set": connect,
+        "space.settings.get": () => ({}),
+        "space.settings.set": settingsSet,
+        "models.list": (input) => ({
+          items:
+            configured && (input as { spaceId: string }).spaceId === superSpace.id
+              ? [{ id: "sample/picnic", kind: "provider", state: "available", name: "Picnic" }]
+              : [],
+        }),
+      },
+    });
+    const button = await screen.findByRole("button", { name: "Set as Pi default" });
+    expect(connect).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(connect.mock.calls[0]?.[0]).toMatchObject({
+      spaceId: superSpace.id,
+      clearKey: true,
+      createOnly: true,
+    });
+    await waitFor(() =>
+      expect(settingsSet.mock.calls[0]?.[0]).toMatchObject({
+        defaultHarnessModel: { harness: "pi", model: "sample/picnic" },
+      }),
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled());
+  });
+
   it("starts at the welcome page when there is no owner, and leads to the account page", async () => {
     renderPage(<p />, { routes, path: "/setup", tools: base, getJson: () => ({ needsOwner: true }) });
     expect((await heading()).textContent).toBe("Welcome to Server Edition");
@@ -369,7 +454,9 @@ describe("the setup pages", () => {
         ...base,
         "machine.get": () => machine(true),
         "settings.get": () => settings({ configured: true, mode: "acme" }),
-        "models.list": () => ({ items: [{ id: "a/b", name: "b", kind: "online", provider: "anthropic" }] }),
+        "models.list": () => ({
+          items: [{ id: "a/b", name: "b", kind: "provider", state: "available", provider: "anthropic" }],
+        }),
         "spaces.list": () => ({ items: [marketing] }),
         "people.list": () => ({ items: [{ id: "1" }, { id: "2" }] }),
       },
@@ -387,7 +474,9 @@ describe("the setup pages", () => {
         ...base,
         "machine.get": () => machine(true),
         "settings.get": () => settings({ configured: true, mode: "acme" }),
-        "models.list": () => ({ items: [{ id: "a/b", name: "b", kind: "online", provider: "anthropic" }] }),
+        "models.list": () => ({
+          items: [{ id: "a/b", name: "b", kind: "provider", state: "available", provider: "anthropic" }],
+        }),
         "spaces.list": () => ({ items: [marketing] }),
         "people.list": () => ({ items: [{ id: "1" }, { id: "2" }] }),
       },
@@ -415,7 +504,7 @@ describe("the setup pages", () => {
     renderPage(<p />, { routes, path: "/setup/machine", ...withOwner, tools: base });
     expect(await screen.findByText("Space VMs")).toBeInTheDocument();
     expect(screen.getByText("Disk encryption is off.")).toBeInTheDocument();
-    expect(screen.getByText(/To turn it on: Open System Settings/)).toBeInTheDocument();
+    expect(screen.getByText(/Open System Settings/)).toBeInTheDocument();
     expect(screen.getByText("8 cores")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download the base image" })).toBeInTheDocument();
   });
@@ -568,9 +657,8 @@ describe("the setup pages", () => {
     // No sandbox option is offered at all on a machine that can't make one (decided 2026-10-30).
     await screen.findByText(HOST_UNDERSTOOD);
     expect(screen.queryByRole("radio", { name: /In its own VM/ })).toBeNull();
-    expect(
-      screen.getAllByText(/Sandboxes aren't available on this computer. This is an Intel Mac/).length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("No sandbox")).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText(/A local space runs directly/)).toBeVisible());
     // Nothing to choose: there is no "where it runs" choice either.
     expect(screen.queryByRole("radiogroup", { name: "Where it runs" })).toBeNull();
     const create = screen.getByRole("button", { name: "Create the space" });

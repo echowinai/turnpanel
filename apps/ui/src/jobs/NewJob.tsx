@@ -24,9 +24,11 @@ import { HarnessSignInButton } from "../harnesses/HarnessLogin";
 import { HarnessLogo } from "../harnesses/HarnessLogo";
 import { accountWhere, type HarnessInfo, loginWords, needsSignIn } from "../harnesses/harness";
 import { SignInFirst } from "../harnesses/SignInFirst";
+import { usableModel } from "../models/availability";
 import { HarnessModelPicker, harnessModelLabel } from "../models/HarnessModelPicker";
 import { ModelPicker } from "../models/ModelPicker";
 import { GettingStarted } from "../onboarding/checklist";
+import { hostBannerWords, onHost } from "../spaces/HostMarker";
 import { useSpace } from "../spaces/SpaceLayout";
 import { AddHarness } from "./AddHarness";
 import { Composer } from "./Composer";
@@ -174,14 +176,15 @@ export function NewJob() {
     installed.find((h) => h.id === "pi") ??
     installed[0];
   const onDefault = chosen?.id === byDefault.harness;
-  const model = pickedModel !== undefined ? pickedModel : onDefault ? byDefault.model : null;
+  const requestedModel = pickedModel !== undefined ? pickedModel : onDefault ? byDefault.model : null;
   const modelOptions =
     pickedOptions ?? (onDefault && pickedModel === undefined ? byDefault.modelOptions : undefined) ?? {};
-  usePublishNewJobChoice(space.id, chosen ? { harness: chosen.id, model } : null);
+
   const personId = me?.id ?? "";
   const blocked = chosen ? needsSignIn(chosen, personId) : false;
   // Anyone who may start a job chooses the mode it starts in (harnesses.md section 7).
-  const mayChangeMode = can("jobs.start");
+  const canStart = can("jobs.start");
+  const mayChangeMode = canStart;
   // The last job's mode carries over on its harness, while it is still one of that harness's modes.
   const rememberedMode =
     mayChangeMode &&
@@ -207,16 +210,27 @@ export function NewJob() {
       staleTime: 60000,
     },
   ).data;
-  const providerModels = useTool(
+  const providerQuery = useTool(
     "models.list",
     { spaceId: space.id, capabilities: [] },
     {
-      enabled: !!chosen?.capabilities.anyModel && !!model && !blocked,
+      enabled: !!chosen?.capabilities.anyModel && !blocked,
       staleTime: 60000,
     },
-  ).data;
+  );
+  const providerModels = providerQuery.data;
+  const available = providerModels?.items.filter(usableModel) ?? [];
+  const usesProvider = !!chosen?.capabilities.anyModel;
+  // Never silently switch destinations. A single choice is shown before the person sends.
+  const model =
+    usesProvider && !requestedModel && available.length === 1 ? (available[0]?.id ?? null) : requestedModel;
+  usePublishNewJobChoice(space.id, chosen ? { harness: chosen.id, model } : null);
+  const needsModel = usesProvider && !available.some((m) => m.id === model);
+  const [accepted, accept] = useState("");
+  const scope = JSON.stringify([space.id, me?.id, space.homeNodeName]);
+  const needsConsent = onHost(space) && accepted !== scope;
   const modelLabel = chosen?.capabilities.anyModel
-    ? (providerModels?.items.find((m) => m.id === model)?.name ?? model ?? "Default")
+    ? (providerModels?.items.find((m) => m.id === model)?.name ?? model ?? "Choose model")
     : harnessModelLabel(harnessModels?.items ?? [], model ?? harnessModels?.defaultModel ?? null);
   const Shield = highRiskMode ? ShieldExclamationIcon : ShieldCheckIcon;
 
@@ -282,7 +296,13 @@ export function NewJob() {
   });
 
   // A harness that needs a sign-in shows its sign-in instead of the composer, so only a missing harness is left.
-  const disabledReason = !chosen ? "Install a harness in this space first." : undefined;
+  const disabledReason = !chosen
+    ? "Install a harness in this space first."
+    : needsModel
+      ? "Choose an available model first."
+      : needsConsent
+        ? "Confirm computer access first."
+        : undefined;
 
   return (
     <div className="@container/launch flex min-h-full flex-col px-3 py-4 sm:px-6">
@@ -297,6 +317,53 @@ export function NewJob() {
           </h1>
           <span className="max-w-full truncate text-body text-ink-muted">in {space.name}</span>
         </header>
+        {!canStart && me && (
+          <p role="status" className="mb-3 text-ui text-ink-muted">
+            Ask a space administrator for permission to start jobs.
+          </p>
+        )}
+        {chosen && !blocked && (
+          <div className="flex w-full flex-col gap-2 text-ui text-ink-muted">
+            {needsModel && (
+              <div role="status" className="mb-2 rounded-md border border-line bg-sheet p-3">
+                {providerQuery.isPending ? (
+                  "Checking models…"
+                ) : providerQuery.isError ? (
+                  <>
+                    Could not check models.{" "}
+                    <Button onClick={() => void providerQuery.refetch()}>Try again</Button>
+                  </>
+                ) : available.length ? (
+                  "Choose an available model below before starting."
+                ) : (
+                  <>
+                    Pi needs a model for this space.{" "}
+                    {can("providers.set") ? (
+                      <Link className="link" to="/settings/models?tab=providers">
+                        Connect a model
+                      </Link>
+                    ) : (
+                      "Ask an administrator to connect a model or choose another agent."
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            {canStart && onHost(space) && (
+              <label className="mb-2 flex cursor-pointer items-start gap-2 rounded-md border border-line bg-sheet p-3">
+                <input
+                  className="mt-0.5 size-4 shrink-0"
+                  type="checkbox"
+                  checked={!needsConsent}
+                  onChange={(e) => accept(e.target.checked ? scope : "")}
+                />
+                <span>
+                  I understand that {hostBannerWords(space)} Permission prompts do not isolate this job.
+                </span>
+              </label>
+            )}
+          </div>
+        )}
         <div className="relative w-full rounded-[1.875rem] border border-line bg-well/60 p-2 transition-colors focus-within:border-sky/70 focus-within:bg-well">
           {chosen && blocked ? (
             <div className="p-5">
@@ -323,7 +390,7 @@ export function NewJob() {
               capabilities={capabilities}
               turnActive={false}
               archived={false}
-              canAct={can("jobs.start")}
+              canAct={canStart}
               draftKey={newJobDraftKey(space.id)}
               preserveAttachments
               placeholder="What would you like to do?"
@@ -334,6 +401,8 @@ export function NewJob() {
               disabledReason={disabledReason}
               onStop={async () => undefined}
               onSend={async (message) => {
+                if (!canStart) throw new Error("You need permission to start jobs.");
+                if (disabledReason) throw new Error(disabledReason);
                 if (!chosen) throw new Error("Install a harness in this space first.");
                 const job = await start.mutateAsync({
                   message: { text: message.text, attachments: message.attachments },

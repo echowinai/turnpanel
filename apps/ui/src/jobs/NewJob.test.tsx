@@ -99,7 +99,6 @@ function show(
     ...(extra.path ? { path: extra.path } : {}),
     ...(extra.space ? { space: extra.space } : {}),
     tools: {
-      ...extra.tools,
       "harnesses.list": () => ({ items: [...harnesses] }),
       "files.list": (input) => {
         const path = (input as { path: string }).path;
@@ -120,6 +119,7 @@ function show(
       "skills.find": () => ({ items: [] }),
       "voice.settings.get": () => ({ settings: {}, effective: {} }),
       "jobs.start": start,
+      ...extra.tools,
     },
   });
   return { start, ...view };
@@ -252,6 +252,32 @@ describe("the new job page", () => {
     expect(await screen.findByText("/work/reports", { selector: "span" })).toBeInTheDocument();
   });
 
+  it("keeps the draft and offers recovery before sending without a model", async () => {
+    const { start } = show(undefined, [pi], {
+      tools: { "models.list": () => ({ ...LOCAL_MODELS, items: [] }) },
+    });
+    const input = await screen.findByLabelText("Message pi");
+    await userEvent.type(input, "Plan a picnic{Enter}");
+    expect(input).toHaveValue("Plan a picnic");
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Connect a model" })).toHaveAttribute(
+      "href",
+      "/settings/models?tab=providers",
+    );
+  });
+
+  it("explains restricted launch access and keeps model guidance visible", async () => {
+    const { start } = show(undefined, [pi], {
+      space: superSpace,
+      visible: ["harnesses.list", "models.list"],
+      tools: { "models.list": () => ({ ...LOCAL_MODELS, items: [] }) },
+    });
+    expect(await screen.findByText(/permission to start jobs/)).toBeVisible();
+    expect(await screen.findByText(/Ask an administrator to connect/)).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Connect a model" })).toBeNull();
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it("browses the computer's own folders in the Computer space", async () => {
     const { start } = show(undefined, [pi], {
       space: superSpace,
@@ -270,6 +296,10 @@ describe("the new job page", () => {
       },
     });
     await userEvent.type(await screen.findByLabelText("Message pi"), "go");
+    expect(screen.getByRole("button", { name: "Start job" })).toBeDisabled();
+    await userEvent.keyboard("{Enter}");
+    expect(start).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("checkbox", { name: /I understand/ }));
     await openPicker("Working folder");
     await userEvent.click(
       (await screen.findAllByRole("button", { name: /^Choose folder/ }))[0] as HTMLElement,

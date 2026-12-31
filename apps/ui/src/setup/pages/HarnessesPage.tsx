@@ -1,7 +1,7 @@
 import { CheckCircleIcon } from "@heroicons/react/20/solid";
 import { useQueryClient } from "@tanstack/react-query";
 import { HARNESS_CATALOGUE } from "@turnpanel/api";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApi, useTool, useToolMutation } from "../../api/hooks";
 import { Button } from "../../design/button";
 import { Labeled, Select } from "../../design/kit";
@@ -9,6 +9,7 @@ import { OutcomeBlock, Rise, StepFooter, StepHeading } from "../../design/onboar
 import { HarnessSignInButton } from "../../harnesses/HarnessLogin";
 import { HarnessLogo } from "../../harnesses/HarnessLogo";
 import { type HarnessInfo, myAccount, needsSignIn } from "../../harnesses/harness";
+import { usableModel } from "../../models/availability";
 import { BackgroundAgentPicker } from "../../models-page/BackgroundAgentPicker";
 import { PiQuickStart } from "../../models-page/PiQuickStart";
 import { GithubDeviceSignIn } from "../../people/GithubDeviceSignIn";
@@ -24,7 +25,8 @@ import { ProviderForm } from "./ModelsPage";
  * one connected harness; skipping says jobs need one.
  */
 export function HarnessesPage() {
-  const { firstSpace, me, advance, back, skipCost } = useSetup();
+  const { firstSpace: project, computer, me, advance, back, skipCost } = useSetup();
+  const firstSpace = project ?? computer;
   const api = useApi();
   const client = useQueryClient();
   const personId = me?.id ?? "";
@@ -34,9 +36,9 @@ export function HarnessesPage() {
   const [adding, setAdding] = useState<Record<string, "adding" | string>>({});
   const items = harnesses.data?.items ?? [];
   const byId = new Map(items.map((h) => [h.id, h]));
-  const piModels = (models.data?.items ?? []).filter((m) => m.kind !== "local" || m.state === "loaded");
+  const piModels = (models.data?.items ?? []).filter(usableModel);
   const connected = (h: HarnessInfo): boolean =>
-    h.id === "pi" ? piModels.length > 0 : h.installed && !needsSignIn(h, personId);
+    h.id === "pi" ? h.installed && piModels.length > 0 : h.installed && !needsSignIn(h, personId);
   const ready = items.filter(connected);
 
   const add = async (id: string) => {
@@ -75,9 +77,16 @@ export function HarnessesPage() {
     <>
       <StepHeading
         title="Connect your agents"
-        intro="Sign in with the subscriptions you already have, or use an API key. TurnPanel never sees your password."
+        intro={
+          "For " +
+          firstSpace.name +
+          ", connect a model for Pi or sign in with an existing subscription. You can also skip this step."
+        }
       />
       <Rise>
+        <div id="custom-model" className="mb-3">
+          <PiQuickStart spaces={[firstSpace]} />
+        </div>
         <ul aria-label="Agents" className="flex flex-col gap-2.5">
           {HARNESS_CATALOGUE.map((entry) => {
             const h = byId.get(entry.id);
@@ -101,7 +110,7 @@ export function HarnessesPage() {
                   <span className={`text-ui ${on ? "text-accent-deep" : "text-ink-muted"}`}>
                     {on
                       ? entry.id === "pi"
-                        ? `Connected · ${piModels.length === 1 ? "1 model" : `${piModels.length} models`}`
+                        ? `Configured · ${piModels.length === 1 ? "1 model" : `${piModels.length} models`}`
                         : `Connected${account ? ` · ${account}` : ""}`
                       : state && state !== "adding"
                         ? state
@@ -156,9 +165,6 @@ export function HarnessesPage() {
         </ul>
       </Rise>
       <Rise>
-        <div id="custom-model" className="mb-3">
-          {firstSpace && <PiQuickStart spaces={[firstSpace]} />}
-        </div>
         <details className="group rounded-md border border-line bg-sheet p-3">
           <summary className="cursor-pointer rounded-xs text-ui font-medium text-ink">
             Use your own model (any OpenAI-compatible endpoint)
@@ -225,16 +231,17 @@ function DefaultHarness({ spaceId, ready }: { spaceId: string; ready: HarnessInf
   const own = useTool("harnesses.models", { harness }, { space: spaceId, enabled: !anyModel });
   const piModels = useTool("models.list", { spaceId }, { enabled: anyModel });
   const options = anyModel
-    ? (piModels.data?.items ?? []).map((m) => ({ value: m.id, label: m.name }))
+    ? (piModels.data?.items.filter(usableModel) ?? []).map((m) => ({ value: m.id, label: m.name }))
     : (own.data?.items ?? []).map((m) => ({ value: m.id, label: m.label }));
   const model = saved?.harness === harness ? saved.model : null;
   const { mutate } = save;
-  // Saved as soon as there is something to save, so Continue leaves the space with a default.
+  // A first default is a one-time suggestion. Never write over a configured space during replay or refetch.
+  const suggested = useRef<string | null>(null);
   useEffect(() => {
-    if (settings.isPending || !preferred) return;
-    if (!saved || !ready.some((h) => h.id === saved.harness))
-      mutate({ defaultHarnessModel: { harness: preferred.id, model: null } });
-  }, [settings.isPending, saved, ready, preferred, mutate]);
+    if (!settings.data || saved || !preferred || suggested.current === spaceId) return;
+    suggested.current = spaceId;
+    mutate({ defaultHarnessModel: { harness: preferred.id, model: null } });
+  }, [settings.data, saved, preferred, spaceId, mutate]);
   return (
     <section
       aria-label="Default for new jobs"
@@ -255,7 +262,10 @@ function DefaultHarness({ spaceId, ready }: { spaceId: string; ready: HarnessInf
             label="Model"
             value={model ?? ""}
             onValueChange={(m) => save.mutate({ defaultHarnessModel: { harness, model: m || null } })}
-            options={[{ value: "", label: "The agent's own default" }, ...options]}
+            options={[
+              { value: "", label: anyModel ? "Choose in New job" : "The agent's own default" },
+              ...options,
+            ]}
           />
         </Labeled>
       </div>
