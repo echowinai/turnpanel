@@ -1986,6 +1986,20 @@ export function TranscriptView({
   );
   const win = useRowWindow(keys, {
     fillViewport: ctx.mergeRuns,
+    missingConversation:
+      ctx.mergeRuns &&
+      !rows.some(
+        (row) =>
+          row.kind === "user" ||
+          (row.kind === "run" &&
+            row.run.parts.some(
+              (p) =>
+                p.type === "assistant" &&
+                p.complete &&
+                !p.interim &&
+                ctx.store.getText(`a:${p.messageId}`).trim(),
+            )),
+      ),
     all,
     reveal: revealAt >= 0 ? revealAt : undefined,
     history,

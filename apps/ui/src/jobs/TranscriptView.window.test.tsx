@@ -158,7 +158,7 @@ describe("a long transcript", () => {
     expect(screen.getByText("Question 3")).toBeInTheDocument();
   });
 
-  function shortDirector() {
+  function shortDirector(events = turns(1)) {
     let intersect = () => {};
     vi.stubGlobal(
       "IntersectionObserver",
@@ -179,11 +179,34 @@ describe("a long transcript", () => {
       loadUntil: vi.fn(async () => false),
       loadWhole: vi.fn(async () => {}),
     };
-    const view = draw(turns(1), { history }, true);
+    const view = draw(events, { history }, true);
     layout(view.main());
     act(intersect);
     return { view, history };
   }
+
+  it("looks past four silent pages for the previous Director conversation", () => {
+    const { history, view } = shortDirector([]);
+    const page = (from: number) => view.rerender({ history: { ...history, from } });
+    for (const from of [1700, 1400, 1100, 800]) page(from);
+    expect(history.loadOlder).toHaveBeenCalledTimes(5);
+    view.store.apply(turns(1));
+    page(500);
+    expect(screen.getByText("Answer 1")).toBeInTheDocument();
+    expect(history.loadOlder).toHaveBeenCalledTimes(5);
+  });
+
+  it("bounds silent history and continues in batches when asked", async () => {
+    const { history, view } = shortDirector([]);
+    const page = (from: number) => view.rerender({ history: { ...history, from } });
+    for (let from = 1999; from >= 1984; from--) page(from);
+    expect(history.loadOlder).toHaveBeenCalledTimes(16);
+    await userEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    page(1983);
+    expect(history.loadOlder).toHaveBeenCalledTimes(18);
+    page(1983);
+    expect(history.loadOlder).toHaveBeenCalledTimes(18);
+  });
 
   it("fills short Director conversations across activity pages without draining history", () => {
     const { history, view } = shortDirector();
