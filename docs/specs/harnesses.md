@@ -135,6 +135,8 @@ Reported lists are kept in memory per space and harness, so they are rebuilt aft
 
 ## 4. TurnPanel's pi extension
 
+For models with a known context window below 32,768 tokens, set Pi's per-model compaction reserve and recent history to a quarter of that window each. The ordinary 16,384-token reserve would trigger compaction immediately on small models.
+
 Shipped with pi in the base image (`packages/pi-extension`, one TypeScript file pi loads with `-e`), loaded for every pi job. pi runs with `--no-extensions` (so its built-in MCP, codemode and tool-search extensions stay off), `--no-approve` (the space folder is untrusted, so project-local pi files are ignored) and `--offline`, with `PI_TELEMETRY=0` and `PI_OFFLINE=1` forced by the adapter, so pi makes no outside calls of its own. The adapter gives the extension `TURNPANEL_URL`, `TURNPANEL_TOKEN` (the job token) and `TURNPANEL_PERMISSION_MODE`.
 - **Registry tools:** three plain tools registered by the extension, `tools_search`, `tools_describe` and `tools_call`, which call `POST /api/v1/tools/<name>` with the job token. They keep small models' context lean (api.md §6). They are not served through pi's MCP client, which would add its own code-mode and tool-search tools.
 - **Image attachments:** Pi receives a snapshot of each authorized staged image up to 2 MiB on prompts and steering messages. Queued messages keep their snapshots in memory. Messages recovered from stored history after a restart retain the attachment names and paths. Unreadable files, links, oversized images and other attachments also appear by name.
