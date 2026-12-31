@@ -15,6 +15,7 @@ import {
   Switch,
 } from "../design/kit";
 import { lines, ManagedNote, managedBy, type Settings, useSave, WithSettings } from "./settings-common";
+import { TELEMETRY_TIMING, TelemetryPreview } from "./TelemetryPreview";
 
 function AirGapGroup({ settings }: { settings: Settings }) {
   const client = useQueryClient();
@@ -177,24 +178,14 @@ function TelemetryGroup({ settings }: { settings: Settings }) {
           </Button>
         </SettingRow>
       </SettingsList>
+      <p className="text-ui text-ink-muted">{TELEMETRY_TIMING}</p>
       {open ? (
         <Loaded
           query={preview}
           label="Loading the preview"
           skeleton={<SettingsSkeleton label="Loading the preview" rows={1} />}
         >
-          {(p) => (
-            <div className="flex flex-col gap-2 rounded-md bg-well p-4">
-              <ul className="flex flex-col gap-1 font-mono text-micro">
-                {p.events.map((e) => (
-                  <li key={e.name} className="break-all">
-                    {e.name} {JSON.stringify(e.properties)}
-                  </li>
-                ))}
-              </ul>
-              <p className="text-ui text-ink-muted">Never sent: {p.neverSent.join("; ").toLowerCase()}.</p>
-            </div>
-          )}
+          {(p) => <TelemetryPreview preview={p} />}
         </Loaded>
       ) : null}
       <Outcome error={save.error} />

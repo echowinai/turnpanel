@@ -11,6 +11,7 @@ import { ChecklistItems, useChecklist } from "../../onboarding/checklist";
 import { DoneArt } from "../art";
 import { useSetup } from "../context";
 import { readStart, suggestedPrompt } from "../starting-point";
+import { TelemetryChoice } from "../TelemetryChoice";
 import { WALKTHROUGH_VERSION } from "../tour";
 
 /** The desktop layout, where the tour runs (screens.md section 6, ticket #172); a phone never offers it. */
@@ -177,6 +178,9 @@ export function DonePage() {
             ) : null}
           </div>
         </section>
+      </Rise>
+      <Rise>
+        <TelemetryChoice />
       </Rise>
       {desktop ? (
         <Rise>
