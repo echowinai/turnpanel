@@ -219,3 +219,41 @@ describe("the background model and the embedder", () => {
     expect(h.models.manager.state(row.id).state).toBe("loaded");
   });
 });
+
+describe("Pi quick start", () => {
+  it("keeps keyless inference in the chosen space and uses the job gateway", async () => {
+    const [preset] = h.models.providers.presets();
+    if (!preset) throw new Error("Missing keyless preset");
+    expect(preset.name).toBe("pollinations");
+    const spaceId = "spc_alpha";
+    const saved = await h.models.providers.set(
+      { ...preset, spaceId, models: [preset.model], clearKey: true },
+      "usr_sam",
+    );
+    expect(saved.hasKey).toBe(false);
+    const id = "pollinations/openai-fast";
+    const upstream = await h.models.providers.upstream(id, spaceId);
+    expect(upstream.headers.authorization).toBeUndefined();
+    expect(upstream.model).toBe("openai-fast");
+    await expect(h.models.providers.upstream(id, "spc_beta")).rejects.toThrow();
+    const pi = h.models.piModels({ baseUrl: "http://models.example.org/v1" });
+    const [provider] = await pi({ spaceId, model: id } as JobLaunch);
+    expect(provider?.models).toContainEqual(expect.objectContaining({ id, maxTokens: 1500 }));
+    expect(provider?.apiKeyEnv).toBe("TURNPANEL_TOKEN");
+  });
+  it("excludes public presets in air-gap mode, including OpenAI-compatible URLs", async () => {
+    const choices = h.models.providers.presets();
+    expect(choices.map((p) => p.name)).toEqual(["pollinations", "openrouter-free", "nvidia", "groq-oss"]);
+    await h.close();
+    h = await harness({ config: { TURNPANEL_AIR_GAP: "on" } });
+    expect(h.models.providers.presets()).toEqual([]);
+    for (const p of choices) {
+      await expect(h.models.providers.set({ ...p, models: [p.model] }, "usr_sam")).rejects.toMatchObject({
+        code: "unavailable_in_air_gap",
+      });
+      await expect(h.models.providers.discover({ baseUrl: p.baseUrl })).rejects.toMatchObject({
+        code: "unavailable_in_air_gap",
+      });
+    }
+  });
+});

@@ -505,8 +505,14 @@ export function ProviderModels({
                         : "border-transparent bg-well/55 hover:bg-wash"
                     }`}
                   >
+                    {/* Keep the Radix form proxy out of the visible checkbox hit area. */}
                     <Check
-                      label={<span className="font-mono text-micro text-ink">{d.id}</span>}
+                      className="relative min-w-0 [&>button]:relative [&>button]:z-10 [&>input]:pointer-events-none"
+                      label={
+                        <span className="cursor-pointer font-mono text-micro text-ink [overflow-wrap:anywhere]">
+                          {d.id}
+                        </span>
+                      }
                       checked={picked}
                       onCheckedChange={(on) =>
                         onChange(on ? [...value, d] : value.filter((m) => m.id !== d.id))

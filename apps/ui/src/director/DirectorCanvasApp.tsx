@@ -1,6 +1,8 @@
 import {
   ArrowPathIcon,
   Bars3BottomLeftIcon,
+  CheckIcon,
+  EllipsisHorizontalIcon,
   PaperAirplaneIcon,
   SparklesIcon,
   Squares2X2Icon,
@@ -9,11 +11,12 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { type CanvasLiveBindings, type DirectorCanvas, filesPageLink, type Space } from "@turnpanel/api";
 import type { Surface as SurfaceDocument, SurfaceLayout, Unit } from "@turnpanel/ui-schema";
+import { DropdownMenu } from "radix-ui";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { useActions } from "../actions/context";
 import { useToolMutation } from "../api/hooks";
-import { IconButton } from "../design/button";
+import { floatLayer, IconButton, menuItem } from "../design/button";
 import { ErrorBlock } from "../design/kit";
 import { rawFileUrl } from "../files/raw";
 import { Surface, type SurfaceHost } from "../surfaces";
@@ -331,97 +334,90 @@ export function DirectorCanvasApp({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-sheet">
-      {/* Compact Canvas Header */}
-      <div className="flex shrink-0 flex-col border-b border-line bg-sheet px-3.5 py-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            {canvas.icon ? (
-              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm bg-well text-ui">
-                <SurfaceIcon name={canvas.icon} className="size-4" />
-              </span>
-            ) : (
-              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm bg-well text-accent">
-                <SparklesIcon aria-hidden="true" className="size-3.5" />
-              </span>
+      <div className="shrink-0 border-b border-line px-3 py-1.5">
+        <div className="flex items-center gap-2">
+          {canvas.icon && <SurfaceIcon name={canvas.icon} className="size-4 shrink-0 text-ink-muted" />}
+          <div className="min-w-0 flex-1">
+            <h2
+              title={canvas.title}
+              className="line-clamp-2 text-ui font-semibold text-ink [overflow-wrap:anywhere]"
+            >
+              {canvas.title}
+            </h2>
+            {canvas.subtitle && (
+              <p title={canvas.subtitle} className="truncate text-micro text-ink-muted">
+                {canvas.subtitle}
+              </p>
             )}
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <h2 className="truncate font-display text-ui font-semibold text-ink">{canvas.title}</h2>
-                <span
-                  title={`Live bindings active, revision ${canvas.revision}, updated ${relativeTime(canvas.updatedAt)}`}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-well px-1.5 py-0.5 font-mono text-[10px] text-ink-muted"
-                >
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
-                  Live · r{canvas.revision}
-                </span>
-              </div>
-              {canvas.subtitle ? (
-                <p className="truncate text-micro text-ink-muted">{canvas.subtitle}</p>
-              ) : null}
-            </div>
           </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            {canSwitchLayout ? (
-              <fieldset
-                aria-label="Canvas layout"
-                className="inline-flex items-center rounded-sm border border-line bg-well/60 p-0.5"
-              >
-                <button
-                  type="button"
-                  aria-label="Tiled layout"
-                  aria-pressed={layout === "tiled"}
-                  onClick={() => setLayoutOverride("tiled")}
-                  className={`inline-flex size-6 items-center justify-center rounded-xs transition-colors ${
-                    layout === "tiled" ? "bg-sheet text-ink shadow-xs" : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  <Squares2X2Icon aria-hidden="true" className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Single column layout"
-                  aria-pressed={layout === "single"}
-                  onClick={() => setLayoutOverride("single")}
-                  className={`inline-flex size-6 items-center justify-center rounded-xs transition-colors ${
-                    layout === "single" ? "bg-sheet text-ink shadow-xs" : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  <Bars3BottomLeftIcon aria-hidden="true" className="size-3.5" />
-                </button>
-              </fieldset>
-            ) : null}
-
+          <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
               disabled={paused}
               aria-expanded={adaptOpen}
               onClick={() => setAdaptOpen((v) => !v)}
-              className={`inline-flex h-7 items-center gap-1 rounded-sm px-2 text-micro font-medium transition-colors disabled:opacity-40 ${
-                adaptOpen ? "bg-well text-ink" : "text-ink-muted hover:bg-wash hover:text-ink"
-              }`}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-sm px-2 text-ui font-medium transition-colors disabled:opacity-40 coarse:h-11 ${adaptOpen ? "bg-well text-ink" : "text-ink-muted hover:bg-wash hover:text-ink"}`}
             >
-              <SparklesIcon aria-hidden="true" className="size-3.5" />
-              <span>Adapt</span>
+              <SparklesIcon aria-hidden="true" className="size-4" />
+              Adapt
             </button>
-
-            <IconButton
-              label="Refresh live Canvas data"
-              onClick={onRefresh}
-              disabled={fetching}
-              className="!size-7"
-            >
-              <ArrowPathIcon aria-hidden="true" className={`size-3.5 ${fetching ? "animate-spin" : ""}`} />
-            </IconButton>
-
-            <IconButton
-              label="Clear Canvas"
-              onClick={() => clear.mutate({})}
-              disabled={clear.isPending}
-              className="!size-7"
-            >
-              <TrashIcon aria-hidden="true" className="size-3.5" />
-            </IconButton>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <IconButton label="Canvas options" className="!size-8 coarse:!size-11">
+                  <EllipsisHorizontalIcon aria-hidden="true" className="size-5" />
+                </IconButton>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="end"
+                  sideOffset={4}
+                  collisionPadding={8}
+                  className={`${floatLayer} z-50 min-w-52 rounded-md p-1`}
+                >
+                  <DropdownMenu.Label className="px-3 py-2 text-micro text-ink-muted">
+                    Revision {canvas.revision} · {relativeTime(canvas.updatedAt)}
+                  </DropdownMenu.Label>
+                  {canSwitchLayout && (
+                    <>
+                      <DropdownMenu.RadioGroup
+                        aria-label="Canvas layout"
+                        value={layout}
+                        onValueChange={(v) => setLayoutOverride(v === "single" ? "single" : "tiled")}
+                      >
+                        {(["tiled", "single"] as const).map((mode) => {
+                          const Icon = mode === "tiled" ? Squares2X2Icon : Bars3BottomLeftIcon;
+                          return (
+                            <DropdownMenu.RadioItem key={mode} value={mode} className={menuItem}>
+                              <Icon aria-hidden="true" className="size-4" />
+                              {mode === "tiled" ? "Tiled layout" : "Single column layout"}
+                              <DropdownMenu.ItemIndicator className="ml-auto">
+                                <CheckIcon aria-hidden="true" className="size-4 text-accent" />
+                              </DropdownMenu.ItemIndicator>
+                            </DropdownMenu.RadioItem>
+                          );
+                        })}
+                      </DropdownMenu.RadioGroup>
+                      <DropdownMenu.Separator className="my-1 h-px bg-line" />
+                    </>
+                  )}
+                  <DropdownMenu.Item className={menuItem} onSelect={onRefresh} disabled={fetching}>
+                    <ArrowPathIcon
+                      aria-hidden="true"
+                      className={`size-4 ${fetching ? "animate-spin" : ""}`}
+                    />
+                    Refresh live Canvas data
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    className={`${menuItem} text-error-ink`}
+                    onSelect={() => clear.mutate({})}
+                    disabled={clear.isPending}
+                  >
+                    <TrashIcon aria-hidden="true" className="size-4" />
+                    Clear Canvas
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
           </div>
         </div>
 

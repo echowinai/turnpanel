@@ -238,7 +238,8 @@ describe.skipIf(problem)("AcpAdapter with the real opencode", { timeout: 90_000 
     const marker = join(root, "work", "allowed.txt");
     await session.send({ text: `RUN: touch ${marker}`, attachments: [] }, turn());
     const asked = await events.waitFor("approval.requested");
-    expect(asked.data.detail).toContain(marker);
+    // OpenCode can ask for directory access first. Both requests carry the exact command.
+    expect(asked.data.command).toBe(`touch ${marker}`);
     expect(asked.data.options.map((o) => o.kind)).toEqual(["allow_once", "reject_once"]);
     expect(existsSync(marker)).toBe(false);
     // OpenCode may ask again for the same call (for the folder as well as the command): allow each ask once.

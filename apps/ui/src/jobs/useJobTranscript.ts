@@ -10,6 +10,8 @@ import type { Snapshot, TranscriptStore } from "./transcript";
 export interface ThreadHistory {
   /** There are older events than those held. */
   older: boolean;
+  /** First sequence in the loaded page range, excluding pinned events. */
+  from?: number;
   /** An older page is on its way. */
   loadingOlder: boolean;
   loadOlder(): Promise<void>;
@@ -199,7 +201,7 @@ export function useJobTranscript(
     },
     [thread],
   );
-  const older = thread.older;
+  const { older, from } = thread;
   // The actions stay the same functions while the thread does, so effects can depend on them.
   const actions = useMemo(
     () => ({
@@ -211,8 +213,8 @@ export function useJobTranscript(
     [track, thread, api],
   );
   const history = useMemo<ThreadHistory>(
-    () => ({ older, loadingOlder, ...actions }),
-    [older, loadingOlder, actions],
+    () => ({ older, from, loadingOlder, ...actions }),
+    [older, from, loadingOlder, actions],
   );
 
   const trimHistory = useCallback(

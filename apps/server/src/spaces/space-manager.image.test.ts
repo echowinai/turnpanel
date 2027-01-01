@@ -12,7 +12,9 @@ import { SpaceStore } from "./space-store.js";
 
 /** The manager's image updates and deletion against a runtime that records what it was asked. */
 
-function setup(opts: { recorded?: string | null; current?: string | null; nodeGpu?: boolean } = {}) {
+function setup(
+  opts: { recorded?: string | null; current?: string | null; moving?: boolean; nodeGpu?: boolean } = {},
+) {
   const db = new Harness().db;
   const t = "2030-01-01T00:00:00Z";
   db.run("delete from spaces where kind = 'regular'");
@@ -47,6 +49,7 @@ function setup(opts: { recorded?: string | null; current?: string | null; nodeGp
   const audit = new MemoryAudit();
   const cleanupLog = vi.fn();
   const manager = new SpaceManager({
+    movingFromHere: () => Boolean(opts.moving),
     dataDir,
     store,
     contexts: () =>
@@ -347,4 +350,12 @@ describe("a space that couldn't start because there was no image yet", () => {
     expect(s.status()).toBe("stopped");
     expect(s.calls).not.toContain("start");
   });
+});
+
+it("does not boot the stopped source of a resumed move", async () => {
+  const { manager, store, ensured, runtime } = setup({ moving: true });
+  vi.spyOn(runtime, "status").mockReturnValue("stopped");
+  await manager.startAll();
+  expect(ensured).toHaveLength(0);
+  await expect(manager.bringUp(store.require("spc_a"))).rejects.toMatchObject({ code: "conflict" });
 });

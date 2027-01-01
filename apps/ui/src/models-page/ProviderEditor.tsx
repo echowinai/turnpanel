@@ -202,6 +202,7 @@ export function ProviderEditor({
   startKind = "openai_compatible",
   onSaved,
   availableSpaces,
+  initialSpaceId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -210,6 +211,7 @@ export function ProviderEditor({
   startKind?: ProviderKind;
   onSaved?: () => void;
   availableSpaces?: Space[];
+  initialSpaceId?: string | null;
 }) {
   const formId = useId();
   const client = useQueryClient();
@@ -234,7 +236,9 @@ export function ProviderEditor({
   );
   const [models, setModels] = useState<ProviderModel[]>(provider?.models ?? []);
   const [responsesApi, setResponsesApi] = useState(provider?.responsesApi ?? false);
-  const [spaceId, setSpaceId] = useState(provider?.spaceId ?? "");
+  const [spaceId, setSpaceId] = useState(
+    provider?.spaceId ?? spaces.find((s) => s.id === initialSpaceId)?.id ?? "",
+  );
   const [allowed, setAllowed] = useState<"all" | string[]>(provider?.allowedSpaces ?? "all");
   const [testModel, setTestModel] = useState("");
   const set = useToolMutation("providers.set", {
@@ -332,6 +336,7 @@ export function ProviderEditor({
             className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6"
             onSubmit={(e) => {
               e.preventDefault();
+              if (!models.length || set.isPending) return;
               set.mutate({
                 name,
                 ...(label.trim() ? { label: label.trim() } : {}),
@@ -717,7 +722,7 @@ export function ProviderEditor({
             <div className="flex min-w-0 items-center gap-2 font-mono text-micro text-ink-subtle">
               <span>
                 {models.length === 0
-                  ? "No models yet"
+                  ? "Select or add a model to save"
                   : `${models.length} ${models.length === 1 ? "model" : "models"}`}
               </span>
               {custom && baseUrl ? (
@@ -733,7 +738,12 @@ export function ProviderEditor({
               <Button variant="ghost" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" form={formId} variant="primary" disabled={set.isPending}>
+              <Button
+                type="submit"
+                form={formId}
+                variant="primary"
+                disabled={set.isPending || !models.length}
+              >
                 {set.isPending ? "Saving" : "Save provider"}
               </Button>
             </div>

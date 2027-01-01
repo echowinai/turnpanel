@@ -95,6 +95,8 @@ describe("Director onboarding assessment", () => {
       directorName: "Director",
       snapshot: [],
     });
+    expect(note.agentText).toContain("director_routing");
+    expect(note.agentText).toContain("keep the defaults");
     expect(note.agentText).toContain("No project spaces exist yet");
     expect(note.agentText).toContain("nothing to save to memory yet");
   });

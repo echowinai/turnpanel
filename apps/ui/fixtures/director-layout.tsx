@@ -46,7 +46,9 @@ const runningJob: DirectorWorkItem = {
   waiting: [],
   lastMessage: null,
 };
-const modelLabel = "Orchard Research Assistant with Extended Context";
+const modelLabel = new URLSearchParams(location.search).has("routing")
+  ? "GPT-5"
+  : "Orchard Research Assistant with Extended Context";
 const events: JobEvent[] = [];
 function event<K extends JobEvent["kind"]>(kind: K, data: Extract<JobEvent, { kind: K }>["data"]) {
   const seq = events.length + 1;
@@ -61,27 +63,51 @@ function event<K extends JobEvent["kind"]>(kind: K, data: Extract<JobEvent, { ki
     at: seq < 8 ? "2026-12-01T09:00:00Z" : "2026-12-01T09:15:30Z",
   } as JobEvent);
 }
-event("turn.started", { by: { type: "person", id: owner.id }, messageId: "u1" });
-event("message.user", { messageId: "u1", text: "How is the orchard plan going?", attachments: [] });
-event("system.note", {
-  noteId: "note_orchard",
-  kind: "director.events",
-  summary: "The orchard irrigation review requested approval in the Garden Studio",
-  agentText: "Fictional orchard update",
-});
-event("message.assistant", {
-  messageId: "a1",
-  text: "The orchard plan is ready for review.\n\n- Check the spacing between trees.\n- Review the irrigation schedule.\n\n**The first planting window opens in spring.**",
-});
-event("notice", {
-  level: "info",
-  code: "compaction_started",
-  text: "Compacting the conversation to free up context.",
-});
-event("notice", { level: "info", code: "compaction", text: "The conversation was compacted." });
-event("usage", { outputTokens: 5881, costUsd: 0.0123 });
-event("turn.ended", { outcome: "done" });
-
+const routing = new URLSearchParams(location.search).get("routing");
+if (routing) {
+  const reply = (id: string, text: string) => event("message.assistant", { messageId: id, text });
+  const ask = (id: string, text: string) => event("message.user", { messageId: id, text, attachments: [] });
+  reply(
+    "welcome",
+    "Welcome! Garden Studio is ready, and you’re signed in to **Codex**.\n\nWhich agents should I prefer for different tasks? You could say “Use Codex for coding and a local model for summaries,” or keep the defaults.",
+  );
+  if (routing !== "welcome") {
+    ask(
+      "prefs",
+      "Prefer Claude Code with Sonnet for reviews, Codex with GPT-5 for coding, and Pi with local Qwen for summaries.",
+    );
+    reply(
+      "saved",
+      "Saved your preferences. **Claude Code needs a sign-in** before I can use Sonnet. Sign in from Profile → Accounts and let me know when you’re ready.",
+    );
+    ask("review", "Review the irrigation controller now. I’ll sign in later.");
+    reply(
+      "fallback",
+      "I started the review in Garden Studio with **Codex · GPT-5** because Claude Code is signed out. Sonnet stays first for future reviews.",
+    );
+  }
+} else {
+  event("turn.started", { by: { type: "person", id: owner.id }, messageId: "u1" });
+  event("message.user", { messageId: "u1", text: "How is the orchard plan going?", attachments: [] });
+  event("system.note", {
+    noteId: "note_orchard",
+    kind: "director.events",
+    summary: "The orchard irrigation review requested approval in the Garden Studio",
+    agentText: "Fictional orchard update",
+  });
+  event("message.assistant", {
+    messageId: "a1",
+    text: "The orchard plan is ready for review.\n\n- Check the spacing between trees.\n- Review the irrigation schedule.\n\n**The first planting window opens in spring.**",
+  });
+  event("notice", {
+    level: "info",
+    code: "compaction_started",
+    text: "Compacting the conversation to free up context.",
+  });
+  event("notice", { level: "info", code: "compaction", text: "The conversation was compacted." });
+  event("usage", { outputTokens: 5881, costUsd: 0.0123 });
+  event("turn.ended", { outcome: "done" });
+}
 const harness = {
   installed: true,
   capabilities: { anyModel: false },
@@ -110,7 +136,21 @@ const client = {
       case "canvas.get":
         return { canvas: null };
       case "director.work":
-        return { items: [runningJob] };
+        return {
+          items:
+            routing === "welcome"
+              ? []
+              : [
+                  routing
+                    ? {
+                        ...runningJob,
+                        title: "Review the irrigation controller",
+                        model: "GPT-5",
+                        updatedAt: "2026-12-01T09:00:00Z",
+                      }
+                    : runningJob,
+                ],
+        };
       case "director.overview":
         return { spaces: [] };
       case "preferences.get":

@@ -56,7 +56,10 @@ function Checks() {
                   key={`${c.id}-${c.spaceId ?? ""}`}
                   leading={<StatusDot look={WORDS[c.status].dot} />}
                   title={c.title}
-                  detail={c.detail}
+                  stackTrailing
+                  detail={
+                    <span className="block whitespace-normal [overflow-wrap:anywhere]">{c.detail}</span>
+                  }
                   trailing={
                     <>
                       <span className="text-ui text-ink-muted">{WORDS[c.status].word}</span>

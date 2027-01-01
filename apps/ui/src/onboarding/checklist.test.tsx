@@ -31,7 +31,7 @@ describe("the getting-started checklist", () => {
           items: [{ id: owner.id }, { id: "usr_second" }],
         }),
         "models.list": () => ({
-          items: [{ id: "provider/model" }],
+          items: [{ id: "provider/model", kind: "provider", state: "available" }],
         }),
       }),
     });
@@ -49,6 +49,8 @@ describe("the getting-started checklist", () => {
     });
     expect(state(card, "Invite your team")).toBe("to do");
     expect(state(card, "Add a model provider")).toBe("to do");
+    expect(state(card, "Your space")).toBe("done");
+    expect(card).toHaveTextContent(marketing.name);
     expect(state(card, "Check Health")).toBe("to do");
     expect(within(card).queryByText(/App SDK/)).toBeNull();
   });

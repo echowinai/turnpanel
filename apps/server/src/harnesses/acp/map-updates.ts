@@ -190,7 +190,7 @@ export class AcpEventMapper {
         return;
       }
       case "tool_call":
-        this.endMessage(out);
+        this.endMessage(out, "commentary");
         this.endThought(out);
         this.toolCall(u, out);
         return;
@@ -300,10 +300,13 @@ export class AcpEventMapper {
     }
   }
 
-  private endMessage(out: JobEventDraft[]): void {
+  private endMessage(out: JobEventDraft[], phase: "commentary" | "final" = "final"): void {
     if (this.messageText) this.lastText = this.messageText;
     if (this.messageId && this.messageText) {
-      out.push({ kind: "message.assistant", data: { messageId: this.messageId, text: this.messageText } });
+      out.push({
+        kind: "message.assistant",
+        data: { messageId: this.messageId, text: this.messageText, phase },
+      });
     }
     this.messageId = undefined;
     this.messageText = "";

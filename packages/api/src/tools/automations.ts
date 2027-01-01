@@ -203,6 +203,7 @@ export const automationView = z.object({
   runAs: z.string(),
   /** For a member-run automation: whether that member's consent matches the current definition. */
   consented: z.boolean().nullable(),
+  consentRevision: z.string().optional(),
   nextRunAt: z.string().nullable(),
   lastRunAt: z.string().nullable(),
   lastRunStatus: runStatus.nullable(),
@@ -313,7 +314,7 @@ export const automationsConsent = defineTool({
   name: "automations.consent",
   description:
     "Say whether this automation may run as you. Grant it to approve exactly what the file says now; withdraw it at any time. Only the member the automation names can do this, and only for themselves.",
-  input: z.object({ id: z.string(), grant: z.boolean() }),
+  input: z.object({ id: z.string(), grant: z.boolean(), revision: z.string().optional() }),
   output: automationView,
   access: "self",
   director: "never",

@@ -313,6 +313,21 @@ describe("quick commands", () => {
   const opts = { command: "git status --short", cwd: "/space/project" };
   const allowed = { approve: async () => {}, mayRun: () => true };
 
+  it("opens a personal shell without confusing Director with a target worker or taking over the person's shell", async () => {
+    const { service, inputs } = setup(undefined, { deps: allowed });
+    await expect(
+      service.open(director, "spc_vm", { cols: 80, rows: 24, env: { PROJECT: "orchard" } }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    const personal = await service.open(sam, "spc_vm", { cols: 80, rows: 24 });
+    const own = await service.open(director, "spc_vm", { cols: 80, rows: 24 });
+    expect(service.list(director, "spc_vm")).toEqual(service.list(sam, "spc_vm"));
+    await expect(service.send(director, "spc_vm", personal.terminalId, "other")).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await service.send(director, "spc_vm", own.terminalId, "pwd");
+    expect(inputs).toEqual(["pwd"]);
+    await service.stopAll();
+  });
   it("approves at home, executes as the person in the target, and keeps the PTY private", async () => {
     const approve = vi.fn(allowed.approve);
     const env = vi.fn(() => ({ PROJECT: "orchard" }));
@@ -331,6 +346,7 @@ describe("quick commands", () => {
       "spc_director",
       "job_director",
       expect.stringMatching(/spc_vm.*project\)\ngit status --short/),
+      "spc_vm",
     );
     expect(started[0]).toMatchObject({
       user: "sam",

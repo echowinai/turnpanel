@@ -21,8 +21,10 @@ import { useTool, useToolMutation } from "../api/hooks";
 import { Button, floatLayer, IconButton, menuItem } from "../design/button";
 import { Callout, ConfirmDialog, ErrorBlock, Outcome, Page, PageSkeleton } from "../design/kit";
 import { buttonLinkClass } from "../design/link-button";
+import { JobOrbit } from "../jobs/JobOrbit";
 import { Sheet } from "../shell/Sheet";
 import { useVoiceSession } from "../voice/VoicePanel";
+import { DirectorAutomationReviews } from "./DirectorAutomationReviews";
 import { DirectorCanvas } from "./DirectorCanvas";
 import { DirectorCanvasApp } from "./DirectorCanvasApp";
 import { DirectorHarnessSelect, DirectorModelPicker } from "./DirectorControls";
@@ -192,6 +194,7 @@ function DirectorStudio({ status }: { status: Located }) {
 
   const initialRoute = tabFromLocation(location.pathname, location.search);
   const storedPanel = readStoredPanel();
+  const [workTarget, setWorkTarget] = useState<HTMLDivElement | null>(null);
   const [panelTab, setPanelTab] = useState<PanelTab>(() => initialRoute.tab ?? storedPanel.tab ?? "work");
 
   // Chat is the primary pane on the left; the Operations panel (Work / Systems) toggles on the right.
@@ -228,6 +231,12 @@ function DirectorStudio({ status }: { status: Located }) {
   const canvasQuery = useDirectorCanvas(true);
   const outcomesQuery = useDirectorOutcomes(true);
   const overview = useDirectorOverview(true);
+  const wasRunning = useRef(false);
+  const refreshOverview = overview.refetch;
+  useEffect(() => {
+    if (wasRunning.current && status.state !== "running") void refreshOverview();
+    wasRunning.current = status.state === "running";
+  }, [status.state, refreshOverview]);
   const plan = usePlan(status.spaceId, true);
 
   const activeCanvas = canvasQuery.data?.canvas ?? null;
@@ -349,16 +358,22 @@ function DirectorStudio({ status }: { status: Located }) {
           className="@container/director-chat relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-sheet"
           inert={overlayPanel}
         >
-          <header className="grid h-12 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-line bg-sheet px-4 [reading-flow:grid-rows] @max-[40rem]/director-chat:h-auto @max-[40rem]/director-chat:grid-cols-[minmax(0,1fr)_auto] @max-[40rem]/director-chat:gap-y-1 @max-[40rem]/director-chat:px-3 @max-[40rem]/director-chat:py-1.5">
+          <header className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 border-b border-line bg-sheet bg-[linear-gradient(110deg,rgba(64,184,255,0.10),transparent_50%,rgba(137,110,255,0.09))] px-2 py-1 [reading-flow:grid-rows] @max-[40rem]/director-chat:grid-cols-[minmax(0,1fr)_auto] @max-[40rem]/director-chat:gap-y-1">
             <div className="min-w-0">
               <Popover.Root>
                 <Popover.Trigger asChild>
                   <button
                     type="button"
                     aria-label={`${status.name} status and usage`}
-                    className="inline-flex h-8 max-w-full items-center gap-2 rounded-sm px-2 text-ui transition-colors duration-[140ms] hover:bg-wash coarse:h-11 coarse:min-w-11"
+                    className="flex h-8 max-w-full items-center gap-2 rounded-sm px-2 text-ui transition-colors duration-[140ms] hover:bg-wash coarse:h-11 coarse:min-w-11"
                   >
-                    <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${stateDot}`} />
+                    <span className="relative shrink-0">
+                      <JobOrbit compact />
+                      <span
+                        aria-hidden="true"
+                        className={`absolute bottom-0 right-0 size-2 rounded-full ring-2 ring-sheet ${stateDot}`}
+                      />
+                    </span>
                     <span className="min-w-0 max-w-32 truncate font-display font-semibold text-ink">
                       {status.name}
                     </span>
@@ -390,21 +405,43 @@ function DirectorStudio({ status }: { status: Located }) {
               </Popover.Root>
             </div>
 
-            <div className="flex min-w-0 items-center gap-2 @max-[40rem]/director-chat:col-span-2 @max-[40rem]/director-chat:col-start-1 @max-[40rem]/director-chat:row-start-2">
+            <div className="flex min-w-0 items-center gap-1.5 @max-[40rem]/director-chat:col-span-2 @max-[40rem]/director-chat:col-start-1 @max-[40rem]/director-chat:row-start-2">
               <span
                 aria-hidden="true"
                 className="h-4 w-px shrink-0 bg-line @max-[40rem]/director-chat:hidden"
               />
-              <div className="w-28 shrink-0 sm:w-32 @max-[40rem]/director-chat:w-24">
-                <DirectorHarnessSelect status={status} save={save} size="sm" className="!bg-well" />
+              <div className="w-26 shrink-0 @max-[40rem]/director-chat:w-24">
+                <DirectorHarnessSelect status={status} save={save} size="sm" className="!px-2" />
               </div>
-              <div className="min-w-0 max-w-60 flex-1 @max-[40rem]/director-chat:max-w-none">
-                <DirectorModelPicker status={status} save={save} showHarnessLabel={false} />
+              <div className="min-w-0 max-w-48 flex-1 @max-[40rem]/director-chat:max-w-none">
+                <DirectorModelPicker status={status} save={save} compact />
               </div>
             </div>
 
-            {/* Right: Voice, Toggleable Work/Systems Panel button, Actions overflow */}
+            {/* Chat actions stay reachable when the panel cannot dock. */}
             <div className="inline-flex shrink-0 items-center gap-1 @max-[40rem]/director-chat:col-start-2 @max-[40rem]/director-chat:row-start-1">
+              {!sideBySide && !showPanel ? (
+                <button
+                  type="button"
+                  aria-label="Open Canvas"
+                  onClick={() => {
+                    clearInspect();
+                    setPanelExpanded(false);
+                    setPanelTab("canvas");
+                    setNarrowPanelOpen(true);
+                  }}
+                  className="inline-flex min-h-8 min-w-11 items-center justify-center gap-1 rounded-full bg-well px-2.5 text-micro font-medium text-ink hover:bg-wash coarse:min-h-11"
+                >
+                  <SparklesIcon
+                    aria-hidden="true"
+                    className="size-4 shrink-0 @max-[22rem]/director-chat:hidden"
+                  />
+                  Canvas
+                  {activeCanvas ? (
+                    <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
+                  ) : null}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40 coarse:size-11"
@@ -420,7 +457,9 @@ function DirectorStudio({ status }: { status: Located }) {
                 type="button"
                 aria-pressed={showPanel}
                 aria-label={showPanel ? "Hide work panel" : "Show work panel"}
-                title={showPanel ? "Hide Work and Systems panel" : "Show Work and Systems panel"}
+                title={
+                  showPanel ? "Hide Work, Canvas and Systems panel" : "Show Work, Canvas and Systems panel"
+                }
                 onClick={() => {
                   if (showPanel) {
                     clearInspect();
@@ -577,8 +616,14 @@ function DirectorStudio({ status }: { status: Located }) {
                     page: true,
                     wide: true,
                     agentName: status.name,
-                    aboveComposer: status.serviceReviews?.length ? (
-                      <DirectorServiceReviews reviews={status.serviceReviews} />
+                    workTarget,
+                    aboveComposer: !panelFullWidth ? (
+                      <>
+                        <DirectorAutomationReviews spaces={overviewSpaces} />
+                        {status.serviceReviews?.length ? (
+                          <DirectorServiceReviews reviews={status.serviceReviews} />
+                        ) : null}
+                      </>
                     ) : null,
                   }}
                 />
@@ -642,9 +687,9 @@ function DirectorStudio({ status }: { status: Located }) {
               />
             ) : (
               <>
-                {/* Aligned 48px Panel Header: flat two-tab switcher (Work · Systems) + Expand & Close */}
-                <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-line bg-sheet px-3 @max-[25rem]/director-ops:px-2">
-                  <nav aria-label="Director views" className="inline-flex items-center gap-1">
+                {/* Operations panel tabs and window controls */}
+                <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-1 border-b border-line bg-sheet px-2 py-1 @max-[25rem]/director-ops:px-1">
+                  <nav aria-label="Director views" className="inline-flex items-center gap-0.5">
                     {PANEL_TABS.map((t) => {
                       const Icon = t.icon;
                       const active = panelTab === t.id;
@@ -654,17 +699,15 @@ function DirectorStudio({ status }: { status: Located }) {
                           type="button"
                           aria-pressed={active}
                           onClick={() => setPanelTab(t.id)}
-                          className={`inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-ui transition-colors duration-[140ms] coarse:h-11 coarse:min-w-11 @max-[25rem]/director-ops:px-1.5 ${
-                            active
-                              ? "bg-well font-medium text-ink"
-                              : "text-ink-muted hover:bg-wash hover:text-ink"
+                          title={t.label}
+                          className={`inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-sm px-2 text-micro font-medium transition-colors duration-[140ms] focus-visible:-outline-offset-2 coarse:h-11 coarse:min-w-11 @max-[25rem]/director-ops:px-1.5 ${
+                            active ? "bg-well text-ink" : "text-ink-muted hover:bg-wash hover:text-ink"
                           }`}
                         >
-                          <Icon
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0 @max-[25rem]/director-ops:hidden"
-                          />
-                          <span>{t.label}</span>
+                          <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                          <span className={active ? undefined : "@max-[22rem]/director-ops:sr-only"}>
+                            {t.label}
+                          </span>
                           {t.id === "work" && activeWorkCount > 0 ? (
                             <span className="font-mono text-micro text-ink-subtle">{activeWorkCount}</span>
                           ) : null}
@@ -702,6 +745,7 @@ function DirectorStudio({ status }: { status: Located }) {
                   </div>
                 </div>
 
+                {panelFullWidth ? <DirectorAutomationReviews spaces={overviewSpaces} /> : null}
                 {/* Pending service approvals stay visible even when the Operations panel is expanded full width */}
                 {panelFullWidth && status.serviceReviews?.length ? (
                   <div className="shrink-0 border-b border-line px-4 py-2.5">
@@ -747,12 +791,18 @@ function DirectorStudio({ status }: { status: Located }) {
                   />
                 ) : (
                   <DirectorWorkView
+                    activityRef={setWorkTarget}
                     items={workItems}
                     outcomes={outcomesQuery.data?.items ?? []}
                     outcomesLoading={outcomesQuery.isPending}
                     loading={work.isPending}
                     spaces={spaces}
-                    workError={work.error}
+                    workError={
+                      work.error ??
+                      (work.data?.unavailableNodes?.length
+                        ? new Error("Some computers are unavailable. Their jobs may be missing.")
+                        : null)
+                    }
                     plan={plan}
                     space={status.spaceId}
                     jobId={status.jobId}
