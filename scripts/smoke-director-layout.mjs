@@ -130,6 +130,16 @@ try {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         assert.equal(await channel.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
         assert.equal(await model.evaluate((node) => node.getBoundingClientRect().width >= 110), true);
+        const jobs = page.getByRole("region", { name: "Jobs Director is working on" });
+        const live = jobs.getByRole("link", { name: /orchard irrigation plan, Garden Studio, Running$/ });
+        const liveBox = await live.boundingBox();
+        const channelBox = await channel.boundingBox();
+        assert.ok(liveBox.height >= (touch ? 44 : 36));
+        assert.ok(liveBox.x >= channelBox.x && liveBox.x + liveBox.width <= channelBox.x + channelBox.width);
+        // Above the transcript, never over it.
+        assert.ok(liveBox.y + liveBox.height <= channelBox.y);
+        for (const text of ["Review the orchard irrigation plan", "Garden Studio", "Running"])
+          assert.ok((await live.getByText(text, { exact: true }).boundingBox()).width >= 40, text);
         const controlHeight = touch ? 44 : 32;
         const harness = toolbar.getByRole("combobox", { name: "Director harness" });
         const harnessBox = await harness.boundingBox();
@@ -247,6 +257,67 @@ try {
       assert.deepEqual(errors, []);
       await page.close();
     }
+  }
+  // Jobs arriving above the transcript: a reader at its end stays there, and a request keeps its actions in view.
+  for (const height of [844, 600]) {
+    const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 390, height } });
+    page.setDefaultTimeout(8000);
+    await page.goto(`http://127.0.0.1:${port}/__director?theme=dark&benchmark`);
+    const jobs = page.getByRole("region", { name: "Jobs Director is working on" });
+    const channel = page.locator("[data-transcript-scroller]");
+    const work = (count) =>
+      page.evaluate((n) => {
+        const job = (_, i) => ({ jobId: `job_${i}`, title: `Fictional job ${i}` });
+        window.benchmark.work(Array.from({ length: n }, job));
+      }, count);
+    const atEnd = (node) =>
+      node.scrollHeight > node.clientHeight + 100 &&
+      node.scrollHeight - node.scrollTop - node.clientHeight <= 1;
+    const settled = () => page.waitForTimeout(500);
+    await jobs.waitFor();
+    await work(0);
+    await jobs.waitFor({ state: "hidden" });
+    await page.evaluate(() =>
+      window.benchmark.job("message.assistant", {
+        messageId: "long",
+        text: "A fictional planting note.\n\n".repeat(60),
+      }),
+    );
+    await settled();
+    await channel.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await settled();
+    assert.equal(await channel.evaluate(atEnd), true);
+    await work(3);
+    await jobs.getByRole("link", { name: /Fictional job 2/ }).waitFor();
+    await settled();
+    assert.equal(await channel.evaluate(atEnd), true, "the transcript left its end when jobs appeared");
+
+    await page.evaluate(() =>
+      window.benchmark.job("question.asked", {
+        questionId: "beds",
+        text: "Which beds should be planted first? ".repeat(60),
+        choices: ["North", "South"],
+        allowFreeText: true,
+      }),
+    );
+    const answer = page.getByRole("button", { name: "Answer", exact: true });
+    await answer.waitFor();
+    for (const count of [0, 3, 5]) {
+      await work(count);
+      if (count) await jobs.waitFor();
+      else await jobs.waitFor({ state: "hidden" });
+      await settled();
+      const chat = await page.locator("[data-job-page]").boundingBox();
+      const button = await answer.boundingBox();
+      assert.ok(
+        button.y + button.height <= chat.y + chat.height,
+        `${count} jobs pushed Answer out of view at ${height}px`,
+      );
+    }
+    console.log(`jobs above a transcript and a request at ${height}px: fits`);
+    await page.close();
   }
 } finally {
   await browser?.close();
