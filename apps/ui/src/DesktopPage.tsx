@@ -2,6 +2,7 @@ import {
   ArrowsPointingInIcon,
   ArrowsPointingOutIcon,
   ChatBubbleLeftRightIcon,
+  ChevronDownIcon,
   ClipboardDocumentIcon,
   CursorArrowRaysIcon,
   GlobeAltIcon,
@@ -23,6 +24,7 @@ import { Tip } from "./design/tip";
 import { desktopClipboard } from "./desktopClipboard";
 import { useSpace } from "./spaces/SpaceLayout";
 import { spacePath } from "./spaces/sections";
+import { useAutoHideBar } from "./useAutoHideBar";
 
 // Use the window manager binding in sway.conf so applications can prompt to save.
 const closeWindow: DesktopInput = { action: "key", key: "q", mods: ["logo"] };
@@ -76,6 +78,8 @@ function Display({ id, container, preview = false }: { id: string; container: bo
     document.addEventListener("fullscreenchange", changed);
     return () => document.removeEventListener("fullscreenchange", changed);
   }, []);
+  // Without a desktop the bar stays, so the way out is always in view.
+  const { shown, reveal, screen: surface, bar } = useAutoHideBar(full, !connected);
   const [hidden, hide] = useState(document.hidden);
   useEffect(() => {
     const change = () => hide(document.hidden);
@@ -154,6 +158,7 @@ function Display({ id, container, preview = false }: { id: string; container: bo
         set(next);
         const queued = requested.current;
         setBusy(!!queued && !next.control);
+        if (queued && !next.control) reveal();
         requested.current = null;
         if (next.control) {
           screen.current?.focus();
@@ -209,7 +214,7 @@ function Display({ id, container, preview = false }: { id: string; container: bo
       image?.removeAttribute("src");
       if (url) URL.revokeObjectURL(url);
     };
-  }, [container, id, stream, attempt, hidden, preview]);
+  }, [container, id, stream, attempt, hidden, preview, reveal]);
   const send = (input: DesktopInput) => channel.current?.input(input);
   const take = () => {
     if (requested.current) return;
@@ -283,8 +288,20 @@ function Display({ id, container, preview = false }: { id: string; container: bo
   const controlLabel = state.control ? "Release control" : "Take control";
   const toolSize = "!size-8 coarse:!size-11";
   return (
-    <div ref={panel} className={`flex h-full min-h-0 flex-col bg-sheet ${full ? "fixed inset-0 z-50" : ""}`}>
-      <header className="flex shrink-0 items-center gap-1 border-b border-line py-0.5 pl-3 pr-1.5">
+    <div
+      ref={panel}
+      {...surface}
+      className={`flex h-full min-h-0 flex-col bg-sheet ${full ? "fixed inset-0 z-50" : ""}`}
+    >
+      {/* In full screen the bar floats over the desktop, so showing it never moves or resizes the display. */}
+      <header
+        {...bar}
+        className={`flex shrink-0 items-center gap-1 border-b border-line ${
+          full
+            ? `absolute inset-x-0 top-0 z-10 bg-sheet pb-0.5 pl-[max(0.75rem,var(--safe-left,0px))] pr-[max(0.375rem,var(--safe-right,0px))] pt-[max(0.125rem,var(--safe-top,0px))] transition-opacity duration-[140ms] motion-reduce:transition-none ${shown ? "" : "pointer-events-none opacity-0"}`
+            : "py-0.5 pl-3 pr-1.5"
+        }`}
+      >
         <h1 className="mr-auto min-w-0 truncate text-ui font-semibold">Desktop</h1>
         {activeJob && (
           <>
@@ -369,6 +386,18 @@ function Display({ id, container, preview = false }: { id: string; container: bo
           )}
         </fieldset>
       </header>
+      {full && !shown && (
+        <button
+          type="button"
+          aria-label="Show desktop controls"
+          onClick={() => reveal()}
+          className="absolute left-1/2 top-[var(--safe-top,0px)] z-10 hidden h-11 w-14 -translate-x-1/2 items-start justify-center any-pointer-coarse:flex"
+        >
+          <span className="flex h-5 w-12 items-center justify-center rounded-b-md border border-t-0 border-line bg-sheet/80 text-ink-muted">
+            <ChevronDownIcon className="size-4" aria-hidden="true" />
+          </span>
+        </button>
+      )}
       <div className="@container flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col @[52rem]:flex-row">
           <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center bg-well relative [container-type:size]">
