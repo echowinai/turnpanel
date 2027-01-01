@@ -680,7 +680,12 @@ export class TranscriptStore {
           break;
         case "job.permission_mode": {
           set({ permissionMode: event.data.to });
-          const by = event.data.byName ? ` by ${event.data.byName}` : "";
+          const via = event.data.director ? ", via Director" : "";
+          const by = event.data.byName
+            ? ` by ${event.data.byName}${via}`
+            : event.data.director
+              ? " by Director"
+              : "";
           const when = event.data.applies === "next_turn" ? ", from the next turn" : "";
           addNote(
             {
@@ -1562,11 +1567,15 @@ function permissionDetails(data: {
   fromLabel?: string | undefined;
   byName?: string | undefined;
   applies: "now" | "next_turn";
+  director?: { reason: string } | undefined;
+  confirmRequestId?: string | undefined;
 }): string {
   return [
     data.fromLabel ? `From: ${data.fromLabel}` : undefined,
     `To: ${data.label}`,
-    data.byName ? `Changed by: ${data.byName}` : undefined,
+    data.byName ? `Changed by: ${data.byName}${data.director ? ", via Director" : ""}` : undefined,
+    data.director ? `Reason: ${data.director.reason}` : undefined,
+    data.confirmRequestId ? "Allowed on a card in Director chat" : undefined,
     `Applies: ${data.applies === "now" ? "now, in the running turn" : "from the next turn"}`,
   ]
     .filter(Boolean)

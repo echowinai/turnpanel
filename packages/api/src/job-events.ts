@@ -216,6 +216,20 @@ export const requestSubject = z.discriminatedUnion("kind", [
     summary: z.string(),
     input: z.unknown(),
     inputHash: z.string(),
+    /** For `jobs.setPermissionMode`: the one job and the change, as the job's own node described them. */
+    permission: z
+      .object({
+        jobId: z.string(),
+        title: z.string().nullable(),
+        harnessLabel: z.string(),
+        fromLabel: z.string(),
+        toLabel: z.string(),
+        description: z.string(),
+        unrestricted: z.boolean(),
+        /** Director's words, shown as such. */
+        reason: z.string(),
+      })
+      .optional(),
   }),
 ]);
 export type RequestSubject = z.infer<typeof requestSubject>;
@@ -323,6 +337,10 @@ export const JOB_EVENT_DATA = {
     byName: z.string().optional(),
     /** "now" inside the running turn; "next_turn" from the next turn (or the next start of the harness). */
     applies: z.enum(["now", "next_turn"]),
+    /** The person's Director changed it, with its reason (director.md section 5.2). */
+    director: directorAnswer.optional(),
+    /** The `director_confirm` request the person allowed it with; absent when their standing delegation covered it. */
+    confirmRequestId: z.string().optional(),
   }),
   /**
    * The job moved to another harness (jobs.switchHarness, jobs.md section 5c). The conversation stays; the new

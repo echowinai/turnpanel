@@ -450,8 +450,15 @@ export function isHighRiskModeAnywhere(mode: string): boolean {
 export const jobsSetPermissionMode = defineTool({
   name: "jobs.setPermissionMode",
   description:
-    "Change a job's permission mode, one of its harness's own (harnesses.list permissionModes). Only the person who started the job, or a space admin, can. `applies` says whether the running harness took it now or takes it from the next turn.",
-  input: z.object({ jobId: z.string(), mode: z.string().min(1) }),
+    "Change a job's permission mode, one of its harness's own (jobs.permissionOptions). Only the person who started the job can. `applies` says whether the running harness took it now or takes it from the next turn. Director must give a reason. It can change only jobs it started while its person has Delegate job decisions on, and a mode that acts without asking waits for the person's own approval of that job, asked for once.",
+  input: z.object({
+    jobId: z.string(),
+    mode: z.string().min(1),
+    /** Why, in one sentence. Required from Director: the person sees it on the card and in the job. */
+    reason: z.string().trim().min(1).max(300).optional(),
+    /** The harness and mode the choice was made for: the change is refused when the job has moved on since. */
+    from: z.object({ harness: z.string(), mode: z.string() }).optional(),
+  }),
   output: z.object({
     ok: z.literal(true),
     permissionMode: z.string(),
@@ -462,8 +469,46 @@ export const jobsSetPermissionMode = defineTool({
   // A job or run can't widen its own permissions: only people, in the UI or with their key.
   exposure: exposedTo("session", "key"),
   scope: "space",
-  auditInput: ["jobId", "mode"],
+  auditInput: ["jobId", "mode", "from"],
 });
+
+/** What a Director may do about one mode of a job (director.md section 5.2). */
+export const DIRECTOR_MODE_RULES = ["allow", "ask_once", "person"] as const;
+export const directorModeRule = z.enum(DIRECTOR_MODE_RULES);
+export type DirectorModeRule = z.infer<typeof directorModeRule>;
+
+export const jobsPermissionOptions = defineTool({
+  name: "jobs.permissionOptions",
+  annotations: { readOnlyHint: true },
+  description:
+    "A job's permission mode and the modes its harness offers here. For Director each mode also says what it may do: allow (jobs.setPermissionMode applies it), ask_once (the person gets one card for this job) or person (only they can choose it, see why).",
+  input: z.object({ jobId: z.string() }),
+  output: z.object({
+    jobId: z.string(),
+    title: z.string().nullable(),
+    harness: z.string(),
+    harnessLabel: z.string(),
+    mode: z.string(),
+    /** Whether a running job takes a change now, from the next turn, or not at all. */
+    applies: z.enum(["now", "next_turn", "new_job_only"]),
+    modes: z.array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        description: z.string(),
+        /** Acts without asking. */
+        unrestricted: z.boolean(),
+        director: directorModeRule.optional(),
+        why: z.string().optional(),
+      }),
+    ),
+  }),
+  access: "read",
+  exposure: exposedTo("session", "key"),
+  scope: "space",
+  auditInput: ["jobId"],
+});
+export type JobPermissionOptions = z.infer<typeof jobsPermissionOptions.output>;
 
 export const jobsEdit = defineTool({
   name: "jobs.edit",

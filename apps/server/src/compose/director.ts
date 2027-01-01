@@ -1,8 +1,10 @@
 import {
+  ApiError,
   type AuditRecordInput,
   DIRECTOR_PLAN_PATH,
   directorTools,
   type Job,
+  jobTools,
   newId,
   type Principal,
   type WorkspaceRole,
@@ -14,6 +16,17 @@ import { type BudgetSpace, directorSpentUsd } from "../director/budget.js";
 import { CanvasStore } from "../director/canvas.js";
 import { buildCanvasLiveBindings } from "../director/canvas-live.js";
 import { registerCanvasTools } from "../director/canvas-tools.js";
+import {
+  directorModeDecision,
+  MODE_TOOL,
+  type ModeDecision,
+  modeAskProblem,
+  modeAsks,
+  modeChanges,
+  prepareModeAsk,
+  quieterModes,
+  restoreModes,
+} from "../director/modes.js";
 import { OutcomeStore } from "../director/outcomes.js";
 import { outcomeCheckNote, registerOutcomeTools } from "../director/outcomes-tools.js";
 import { overview } from "../director/overview.js";
@@ -28,6 +41,7 @@ import { directorWork, lastMessage, needsHeartbeat, OPEN_NEED } from "../directo
 import type { JobService } from "../jobs/job-service.js";
 import { InboxTaskStore } from "../notifications/inbox-tasks.js";
 import type { NotificationService } from "../notifications/service.js";
+import type { DirectorConfirmHook } from "../registry/director-rule.js";
 import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import type { RequestService } from "../requests/request-service.js";
 import { ServiceStore } from "../services/store.js";
@@ -80,6 +94,11 @@ export interface DirectorParts {
     }): AnswerDecision;
     answered(call: { personId: string; spaceId: string; job: Job; requestId: string; reason: string }): void;
   };
+  /** Permission modes of the jobs a Director started (director.md section 5.2). */
+  modes: {
+    decide(call: { principal: Principal; spaceId: string; job: Job; mode: string }): ModeDecision;
+    prepare: NonNullable<DirectorConfirmHook["prepare"]>;
+  };
   /** A Director call opened a `director_confirm` request: its person is told (director.md section 4.1). */
   confirmOpened(personId: string, summary: string): void;
 }
@@ -115,6 +134,16 @@ export function composeDirector(o: {
   spaceName?(spaceId: string): string | undefined;
 }): DirectorParts {
   const store = new DirectorStore(o.cluster);
+  /** The job as its own node describes it to this Director, through the broker. */
+  const permissionOptions = async (principal: Principal, spaceId: string | undefined, jobId: string) => {
+    const req = {
+      principal,
+      tool: jobTools.jobsPermissionOptions.name,
+      input: { jobId },
+      ...(spaceId ? { space: spaceId } : {}),
+    };
+    return jobTools.jobsPermissionOptions.output.parse(await (o.route ? o.route(req) : o.registry.call(req)));
+  };
   const service = new DirectorService({
     store,
     nodeId: o.nodeId,
@@ -156,6 +185,10 @@ export function composeDirector(o: {
     closeConfirm: (spaceId, jobId, requestId, outcome, by) => {
       o.requests.decideOne(spaceId, jobId, requestId, outcome, by);
     },
+    confirmProblem: async (principal, open) =>
+      open.tool === MODE_TOOL
+        ? modeAskProblem(open.input, (jobId) => permissionOptions(principal, open.spaceId, jobId))
+        : undefined,
     runConfirmed: ({ principal, requestId, tool, space, input }) =>
       o.route
         ? o.route({
@@ -437,6 +470,25 @@ export function composeDirector(o: {
       ),
     deliver: (spaceId, jobId, note) => o.space(spaceId).jobs.deliverNote(jobId, note, o.wakeError),
     personMessageWaiting: (spaceId, jobId) => o.space(spaceId).jobs.hasPersonMessageWaiting(jobId),
+    quieterModes: (job) => {
+      const { db, jobs } = o.space(job.spaceId);
+      const s = store.get(job.ownerId);
+      const director =
+        s?.spaceId && s.jobId && o.store.get(s.spaceId)?.homeNodeId === o.nodeId ? s : undefined;
+      if (!director?.spaceId || !director.jobId) return undefined;
+      return quieterModes(director, job, {
+        approvals:
+          db.get<{ n: number }>(
+            "select count(*) as n from job_events where job_id = ? and kind = 'approval.requested'",
+            [job.id],
+          )?.n ?? 0,
+        changes: modeChanges(db, job.id),
+        asked: modeAsks(o.space(director.spaceId).db, director.jobId, job.id).some(
+          (a) => a.outcome !== "superseded",
+        ),
+        alwaysAllowed: jobs.alwaysAllowed(),
+      });
+    },
     lastMessage: (spaceId, jobId) => lastMessage(o.space(spaceId).db, jobId),
     liveWork: (personId) => {
       return (o.localSpaces?.() ?? []).some((space) => {
@@ -509,6 +561,53 @@ export function composeDirector(o: {
       o.wakeError?.(error);
     }
   });
+  // Turning Delegate job decisions off takes back what rested on it, on every node, from the replicated settings. A
+  // node that was away catches up when it starts.
+  const delegated = new Set<string>();
+  const withdrawModes = (personId: string) => {
+    for (const { id, kind } of o.localSpaces?.() ?? []) {
+      if (kind === "director") continue;
+      void restoreModes(
+        o.space(id),
+        personId,
+        o.personName(personId),
+        (job, to, applies) =>
+          o.audit.record({
+            actor: { type: "system", id: "system" },
+            action: "job.harness_permission_changed",
+            outcome: "success",
+            target: { type: "job", id: job.id, name: job.title, space: job.spaceId },
+            context: { job: job.id, space: job.spaceId },
+            details: {
+              harness: job.harness,
+              from: job.permissionMode,
+              to,
+              applies,
+              reason: "delegation_revoked",
+            },
+          }),
+        (error) => o.wakeError?.(error),
+      ).catch((error) => o.wakeError?.(error));
+    }
+  };
+  const followDelegation = (starting = false) => {
+    try {
+      for (const s of store.all()) {
+        if (s.delegateJobDecisions) delegated.add(s.personId);
+        else if (delegated.delete(s.personId) || starting) withdrawModes(s.personId);
+      }
+    } catch (error) {
+      o.wakeError?.(error);
+    }
+  };
+  let detachDelegation: (() => void) | undefined;
+  const startWaker = waker.start.bind(waker);
+  waker.start = () => {
+    startWaker();
+    if (detachDelegation) return;
+    followDelegation(true);
+    detachDelegation = o.cluster.observe(() => followDelegation());
+  };
   // What a Director creates is marked as its own (director.md sections 7 and 14).
   o.registry.observeDirectorCalls(({ tool, spaceId, input, result }) => {
     const r = result as { id?: unknown; service?: { id?: unknown } } | undefined;
@@ -627,6 +726,7 @@ export function composeDirector(o: {
       overviewDebounce = undefined;
     }
     detachInbox();
+    detachDelegation?.();
     detachHub?.();
     stopWaker();
   };
@@ -667,6 +767,27 @@ export function composeDirector(o: {
           reason,
           `/spaces/${spaceId}/jobs/${job.id}`,
         ),
+    },
+    modes: {
+      decide: ({ principal, spaceId, job, mode }) =>
+        directorModeDecision(principal.personId ? store.get(principal.personId) : undefined, {
+          principal,
+          job,
+          changes: modeChanges(o.space(spaceId).db, job.id),
+          mode,
+        }),
+      prepare: async ({ principal, tool, spaceId, input }) => {
+        if (tool.name !== MODE_TOOL) return undefined;
+        const { directorSpaceId, jobId: directorJobId } = principal;
+        if (!directorSpaceId || !directorJobId)
+          throw new ApiError("unavailable", "This Director has no conversation to ask its person in.");
+        return prepareModeAsk(input, {
+          options: (jobId) => permissionOptions(principal, spaceId, jobId),
+          asks: (jobId) => modeAsks(o.space(directorSpaceId).db, directorJobId, jobId),
+          withdraw: (requestId) =>
+            void o.requests.decideOne(directorSpaceId, directorJobId, requestId, "superseded", "system"),
+        });
+      },
     },
     confirmOpened: (personId, summary) =>
       service.tellPerson(

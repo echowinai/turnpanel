@@ -48,6 +48,7 @@ import {
   SUBAGENT_GUIDANCE,
   SURFACES_GUIDANCE,
 } from "../agent/guidance.js";
+import { directorChoseMode, modeChanges } from "../director/modes.js";
 import { readTarget } from "../director/public-reads.js";
 import type {
   HarnessAdapter,
@@ -4733,11 +4734,21 @@ export class JobService {
     jobId: string,
     mode: string,
     by: PersonRef,
-    describe: { label: string; fromLabel?: string; byName?: string },
+    describe: {
+      label: string;
+      fromLabel?: string;
+      byName?: string;
+      /** The person's Director changed it (director.md section 5.2), with the card the person allowed, if any. */
+      director?: DirectorAnswer;
+      confirmRequestId?: string;
+      /** Put an archived job's mode back too, so restoring the job doesn't bring a withdrawn mode with it. */
+      archived?: boolean;
+    },
   ): Promise<{ applies: "now" | "next_turn"; changed: boolean }> {
     const job = this.get(jobId);
     this.refuseSubagent(job, "change its permission mode");
-    if (job.archivedAt) throw new ApiError("conflict", "This job is archived. Restore it to continue.");
+    if (job.archivedAt && !describe.archived)
+      throw new ApiError("conflict", "This job is archived. Restore it to continue.");
     if (job.permissionMode === mode) return { applies: "now", changed: false };
     if (isAlwaysAllow(job.harness, mode) && !this.alwaysAllowed())
       throw new ApiError("forbidden", ALWAYS_ALLOW_OFF);
@@ -4777,12 +4788,15 @@ export class JobService {
           by,
           ...(describe.byName ? { byName: describe.byName } : {}),
           applies,
+          ...(describe.director ? { director: describe.director } : {}),
+          ...(describe.confirmRequestId ? { confirmRequestId: describe.confirmRequestId } : {}),
         },
       },
     ]);
     // An edits mode in force now allows the edits already waiting, natively or through TurnPanel's own layer.
     const editsOnly = applies === "now" && permissionModeOf(job.harness, mode)?.level === "edits";
-    if (allowOpen || editsOnly) await this.allowOpenApprovals(jobId, by, editsOnly && !allowOpen);
+    if (allowOpen || editsOnly)
+      await this.allowOpenApprovals(jobId, by, editsOnly && !allowOpen, describe.director);
     if (restart && live) {
       if (live.turn) live.restartAfterTurn = true;
       else await this.closeProcess(jobId);
@@ -4807,6 +4821,8 @@ export class JobService {
     const mode = permissionModeOf(job.harness, job.permissionMode);
     if (!mode?.autoApprove || data.plan) return undefined;
     if (data.forPerson && data.forPerson.id !== job.ownerId) return undefined;
+    // A mode set through Director never answers what Director may not (director.md section 5).
+    if (data.forPerson && directorChoseMode(modeChanges(this.deps.db, job.id))) return undefined;
     if (mode.autoApprove === "edits" && data.action !== "edit" && data.action !== "write") return undefined;
     if (isAlwaysAllow(job.harness, mode.id) && !this.alwaysAllowed()) return undefined;
     return data.options.find((o) => o.kind === "allow_once")?.id;
@@ -4879,15 +4895,23 @@ export class JobService {
    * Apply an immediate mode change to covered queued approvals in the person's name. Plans and requests
    * only someone else may answer stay open; edit-only modes leave commands and unknown actions open too.
    */
-  private async allowOpenApprovals(jobId: string, by: PersonRef, editsOnly = false): Promise<void> {
+  private async allowOpenApprovals(
+    jobId: string,
+    by: PersonRef,
+    editsOnly = false,
+    director?: DirectorAnswer,
+  ): Promise<void> {
     const open = this.deps.db.all<{
       id: string;
       options: string;
       action: string | null;
       plan: number | null;
+      protected: number;
     }>(
       `select p.id, json_extract(e.data, '$.options') as options,
-         json_extract(e.data, '$.action') as action, json_extract(e.data, '$.plan') as plan from pending_requests p
+         json_extract(e.data, '$.action') as action, json_extract(e.data, '$.plan') as plan,
+         (p.for_person is not null or coalesce(json_extract(e.data, '$.delegatedRead'), 0)) as protected
+         from pending_requests p
          join job_events e on e.job_id = p.job_id and e.kind = 'approval.requested'
            and json_extract(e.data, '$.approvalId') = p.id
        where p.job_id = ? and p.kind = 'approval' and p.resolved_at is null`,
@@ -4895,10 +4919,18 @@ export class JobService {
     );
     for (const r of open) {
       if (r.plan || (editsOnly && r.action !== "edit" && r.action !== "write")) continue;
+      // What only the person may decide stays theirs when the switch came through Director.
+      if (director && r.protected) continue;
       const options = JSON.parse(r.options) as { id: string; kind: string }[];
       const allow = options.find((o) => o.kind === "allow_once");
       if (!allow) continue;
-      await this.respond(jobId, r.id, { kind: "approval", optionId: allow.id }, by).catch(() => {});
+      await this.respond(
+        jobId,
+        r.id,
+        { kind: "approval", optionId: allow.id },
+        by,
+        director ? { director } : undefined,
+      ).catch(() => {});
     }
   }
 

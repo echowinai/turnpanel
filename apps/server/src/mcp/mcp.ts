@@ -73,6 +73,8 @@ export const DIRECTOR_CORE_TOOLS: ReadonlySet<string> = new Set([
   "jobs.send",
   "jobs.get",
   "jobs.respond",
+  "jobs.permissionOptions",
+  "jobs.setPermissionMode",
   "terminal.run",
   "director.routing",
   "director.routing.set",

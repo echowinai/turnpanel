@@ -517,6 +517,54 @@ describe("Director", () => {
     expect(inbox.body.items.some((n) => n.kind === "director.needs_you")).toBe(true);
   });
 
+  it("lets its person alone decide that one job acts without asking, once", async () => {
+    const director = await asDirector();
+    const work = owner.server.superSpaceId;
+    const start = async (text: string) =>
+      (await director("jobs.start", { message: { text } }, work)).body.id as string;
+    const change = (jobId: string) =>
+      director("jobs.setPermissionMode", { jobId, mode: "auto", reason: "It runs many checks." }, work);
+    const mode = async (jobId: string) =>
+      (await owner.tool<{ job: { permissionMode: string } }>("jobs.get", { jobId }, work)).body.job
+        .permissionMode;
+    // The fake's own default isn't one of Pi's modes, and Director may not change a mode TurnPanel can't place.
+    const fakeMode = harness.defaultPermissionMode;
+    harness.defaultPermissionMode = "approve";
+    const job = await start("check every link");
+
+    // Without the delegation nothing is asked.
+    await owner.tool("director.settings.set", { delegateJobDecisions: false });
+    const refused = await change(job);
+    expect(refused.status).toBe(403);
+    expect(refused.body.details).toMatchObject({ reason: "director_never" });
+
+    await owner.tool("director.settings.set", { delegateJobDecisions: true });
+    const options = await director("jobs.permissionOptions", { jobId: job }, work);
+    expect(options.body.modes).toMatchObject([
+      { id: "approve", director: "allow" },
+      { id: "auto", unrestricted: true, director: "ask_once" },
+    ]);
+    const asked = await change(job);
+    expect(asked.body.code).toBe("confirmation_pending");
+    const { requestId } = asked.body.details as { requestId: string };
+    expect(((await change(job)).body.details as { requestId: string }).requestId).toBe(requestId);
+    expect(await mode(job)).toBe("approve");
+    expect((await director("director.confirm", { requestId, allow: true })).status).toBe(403);
+    expect((await as(noor.cookie)("director.confirm", { requestId, allow: true })).status).not.toBe(200);
+
+    const allowed = await owner.tool<ToolBody>("director.confirm", { requestId, allow: true });
+    expect(allowed.body.error).toBeUndefined();
+    expect(await mode(job)).toBe("auto");
+
+    const other = await start("check every image");
+    harness.defaultPermissionMode = fakeMode;
+    const second = (await change(other)).body.details as { requestId: string };
+    await owner.tool("director.confirm", { requestId: second.requestId, allow: false });
+    expect((await change(other)).status).toBe(403);
+    expect(await mode(other)).toBe("approve");
+    await owner.tool("director.settings.set", { delegateJobDecisions: false });
+  });
+
   it("answers an approval in a job it started, with its reason on the record", async () => {
     const director = await asDirector();
     const work = owner.server.superSpaceId;

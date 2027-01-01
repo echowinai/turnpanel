@@ -221,7 +221,8 @@ The first set, grouped. Exposure: S session, K API key, J job, R run, A app.
 | `jobs.compact`, `jobs.setModel` | act | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.commands` (the slash commands the job's harness last reported, harnesses.md section 10) | read | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.switchHarness` (`{ jobId, harness }`; the owner moves the job to another installed harness between turns, keeping its conversation, jobs.md §5c) | act | ✔ | ✔ | | | |
-| `jobs.setPermissionMode` (`{ jobId, mode }`, one of the harness's own modes; refused unless the person may choose another mode, as for `jobs.start`, harnesses.md §7; answers `{ ok, permissionMode, applies: "now" \| "next_turn" }`) | act | ✔ | ✔ | | | |
+| `jobs.permissionOptions` (`{ jobId }`; answers `{ jobId, title, harness, harnessLabel, mode, applies, modes: [{ id, label, description, unrestricted, director?, why? }] }`: a job's mode, the modes its harness offers there and, for Director, its rule for each, director.md §5.2) | read | ✔ | ✔ | | | |
+| `jobs.setPermissionMode` (`{ jobId, mode, reason?, from? }`, one of the harness's own modes; `from: { harness, mode }` refuses the change with `conflict` when the job has moved on; `reason` is required from Director, which is held to director.md §5.2; refused unless the person may choose another mode, as for `jobs.start`, harnesses.md §7; answers `{ ok, permissionMode, applies: "now" \| "next_turn" }`) | act | ✔ | ✔ | | | |
 | `blobs.get` (a range of a job's stored tool output, by its `OutputRef`) | read | ✔ | ✔ | ✔ | ✔ | |
 | `jobs.respond` (approvals, questions, elicitations; from Director with a required `reason`, director.md §5) | act | ✔ | ✔ | | | |
 | `jobs.rename` | act | ✔ | ✔ | | | |

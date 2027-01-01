@@ -8,9 +8,10 @@ import {
 import { useState } from "react";
 import { Link } from "react-router";
 import { AppIcon } from "../apps/AppIcon";
+import { ALWAYS_ALLOW_WARNING } from "../composer/always-allow";
 import { Button, field } from "../design/button";
 import { Check } from "../design/controls";
-import { Chip, Outcome } from "../design/kit";
+import { Chip, Outcome, TONES } from "../design/kit";
 import { CARD, whoWords } from "./Approvals";
 import { QuietLine } from "./QuietLine";
 import type { Item } from "./transcript";
@@ -366,8 +367,52 @@ function AutomationCard({ automation, host }: { automation: AutomationRequest; h
   );
 }
 
+/** The question a Director request puts to its person, as its heading. */
+export const directorQuestion = ({ permission }: DirectorRequest): string =>
+  permission?.unrestricted
+    ? "Let this job act without asking?"
+    : permission
+      ? "Change this job's permissions?"
+      : "Allow Director to do this?";
+
+/** Consent to a mode is for one job, and the button says so. */
+export const directorAllow = ({ permission }: DirectorRequest): string =>
+  permission ? "Allow for this job" : "Allow";
+
 /** What Director asks to do: its summary, and the tool it would call. */
 export function DirectorAsks({ confirm }: { confirm: DirectorRequest }) {
+  const { permission, spaceId } = confirm;
+  if (permission)
+    return (
+      <>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-sm bg-well p-3 text-ui [&>dd]:[overflow-wrap:anywhere] [&>dt]:text-ink-muted">
+          <dt>Job</dt>
+          <dd>
+            {spaceId ? (
+              <Link className="link" to={`/spaces/${spaceId}/jobs/${permission.jobId}`}>
+                {permission.title ?? "Open job"}
+              </Link>
+            ) : (
+              (permission.title ?? permission.jobId)
+            )}
+          </dd>
+          <dt>Agent</dt>
+          <dd>{permission.harnessLabel}</dd>
+          <dt>Now</dt>
+          <dd>{permission.fromLabel}</dd>
+          <dt>Change to</dt>
+          <dd>{permission.toLabel}</dd>
+          <dt>Director says</dt>
+          <dd>{permission.reason}</dd>
+        </dl>
+        <p
+          className={`rounded-sm px-3 py-2 text-ui ${TONES[permission.unrestricted ? "warning" : "neutral"]}`}
+        >
+          {permission.unrestricted ? ALWAYS_ALLOW_WARNING : permission.description} This covers only this job.
+          Director can ask once, and you can change the mode back in the job.
+        </p>
+      </>
+    );
   return (
     <>
       <p className="text-body [overflow-wrap:anywhere]">{confirm.summary}</p>
@@ -400,7 +445,7 @@ function DirectorCard({ id, confirm, host }: { id: string; confirm: DirectorRequ
     <section aria-label="Director needs your approval" data-needs-answer className={CARD}>
       <h4 className="flex items-center gap-2 text-ui font-semibold text-warning-ink">
         <ShieldExclamationIcon aria-hidden="true" className="size-4 shrink-0" />
-        <span className="min-w-0">Allow Director to do this?</span>
+        <span className="min-w-0">{directorQuestion(confirm)}</span>
       </h4>
       <DirectorAsks confirm={confirm} />
       <input
@@ -416,7 +461,7 @@ function DirectorCard({ id, confirm, host }: { id: string; confirm: DirectorRequ
           Deny
         </Button>
         <Button variant="primary" disabled={pending} onClick={() => void decide(true)}>
-          Allow
+          {directorAllow(confirm)}
         </Button>
       </div>
       {error ? <Outcome error={error} /> : null}

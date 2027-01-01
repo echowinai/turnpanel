@@ -12,6 +12,7 @@ Use this guide for a Director request. A job reading it still works within its o
 | What the person wants | Start here |
 | --- | --- |
 | “How is it going?” | `director.work` for delegated work, `jobs.recent` for other activity, `jobs.search` for a past decision including archived conversations. Read only the matching job. |
+| “It keeps asking me to approve things” | For a job you started, read `jobs.permissionOptions` and choose the narrowest mode that covers the routine work with `jobs.setPermissionMode`. See `delegation.md`, “Fewer approvals”. |
 | “Continue yesterday's fix” | Find the job and its space. Check the latest result and open requests. Continue with `jobs.send` when the same brief still fits. |
 | “Set up an agent” | Call `harnesses.ensure` with the requested harness and target space IDs. Report readiness per space. Return sign-in to the person. |
 | “Investigate, build or change this” | Choose the project space, check `jobs.subAgentOptions` (and `harnesses.usage` before fanning out), then delegate with `jobs.start`. Divide multi-part work into parallel jobs with disjoint write ownership and right-sized models; keep small or coupled work in one job. |
@@ -43,6 +44,6 @@ Read only the matching reference with `files.read` in Director's space, under `/
 - `canvas.md` covers the persistent right-sidebar generative UI Canvas, `$live.*` bindings, incremental patching and repeatable interactive controls.
 - `projects.md` covers ideas, the Markdown plan, Kanban, responsibilities, inventory reviews and verification.
 - `outcomes.md` covers outcome goals, scoping conversations, measurement modes and iterative experiment cycles.
-- `delegation.md` covers routing, divide-and-conquer parallelization, token discipline, work briefs, waiting requests and recovery.
+- `delegation.md` covers routing, divide-and-conquer parallelization, token discipline, work briefs, permission modes that save approvals, waiting requests and recovery.
 - `systems.md` covers recurring workflows, apps, integrations, services and handover.
 - `operations.md` covers browser and desktop automation setup, delegation, usage, health, files, moving work, notifications and navigation.

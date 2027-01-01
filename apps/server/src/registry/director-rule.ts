@@ -1,11 +1,30 @@
 import { createHash } from "node:crypto";
-import { type AnyTool, harnessTools, type Principal, toolPresentation } from "@turnpanel/api";
+import {
+  type AnyTool,
+  harnessTools,
+  type Principal,
+  type RequestSubject,
+  toolPresentation,
+} from "@turnpanel/api";
+
+/** What the card says about a job's permission mode (director.md section 5.2). */
+export type PermissionAsk = NonNullable<Extract<RequestSubject, { kind: "director_confirm" }>["permission"]>;
 
 /**
  * What the registry needs from elsewhere to apply a tool's Director rule (director.md §4): opening a confirmation
  * on the person's Director job. The Director module provides it; the registry never imports requests itself.
  */
 export interface DirectorConfirmHook {
+  /**
+   * Checks a call before its person is asked, and answers the exact input and words to record. It throws when asking
+   * would be pointless or a repeat, so the person never sees that card. Undefined: nothing special about the call.
+   */
+  prepare?(call: {
+    principal: Principal;
+    tool: AnyTool;
+    spaceId: string | undefined;
+    input: unknown;
+  }): Promise<{ input: unknown; summary: string; permission: PermissionAsk } | undefined>;
   /** Records a `director_confirm` request for this exact call and answers its id. */
   confirm(call: {
     principal: Principal;
@@ -14,6 +33,7 @@ export interface DirectorConfirmHook {
     input: unknown;
     inputHash: string;
     summary: string;
+    permission?: PermissionAsk;
   }): string | Promise<string>;
 }
 
