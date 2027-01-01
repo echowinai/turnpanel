@@ -142,12 +142,12 @@ describe("Rail", () => {
       expect(computer?.parentElement).toBe(marketingItem?.parentElement);
       expect(computer?.className).toBe(marketingItem?.className);
       expect(computer?.nextElementSibling).toBe(marketingItem);
-      expect(container.querySelectorAll("hr")).toHaveLength(expanded ? 1 : 0);
+      expect(container.querySelectorAll(".space-rail > hr, .rail-scroll hr")).toHaveLength(0);
       unmount();
     }
   });
 
-  it("opens the inbox from a tile above Computer, badged with the unread count", async () => {
+  it("opens the inbox from a tile above Computer, with a glow when unread", async () => {
     const client = {
       callTool: async (name: string) => {
         if (name === "notifications.counts") return { unread: 3, urgent: 0, spaces: {} };
@@ -161,9 +161,8 @@ describe("Rail", () => {
     const inbox = await screen.findByRole("link", { name: "Inbox, 3 unread" });
     const links = screen.getAllByRole("link").map((l) => l.getAttribute("aria-label") ?? "");
     expect(links.indexOf("Inbox, 3 unread")).toBeLessThan(links.findIndex((n) => /^Computer/.test(n)));
-    const badge = container.querySelector("[data-inbox-badge]");
-    expect(badge).toHaveTextContent("3");
-    expect(badge).toHaveAttribute("data-inbox-badge", "unread");
+    expect(container.querySelector("[data-inbox-badge]")).toBeNull();
+    expect(container.querySelector("[data-rail-inbox] svg")?.getAttribute("class")).toContain("drop-shadow");
     expect(inbox).not.toHaveAttribute("aria-current");
     await userEvent.click(inbox);
     expect(await screen.findByRole("link", { name: "Inbox, 3 unread" })).toHaveAttribute(
@@ -196,6 +195,8 @@ describe("Rail", () => {
       renderRail({ me: owner }, director());
       const tile = await screen.findByRole("link", { name: "Director, idle" });
       expect(tile).toHaveAttribute("href", "/director");
+      expect(tile).not.toHaveTextContent("Director");
+      expect(screen.getByRole("link", { name: "Inbox" })).not.toHaveTextContent("Inbox");
       expect(tile.querySelector('svg[aria-hidden="true"] > circle')).toBeInTheDocument();
       const links = screen.getAllByRole("link").map((l) => l.getAttribute("aria-label") ?? "");
       const at = links.indexOf("Director, idle");
@@ -237,7 +238,7 @@ describe("Rail", () => {
     });
   });
 
-  it("caps the inbox badge at 99+ and turns it the attention colour for anything urgent", async () => {
+  it("keeps large counts accessible without a badge in the expanded rail", async () => {
     const client = {
       callTool: async (name: string) => {
         if (name === "notifications.counts") return { unread: 140, urgent: 2, spaces: {} };
@@ -252,9 +253,8 @@ describe("Rail", () => {
       "href",
       "/inbox",
     );
-    const badge = container.querySelector("[data-inbox-badge]");
-    expect(badge).toHaveTextContent("99+");
-    expect(badge).toHaveAttribute("data-inbox-badge", "urgent");
+    expect(container.querySelector("[data-inbox-badge]")).toBeNull();
+    expect(container.querySelector("[data-rail-inbox] svg")?.getAttribute("class")).toContain("drop-shadow");
   });
 
   it("shows directional glows as the rail scrolls and loses its overflow", () => {
@@ -322,7 +322,6 @@ describe("Rail", () => {
         me: owner,
         spaces,
         onNewSpace: () => {},
-        onTogglePanel: () => {},
         onLayoutChange: () => {},
       });
       const html = `<div style="height: calc(100vh - 40px)">${container.innerHTML}</div>`;
@@ -339,6 +338,16 @@ describe("Rail", () => {
           );
           const list = page.getByRole("region", { name: "Space list" });
           const pinned = page.getByRole("button", { name: "New space" });
+          await page.setViewportSize({ width, height: 900 });
+          const gaps = await page
+            .locator("[data-rail-inbox], .rail-scroll [data-rail-tile]")
+            .evaluateAll((tiles) => {
+              const [inbox, first, second] = tiles.map((tile) => tile.getBoundingClientRect());
+              if (!inbox || !first || !second) throw new Error("Missing rail tiles");
+              return [first.top - inbox.bottom, second.top - first.bottom];
+            });
+          expect(gaps).toEqual([4, 4]);
+          await page.setViewportSize({ width, height: 360 });
           const pinnedTop = (await pinned.boundingBox())?.y;
           const dimensions = await list.evaluate((el) => ({
             visible: el.clientHeight,
@@ -425,7 +434,7 @@ describe("Rail", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Marketing");
   });
 
-  it("draws a space as its icon alone, large, in a circle", () => {
+  it("draws a space as a bare icon with the full hit area", () => {
     const icons = [
       makeSpace({ id: "spc_emoji", name: "Emoji", icon: "\u{1F4E3}" }),
       makeSpace({ id: "spc_letter", name: "Letter", icon: null }),
@@ -444,7 +453,11 @@ describe("Rail", () => {
       "letter",
       "image",
     ]);
-    for (const glyph of glyphs) expect(glyph).toHaveClass("size-11", "sm:size-12", "rounded-full");
+    for (const glyph of glyphs) {
+      expect(glyph).toHaveClass("size-11", "sm:size-12");
+      expect(glyph).not.toHaveClass("rounded-full");
+      expect(glyph).not.toHaveClass("border");
+    }
   });
 
   it("shows no name under a space's icon and keeps the whole name in the accessible name", () => {
@@ -454,7 +467,7 @@ describe("Rail", () => {
     expect(screen.getByRole("link", { name: "Field research" })).toBeInTheDocument();
   });
 
-  it("marks the open space for the travelling selection and tints its icon and label", () => {
+  it("marks only the open space for the travelling highlight", () => {
     renderRail();
     const open = screen.getByRole("link", { name: "Marketing" });
     expect(open).toHaveAttribute("data-rail-selected");
@@ -462,37 +475,7 @@ describe("Rail", () => {
     expect(screen.getByRole("link", { name: "Field notes" })).not.toHaveAttribute("data-rail-selected");
   });
 
-  it("shows v1's toggle at the top when it is given one, and says what the next press does", async () => {
-    const onTogglePanel = vi.fn();
-    const { rerender } = renderRail({ onTogglePanel, panelVisible: true });
-    await userEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
-    expect(onTogglePanel).toHaveBeenCalledTimes(1);
-    rerender(
-      <ApiProvider client={quietClient}>
-        <QueryClientProvider client={createQueryClient(() => {})}>
-          <MemoryRouter>
-            <MotionProvider>
-              <TipProvider>
-                <Rail
-                  spaces={[marketing]}
-                  markers={{}}
-                  selectedId={marketing.id}
-                  me={sam}
-                  onSearch={() => {}}
-                  onSignOut={() => {}}
-                  onTogglePanel={onTogglePanel}
-                  panelVisible={false}
-                />
-              </TipProvider>
-            </MotionProvider>
-          </MemoryRouter>
-        </QueryClientProvider>
-      </ApiProvider>,
-    );
-    expect(screen.getByRole("button", { name: "Show sidebar", expanded: false })).toBeInTheDocument();
-  });
-
-  it("has no toggle row without a handler", () => {
+  it("keeps the sidebar toggle outside the rail", () => {
     renderRail();
     expect(screen.queryByRole("button", { name: /sidebar$/ })).not.toBeInTheDocument();
   });
@@ -532,7 +515,6 @@ describe("Rail", () => {
         layout: { order: [priya.id, fieldNotes.id, marketing.id], more: [fieldNotes.id] },
         onLayoutChange: () => {},
         onNewSpace: () => {},
-        onTogglePanel: () => {},
       });
       const viewport = container.querySelector<HTMLElement>(".rail-scroll");
       if (!viewport) throw new Error("Missing rail scroll area");
@@ -542,13 +524,7 @@ describe("Rail", () => {
           .map((l) => l.getAttribute("aria-label")),
       ).toEqual([expect.stringMatching(/^Computer/), "Support", "Marketing", "Field notes"]);
       expect(screen.queryByRole("button", { name: /More spaces/ })).not.toBeInTheDocument();
-      for (const name of [
-        "Hide sidebar",
-        "New space",
-        "Search spaces",
-        "Arrange spaces",
-        /Organization menu/,
-      ]) {
+      for (const name of ["New space", "Search spaces", "Arrange spaces", /Organization menu/]) {
         expect(viewport).not.toContainElement(screen.getByRole("button", { name }));
       }
       expect(viewport).not.toContainElement(screen.getByRole("link", { name: "Inbox" }));
@@ -579,9 +555,9 @@ describe("Rail", () => {
     });
 
     it("fades and disables everything but the spaces while arranging, and Esc leaves", async () => {
-      renderRail({ onLayoutChange: () => {}, onNewSpace: () => {}, onTogglePanel: () => {} });
+      renderRail({ onLayoutChange: () => {}, onNewSpace: () => {} });
       await userEvent.click(screen.getByRole("button", { name: "Arrange spaces" }));
-      for (const name of ["Hide sidebar", "New space", "Search spaces", /Organization menu/]) {
+      for (const name of ["New space", "Search spaces", /Organization menu/]) {
         expect(screen.getByRole("button", { name }).closest("[inert]")).not.toBeNull();
       }
       expect(screen.getByRole("link", { name: "Inbox" }).closest("[inert]")).not.toBeNull();

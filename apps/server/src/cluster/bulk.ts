@@ -103,6 +103,8 @@ export class BulkReceiver {
           .parse(JSON.parse((await readAll(req)).toString("utf8")));
         this.handlers.accept(meta, peer);
         mkdirSync(this.dir(meta.id), { recursive: true });
+        // A packaging failure can abort before /begin writes the transfer state.
+        writeFileSync(join(this.dir(meta.id), "sender"), peer.id, { mode: 0o600 });
         const keyFile = join(this.dir(meta.id), "key.txt");
         if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(32).toString("base64"), { mode: 0o600 });
         return json(200, { transferKey: readFileSync(keyFile, "utf8") });
@@ -192,6 +194,7 @@ export class BulkReceiver {
           this.save(id, state);
           return json(200, { ok: false, bad });
         }
+        this.handlers.accept(state.meta, peer);
         await this.handlers.install({
           stagingDir: join(this.dir(id), "files"),
           spaceId: state.meta.spaceId,
@@ -203,8 +206,10 @@ export class BulkReceiver {
         return json(200, { ok: true });
       }
       case "POST /bulk/abort": {
-        const state = this.state(id);
-        if (state.fromNode === peer.id) rmSync(this.dir(id), { recursive: true, force: true });
+        const directory = this.dir(id);
+        const sender = join(directory, "sender");
+        const from = existsSync(sender) ? readFileSync(sender, "utf8") : this.state(id).fromNode;
+        if (from === peer.id) rmSync(directory, { recursive: true, force: true });
         res.writeHead(204);
         res.end();
         return;
@@ -246,6 +251,7 @@ export async function sendPackage(
   const call = async (path: string, init: { method: string; body?: Buffer }) => {
     const r = await opts.links.fetchFrom(opts.toNode, {
       method: init.method,
+      ...(path.startsWith("/bulk/commit?") ? { timeoutMs: 30 * 60_000 } : {}),
       path,
       ...(init.body ? { body: init.body, headers: { "content-type": "application/octet-stream" } } : {}),
     });
@@ -283,6 +289,7 @@ export async function sendPackage(
   let done = 0;
   const chunk = opts.chunkBytes ?? CHUNK_BYTES;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    opts.onProgress?.(done, total);
     for (const f of files) {
       let offset = progress[f.path] ?? 0;
       done += offset;
@@ -304,6 +311,8 @@ export async function sendPackage(
         opts.onProgress?.(done, total);
       }
     }
+    // Resumed files and trailing sparse ranges can finish without a final PUT.
+    opts.onProgress?.(done, total);
     const verdict = JSON.parse(
       (await call(`/bulk/commit?id=${encodeURIComponent(opts.id)}`, { method: "POST" })).body.toString(
         "utf8",
@@ -317,7 +326,7 @@ export async function sendPackage(
     const bad = new Set(verdict.bad ?? []);
     files = files.filter((f) => bad.has(f.path));
     progress = {};
-    done = 0;
+    done = total - files.reduce((sum, file) => sum + file.size, 0);
   }
   throw new ApiError(
     "internal",

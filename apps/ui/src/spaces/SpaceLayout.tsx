@@ -88,6 +88,9 @@ export function SpaceLayout() {
           banners={
             <>
               <OfflineBanner space={space} />
+              {space.kind === "regular" && space.sandbox === "vm" ? (
+                <VmMigrationPrompt space={space} />
+              ) : null}
               <BackgroundAgentBanner space={space} />
               <PreparingBanner space={space} />
               <ResourceBanner space={space} />
@@ -98,6 +101,32 @@ export function SpaceLayout() {
         </WarmAppPages>
       </Sheet>
       <QuickTerminal space={space} />
+    </div>
+  );
+}
+
+export function VmMigrationPrompt({ space }: { space: Space }) {
+  const can = useCan(space);
+  const runtime = `/spaces/${space.id}/settings/runtime`;
+  const location = useLocation();
+  const enabled =
+    can("nodes.list") && can("spaces.move") && can("space.migrate") && location.pathname !== runtime;
+  const nodes = useTool("nodes.list", {}, { enabled, retry: false });
+  const home = nodes.data?.items.find((n) => n.id === space.homeNodeId);
+  if (!enabled || home?.platform !== "darwin") return null;
+  const moving = nodes.data?.moves.some(
+    (m) => m.spaceId === space.id && m.convertToContainer && !m.finishedAt,
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-line bg-well px-4 py-2 text-ui">
+      <span>
+        {moving
+          ? `Moving ${space.name} to a container.`
+          : `VM spaces are deprecated. Migrate ${space.name} to a container.`}
+      </span>
+      <Link className="font-medium link" to={runtime}>
+        {moving ? "View progress" : "Review migration"}
+      </Link>
     </div>
   );
 }

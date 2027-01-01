@@ -266,11 +266,14 @@ describe.skipIf(!go)("HostProcessRuntime with the real tp-guest", { timeout: 30_
       if (!pid) throw new Error("no agent");
       process.kill(pid, "SIGKILL");
     };
+    // A hello sent after the socket closes waits for the next connection. Check the disconnect itself.
+    const connections: boolean[] = [];
+    const detach = agent.onConnection((connected) => connections.push(connected));
     kill();
-    await expect(agent.hello()).rejects.toMatchObject({ code: "space_offline" });
-    // Wait for the exit to be noticed first: right after the kill the status can still read "running".
     await eventually("the crash to be noticed", () => events.some((e) => e.kind === "crash"));
     await eventually("a restart", () => runtime.status(id) === "running" && agent.connected);
+    detach();
+    expect(connections.slice(-2)).toEqual([false, true]);
     expect(events.map((e) => (e.kind === "status" ? e.status : e.kind))).toEqual([
       "crash",
       "restarting",

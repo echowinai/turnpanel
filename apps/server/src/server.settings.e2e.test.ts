@@ -86,7 +86,8 @@ afterAll(() => setReleasesBase(undefined));
 
 const stoppers: (() => Promise<void>)[] = [];
 afterAll(async () => {
-  for (const s of stoppers) await s();
+  // Independent servers each drain their own connections on shutdown.
+  await Promise.all(stoppers.map((stop) => stop()));
 });
 
 interface Settings {

@@ -19,7 +19,9 @@ export function useSandboxDownload(enabled = true) {
   const d = m?.baseImage.download;
   // Only a machine that boots sandboxes and can download the image waits for it.
   const sandboxed = m?.vms.available || m?.containers?.available;
-  const waiting = Boolean(sandboxed && m && !m.baseImage.current && !m.baseImage.downloadUnavailable);
+  const waiting = Boolean(
+    sandboxed && m && !m.containerNode && !m.baseImage.current && !m.baseImage.downloadUnavailable,
+  );
   return { machine: m, download: d, waiting };
 }
 

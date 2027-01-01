@@ -51,9 +51,8 @@ export function WelcomePage() {
               <ValueCard art={<AgentsArt />} title="All your agents together">
                 Claude Code, Codex, Cursor and the rest in one place, each signed in with your own account.
               </ValueCard>
-              <ValueCard art={<SandboxArt />} title="Sandboxed for safety">
-                On Apple-silicon Macs, regular spaces run in virtual machines. On Windows, spaces run directly
-                on this computer; the app explains that before you use them.
+              <ValueCard art={<SandboxArt />} title="Choose where jobs run">
+                Use an isolated space when available. Jobs on this computer can read and change your files.
               </ValueCard>
               <ValueCard art={<ToolsArt />} title="Build your own tools">
                 Ask an agent for a small app and it appears in your space, made with the App SDK.
@@ -67,8 +66,8 @@ export function WelcomePage() {
               <ValueCard art={<SignInArt />} title="Secure sign-in" stacked>
                 Passwords and passkeys out of the box. Invite others when you need to collaborate.
               </ValueCard>
-              <ValueCard art={<SandboxArt tone="primary" />} title="Isolated in sandboxes" stacked>
-                Each space runs in its own virtual machine, so one team's work never touches another's.
+              <ValueCard art={<SandboxArt tone="primary" />} title="Optional isolation" stacked>
+                Use a sandbox for isolated work. Computer and local spaces run directly on the host.
               </ValueCard>
               <ValueCard art={<AgentsArt />} title="Everyone's agents" stacked>
                 The agents your team already uses, each person signed in with their own account.

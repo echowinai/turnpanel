@@ -44,6 +44,7 @@ import type { InspectTarget } from "./useDirectorData";
 import { workGroup } from "./work-group";
 
 interface DirectorWorkViewProps {
+  activityRef?: (element: HTMLDivElement | null) => void;
   items: DirectorWorkItem[];
   outcomes?: readonly OutcomeSummary[] | undefined;
   outcomesLoading?: boolean | undefined;
@@ -61,7 +62,7 @@ interface DirectorWorkViewProps {
 }
 
 type ScopeMode = "delegated" | "all";
-type WaitingKind = "approval" | "question" | "elicitation";
+type WaitingKind = "worker_need" | "approval" | "question" | "elicitation";
 
 interface WorkTicket {
   jobId: string;
@@ -92,6 +93,7 @@ function requestKindLabel(kind: WaitingKind | undefined, count: number): string 
   if (count > 1) return `${count} requests`;
   if (kind === "approval") return "Approval";
   if (kind === "question") return "Question";
+  if (kind === "worker_need") return "Prerequisite";
   if (kind === "elicitation") return "Input";
   return "Waiting";
 }
@@ -118,6 +120,7 @@ function shortModelLabel(model: string | null, harness: string): string {
  *   and non-wrapping metadata rows to eliminate flicker and layout shift)
  */
 export function DirectorWorkView({
+  activityRef,
   items,
   outcomes = [],
   outcomesLoading = false,
@@ -365,6 +368,7 @@ export function DirectorWorkView({
           </div>
         ) : null}
 
+        <div ref={activityRef} className="min-w-0 empty:hidden" />
         {workError ? <Outcome error={workError} /> : null}
         {all && recent.error ? <Outcome error={recent.error} /> : null}
         {plan.error ? <Outcome error={plan.error} /> : null}

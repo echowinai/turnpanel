@@ -83,7 +83,7 @@ export function registerAutomationTools(registry: ToolRegistry, deps: Automation
   });
 
   registry.implement(automationTools.automationsConsent, (input, ctx) => {
-    const view = svc(ctx.spaceId).consent(input.id, personOf(ctx.principal), input.grant);
+    const view = svc(ctx.spaceId).consent(input.id, personOf(ctx.principal), input.grant, input.revision);
     ctx.audit({
       action: "automation.changed",
       outcome: "success",

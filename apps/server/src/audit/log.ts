@@ -40,7 +40,7 @@ import {
   segmentFile,
   segmentName,
 } from "./segments.js";
-import { FileGuard, manifest, stamp } from "./snapshot.js";
+import { FileGuard, manifest, scanTimeout, stamp } from "./snapshot.js";
 import { Verification } from "./verification.js";
 import { readSeal } from "./verify.js";
 
@@ -68,6 +68,10 @@ export interface AuditQueryResult {
   /** Pass as `cursor` for the next (older) page; null on the last page. */
   nextCursor: string | null;
 }
+
+/** Live events held back from the index during a repair. Past this the repair fails rather than use more memory. */
+const MAX_BACKLOG = 100_000;
+const BACKLOG_INTERVAL_MS = 1000;
 
 export type SealHandler = (seal: Seal) => void;
 
@@ -116,9 +120,11 @@ export class AuditLog {
   private rebuilding: Promise<void> | undefined;
   private repairGuard: FileGuard | undefined;
   private indexFailures = 0;
+  /** Live index rows waiting to be written while a repair worker holds the database most of the time. */
+  private backlog: Parameters<AuditIndex["insert"]>[] | undefined;
   private readonly shutdown = new AbortController();
   private readonly verification: Verification;
-  private readonly timeout: number;
+  private readonly timeout: number | undefined;
   private closed = false;
   private recovering = false;
   /** Await before serving actions. Only unusually large boundary records need a worker. */
@@ -134,7 +140,7 @@ export class AuditLog {
     this.appendBytes = options.writeBytes ?? appendAll;
     this.lastHash = options.joinRecordHash;
     mkdirSync(dir, { recursive: true });
-    this.timeout = options.scanTimeoutMs ?? 3600000;
+    this.timeout = options.scanTimeoutMs;
     this.verification = new Verification(
       dir,
       () => {
@@ -359,12 +365,22 @@ export class AuditLog {
     const files = manifest(this.dir);
     const failures = this.indexFailures;
     this.repairGuard = new FileGuard(files);
-    await scan(
-      { repair: { token, dir: this.dir, files, seq: this.seq } },
-      this.shutdown.signal,
-      this.timeout,
-    );
-    this.shutdown.signal.throwIfAborted();
+    // One lost race for the database lock would fail the whole repair, so live rows wait here and go in together.
+    this.backlog = [];
+    const timer = setInterval(() => this.drainBacklog(), BACKLOG_INTERVAL_MS).unref();
+    try {
+      await scan(
+        { repair: { token, dir: this.dir, files, seq: this.seq } },
+        this.shutdown.signal,
+        this.timeout ?? scanTimeout(files),
+      );
+      this.shutdown.signal.throwIfAborted();
+      // The worker has exited, so nothing else holds the database.
+      if (!this.drainBacklog()) throw new Error("Audit index could not catch up after repair");
+    } finally {
+      clearInterval(timer);
+      this.backlog = undefined;
+    }
     if (
       failures !== this.indexFailures ||
       !this.repairGuard.matches(manifest(this.dir)) ||
@@ -374,6 +390,27 @@ export class AuditLog {
     if (!this.db.prepare("DELETE FROM audit_repair WHERE token=?").run(token).changes)
       throw new Error("Audit repair superseded");
     this.indexStale = false;
+  }
+
+  /** Writes the waiting live rows in one transaction. False when the database is busy; the rows stay queued. */
+  private drainBacklog(): boolean {
+    const rows = this.backlog;
+    if (!rows?.length) return true;
+    if (this.closed) return false;
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const row of rows) this.index.insert(...row);
+        this.db.exec("COMMIT");
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+      rows.length = 0;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private guards() {
@@ -510,7 +547,7 @@ export class AuditLog {
         return scan(
           { recover: { file, nodeId: this.options.nodeId } },
           this.shutdown.signal,
-          this.timeout,
+          this.timeout ?? scanTimeout([]),
         ).then(apply);
       }
       if (this.seg?.count) return;
@@ -621,6 +658,12 @@ export class AuditLog {
   }
 
   private indexEvent(event: AuditEvent, segment: string, offset: number): void {
+    if (this.backlog) {
+      // The repair marker is already on disk, so a crash with rows still waiting starts the repair again.
+      if (this.backlog.length < MAX_BACKLOG) this.backlog.push([event, segment, offset]);
+      else this.indexFailures++;
+      return;
+    }
     try {
       this.index.insert(event, segment, offset);
     } catch {

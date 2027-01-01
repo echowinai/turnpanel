@@ -8,7 +8,7 @@ describe("agent guidance", () => {
       "jobs.start",
       "jobs.subAgentOptions",
       "jobs.setTitle",
-      "browser.open",
+      "desktop.step",
       "skills.use",
     ];
     const instructions = agentGuidance(tools, true).join(" ");
@@ -35,7 +35,7 @@ describe("agent guidance", () => {
 
   it("teaches Director quick checks and delegates longer work", () => {
     const instructions = agentGuidance(["terminal.run", "terminal.start"], true).join(" ");
-    expect(instructions).toMatch(/terminal_run.*target VM.*exitCode.*Delegate execution/);
+    expect(instructions).toMatch(/terminal_run.*target container.*exitCode.*Delegate execution/);
     expect(instructions).not.toContain("terminal_handToPerson");
   });
 
@@ -65,6 +65,7 @@ describe("agent guidance", () => {
       expect(instructions).toContain("Generative UI Canvas in the right sidebar");
       expect(instructions).toContain("Keep it updated automatically without waiting to be asked");
       expect(instructions).toContain("$live.work.*");
+      expect(instructions).toContain("text.variant");
     }
   });
 
@@ -72,6 +73,7 @@ describe("agent guidance", () => {
     const [line] = agentGuidance(["ui.show"]);
     expect(line).toContain("Answer normally in text or Markdown");
     expect(line).toContain("ui_describe");
+    expect(line).toContain("text.variant");
     expect(line).toContain("Prefer adding a TurnPanel Surface");
     expect(line).toContain("required output formats");
     expect(line).toContain("tools_call");
@@ -92,11 +94,17 @@ describe("agent guidance", () => {
     expect(lines.join(" ")).toContain("Respect air-gapped mode and network policy");
   });
 
-  it("points a credential that may browse at TurnPanel's browser, never the computer's own", () => {
-    const [line] = agentGuidance(["jobs.list", "browser.open", "browser.snapshot"]);
-    expect(line).toContain("browser_open");
-    expect(line).toMatch(/person watches that browser live in TurnPanel/);
-    expect(line).toMatch(/open, xdg-open, start/);
+  it("points jobs to the desktop browser", () => {
+    const job = agentGuidance(["desktop.step"]).join(" ");
+    expect(job).toContain("launch browser");
+    expect(job).toContain("desktop-automation");
+    expect(job).toContain("desktop_step");
+    for (const director of [agentGuidance([], true), directorGuidance("Sam")]) {
+      expect(director.join(" ")).toContain("desktop-automation");
+      expect(director.join(" ")).toContain("Leave service authorization and job-wide sharing to the person");
+      expect(director.join(" ")).toContain("delegateJobDecisions is true");
+      expect(director.join(" ")).toContain("content {allow:true}");
+    }
   });
 
   it("says nothing about a browser the credential cannot use", () => {
@@ -252,11 +260,11 @@ it("teaches shared terminals in both context and MCP guidance", () => {
   expect(guidance).toContain("sidebar");
 });
 
-it("gives the cleanup rule to any credential that can open a terminal or a tab, and to no other", () => {
-  for (const tools of [["terminal.start"], ["browser.open"]]) {
+it("gives the cleanup rule to any credential that can open a terminal, and to no other", () => {
+  for (const tools of [["terminal.start"]]) {
     const guidance = agentGuidance(tools).join(" ");
     expect(guidance).toContain("Cleanup rule: before your final reply");
-    expect(guidance).toContain("browser_closeTab");
+    expect(guidance).not.toContain("browser_closeTab");
     expect(guidance).toContain("say what you kept open and why");
   }
   expect(agentGuidance(["context.get"]).join(" ")).not.toContain("Cleanup rule");

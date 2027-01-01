@@ -131,6 +131,21 @@ export class PiAdapter implements HarnessAdapter {
     // when its process exits could race the next process of a resumed job).
     const agentDir = `${job.home}/.pi-turnpanel/${job.jobId}`;
     const encoder = new TextEncoder();
+    // Pi normally reserves 16K tokens for compaction. Small windows would compact on every turn.
+    const modelOverrides: Record<string, { reserveTokens: number; keepRecentTokens: number }> = {};
+    for (const p of providers) {
+      for (const m of p.models) {
+        if (!m.contextWindow || m.contextWindow >= 32768) continue;
+        const tokens = Math.floor(m.contextWindow / 4);
+        modelOverrides[`${p.id}/${m.id}`] = { reserveTokens: tokens, keepRecentTokens: tokens };
+      }
+    }
+    const settings = {
+      enableInstallTelemetry: false,
+      checkForUpdates: false,
+      cacheWarming: "streaming",
+      ...(Object.keys(modelOverrides).length ? { compaction: { modelOverrides } } : {}),
+    };
     const modelsJson = {
       providers: Object.fromEntries(
         providers.map((p) => [
@@ -153,9 +168,7 @@ export class PiAdapter implements HarnessAdapter {
     await job.launcher.writeFile({
       user: job.user,
       path: `${agentDir}/settings.json`,
-      bytes: encoder.encode(
-        `${JSON.stringify({ enableInstallTelemetry: false, checkForUpdates: false, cacheWarming: "streaming" }, null, 2)}\n`,
-      ),
+      bytes: encoder.encode(`${JSON.stringify(settings, null, 2)}\n`),
       mode: 0o600,
     });
 
