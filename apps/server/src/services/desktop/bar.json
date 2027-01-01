@@ -3,7 +3,7 @@
   "height": 38,
   "modules-left": ["custom/apps", "custom/files", "custom/terminal", "custom/browser"],
   "modules-center": ["sway/window"],
-  "modules-right": ["sway/workspaces", "clock"],
+  "modules-right": ["clock"],
   "custom/apps": { "format": "◆   TurnPanel", "on-click": "turnpanel-desktop apps", "tooltip": false },
   "custom/browser": {
     "exec": "if test -x /usr/bin/chromium; then echo Browser; fi",
@@ -14,6 +14,5 @@
   "custom/files": { "format": "Files", "on-click": "thunar /work" },
   "custom/terminal": { "format": "Terminal", "on-click": "foot" },
   "sway/window": { "max-length": 42 },
-  "sway/workspaces": { "disable-scroll": true },
   "clock": { "format": "{:%a  %d %b   %H:%M}" }
 }

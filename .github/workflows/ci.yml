@@ -82,6 +82,10 @@ jobs:
       - name: Install a headless Chrome for the browser tests (Linux and macOS)
         working-directory: ${{ runner.temp }}
         run: npx --yes @puppeteer/browsers@3.2.6 install chrome-headless-shell@stable --path "$HOME/.cache/puppeteer"
+      # The desktop tiling test runs the shipped profile in a private headless Sway. It skips itself without one.
+      - name: Install Sway for the desktop tiling test (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends sway foot
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint

@@ -46,6 +46,8 @@ const runningJob: DirectorWorkItem = {
   waiting: [],
   lastMessage: null,
 };
+/** What `director.work` answers; the benchmark hook changes it as Director's jobs start, wait and end. */
+let liveWork: DirectorWorkItem[] = [runningJob];
 const modelLabel = new URLSearchParams(location.search).has("routing")
   ? "GPT-5"
   : "Orchard Research Assistant with Extended Context";
@@ -140,16 +142,16 @@ const client = {
           items:
             routing === "welcome"
               ? []
-              : [
-                  routing
-                    ? {
-                        ...runningJob,
-                        title: "Review the irrigation controller",
-                        model: "GPT-5",
-                        updatedAt: "2026-12-01T09:00:00Z",
-                      }
-                    : runningJob,
-                ],
+              : routing
+                ? [
+                    {
+                      ...runningJob,
+                      title: "Review the irrigation controller",
+                      model: "GPT-5",
+                      updatedAt: "2026-12-01T09:00:00Z",
+                    },
+                  ]
+                : [...liveWork],
         };
       case "director.overview":
         return { spaces: [] };
@@ -244,6 +246,11 @@ if (benchmark) {
           kind,
           data,
         });
+      },
+      /** Director's jobs are now these (over the fictional running one), and the server says so. */
+      work(items: Partial<DirectorWorkItem>[]) {
+        liveWork = items.map((item) => ({ ...runningJob, ...item }));
+        emit(`director:${owner.id}`, { type: "director.changed" });
       },
       change: () => emit(`director:${owner.id}`, { type: "director.changed" }),
       unmount: () => app.unmount(),

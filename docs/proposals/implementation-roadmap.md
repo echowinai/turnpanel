@@ -123,7 +123,7 @@ The release gate for model completion rates is open. Compare identical tasks wit
 
 ## Phase 5 progress
 
-[Live desktop preview](desktop-preview.png) from the Apple-silicon Linux container test. The session uses Sway and Wayland for window discovery, input and capture. The TurnPanel profile uses a 1280 × 800 output, a bottom panel, Instrument Sans and IBM Plex Mono, a dark GTK theme and a custom Obsidian wallpaper.
+[Live desktop preview](desktop-preview.png) from the Apple-silicon Linux container test. The session uses Sway and Wayland for window discovery, input and capture. The TurnPanel profile uses a 1280 × 800 output, a bottom panel, Instrument Sans and IBM Plex Mono, a dark GTK theme and a custom Obsidian wallpaper. It has one desktop with golden ratio tiles and no workspace switcher.
 
 TurnPanel owns its desktop driver. Inspired by Kiteframe, it returns a focused window image and accessibility controls to the current job harness. It uses no extra model or API key.
 

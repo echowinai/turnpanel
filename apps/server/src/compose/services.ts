@@ -264,6 +264,7 @@ export function composeServices(o: {
         "obsidian.png",
         "sway.conf",
         "step.py",
+        "tiling.py",
         "pointer.py",
         "view.py",
         "record.py",

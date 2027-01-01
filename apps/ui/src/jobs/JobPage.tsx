@@ -131,6 +131,8 @@ export interface JobEmbed {
   agentName?: string;
   workTarget?: HTMLDivElement | null;
   aboveComposer?: ReactNode;
+  /** Kept above the transcript whatever the composer's place holds, a request or nothing (Director's live jobs). */
+  pinned?: ReactNode;
 }
 interface JobViewProps {
   jobId: string;
@@ -1403,7 +1405,10 @@ export function JobConversation({
             This job is archived. Its transcript stays; restore it in TurnPanel to continue.
           </p>
         ) : null}
-        <div ref={embedTop} aria-hidden="true" className="h-0 shrink-0" />
+        {/* A request's panel may grow up to this box's bottom edge. */}
+        <div ref={embedTop} className="shrink-0">
+          {embed.pinned ? <div className={`${measure} ${pad}`}>{embed.pinned}</div> : null}
+        </div>
         <div data-transcript-scroller className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div
             ref={content}

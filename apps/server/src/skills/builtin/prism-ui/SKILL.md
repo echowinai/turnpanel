@@ -116,4 +116,5 @@ TurnPanel uses the same Prism Substrate components across agent-emitted Generati
 Whenever you build or update UI:
 1. Render the real UI (via `apps.test` with `theme: "both"` for TurnPanel apps, or headless browser screenshots at desktop `1440×900` and mobile `390×844` in both **Obsidian Dark** and **Luminous Pearl Light**).
 2. Open and visually inspect every screenshot before reporting done: check contrast (`>= 4.5:1`), alignment, overflow, icon crispness, truncation, and whether Obsidian and Pearl both look intentional and cohesive.
-3. Fix every visual flaw in a focused polish pass and verify once more.
+3. For a program that opens in the member's Desktop, also check it at `791×762`, `489×471` and `302×291`. Desktop tiles windows at the golden ratio, so a third window is rarely wider than 489 pixels.
+4. Fix every visual flaw in a focused polish pass and verify once more.
