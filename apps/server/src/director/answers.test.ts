@@ -50,6 +50,35 @@ describe("directorMayAnswer", () => {
   const child = job("job_child", { parentJobId: "job_started" });
   const mine = job("job_mine");
 
+  it("leaves desktop sharing to the owner when the delegation setting is unavailable", () => {
+    expect(
+      ask(
+        deps({
+          wait: 0,
+          pending: {
+            kind: "elicitation",
+            createdAt: new Date(NOW - 60000).toISOString(),
+            forPerson: null,
+            data: { server: "desktop", mode: "form" },
+          },
+        }),
+        started,
+      ),
+    ).toMatchObject({ allowed: false, code: "forbidden" });
+  });
+  it("answers delegated questions immediately and respects the owner's wait and presence elsewhere", () => {
+    const pending = {
+      kind: "question" as const,
+      forPerson: null,
+      createdAt: new Date(NOW - 60_000).toISOString(),
+      data: { text: "Which format?" },
+    };
+    expect(ask(deps({ pending }), started).allowed).toBe(true);
+    expect(ask(deps({ pending }), mine)).toMatchObject({ allowed: false, code: "conflict" });
+    expect(ask(deps({ pending, wait: 0, viewing: true }), mine).allowed).toBe(false);
+    expect(ask(deps({ pending, wait: 0 }), mine).allowed).toBe(true);
+  });
+
   it("cannot approve its own terminal command, host approval, or question even after the waiting period", () => {
     const dTerminal = deps({
       wait: 0,
@@ -79,6 +108,21 @@ describe("directorMayAnswer", () => {
         requestId: "apr_2",
       }),
     ).toMatchObject({ allowed: false, code: "forbidden" });
+  });
+
+  it("judges a one-time client command by its pending request and keeps person-addressed requests private", () => {
+    const request = {
+      kind: "approval" as const,
+      createdAt: new Date(NOW).toISOString(),
+      forPerson: null,
+      data: {
+        action: "command",
+        command: "fictional-client reports list",
+        options: [{ id: "once", kind: "allow_once" }],
+      },
+    };
+    expect(ask(deps({ pending: request }), started, "once").allowed).toBe(true);
+    expect(ask(deps({ pending: { ...request, forPerson: PERSON } }), started, "once").allowed).toBe(false);
   });
 
   it("answers at once on jobs it started and the jobs under them", () => {

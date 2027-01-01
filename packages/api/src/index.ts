@@ -6,6 +6,7 @@ export * from "./errors.js";
 export * from "./harnesses.js";
 export * from "./ids.js";
 export * from "./job-events.js";
+export * from "./light-job-event.js";
 export * from "./machine.js";
 export * from "./mcp.js";
 export * from "./principal.js";

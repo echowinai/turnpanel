@@ -421,3 +421,20 @@ describe("custom models in the picker and through the endpoint", () => {
     expect(upstream.requests.at(-1)?.path).toBe("/v1/responses");
   });
 });
+
+it("rejects a stale preset save before touching a space's existing credentials", async () => {
+  const entry = {
+    name: "demo",
+    spaceId: "spc_alpha",
+    kind: "openai_compatible",
+    models: ["demo-a"],
+    baseUrl: BASE,
+  };
+  await call(admin, "providers.set", { ...entry, apiKey: "example-existing" });
+  await expect(
+    call(admin, "providers.set", { ...entry, models: ["demo-b"], clearKey: true, createOnly: true }),
+  ).rejects.toMatchObject({ code: "conflict" });
+  const original = await h.models.providers.upstream("demo/demo-a", "spc_alpha");
+  expect(original.headers.authorization).toBe("Bearer example-existing");
+  expect(original.provider.models.map((m) => m.id)).toEqual(["demo-a"]);
+});

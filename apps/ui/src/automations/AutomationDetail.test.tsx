@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { ApiError } from "@turnpanel/api";
 import { Outlet } from "react-router";
 import { describe, expect, it } from "vitest";
+import { DirectorAutomationReviews } from "../director/DirectorAutomationReviews";
 import { marketing } from "../testing/fixtures";
 import { renderPage } from "../testing/harness";
 import { AutomationDetail, fileNameOf, NewAutomation } from "./AutomationDetail";
@@ -97,6 +98,82 @@ function detail(tools: Record<string, (input: unknown) => unknown>) {
     path: "/spaces/spc_marketing/automations/a1",
   });
 }
+
+const pending = view({
+  runAs: "sam",
+  consented: false,
+  status: "needs_consent",
+  consentRevision: "reviewed",
+});
+const allow = { name: "Allow to run as me" };
+
+describe("Automation consent", () => {
+  it("lets the named person approve directly on the linked detail page", async () => {
+    let approved = false;
+    const { callTool } = detail({
+      "automations.list": () => ({ items: [approved ? view() : pending] }),
+      "automations.runs": () => ({ items: [], next: null }),
+      "automations.consent": () => {
+        approved = true;
+        return view();
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", allow));
+    expect(callTool).toHaveBeenCalledWith(
+      "automations.consent",
+      { id: "a1", grant: true, revision: "reviewed" },
+      { space: marketing.id },
+    );
+    await waitFor(() => expect(screen.queryByRole("button", allow)).toBeNull());
+  });
+
+  it("shows a different member's waiting reason without offering approval", async () => {
+    detail({
+      "automations.list": () => ({ items: [{ ...pending, runAs: "lee", statusReason: "Waiting for Lee" }] }),
+      "automations.runs": () => ({ items: [], next: null }),
+    });
+    expect(await screen.findByText("Waiting for Lee")).toBeInTheDocument();
+    expect(screen.queryByRole("button", allow)).toBeNull();
+  });
+
+  it("reviews only my pending action inside Director and decides in the target space", async () => {
+    const { callTool } = renderPage(
+      <DirectorAutomationReviews
+        spaces={[
+          {
+            id: marketing.id,
+            name: "Marketing",
+            status: "running",
+            resources: [{ kind: "automations", id: "a1", name: "Weekly report", status: "needs_consent" }],
+            more: [],
+            unavailable: [],
+          },
+        ]}
+      />,
+      {
+        tools: {
+          "automations.list": () => ({
+            items: [pending, { ...pending, id: "a2", name: "Other", runAs: "lee" }],
+          }),
+          "automations.consent": () => view(),
+        },
+      },
+    );
+    expect(await screen.findByRole("link", { name: "Weekly report" })).toHaveAttribute(
+      "href",
+      "/spaces/spc_marketing/automations/a1",
+    );
+    expect(screen.queryByText("Other")).toBeNull();
+    await userEvent.click(screen.getByText("Review schedule and action"));
+    expect(screen.getByText("Build the report.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", allow));
+    expect(callTool).toHaveBeenCalledWith(
+      "automations.consent",
+      { id: "a1", grant: true, revision: "reviewed" },
+      { space: marketing.id },
+    );
+  });
+});
 
 describe("AutomationDetail", () => {
   it("shows the trigger, next run and the action, and the run history with its count; a run opens its job", async () => {

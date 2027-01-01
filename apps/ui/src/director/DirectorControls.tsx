@@ -93,10 +93,12 @@ export function DirectorModelPicker({
   status,
   save,
   presentation = "row",
+  compact = false,
 }: {
   status: DirectorStatus;
   save: Settings;
   presentation?: "row" | "chip";
+  compact?: boolean;
 }) {
   const { installed } = useDirectorHarnesses(status.spaceId);
   const harness = installed.find((h) => h.id === status.harness);
@@ -104,6 +106,7 @@ export function DirectorModelPicker({
   if (harness.capabilities.anyModel)
     return (
       <ModelPicker
+        compactRow={compact}
         className="!bg-sheet"
         label="Director model"
         spaceId={status.spaceId}
@@ -115,6 +118,8 @@ export function DirectorModelPicker({
     );
   return (
     <HarnessModelPicker
+      showHarnessLabel={!compact}
+      compactRow={compact}
       presentation="row"
       label="Director model"
       spaceId={status.spaceId}

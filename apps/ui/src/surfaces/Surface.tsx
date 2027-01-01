@@ -40,6 +40,7 @@ import {
 } from "./inputs";
 import { MapUnit } from "./MapUnit";
 import { SurfacePane } from "./SurfacePane";
+import { SurfaceText } from "./SurfaceText";
 import {
   BoardUnit,
   CalendarUnit,
@@ -387,7 +388,7 @@ function PaneShell({
 }) {
   return (
     <section data-pane data-span={span} data-span-md={spanMd} className="tp-surface-tile min-w-0">
-      {props.title || props.badge || props.icon ? (
+      {props.title || props.subtitle || props.badge || props.icon ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {props.icon ? (
@@ -395,14 +396,16 @@ function PaneShell({
             ) : null}
             <div className="min-w-0">
               {props.title ? (
-                <h4 className="font-display text-ui font-semibold text-ink">{str(props.title)}</h4>
+                <h4 className="font-display text-body font-semibold leading-snug text-ink">
+                  {str(props.title)}
+                </h4>
               ) : null}
               {props.subtitle ? <p className="text-micro text-ink-subtle">{str(props.subtitle)}</p> : null}
             </div>
           </div>
           {props.badge ? (
             <span
-              className={`inline-flex h-6 items-center rounded-full px-2.5 text-micro font-medium ${tone(props.badgeTone)}`}
+              className={`inline-block min-h-6 max-w-full rounded-full px-2.5 py-1 text-micro font-medium ${tone(props.badgeTone)}`}
             >
               {str(props.badge)}
             </span>
@@ -544,22 +547,9 @@ function Dispatch({ unit, props, isRoot }: { unit: Unit; props: Props; isRoot: b
           </div>
         </details>
       );
-    case "heading": {
-      const level = Number(props.level) || 2;
-      const cls = [
-        "font-display text-h3 font-semibold",
-        "font-display text-h3 font-semibold",
-        "font-display text-body font-semibold",
-      ][level - 1];
-      const Tag = `h${level + 1}` as "h2" | "h3" | "h4";
-      return <Tag className={cls}>{str(props.text)}</Tag>;
-    }
+    case "heading":
     case "text":
-      return (
-        <p className={`max-w-[72ch] whitespace-pre-wrap ${props.tone === "muted" ? "text-ink-muted" : ""}`}>
-          {str(props.text)}
-        </p>
-      );
+      return <SurfaceText props={props} level={unit.type === "heading" ? Number(props.level) : undefined} />;
     case "code":
       return <CodeBlock code={str(props.code)} language={str(props.language)} streaming={false} />;
     case "diff":
@@ -592,7 +582,7 @@ function Dispatch({ unit, props, isRoot }: { unit: Unit; props: Props; isRoot: b
     case "badge":
       return (
         <span
-          className={`inline-flex h-6 items-center rounded-full px-3 text-micro font-medium ${tone(props.tone)}`}
+          className={`inline-block min-h-6 w-fit max-w-full rounded-full px-3 py-1 text-micro font-medium ${tone(props.tone)}`}
         >
           {str(props.text)}
         </span>
@@ -801,11 +791,11 @@ function ListUnit({ props }: { props: Props }) {
             <SurfaceIcon name={it.icon as never} className="size-4.5 shrink-0 text-ink-muted" />
           ) : null}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-ui font-medium text-ink">{it.title}</span>
+            <span className="block text-ui font-medium text-ink">{it.title}</span>
             {it.detail ? <span className="line-clamp-2 text-micro text-ink-subtle">{it.detail}</span> : null}
           </span>
           {it.badge ? (
-            <span className="shrink-0 rounded-full bg-well px-2 py-0.5 text-micro text-ink-muted">
+            <span className="max-w-[50%] rounded-full bg-well px-2 py-0.5 text-micro text-ink-muted">
               {it.badge}
             </span>
           ) : null}
@@ -842,21 +832,21 @@ function MetricUnit({ props }: { props: Props }) {
             : "var(--color-splash)";
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="inline-flex min-w-0 items-center gap-1.5 text-micro font-semibold text-ink-subtle">
           {props.icon ? <SurfaceIcon name={str(props.icon)} className="size-3.5 shrink-0" /> : null}
-          <span className="truncate">{str(props.label)}</span>
+          <span className="min-w-0">{str(props.label)}</span>
         </span>
         {props.change ? (
           <span
-            className={`inline-flex h-5 items-center rounded-full px-2 text-micro font-medium ${tone(props.tone)}`}
+            className={`inline-block min-h-5 max-w-full rounded-full px-2 py-0.5 text-micro font-medium ${tone(props.tone)}`}
           >
             {str(props.change)}
           </span>
         ) : null}
       </div>
-      <div className="flex items-baseline gap-1.5">
-        <span className="font-mono text-h3 font-semibold text-ink tabular-nums">
+      <div className="flex flex-wrap items-baseline gap-1.5">
+        <span className="min-w-0 font-mono text-h3 font-semibold text-ink tabular-nums">
           {hover ? String(hover.value) : String(props.value)}
         </span>
         {hover ? (

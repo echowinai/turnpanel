@@ -211,6 +211,26 @@ func TestAContainerRunsAMembersProgramApartFromTheHost(t *testing.T) {
 	if !strings.Contains(string(hello), `"mode":"container"`) {
 		t.Errorf("hello: %s", hello)
 	}
+	if os.Getenv("TP_SANDBOX_PACKAGES") == "1" {
+		sync := func(names []string, offline bool) string {
+			return string(call("env.packages", map[string]any{"action": "sync", "packages": names, "offline": offline}))
+		}
+		if !strings.Contains(string(call("env.packages", map[string]any{"action": "search", "query": "tree"})), `"tree"`) {
+			t.Fatal("missing tree in search")
+		}
+		for _, offline := range []bool{false, true} {
+			for range 2 {
+				got := sync([]string{"tree", "git"}, offline)
+				if !strings.Contains(got, `"tree":`) {
+					t.Fatal(got)
+				}
+			}
+			got := sync(nil, true)
+			if strings.Contains(got, `"tree":`) || !strings.Contains(got, `"git":`) {
+				t.Fatal(got)
+			}
+		}
+	}
 	call("users.ensure", map[string]any{"user": "m-sam", "uid": 2001, "displayName": "Sam Rivera"})
 	script := `id -u; cat /proc/self/uid_map | tr -s ' ' | head -2; echo pid1=$(cat /proc/1/comm);
 touch /work/made-here && echo work=ok; echo note > /space/note.txt && echo space=ok;

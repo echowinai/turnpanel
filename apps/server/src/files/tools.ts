@@ -236,6 +236,7 @@ export function registerFileTools(registry: ToolRegistry, deps: FileToolsDeps): 
     files.read(ctx.principal, ctx.spaceId as string, input.path, {
       offset: input.offset,
       length: input.length,
+      attachmentSnapshot: input.attachmentSnapshot === true,
       agentHints: ctx.principal.caller !== "session",
     }),
   );

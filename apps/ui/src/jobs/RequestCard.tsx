@@ -39,6 +39,9 @@ export interface RequestHost {
   appHref: string;
   automationHref(automationId: string): string;
   /** Whether this person may close what the job left open (its owner or a space admin, `requests.cleanup`). */
+  decideHelp?:
+    | ((requestId: string, decision: "prepare" | "decline") => Promise<{ status: string; next: string }>)
+    | undefined;
   mayCleanup: boolean;
   /** `requests.cleanup`: closes the items in `close` and keeps the rest of the prompt's items open. */
   cleanup(input: { requestId: string; close: string[] }): Promise<unknown>;
@@ -54,6 +57,7 @@ const errorOf = (e: unknown) => (e instanceof Error ? e : new Error("That didn't
  */
 export function RequestCard({ item, host }: { item: Request; host: RequestHost }) {
   const r = item.request;
+  if (r.kind === "worker_need") return <WorkerCard item={item} host={host} />;
   if (r.kind === "job_cleanup") return <CleanupLine item={item} cleanup={r} host={host} />;
   if (item.resolved) return <Settled item={item} host={host} />;
   if (r.kind === "director_confirm") return <DirectorCard id={item.requestId} confirm={r} host={host} />;
@@ -208,7 +212,7 @@ function Settled({ item, host }: { item: Request; host: RequestHost }) {
   const done = item.resolved;
   if (!done) return null;
   const r = item.request;
-  if (r.kind === "job_cleanup") return null;
+  if (r.kind === "worker_need" || r.kind === "job_cleanup") return null;
   const by = done.by === "system" ? "" : ` ${whoWords(done.by, host.personId)}`;
   if (r.kind === "director_confirm") {
     const word =
@@ -416,6 +420,56 @@ function DirectorCard({ id, confirm, host }: { id: string; confirm: DirectorRequ
         </Button>
       </div>
       {error ? <Outcome error={error} /> : null}
+    </section>
+  );
+}
+
+function WorkerCard({ item, host }: { item: Request; host: RequestHost }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const r = item.request;
+  if (r.kind !== "worker_need") return null;
+  const { name, kind, reason } = r.need;
+  if (item.resolved)
+    return (
+      <QuietLine icon={item.resolved.outcome === "approved" ? CheckCircleIcon : NoSymbolIcon}>
+        {name}{" "}
+        {item.resolved.outcome === "approved"
+          ? "is ready."
+          : item.resolved.outcome === "declined"
+            ? "was declined."
+            : "is no longer requested."}
+      </QuietLine>
+    );
+  const decide = async (choice: "prepare" | "decline") => {
+    if (!host.decideHelp || busy) return;
+    setBusy(true);
+    try {
+      const result = await host.decideHelp(item.requestId, choice);
+      setNotice(result.next);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Could not resolve this request.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="rounded-sm border border-line bg-sheet p-3 text-ui">
+      <strong>
+        Requested {kind === "harness" ? "agent" : "package"} · {name}
+      </strong>
+      <p className="mt-1 text-ink-muted [overflow-wrap:anywhere]">{reason}</p>
+      {host.decideHelp && host.personId === r.ownerId ? (
+        <div className="mt-3 flex gap-2">
+          <Button disabled={busy} onClick={() => void decide("prepare")}>
+            Prepare {name}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => void decide("decline")}>
+            Decline
+          </Button>
+        </div>
+      ) : null}
+      {notice ? <p role="status">{notice}</p> : null}
     </section>
   );
 }

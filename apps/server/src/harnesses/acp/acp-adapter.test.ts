@@ -1098,6 +1098,7 @@ describe("turn endings", () => {
       "turn.ended",
     ]);
     expect(only(events, "message.assistant").map((m) => m.data.text)).toEqual(["First.", "Second."]);
+    expect(only(events, "message.assistant").map((m) => m.data.phase)).toEqual(["commentary", "final"]);
     expect(only(events, "tool.started")[0]?.data).toMatchObject({
       category: "read",
       locations: [{ path: "/work/a.md", line: 3 }],

@@ -138,11 +138,19 @@ describe("Director rules", () => {
   it("never lets Director change its own settings, and lets it read its own work", () => {
     // director.work only reads: the jobs Director started, which it needs to keep track of (director.md section 7).
     const own = TOOLS.filter(
-      (t) => t.name.startsWith("director.") && !["director.work", "director.overview"].includes(t.name),
+      (t) =>
+        t.name.startsWith("director.") &&
+        !["director.work", "director.overview", "director.routing", "director.routing.set"].includes(t.name),
     );
     expect(own.length).toBeGreaterThan(0);
     for (const tool of own) expect(directorRuleFor(tool, {}), tool.name).toBe("never");
     expect(directorRuleFor(byName("director.overview"), {})).toBe("allow");
+    expect(byName("director.routing").annotations?.readOnlyHint).toBe(true);
+    for (const name of ["director.routing", "director.routing.set"]) {
+      const tool = byName(name);
+      expect(tool.exposure.job).toBe(false);
+      expect(directorRuleFor(tool, {})).toBe("allow");
+    }
     const work = byName("director.work");
     expect(work.annotations?.readOnlyHint).toBe(true);
     expect(directorRuleFor(work, {})).toBe("allow");

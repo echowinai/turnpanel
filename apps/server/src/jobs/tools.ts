@@ -4,9 +4,12 @@ import {
   type ActorRef,
   ApiError,
   type Attachment,
+  fileTools,
   findHarness,
   HARNESS_CATALOGUE,
   type HarnessCommand,
+  type harnessTools,
+  isPersonalCaller,
   type Job,
   type JobOrigin,
   jobTools,
@@ -16,6 +19,7 @@ import {
   type spaceTools,
   type UserMessage,
 } from "@turnpanel/api";
+import { piAttachmentSnapshots } from "../harnesses/pi/attachment-snapshots.js";
 import type { RequestAnswer } from "../harnesses/types.js";
 import { chooseJobModel } from "../models/job-model.js";
 import type { CallRequest, ToolRegistry } from "../registry/registry.js";
@@ -81,6 +85,7 @@ export interface JobsToolsDeps {
   /** What a job may start sub-agents on (jobs.md section 3). Without it, jobs are not limited. */
   subAgents?: {
     /** The space's allow list; null is every installed harness and model. */
+    canInstall?(principal: Principal, spaceId: string, harness: string): boolean;
     allowList(spaceId: string): spaceTools.SubAgentHarness[] | null;
     /** Installed harness ids with their labels (pi is always among them). */
     installed(spaceId: string): { id: string; label: string }[];
@@ -414,8 +419,17 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     principal: Principal,
     targetSpaceId: string,
     message: jobTools.JobMessageInput,
+    harness: string | undefined,
+    jobId?: string,
   ): Promise<UserMessage> => {
     if (message.attachments.length === 0) return { text: message.text, attachments: [] };
+    const isPiImagePath = (path: string, mime: string) =>
+      harness === "pi" &&
+      mime.startsWith("image/") &&
+      (isUploadBatchPath(path) ||
+        (jobId &&
+          posix.normalize(path) === path &&
+          posix.dirname(path) === `/space/.jobs/${jobId}/attachments`));
     const staged: Attachment[] = [];
     const seen = new Set<string>();
     for (const att of message.attachments) {
@@ -496,8 +510,10 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         };
       } else {
         const name = att.name ?? posix.basename(normalizedPath);
+        const mime = att.mime ?? guessAttachmentMime(name);
         let bytes = att.bytes;
-        if (bytes === undefined) {
+        // The snapshot verifies a Pi image in a single bounded read, including its actual size.
+        if (bytes === undefined && !isPiImagePath(att.path, mime)) {
           const probe = (await dispatch({
             principal,
             tool: "files.read",
@@ -512,8 +528,8 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         }
         resolved = {
           name,
-          mime: att.mime ?? guessAttachmentMime(name),
-          bytes,
+          mime,
+          bytes: bytes ?? 0,
           path: att.path,
         };
       }
@@ -521,6 +537,32 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
       if (!seen.has(resolved.path)) {
         seen.add(resolved.path);
         staged.push(resolved);
+        if (isPiImagePath(resolved.path, resolved.mime) && resolved.bytes <= fileTools.FILE_READ_MAX_BYTES) {
+          // A denied or unavailable snapshot leaves the normal named attachment.
+          const read = (await registry
+            .call({
+              principal,
+              tool: "files.read",
+              space: targetSpaceId,
+              input: { path: resolved.path, offset: 0, attachmentSnapshot: true },
+            })
+            .catch(() => undefined)) as
+            | { content: string; encoding: "utf8" | "base64"; size: number; more: boolean }
+            | undefined;
+          if (
+            read &&
+            !read.more &&
+            (read.size === resolved.bytes ||
+              (att.bytes === undefined && (!fromSpace || fromSpace === targetSpaceId))) &&
+            read.size <= fileTools.FILE_READ_MAX_BYTES
+          ) {
+            const bytes = Buffer.from(read.content, read.encoding);
+            if (bytes.length === read.size) {
+              resolved.bytes = read.size;
+              piAttachmentSnapshots.set(resolved, bytes);
+            }
+          }
+        }
       }
     }
     return { text: message.text, attachments: staged };
@@ -585,6 +627,17 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
           )
         : { harness: input.harness, model };
     if (p.caller === "job" && sub) await checkSubAgentModel(sub, ctx.spaceId as string, p, pick);
+    if (p.caller === "director" && input.harness && findHarness(input.harness)) {
+      const prepared = (await ctx.call("harnesses.prepare", {
+        harness: input.harness,
+        model: input.model,
+      })) as harnessTools.PreparedHarness;
+      if (prepared.status !== "ready")
+        throw new ApiError(prepared.status === "denied" ? "forbidden" : "conflict", prepared.next, {
+          preparation: prepared,
+        });
+      pick.model = prepared.model ?? undefined;
+    }
     // Answered once the message is recorded: the job shows its harness starting, and a failure to start there.
     // The origin is the caller's, never the request's: an app's page or program is an app principal.
     const origin: JobOrigin | undefined =
@@ -593,7 +646,12 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         : p.caller === "director" && p.jobId
           ? { kind: "director", directorJobId: p.jobId }
           : undefined;
-    const message = await stageMessage(p, ctx.spaceId as string, input.message);
+    const message = await stageMessage(
+      p,
+      ctx.spaceId as string,
+      input.message,
+      pick.harness ?? sub?.defaultHarnessModel(ctx.spaceId as string).harness,
+    );
     const job = await space(ctx.spaceId).jobs.start(
       {
         ...input,
@@ -635,7 +693,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     const spaceId = ctx.spaceId as string;
     if (!sub) return { unrestricted: true, default: null, harnesses: [], notInstalled: [] };
     const installed = sub.installed(spaceId);
-    const allow = sub.allowList(spaceId);
+    const allow = isPersonalCaller(ctx.principal) ? null : sub.allowList(spaceId);
     const fallback = sub.defaultHarnessModel(spaceId);
     const entries = usableEntries({ allow, installed: installed.map((h) => h.id), fallback });
     const harnesses = await Promise.all(
@@ -653,6 +711,12 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     const notInstalled = HARNESS_CATALOGUE.filter((h) => !have.has(h.id)).map((h) => ({
       harness: h.id,
       label: h.label,
+      next:
+        allow && !allow.some((e) => e.harness === h.id)
+          ? ("blocked" as const)
+          : sub.canInstall?.(ctx.principal, spaceId, h.id)
+            ? ("prepare" as const)
+            : ("ask_admin" as const),
       ...(h.ownModels ? { ownModels: h.ownModels.name } : {}),
     }));
     if (harnesses.length === 0)
@@ -668,8 +732,14 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
   });
 
   registry.implement(jobTools.jobsSend, async (input, ctx) => {
-    requireOwner(ctx.principal, ctx.spaceId, input.jobId, "reply");
-    const message = await stageMessage(ctx.principal, ctx.spaceId as string, input.message);
+    const job = requireOwner(ctx.principal, ctx.spaceId, input.jobId, "reply");
+    const message = await stageMessage(
+      ctx.principal,
+      ctx.spaceId as string,
+      input.message,
+      job.harness,
+      job.id,
+    );
     const delivered = await space(ctx.spaceId).jobs.send(
       input.jobId,
       message,
@@ -762,6 +832,21 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         ? { kind: "approval", optionId: input.optionId, ...(feedback ? { feedback } : {}) }
         : { kind: "question", answer: input.answer as string };
     const job = requireOwner(ctx.principal, ctx.spaceId, input.jobId, "answer its approvals and questions");
+    if (space(ctx.spaceId).jobs.pendingRequest(input.jobId, input.requestId)?.data?.server === "desktop") {
+      const { caller, personId } = ctx.principal;
+      const oneTurn =
+        caller === "director" &&
+        deps.directorMayAnswer &&
+        answer.kind === "elicitation" &&
+        (answer.action !== "accept" ||
+          (answer.content?.allow === true && (answer.content.rememberForJob ?? false) === false));
+      if (job.ownerId !== personId || (caller !== "session" && !oneTurn))
+        throw new ApiError(
+          "forbidden",
+          "Only the signed-in owner can share for the whole job. Their Director may approve one turn with allow set to true.",
+          caller === "director" ? { reason: "director_never" } : undefined,
+        );
+    }
     let director: { jobId: string; reason: string } | undefined;
     let directorStarted = false;
     if (ctx.principal.caller === "director") {

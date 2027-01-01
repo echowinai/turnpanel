@@ -1,6 +1,7 @@
-import { ApiError, type Principal } from "@turnpanel/api";
+import { ApiError, appTools, type Principal, type SpaceVmStatus, spaceVmStatus } from "@turnpanel/api";
 import type { ServerConfig } from "@turnpanel/config";
 import type { AuditLog } from "../audit/log.js";
+import { importVmDisk } from "../cluster/container-import.js";
 import {
   ClusterService,
   type ClusterServiceOptions,
@@ -43,6 +44,7 @@ export function parseListen(address: string): { host: string; port: number } {
 
 export interface ClusterParts {
   service: ClusterService;
+  remoteStatuses(nodeId: string, ids: string[]): Promise<Map<string, SpaceVmStatus>>;
   start(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -57,7 +59,28 @@ export function routedRegistry(
   router: () => { call(req: CallRequest): Promise<unknown> } | undefined,
 ): ToolRegistry {
   return Object.create(registry, {
-    call: { value: (req: CallRequest) => (router() ?? registry).call(req) },
+    call: {
+      value: async (req: CallRequest) => {
+        const result = await (router() ?? registry).call(req);
+        if (req.principal.caller !== "director" || req.tool !== appTools.appsInstall.name || req.confirmedBy)
+          return result;
+        const review = appTools.appsInstall.output.parse(result);
+        if (review.status !== "needs_approval") return result;
+        const space = req.space ?? req.principal.directorSpaceId;
+        const added = review.capabilities
+          .filter((c) => c.added)
+          .map((c) => `${c.description} (${c.capability})`)
+          .join(", ");
+        return registry.requestConfirmation(
+          req.principal,
+          appTools.appsInstall,
+          space,
+          { appId: review.appId, approvedHash: review.manifestHash },
+          `Install ${review.appId} ${review.version} in ${space} with new access to ${added}`,
+          { job: req.principal.jobId, space, request: req.requestId },
+        );
+      },
+    },
   }) as ToolRegistry;
 }
 
@@ -91,6 +114,19 @@ export function composeCluster(o: {
   if (widenOnInvite && o.directListen.endsWith(":0")) listen.port = 0;
 
   const hooks: MoveHooks = {
+    async importDisk(staging) {
+      if (!o.runtime?.capabilities().containers)
+        throw new ApiError("unavailable", "Container execution is unavailable.");
+      try {
+        await importVmDisk(staging, cfg.sandboxBinary as string);
+      } catch (error) {
+        o.log(`Container import failed: ${error instanceof Error ? error.message : "unknown error"}`);
+        throw new ApiError(
+          "conflict",
+          "The Linux node could not verify and import the VM disk. Check the node log, free space and FUSE tools before retrying.",
+        );
+      }
+    },
     async pause(spaceId, { force }) {
       const jobs = o.contexts().get(spaceId).jobs;
       const running = jobs.runningTurns();
@@ -123,6 +159,7 @@ export function composeCluster(o: {
   };
 
   const service = new ClusterService({
+    ...(cfg.containerNode ? { containerNode: cfg.containerNode } : {}),
     dataDir: o.dataDir,
     db: o.cluster,
     identity: o.node,
@@ -137,6 +174,9 @@ export function composeCluster(o: {
       gpu: false,
       public: false,
     },
+    ...(!widenOnInvite && listen.host === "127.0.0.1"
+      ? { discovery: false as const, advertise: (port: number) => [`127.0.0.1:${port}`] }
+      : {}),
     listen: { host: listen.host, port: listen.port, widenOnInvite },
     hooks,
     replication: o.replication,
@@ -152,8 +192,27 @@ export function composeCluster(o: {
   let detachSeals: (() => void) | undefined;
   return {
     service,
+    async remoteStatuses(nodeId, ids) {
+      const reply = await service.nodeLinks.request(nodeId, "spaces.statuses", ids, 1500);
+      const statuses = new Map<string, SpaceVmStatus>();
+      if (reply && typeof reply === "object")
+        for (const id of ids) {
+          const status = spaceVmStatus.safeParse((reply as Record<string, unknown>)[id]);
+          if (status.success) statuses.set(id, status.data);
+        }
+      return statuses;
+    },
     async start() {
       await service.start();
+      service.nodeLinks.handle("spaces.statuses", (ids) => {
+        if (!Array.isArray(ids)) return {};
+        return Object.fromEntries(
+          ids
+            .filter((id) => typeof id === "string" && o.store.get(id)?.homeNodeId === o.node.id)
+            .map((id) => [id, o.manager().status(id)]),
+        );
+      });
+
       // Signed seals of this node's audit chain are copied to every node through the directory (audit.md section 5).
       detachSeals = service.anchorSeals(o.audit);
     },

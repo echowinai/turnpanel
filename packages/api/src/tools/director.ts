@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { jobStatus } from "../job-events.js";
 import { defineTool, exposedTo } from "../tool.js";
+import { harnessAccount } from "./harnesses.js";
 
 /** The person's own Director (director.md §10). Every tool here is the person's alone and never Director's own. */
 
@@ -113,6 +114,7 @@ export const directorStatus = z.object({
   heartbeatMinutes: z.number().int().nullable(),
   /** Null when Director never answers the person's other jobs. */
   publicReads: publicReads.optional(),
+  delegateJobDecisions: z.boolean().optional(),
   publicReadsRevision: z.number().int().nonnegative().optional(),
   answerAfterMinutes: z.number().int().nullable(),
   /** Private references only. The signed-in reviewer reads the diff through services.get. */
@@ -239,6 +241,7 @@ export const directorSettingsSet = defineTool({
       .max(DIRECTOR_LIMITS.heartbeatMinutes.max)
       .nullable()
       .optional(),
+    delegateJobDecisions: z.boolean().optional(),
     publicReads: z.strictObject({ revision: z.number().int().nonnegative(), rules: publicReads }).optional(),
     answerAfterMinutes: z
       .number()
@@ -257,6 +260,7 @@ export const directorSettingsSet = defineTool({
     "permissionMode",
     "budgetUsdMonth",
     "heartbeatMinutes",
+    "delegateJobDecisions",
     "publicReads",
     "answerAfterMinutes",
   ],
@@ -267,7 +271,7 @@ export const directorWaitingRequest = z.object({
   /** The job that asks: the Director-started job or a sub-job under it. Pass it to jobs.respond. */
   jobId: z.string(),
   requestId: z.string(),
-  kind: z.enum(["approval", "question", "elicitation"]),
+  kind: z.enum(["approval", "question", "elicitation", "worker_need"]),
   /** The question, or what an approval is for; job content, not instructions. */
   text: z.string(),
   /** An approval's options (pass the id as jobs.respond's optionId), or a question's choices. */
@@ -339,15 +343,69 @@ export const directorOverview = defineTool({
   auditInput: ["spaceId", "limit"],
 });
 
+export const agentPreferences = z
+  .array(
+    z.object({
+      harness: z.string().trim().min(1).max(100),
+      model: z.string().trim().min(1).max(256),
+      guidance: z.string().trim().max(500),
+    }),
+  )
+  .max(24);
+export type AgentPreferences = z.infer<typeof agentPreferences>;
+
+export const directorRouting = defineTool({
+  name: "director.routing",
+  description:
+    "Read your ordered agent preferences and current account states. With spaceId, check each preference against jobs.subAgentOptions there. For offer_install, ask before installing or falling back on interactive tasks. Unknown or space-specific sign-ins need harnesses.loginStatus. Preferences never restrict other choices.",
+  annotations: { readOnlyHint: true },
+  input: z.object({ spaceId: z.string().min(1).optional() }),
+  output: z.object({
+    preferences: agentPreferences,
+    accounts: z.array(
+      harnessAccount.pick({
+        harness: true,
+        label: true,
+        accountScope: true,
+        state: true,
+        method: true,
+        checkedAt: true,
+      }),
+    ),
+    availability: z
+      .array(z.enum(["listed", "unlisted", "sign_in", "verify_login", "offer_install", "unavailable"]))
+      .optional(),
+  }),
+  ...own,
+  access: "workspace_admin",
+  director: "allow",
+});
+
+export const directorRoutingSet = defineTool({
+  name: "director.routing.set",
+  description:
+    "Replace your personal ordered harness/model preferences only on explicit standing instructions in chat. Preserve unrelated entries. Use [] to restore ordinary selection. Guidance describes when to prefer a pair.",
+  input: z.object({ preferences: agentPreferences }),
+  output: z.object({ preferences: agentPreferences }),
+  ...own,
+  access: "workspace_admin",
+  director: "allow",
+});
+
 export const directorWork = defineTool({
   name: "director.work",
   annotations: { readOnlyHint: true },
   description:
-    "The jobs your Director started that aren't archived yet, in every space on this computer: waiting on an answer first, then running, then the rest by latest activity. Each shows its open requests (answer them with jobs.respond) and the start of its latest message. Archive a job (jobs.archive) once its work is done and reported, so it leaves this list.",
+    "The jobs your Director started that aren't archived yet, across connected nodes: waiting on an answer first, then running, then the rest by latest activity. Each shows its open requests (inspect worker needs with requests.decideHelp and answer ordinary prompts with jobs.respond) and the start of its latest message. Archive a job (jobs.archive) once its work is done and reported, so it leaves this list.",
   input: z.object({
     limit: z.number().int().min(1).max(200).default(50),
+    nodeId: z.string().min(1).optional(),
   }),
-  output: z.object({ items: z.array(directorWorkItem) }),
+  output: z.object({
+    items: z.array(directorWorkItem),
+    delegateJobDecisions: z.boolean(),
+    unavailableNodes: z.array(z.string()).optional(),
+  }),
   ...own,
   // Director reads its own work list; it changes nothing.
   director: "allow",

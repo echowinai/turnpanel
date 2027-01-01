@@ -2,11 +2,12 @@ import { ClockIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { field } from "./button";
 import { EMOJI_GROUPS, type EmojiEntry } from "./emoji-data";
-import { SKIN_TONES, type SkinToneId, withSkinTone } from "./emoji-text";
+import { searchEmoji } from "./emoji-search";
+import { SKIN_TONES, type SkinToneId, supportsSkinTone, withSkinTone } from "./emoji-text";
 
 /**
  * The in-app emoji picker (v1's EmojiPicker, with recents and arrow-key movement added). The whole standard
- * set is 1,900+ glyphs, so only one group renders at a time, or the search hits, capped.
+ * set is 1,900+ glyphs, so only one group renders at a time, or all search hits.
  */
 
 const RECENT_KEY = "turnpanel.ui.recent-emoji";
@@ -91,13 +92,7 @@ export function EmojiPicker({
       const group = EMOJI_GROUPS.find((g) => g.id === groupId) ?? EMOJI_GROUPS[0];
       return { emojis: group?.emojis ?? [], toned: true };
     }
-    const hits: EmojiEntry[] = [];
-    for (const group of EMOJI_GROUPS)
-      for (const entry of group.emojis) {
-        if (!entry[1].toLowerCase().includes(trimmed)) continue;
-        hits.push(entry);
-      }
-    return { emojis: hits, toned: true };
+    return { emojis: searchEmoji(trimmed), toned: true };
   }, [trimmed, groupId, recent]);
 
   const shown = ([char, name]: EmojiEntry): string =>
@@ -213,27 +208,28 @@ export function EmojiPicker({
         })}
       </div>
 
-      <div className="flex items-center gap-1">
-        {SKIN_TONES.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            aria-pressed={t.id === toneId}
-            aria-label={`${t.label} skin tone`}
-            title={`${t.label} skin tone`}
-            onClick={() => {
-              setToneId(t.id);
-              rememberSkinTone(t.id);
-            }}
-            className={`h-7 w-7 rounded-sm text-[15px] leading-none transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-splash/40 ${
-              t.id === toneId ? "bg-splash/12" : "hover:bg-wash"
-            }`}
-          >
-            {withSkinTone("\u{1F44B}", t.modifier)}
-          </button>
-        ))}
-      </div>
-
+      {!trimmed || results.emojis.some(([char, name]) => supportsSkinTone(char, name)) ? (
+        <div className="flex items-center gap-1">
+          {SKIN_TONES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={t.id === toneId}
+              aria-label={`${t.label} skin tone`}
+              title={`${t.label} skin tone`}
+              onClick={() => {
+                setToneId(t.id);
+                rememberSkinTone(t.id);
+              }}
+              className={`h-7 w-7 rounded-sm text-[15px] leading-none transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-splash/40 ${
+                t.id === toneId ? "bg-splash/12" : "hover:bg-wash"
+              }`}
+            >
+              {withSkinTone("\u{1F44B}", t.modifier)}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div ref={grid} className="h-[200px] overflow-y-auto">
         {results.emojis.length === 0 ? (
           <p className="px-1 py-2 text-micro text-ink-subtle">No emoji match &ldquo;{query.trim()}&rdquo;.</p>

@@ -6,6 +6,7 @@ import { Rise, StepFooter, StepHeading } from "../../design/onboarding";
 import { HarnessSignInButton } from "../../harnesses/HarnessLogin";
 import { HarnessLogo } from "../../harnesses/HarnessLogo";
 import { accountWhere, myLogin, needsSignIn } from "../../harnesses/harness";
+import { usableModel } from "../../models/availability";
 import { useSetup } from "../context";
 
 /**
@@ -14,8 +15,10 @@ import { useSetup } from "../context";
  * the getting-started checklist. pi needs a model rather than a sign-in, so its row says what fits this computer.
  */
 export function SignInPage() {
-  const { firstSpace, me, advance, back, skipCost } = useSetup();
+  const { firstSpace: project, computer, me, advance, back, skipCost } = useSetup();
+  const firstSpace = project ?? computer;
   const harnesses = useTool("harnesses.list", {}, { space: firstSpace?.id, enabled: Boolean(firstSpace) });
+  const models = useTool("models.list", { spaceId: firstSpace?.id }, { enabled: !!firstSpace });
   const rows = (harnesses.data?.items ?? []).filter((h) => h.installed && h.id !== "pi");
   const personId = me?.id ?? "";
   const waiting = rows.filter((h) => needsSignIn(h, personId));
@@ -92,7 +95,9 @@ export function SignInPage() {
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-body font-semibold text-ink">pi</span>
             <span className="text-ui text-ink-muted">
-              Needs a model. Add a provider or your own inference endpoint in the next step.
+              {models.data?.items.some(usableModel)
+                ? "Model configured. Review it in the next step."
+                : "Needs a model. Add a provider or your own inference endpoint in the next step."}
             </span>
           </span>
         </div>

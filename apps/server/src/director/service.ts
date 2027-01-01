@@ -215,6 +215,7 @@ export class DirectorService {
         periodStart: period.toISOString(),
       },
       heartbeatMinutes: s ? s.heartbeatMinutes : 60,
+      delegateJobDecisions: s?.delegateJobDecisions ?? false,
       publicReads: s?.publicReads ?? [],
       publicReadsRevision: s?.publicReadsRevision ?? 0,
       answerAfterMinutes: s ? s.answerAfterMinutes : 10,
@@ -361,6 +362,7 @@ export class DirectorService {
       permissionMode?: string | null | undefined;
       budgetUsdMonth?: number | null | undefined;
       heartbeatMinutes?: number | null | undefined;
+      delegateJobDecisions?: boolean | undefined;
       publicReads?: { revision: number; rules: directorTools.PublicReads } | undefined;
       answerAfterMinutes?: number | null | undefined;
     },
@@ -405,9 +407,14 @@ export class DirectorService {
         harness,
         model,
         modelOptions,
-        ...(input.permissionMode !== undefined ? { permissionMode: input.permissionMode } : {}),
+        ...(input.permissionMode !== undefined || harnessChanged
+          ? { permissionMode: input.permissionMode ?? null }
+          : {}),
         ...(input.budgetUsdMonth !== undefined ? { budgetUsdMonth: input.budgetUsdMonth } : {}),
         ...(input.heartbeatMinutes !== undefined ? { heartbeatMinutes: input.heartbeatMinutes } : {}),
+        ...(input.delegateJobDecisions !== undefined
+          ? { delegateJobDecisions: input.delegateJobDecisions }
+          : {}),
         ...(input.answerAfterMinutes !== undefined ? { answerAfterMinutes: input.answerAfterMinutes } : {}),
       },
       input.publicReads,
@@ -574,6 +581,16 @@ export class DirectorService {
       .all()
       .filter((s) => s.enabled)
       .map((s) => s.personId);
+  }
+
+  setAgentPreferences(personId: string, agentPreferences: directorTools.AgentPreferences) {
+    const reason = this.unavailable(personId);
+    if (reason) throw new ApiError("unavailable", unavailableWords(reason));
+    this.d.store.ensure(personId);
+    const saved = this.d.store.update(personId, { agentPreferences });
+    this.d.audit?.(personId, "director.settings_changed", { agentPreferenceCount: agentPreferences.length });
+    this.d.changed?.(personId);
+    return saved.agentPreferences;
   }
 
   /** The person's settings, if they have ever turned Director on. */

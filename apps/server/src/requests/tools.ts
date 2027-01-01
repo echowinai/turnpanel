@@ -4,6 +4,15 @@ import type { RequestService } from "./request-service.js";
 
 /** requests.dismiss (api.md §7). Approving and declining go through the tools the pages use. */
 export function registerRequestTools(registry: ToolRegistry, deps: { requests: RequestService }): void {
+  registry.implement(
+    requestTools.requestsHelp,
+    (input, ctx) => ({
+      requestId: deps.requests.askForHelp(ctx.spaceId as string, ctx.principal, input),
+      status: "pending" as const,
+    }),
+    { listedWhen: (p) => p.caller === "job" },
+  );
+  registry.implement(requestTools.requestsDecideHelp, (input, ctx) => deps.requests.decideHelp(ctx, input));
   registry.implement(requestTools.requestsDismiss, async (input, ctx) => {
     if (!ctx.principal.personId) throw new ApiError("unauthenticated", "Sign in first.");
     await deps.requests.dismiss(ctx.spaceId as string, input.jobId, input.requestId, {

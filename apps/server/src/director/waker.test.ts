@@ -2,7 +2,7 @@ import type { Job, SystemNote } from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import type { NotificationCandidate } from "../notifications/service.js";
 import type { DirectorSettings } from "./store.js";
-import { DirectorWaker, GATHER_MS, MIN_GAP_MS } from "./waker.js";
+import { DirectorWaker, GATHER_MS, MIN_GAP_MS, type RemoteWake, remoteWake } from "./waker.js";
 
 const PERSON = "usr_avery";
 const DSPACE = "spc_director";
@@ -23,6 +23,8 @@ function settings(over: Partial<DirectorSettings> = {}): DirectorSettings {
     budgetUsdMonth: null,
     heartbeatMinutes: 60,
     publicReadsRevision: 0,
+    agentPreferences: [],
+    delegateJobDecisions: false,
     publicReads: [],
     answerAfterMinutes: 10,
     budgetWarnedPeriod: null,
@@ -51,8 +53,12 @@ function setup(
     settings?: DirectorSettings | undefined;
     jobs?: Job[];
     live?: boolean;
+    remoteWork?: () => Promise<boolean>;
+    remote?: boolean;
+    relay?: (spaceId: string, wake: RemoteWake) => Promise<boolean>;
     booting?: boolean;
     auto?: Promise<boolean>;
+    serviceFailed?: (spaceId: string, serviceId: string) => boolean;
     requestOpen?: (spaceId: string, jobId: string, requestId: string) => boolean;
   } = {},
 ) {
@@ -84,11 +90,15 @@ function setup(
           : undefined,
       enabledPeople: () => (state.settings?.enabled ? [PERSON] : []),
     },
+    ...(opts.relay ? { relay: opts.relay, remoteSettings: () => state.settings } : {}),
+    ownsDirectorSpace: () => !opts.remote,
     job: (_spaceId, id) => jobs.get(id),
+    serviceFailed: opts.serviceFailed ?? (() => true),
     requestOpen: opts.requestOpen ?? ((_spaceId, _id, requestId) => !resolved.has(requestId)),
     autoAllowing: () => opts.auto,
     deliver: (spaceId, jobId, note) => delivered.push({ spaceId, jobId, note }),
     liveWork: () => state.live,
+    ...(opts.remoteWork ? { remoteWork: opts.remoteWork } : {}),
     lastMessage: (_spaceId, id) => (id === "job_started" ? "The report is in /work/report.md." : null),
     personMessageWaiting: () => held.value,
     spaceName: (id) => (id === WORK ? "Website" : undefined),
@@ -143,6 +153,99 @@ describe("DirectorWaker", () => {
     origin: { kind: "director", directorJobId: DJOB },
   });
 
+  it("relays blocked jobs and important notices across nodes without forwarding job text", async () => {
+    const home = setup();
+    const sent: RemoteWake[] = [];
+    const worker = setup({
+      jobs: [delegated],
+      remote: true,
+      relay: async (spaceId, wake) => {
+        expect(spaceId).toBe(DSPACE);
+        sent.push(wake);
+        return home.waker.receive(remoteWake.parse(wake));
+      },
+    });
+    worker.event(delegated.id, "approval.requested", { approvalId: "apr_one", title: "untrusted text" });
+    worker.event(delegated.id, "question.asked", { questionId: "q_two" });
+    worker.event(delegated.id, "elicitation.requested", { elicitationId: "el_three" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent)).not.toContain("untrusted text");
+    expect(worker.delivered).toHaveLength(0);
+    expect(home.delivered).toHaveLength(1);
+    const note = home.delivered[0]?.note.agentText;
+    for (const id of ["apr_one", "q_two", "el_three", delegated.id, WORK]) expect(note).toContain(id);
+    expect(note).toContain("requestId q_two, answer and reason");
+    home.waker.receive(remoteWake.parse(sent[0]));
+    worker.notify();
+    worker.notify({ kind: "system.health" });
+    worker.advance(MIN_GAP_MS);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(home.delivered).toHaveLength(2);
+    expect(home.delivered[1]?.note.agentText).toContain("automation.failed");
+    expect(home.delivered[1]?.note.agentText).not.toContain("system.health");
+  });
+
+  it("rechecks requests after a lost acknowledgement without notifying twice", async () => {
+    const home = setup();
+    let attempts = 0;
+    const worker = setup({
+      remote: true,
+      jobs: [delegated],
+      relay: async (_, wake) => {
+        const ack = home.waker.receive(wake);
+        if (++attempts === 1) throw new Error("link closed");
+        return ack;
+      },
+    });
+    worker.event(delegated.id, "approval.requested", { approvalId: "apr_once" });
+    await new Promise((resolve) => setImmediate(resolve));
+    worker.advance(5000);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(attempts).toBe(2);
+    expect(home.delivered).toHaveLength(1);
+    expect(worker.waker.waiting(PERSON)).toBe(0);
+  });
+
+  it("retries a busy Director, drops resolved requests and never wakes a replacement conversation", async () => {
+    const home = setup();
+    home.held.value = true;
+    const worker = setup({
+      remote: true,
+      jobs: [delegated],
+      relay: async (_, wake) => home.waker.receive(wake),
+    });
+    for (const id of ["open", "resolved"])
+      worker.event(delegated.id, "approval.requested", { approvalId: id });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(home.delivered).toHaveLength(0);
+    worker.resolved.add("resolved");
+    home.held.value = false;
+    worker.advance(5000);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(home.delivered[0]?.note.agentText).toContain("open");
+    expect(home.delivered[0]?.note.agentText).not.toContain("resolved");
+    home.state.settings = settings({ jobId: "job_new" });
+    worker.event(delegated.id, "approval.requested", { approvalId: "new" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(home.delivered).toHaveLength(1);
+  });
+
+  it("wakes only the original Director and keeps worker-supplied text out of the wake instruction", async () => {
+    const t = setup({ jobs: [delegated] });
+    const event = (directorJobId: string) =>
+      t.event(delegated.id, "request.pending", {
+        requestId: "req_a",
+        request: { kind: "worker_need", directorJobId, need: { reason: "untrusted text" } },
+      });
+    event("job_old");
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(0);
+    event(DJOB);
+    await Promise.resolve();
+    expect(t.delivered[0]?.note.agentText).toContain("requests_decideHelp");
+    expect(t.delivered[0]?.note.agentText).not.toContain("untrusted text");
+  });
   it("delivers requests after publication without advancing time, including during the cooldown", async () => {
     const t = setup({ jobs: [delegated] });
     t.notify();
@@ -159,6 +262,45 @@ describe("DirectorWaker", () => {
     expect(t.delivered[2]?.note.agentText).toContain("Only your person");
     t.advance(MIN_GAP_MS);
     expect(t.delivered).toHaveLength(3);
+  });
+
+  it("lets a blocker through while a personal approval waits for its deadline", () => {
+    const t = setup({ settings: settings({ answerAfterMinutes: 10 }) });
+    t.notify({
+      kind: "job.needs_approval",
+      source: { kind: "job", id: "job_mine" },
+      request: { kind: "approval", jobId: "job_mine", requestId: "apr_later", summary: "Build", options: [] },
+    });
+    t.notify({ kind: "automation.blocked", title: "Publish blocked" });
+    t.advance(GATHER_MS);
+    expect(t.delivered[0]?.note.agentText).toContain("Publish blocked");
+    expect(t.delivered[0]?.note.agentText).not.toContain("apr_later");
+    t.advance(10 * 60_000 - GATHER_MS);
+    expect(t.delivered[1]?.note.agentText).toContain("apr_later");
+  });
+
+  it("preserves delayed approvals when a disruption arrives in a full queue", async () => {
+    const t = setup({ jobs: [delegated], settings: settings({ answerAfterMinutes: 10 }) });
+    for (let i = 0; i < 40; i++)
+      t.notify({
+        kind: "job.needs_approval",
+        priority: "urgent",
+        title: "Approve build",
+        source: { kind: "job", id: "job_mine" },
+        request: {
+          kind: "approval",
+          jobId: "job_mine",
+          requestId: `apr_${i}`,
+          summary: "Run build",
+          options: [],
+        },
+      });
+    t.event(delegated.id, "turn.ended", { outcome: "failed", error: { message: "Build interrupted" } });
+    await Promise.resolve();
+    expect(t.delivered[0]?.note.agentText).toContain("Build interrupted");
+    expect(t.delivered[0]?.note.agentText).not.toContain("apr_");
+    t.advance(10 * 60_000);
+    expect(t.delivered[1]?.note.agentText.match(/apr_\d+/g)).toHaveLength(40);
   });
 
   it("keeps every approval id in a burst exceeding one note across spaces", async () => {
@@ -250,6 +392,59 @@ describe("DirectorWaker", () => {
     t.event(delegated.id, "turn.ended", { outcome: "failed", error: { message: "Harness crashed" } });
     await Promise.resolve();
     expect(t.delivered[2]?.note.agentText).toContain("Harness crashed");
+  });
+
+  it("keeps administrative, security and routine notices out of Director context", () => {
+    const t = setup();
+    for (const kind of [
+      "system.health",
+      "system.backups",
+      "system.update",
+      "security.account",
+      "automation.finished",
+    ]) {
+      t.notify({ kind, priority: "urgent", title: "Private administrative details" });
+    }
+    t.notify({ kind: "custom:daily", priority: "info" });
+    expect(t.waker.waiting(PERSON)).toBe(0);
+    t.notify({ kind: "job.account", group: "system", title: "Sign in required" });
+    t.notify({ kind: "custom:deadline", priority: "important", title: "Review due" });
+    t.notify({ kind: "integration.failing", title: "Connection lost" });
+    t.advance(GATHER_MS);
+    expect(t.delivered).toHaveLength(1);
+    const text = t.delivered[0]?.note.agentText;
+    expect(text).toContain("Sign in required");
+    expect(text).toContain("Review due");
+    expect(text).toContain("Connection lost");
+    expect(text).not.toContain("Private administrative details");
+  });
+
+  it("drops recovered services and keeps the latest failure per space without repeating identical notices", () => {
+    const t = setup({ serviceFailed: (space) => space === WORK });
+    const failure = {
+      kind: "service.failed",
+      title: "Worker stopped",
+      source: { kind: "system" as const, id: "svc_worker" },
+    };
+    t.notify({ ...failure, body: "First crash" });
+    t.notify({ ...failure, body: "Still down" });
+    t.notify({ ...failure, spaceId: "spc_other", body: "Recovered" });
+    t.notify();
+    t.notify();
+    expect(t.waker.waiting(PERSON)).toBe(3);
+    t.advance(GATHER_MS);
+    const text = t.delivered[0]?.note.agentText;
+    expect(text).toContain("Still down");
+    expect(text).not.toMatch(/First crash|Recovered/);
+    expect(text?.match(/An automation failed/g)).toHaveLength(1);
+  });
+
+  it("does not wake for a service that has already recovered", () => {
+    const t = setup({ serviceFailed: () => false });
+    t.notify({ kind: "service.failed", source: { kind: "system", id: "svc_worker" } });
+    t.advance(GATHER_MS);
+    expect(t.delivered).toHaveLength(0);
+    expect(t.waker.waiting(PERSON)).toBe(0);
   });
 
   it("gathers notifications for 30 seconds and sends them as one note", () => {
@@ -461,6 +656,30 @@ describe("DirectorWaker", () => {
     expect(t.delivered.map((d) => d.note.kind)).toEqual(["director.heartbeat"]);
   });
 
+  it("checks remote work before waking and rechecks the conversation after a reply", async () => {
+    let active = false;
+    const t = setup({ settings: settings({ heartbeatMinutes: 15 }), remoteWork: async () => active });
+    t.advance(5000);
+    t.advance(15 * 60_000);
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(0);
+    active = true;
+    t.advance(15 * 60_000);
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(1);
+    t.advance(15 * 60_000);
+    t.state.settings = settings({ pausedReason: "budget" });
+    await Promise.resolve();
+    expect(t.delivered).toHaveLength(1);
+  });
+
+  it("leaves heartbeats to the node that owns the Director job", () => {
+    const t = setup({ settings: settings({ heartbeatMinutes: 15 }), live: true, remote: true });
+    t.advance(5_000);
+    t.advance(15 * 60_000);
+    expect(t.delivered).toHaveLength(0);
+  });
+
   it("sends no heartbeat when it is off", () => {
     const t = setup({ settings: settings({ heartbeatMinutes: null }), live: true });
     t.advance(5_000);
@@ -477,6 +696,25 @@ describe("DirectorWaker", () => {
     t.held.value = false;
     t.advance(5_000);
     expect(t.delivered.map((d) => d.note.kind)).toEqual(["director.heartbeat"]);
+  });
+
+  it("prompts Director to answer a member job question after the configured wait", () => {
+    const mine = job("job_mine", { status: "waiting" });
+    const t = setup({ settings: settings({ answerAfterMinutes: 1 }), jobs: [mine] });
+    t.notify({
+      spaceId: WORK,
+      kind: "job.question",
+      priority: "urgent",
+      title: "A job has a question",
+      source: { kind: "job", id: mine.id },
+      request: { kind: "question", jobId: mine.id, requestId: "apr_format", summary: null, options: [] },
+    });
+    t.advance(55_000);
+    expect(t.delivered).toHaveLength(0);
+    t.advance(5_000);
+    const note = t.delivered[0]?.note.agentText;
+    for (const part of ["apr_format", mine.id, WORK, "jobs_get", "jobs_respond", "answer and reason"])
+      expect(note).toContain(part);
   });
 
   it("holds a person's own job request until answerAfterMinutes elapses, and drops it if answered sooner", async () => {

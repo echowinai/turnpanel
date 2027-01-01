@@ -8,6 +8,7 @@ import { isAdminRole, useSession } from "../auth/session";
 import { requestComposerFocus } from "../composer/focus";
 import { IconButton } from "../design/button";
 import { needsSignIn } from "../harnesses/harness";
+import { usableModel } from "../models/availability";
 
 /**
  * The getting-started checklist (screens.md section 3, "Both journeys"): what setup deliberately left for later,
@@ -52,39 +53,40 @@ export function useChecklist(space: Space | null, variant: "personal" | "server"
   const apps = useTool("apps.list", {}, { space: space?.id, enabled: there && variant === "personal" });
   const account = useTool("account.get", {}, { enabled: enabled && variant === "personal" });
   const people = useTool("people.list", {}, { enabled: enabled && variant === "server" });
-  const models = useTool("models.list", {}, { enabled: enabled && variant === "server" });
+  const models = useTool("models.list", { spaceId: space?.id }, { enabled: there });
   const settings = useTool("settings.get", {}, { enabled: enabled && variant === "server" });
   const [looked, setLooked] = useState(() => read(HEALTH_LOOKED));
   const sid = space?.id ?? "";
 
   const others = (harnesses.data?.items ?? []).filter((h) => h.installed && h.id !== "pi");
-  const signedIn = others.length > 0 && others.every((h) => !needsSignIn(h, me?.id ?? ""));
+  const hasModel = !!models.data?.items.some(usableModel);
+  const signedIn = hasModel || others.some((h) => !needsSignIn(h, me?.id ?? ""));
 
   const items: ChecklistItem[] =
     variant === "personal"
       ? [
           {
             id: "ready",
-            title: "Your organization is ready",
-            detail: "Your account and first space are set up.",
-            done: true,
+            title: "Your workspace",
+            detail: space ? space.name : "Create a space to start.",
+            done: Boolean(space),
           },
           {
             id: "sign-in",
-            title: others.length === 0 ? "Add an agent" : "Sign in to your agents",
+            title: "Connect an agent",
             detail:
               others.length === 0
-                ? "Install Claude Code, Codex or another agent in your space."
+                ? "Connect a model for Pi or install another agent."
                 : "Each agent uses your own account, so jobs can start.",
             done: signedIn,
-            to: `/spaces/${sid}/settings/tools`,
+            to: others.length ? `/spaces/${sid}/settings/tools` : "/settings/models?tab=providers",
           },
           {
             id: "job",
             title: "Start your first job",
             detail: "Describe what you want done and pick an agent.",
             done: (jobs.data?.items.length ?? 0) > 0,
-            to: `/spaces/${sid}/jobs/new`,
+            ...(space ? { to: `/spaces/${sid}/jobs/new` } : {}),
           },
           {
             id: "app",
@@ -105,9 +107,9 @@ export function useChecklist(space: Space | null, variant: "personal" | "server"
       : [
           {
             id: "ready",
-            title: "Your organization is set up",
-            detail: "The admin account and first space exist.",
-            done: true,
+            title: "Your space",
+            detail: space ? space.name : "Create a space to start.",
+            done: Boolean(space),
           },
           {
             id: "invite",
@@ -119,8 +121,8 @@ export function useChecklist(space: Space | null, variant: "personal" | "server"
           {
             id: "model",
             title: "Add a model provider",
-            detail: "Give pi a model, with a provider key or a local model.",
-            done: (models.data?.items.length ?? 0) > 0,
+            detail: "Choose a provider or your own endpoint for Pi.",
+            done: hasModel,
             to: "/settings/models",
           },
           {
