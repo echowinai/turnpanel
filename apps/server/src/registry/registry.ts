@@ -19,6 +19,9 @@ export interface AuditRecorder {
 }
 
 export interface CallContext {
+  /** Only on the exact confirmed root call. */
+  confirmedDirectly?: boolean;
+  onSpaceCreated?: (id: string) => void;
   principal: Principal;
   /** The space a space tool acts on; undefined for workspace tools. */
   spaceId: string | undefined;
@@ -35,6 +38,9 @@ export type Handler<T extends AnyTool = AnyTool> = (
 ) => Promise<z.infer<T["output"]>> | z.infer<T["output"]>;
 
 export interface CallRequest {
+  nested?: boolean;
+  /** Local migration only. Bind the staging id in the creation transaction before boot. */
+  onSpaceCreated?: (id: string) => void;
   principal: Principal;
   tool: string;
   space?: string;
@@ -289,7 +295,10 @@ export class ToolRegistry {
       throw new ApiError(decision.code, decision.message);
     }
 
-    if (req.principal.caller === "director" && !req.confirmedBy) {
+    if (
+      req.principal.caller === "director" &&
+      (!req.confirmedBy || directorRuleFor(tool, parsed.data) === "never")
+    ) {
       await this.applyDirectorRule(req.principal, tool, spaceId, parsed.data, actor, context);
     }
 
@@ -316,6 +325,8 @@ export class ToolRegistry {
     };
     const details = Object.keys(merged).length ? merged : undefined;
     const ctx: CallContext = {
+      confirmedDirectly: Boolean(req.confirmedBy && !req.nested && req.principal.caller === "director"),
+      ...(req.onSpaceCreated ? { onSpaceCreated: req.onSpaceCreated } : {}),
       principal: req.principal,
       spaceId,
       requestId,
@@ -323,6 +334,7 @@ export class ToolRegistry {
       // What a confirmed call does on its own is part of what the person allowed.
       call: (name, input, space) =>
         this.call({
+          nested: true,
           principal: req.principal,
           tool: name,
           input,
@@ -404,6 +416,19 @@ export class ToolRegistry {
         { reason: "director_never", ...(action ? { action } : {}) },
       );
     }
+    return this.requestConfirmation(principal, tool, spaceId, input, confirmSummary(tool, input), context);
+  }
+
+  /** A server-verified capability diff may require review after the initial brokered call. */
+  async requestConfirmation(
+    principal: Principal,
+    tool: AnyTool,
+    spaceId: string | undefined,
+    input: unknown,
+    summary: string,
+    context: AuditRecordInput["context"],
+  ): Promise<never> {
+    const actor = actorFor(principal);
     if (!this.directorConfirm) {
       throw new ApiError(
         "unavailable",
@@ -417,7 +442,7 @@ export class ToolRegistry {
       spaceId,
       input,
       inputHash: hash,
-      summary: confirmSummary(tool, input),
+      summary,
     });
     this.audit.record({
       actor,

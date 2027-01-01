@@ -285,7 +285,7 @@ it("uses exact service and personal action board destinations, without rendering
   expect(screen.getByText("2 of 2")).toBeVisible();
 });
 
-it("reviews a live handoff without opening a viewer and distinguishes replacements on the same job", async () => {
+it("distinguishes a replacement desktop sharing request on the same job", async () => {
   let id = "first";
   const { router, queryClient } = renderPage(
     <VoiceReviews status={status} compact={false} onReview={() => {}} />,
@@ -295,21 +295,21 @@ it("reviews a live handoff without opening a viewer and distinguishes replacemen
       tools: {
         ...sources,
         "requests.pending": (_, ctx) => ({
-          items: ctx.space === marketing.id && id ? [{ ...question, id, kind: "handoff" }] : [],
+          items: ctx.space === marketing.id && id ? [{ ...question, id, kind: "elicitation" }] : [],
         }),
       },
     },
   );
   const reload = () => act(() => queryClient.invalidateQueries({ queryKey: ["voice-reviews"] }));
-  await screen.findByText("Browser handoff");
+  await screen.findByText("Input");
   await click("Review");
-  expect(router.state.location.search).toBe("?handoff=job_one");
+  expect(router.state.location.search).toBe("?request=first");
   await click("Ignore");
   await reload();
   expect(screen.queryByText("Review")).toBeNull();
   id = "second";
   await reload();
-  await screen.findByText("Browser handoff");
+  await screen.findByText("Input");
   id = "";
   await reload();
   await waitFor(() => expect(screen.queryByText("Review")).toBeNull());

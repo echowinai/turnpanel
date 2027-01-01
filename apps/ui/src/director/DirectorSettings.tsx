@@ -24,6 +24,7 @@ import {
   DirectorModelPicker,
   DirectorNameField,
   HeartbeatSelect,
+  PublicReadRules,
   useDirectorHarnesses,
 } from "./DirectorControls";
 import { DirectorVoiceSettings } from "./DirectorVoice";
@@ -186,8 +187,25 @@ function Body({ status }: { status: DirectorStatus }) {
       >
         <Budget status={status} save={save} />
       </Group>
+      <Group
+        title="Public web reads"
+        note="Let jobs Director starts and their sub-jobs read public pages without asking each time. Choose only sites you trust with anonymous requests."
+      >
+        <PublicReadRules status={status} save={save} />
+      </Group>
       <Group title="Waking and answering">
         <SettingsList label="Waking and answering">
+          <SettingRow
+            label="Delegate job decisions"
+            hint="Let Director approve one-time commands using signed-in clients and desktop control for one turn. The job’s model can see screenshots and window text. Only you can allow future turns."
+          >
+            <Switch
+              label="Delegate job decisions"
+              checked={status.delegateJobDecisions === true}
+              disabled={save.isPending}
+              onCheckedChange={(on) => save.mutate({ delegateJobDecisions: on })}
+            />
+          </SettingRow>
           <SettingRow label="Heartbeat" hint="How often Director wakes by itself to look around.">
             <HeartbeatSelect status={status} save={save} className={rowSelect} />
           </SettingRow>

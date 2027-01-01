@@ -1,4 +1,11 @@
-import { type Job, type JobEvent, type JobHistoryTotals, type JobStatus, jobStatus } from "@turnpanel/api";
+import {
+  type Job,
+  type JobEvent,
+  type JobHistoryTotals,
+  type JobStatus,
+  jobStatus,
+  withoutQuietMarker,
+} from "@turnpanel/api";
 import type { ApiClient } from "../api/client";
 import { isLowSpecDevice } from "../design/device";
 import { type SavedThread, threadDisk } from "./thread-disk";
@@ -13,6 +20,8 @@ import { TranscriptStore } from "./transcript";
 /** About two screens of turns: the first page. Events here are what `limit` counts (deltas aside). */
 export const FIRST_PAGE = 150;
 export const OLDER_PAGE = 300;
+// Leave room for long stretches of silent Director wakes without loading an entire thread.
+export const DIRECTOR_HISTORY_PAGES = 16;
 /** A thread that fell further behind than this while closed is loaded again from its latest page. */
 export const CATCH_UP = 300;
 /** How many threads, and events across them, stay in memory. The least recently opened go first. */
@@ -137,6 +146,55 @@ export class Thread {
     }
     this.to = Math.max(this.to, fresh.at(-1)?.seq ?? 0);
     this.store.apply(fresh);
+  }
+
+  /**
+   * A Director tab can follow background work for days. Keep recent complete turns in memory,
+   * leaving older ones pageable. Ask for just the boundary event to get the server's exact
+   * pinned requests and usage totals. Never replace newer events with a stale response.
+   */
+  async trimHistory(api: Api, stillFollowing: () => boolean): Promise<void> {
+    if (this.events.length <= 5 * OLDER_PAGE || this.loadingOlder) return;
+    let at = this.events.length - 2 * OLDER_PAGE;
+    // Keep the most recent exchange if background work would otherwise evict it.
+    const floor = Math.max(0, this.events.length - DIRECTOR_HISTORY_PAGES * OLDER_PAGE);
+    let user = false;
+    let reply = false;
+    for (let i = this.events.length - 1; i >= floor && !(user && reply); i--) {
+      const e = this.events[i];
+      if (e?.kind === "message.user" && !user) user = true;
+      else if (
+        e?.kind === "message.assistant" &&
+        !reply &&
+        e.data.phase !== "commentary" &&
+        withoutQuietMarker(e.data.text).trim()
+      )
+        reply = true;
+      else continue;
+      at = Math.min(at, i);
+    }
+    while (at > 0 && this.events[at]?.kind !== "turn.started") at--;
+    const boundary = this.events[at];
+    if (!boundary || at < OLDER_PAGE) return;
+    const page = await this.get(api, { beforeSeq: boundary.seq + 1, limit: 1, light: true });
+    if (
+      !stillFollowing() ||
+      this.loadingOlder ||
+      this.events[at] !== boundary ||
+      page.from !== boundary.seq ||
+      !page.older ||
+      !page.earlier ||
+      !page.pinned
+    )
+      return;
+    this.job = page.job;
+    this.events = this.events.slice(at);
+    this.from = boundary.seq;
+    this.older = true;
+    this.earlier = page.earlier;
+    this.pinned = page.pinned;
+    this.streaming = new Set(this.events.map(deltaKey).filter((k): k is string => k !== null));
+    this.rebuild();
   }
 
   /** The page before the earliest held; resolves at once when there is none. */

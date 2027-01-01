@@ -58,7 +58,6 @@ export const requestsPending = defineTool({
           "automation_consent",
           "job_cleanup",
           "director_confirm",
-          "handoff",
         ]),
         automationId: z.string().optional(),
       }),
@@ -70,3 +69,42 @@ export const requestsPending = defineTool({
 });
 
 export type PendingReview = z.output<typeof requestsPending.output>["items"][number];
+
+export const workerNeed = z
+  .object({
+    kind: z.enum(["package", "harness"]),
+    name: z.string().regex(/^[a-z0-9][a-z0-9+_.-]{0,79}$/),
+    reason: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+export const requestsHelp = defineTool({
+  name: "requests.help",
+  description:
+    "Ask the Director that delegated this job for one missing Alpine package or agent harness in this space. Give a short reason. Wait for the result. Never send commands or credentials.",
+  input: workerNeed,
+  output: z.object({ requestId: z.string(), status: z.literal("pending") }),
+  scope: "space",
+  access: "act",
+  exposure: exposedTo("job"),
+  auditInput: ["kind", "name"],
+});
+
+export const requestsDecideHelp = defineTool({
+  name: "requests.decideHelp",
+  description:
+    "Inspect a delegated worker's prerequisite, compare it with the original assignment, then prepare it or decline. A blocked request stays open. Retry only after resolving its blocker.",
+  input: z
+    .object({ jobId: z.string(), requestId: z.string(), decision: z.enum(["inspect", "prepare", "decline"]) })
+    .strict(),
+  output: z.object({
+    status: z.enum(["pending", "blocked", "approved", "declined", "cancelled"]),
+    need: workerNeed,
+    next: z.string(),
+  }),
+  scope: "space",
+  access: "act",
+  director: "allow",
+  exposure: exposedTo("session"),
+  auditInput: ["jobId", "requestId", "decision"],
+});

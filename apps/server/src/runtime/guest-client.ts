@@ -5,16 +5,12 @@ import {
   type ControlMessage,
   type DecodedFrame,
   encodeControl,
-  encodeData,
   FrameDecoder,
   type GuestError,
-  MAX_DATA_PAYLOAD,
   PROTOCOL_VERSION,
 } from "./guest-protocol.js";
 import type {
-  BrowserVideoParams,
   GuestAgentClient,
-  GuestDataStream,
   GuestEvent,
   GuestFileEntry,
   GuestHello,
@@ -23,6 +19,8 @@ import type {
   GuestStatus,
   HarnessInstallRecipe,
   LostRange,
+  PackageRequest,
+  PackageState,
   ProcessExit,
   ProcessInfo,
   ProcessOutput,
@@ -85,6 +83,7 @@ interface Pending {
   resolve(result: unknown): void;
   reject(error: unknown): void;
   timer: NodeJS.Timeout;
+  progress?: { count: number; until: number; onProgress?: (count: number) => void };
   /** Runs inside the frame handler, before later frames are looked at. */
   onResult?: (result: never) => void;
 }
@@ -258,10 +257,10 @@ export class GuestAgentConnection implements GuestAgentClient {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly outputs = new Map<number, Output>();
-  private readonly dataStreams = new Map<number, DataStream>();
   private readonly eventHandlers = new Set<(e: GuestEvent) => void>();
   private readonly connectionHandlers = new Set<(c: boolean) => void>();
   private readonly requestTimeoutMs: number;
+  private readonly transferTimeoutMs: number;
   private readonly authTimeoutMs: number;
   private readonly idleTimeoutMs: number;
   private readonly reconnectWaitMs: number;
@@ -277,6 +276,7 @@ export class GuestAgentConnection implements GuestAgentClient {
 
   constructor(options: GuestClientOptions = {}) {
     this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
+    this.transferTimeoutMs = options.requestTimeoutMs ?? 120_000;
     this.authTimeoutMs = options.authTimeoutMs ?? 5_000;
     this.idleTimeoutMs = options.idleTimeoutMs ?? 30_000;
     this.reconnectWaitMs = options.reconnectWaitMs ?? 10_000;
@@ -434,8 +434,6 @@ export class GuestAgentConnection implements GuestAgentClient {
       this.pending.delete(id);
     }
     this.holdOutputs();
-    for (const d of [...this.dataStreams.values()]) d.closed();
-    this.dataStreams.clear();
     if (wasConnected) this.emitConnection(false);
   }
 
@@ -517,9 +515,7 @@ export class GuestAgentConnection implements GuestAgentClient {
 
   private handleFrame(socket: Duplex, frame: DecodedFrame): void {
     if (frame.kind === "data") {
-      const raw = this.dataStreams.get(frame.stream);
-      if (raw) raw.deliver(frame.bytes);
-      else this.outputs.get(frame.stream)?.deliver(frame.seq, frame.bytes);
+      this.outputs.get(frame.stream)?.deliver(frame.seq, frame.bytes);
       return;
     }
     const m: ControlMessage = frame.message;
@@ -560,6 +556,28 @@ export class GuestAgentConnection implements GuestAgentClient {
   }
 
   private handleEvent(event: string, data: unknown): void {
+    if (event === "fs.progress") {
+      const d = data as { id?: number; count?: number } | null;
+      const p = d?.id !== undefined ? this.pending.get(d.id) : undefined;
+      if (
+        p?.progress &&
+        typeof d?.count === "number" &&
+        Number.isSafeInteger(d.count) &&
+        d.count > p.progress.count &&
+        Date.now() < p.progress.until
+      ) {
+        p.progress.count = d.count;
+        p.timer.refresh();
+        try {
+          p.progress.onProgress?.(d.count);
+        } catch (error) {
+          this.pending.delete(d.id as number);
+          clearTimeout(p.timer);
+          p.reject(error);
+        }
+      }
+      return;
+    }
     if (event === "proc.exit") {
       const d = data as { procId: string; code: number | null; signal: string | null };
       for (const o of this.outputs.values()) {
@@ -587,8 +605,16 @@ export class GuestAgentConnection implements GuestAgentClient {
   private request<T>(
     method: string,
     params?: unknown,
-    options: { onResult?: (result: T) => void; timeoutMs?: number; waited?: boolean } = {},
+    options: {
+      onResult?: (result: T) => void;
+      timeoutMs?: number;
+      waited?: boolean;
+      signal?: AbortSignal;
+      transfer?: boolean;
+      onProgress?: (count: number) => void;
+    } = {},
   ): Promise<T> {
+    if (options.signal?.aborted) return Promise.reject(options.signal.reason);
     const socket = this.socket;
     if (!socket || !this._connected) {
       // The agent redials within seconds of a dropped connection; a request made in that gap waits for it, once.
@@ -599,10 +625,20 @@ export class GuestAgentConnection implements GuestAgentClient {
       );
     }
     const id = this.nextId++;
-    const timeoutMs = options.timeoutMs ?? this.requestTimeoutMs;
+    // Older guests cannot report work. Give only file transfer calls a bounded grace period.
+    const timeoutMs =
+      options.timeoutMs ?? (options.transfer ? this.transferTimeoutMs : this.requestTimeoutMs);
     return new Promise<T>((resolve, reject) => {
+      const signal = options.signal;
+      const cleanup = () => signal?.removeEventListener("abort", abort);
+      const abort = () => {
+        if (!this.pending.delete(id)) return;
+        clearTimeout(timer);
+        reject(signal?.reason);
+      };
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        cleanup();
         reject(
           new ApiError(
             "unavailable",
@@ -612,16 +648,29 @@ export class GuestAgentConnection implements GuestAgentClient {
       }, timeoutMs);
       this.pending.set(id, {
         method,
-        resolve: resolve as (r: unknown) => void,
-        reject,
+        resolve: (value) => {
+          cleanup();
+          resolve(value as T);
+        },
+        reject: (err) => {
+          cleanup();
+          reject(err);
+        },
+        ...(options.transfer
+          ? {
+              progress: { count: 0, until: Date.now() + 540_000 - timeoutMs, onProgress: options.onProgress },
+            }
+          : {}),
         timer,
         ...(options.onResult ? { onResult: options.onResult as (r: never) => void } : {}),
       });
+      signal?.addEventListener("abort", abort, { once: true });
       socket.write(
         encodeControl({ t: "req", id, method, ...(params === undefined ? {} : { params }) }),
         (err) => {
           if (!err) return;
           clearTimeout(timer);
+          cleanup();
           this.pending.delete(id);
           reject(offline());
         },
@@ -798,61 +847,103 @@ export class GuestAgentConnection implements GuestAgentClient {
 
   readonly pack: GuestAgentClient["pack"] = {
     measure: (opts) =>
-      this.request<{ files: number; bytes: number; rebuildableBytes: number; links: number }>("fs.pack", {
-        root: opts.root,
-        exclude: opts.exclude,
-        leaveOutRebuildable: opts.leaveOutRebuildable,
-        measure: true,
-      }),
-    read: (opts) => {
-      const client = this;
-      return (async function* () {
-        const { packId } = await client.request<{ packId: string }>("fs.pack", {
+      this.request<{ files: number; bytes: number; rebuildableBytes: number; links: number }>(
+        "fs.pack",
+        {
           root: opts.root,
           exclude: opts.exclude,
           leaveOutRebuildable: opts.leaveOutRebuildable,
-        });
+          measure: true,
+        },
+        { transfer: true },
+      ),
+    read: (opts, signal) => {
+      const client = this;
+      return (async function* () {
+        signal?.throwIfAborted();
+        const { packId } = await client.request<{ packId: string }>(
+          "fs.pack",
+          {
+            root: opts.root,
+            exclude: opts.exclude,
+            leaveOutRebuildable: opts.leaveOutRebuildable,
+          },
+          { signal },
+        );
         let finished = false;
         try {
           for (;;) {
-            const r = await client.request<{ bytes?: string; eof: boolean }>("fs.pack", { packId });
+            const r = await client.request<{ bytes?: string; eof: boolean }>(
+              "fs.pack",
+              { packId },
+              { transfer: true, signal },
+            );
             const bytes = Buffer.from(r.bytes ?? "", "base64");
-            if (bytes.length > 0) yield new Uint8Array(bytes);
+            if (bytes.length > 0) yield bytes;
             if (r.eof) {
               finished = true;
               return;
             }
           }
         } finally {
-          if (!finished) await client.request("fs.pack", { packId, cancel: true }).catch(() => undefined);
+          if (!finished)
+            await client
+              .request("fs.pack", { packId, cancel: true }, { timeoutMs: 3000, waited: true })
+              .catch(() => undefined);
         }
       })();
     },
-    write: async (root, pieces) => {
-      const { unpackId } = await this.request<{ unpackId: string }>("fs.unpack", { root });
+    write: async (root, pieces, signal, onProgress) => {
+      signal?.throwIfAborted();
+      const { unpackId } = await this.request<{ unpackId: string }>("fs.unpack", { root }, { signal });
       let finished = false;
       try {
-        let pending = Buffer.alloc(0);
+        // Full pieces can be encoded in place. Smaller pieces go into owned
+        // storage once because the producer may reuse its array on next().
+        let tail: Buffer | undefined;
+        let used = 0;
         for await (const piece of pieces) {
-          pending = pending.length ? Buffer.concat([pending, piece]) : Buffer.from(piece);
-          while (pending.length >= FILE_CHUNK) {
-            await this.request("fs.unpack", {
-              unpackId,
-              bytes: pending.subarray(0, FILE_CHUNK).toString("base64"),
-              eof: false,
-            });
-            pending = pending.subarray(FILE_CHUNK);
+          let offset = 0;
+          while (offset < piece.length) {
+            let chunk: Buffer;
+            if (!used && piece.length - offset >= FILE_CHUNK) {
+              chunk = Buffer.from(piece.buffer, piece.byteOffset + offset, FILE_CHUNK);
+              offset += FILE_CHUNK;
+            } else {
+              tail ??= Buffer.alloc(FILE_CHUNK);
+              const n = Math.min(FILE_CHUNK - used, piece.length - offset);
+              tail.set(piece.subarray(offset, offset + n), used);
+              used += n;
+              offset += n;
+              if (used < FILE_CHUNK) break;
+              chunk = tail;
+              used = 0;
+            }
+            await this.request(
+              "fs.unpack",
+              { unpackId, bytes: chunk.toString("base64"), eof: false },
+              { transfer: true, signal, onProgress },
+            );
           }
         }
-        const counts = await this.request<{ files: number; dirs: number; links: number }>("fs.unpack", {
-          unpackId,
-          bytes: pending.toString("base64"),
-          eof: true,
-        });
+        const counts = await this.request<{ files: number; dirs: number; links: number }>(
+          "fs.unpack",
+          {
+            unpackId,
+            bytes: tail?.toString("base64", 0, used) ?? "",
+            eof: true,
+          },
+          { transfer: true, signal, onProgress },
+        );
         finished = true;
         return counts;
       } finally {
-        if (!finished) await this.request("fs.unpack", { unpackId, cancel: true }).catch(() => undefined);
+        if (!finished)
+          await this.request(
+            "fs.unpack",
+            { unpackId, cancel: true },
+            { timeoutMs: 3000, waited: true },
+          ).catch(() => undefined);
       }
     },
   };
@@ -866,69 +957,6 @@ export class GuestAgentConnection implements GuestAgentClient {
     },
     remove: async (path) => {
       await this.request("fs.remove", { path });
-    },
-  };
-
-  // -- the agent browser --------------------------------------------------
-
-  private openDataStream(id: number): GuestDataStream {
-    const socket = this.socket;
-    if (!socket) throw offline();
-    this.dataStreams.get(id)?.closed();
-    const stream: DataStream = new DataStream(
-      id,
-      (bytes) => {
-        if (socket !== this.socket || !this._connected) return;
-        // A frame carries at most MAX_DATA_PAYLOAD bytes, so a big write becomes several.
-        let at = 0;
-        do {
-          const piece = bytes.subarray(at, at + MAX_DATA_PAYLOAD);
-          socket.write(encodeData(id, stream.nextSeq(), piece));
-          at += piece.length;
-        } while (at < bytes.length);
-      },
-      () => {
-        if (this.dataStreams.get(id) === stream) this.dataStreams.delete(id);
-      },
-    );
-    this.dataStreams.set(id, stream);
-    return stream;
-  }
-
-  readonly browser: GuestAgentClient["browser"] = {
-    start: async (opts = {}) => {
-      let cdp: GuestDataStream | undefined;
-      const result = await this.request<{ cdpStream: number; width: number; height: number }>(
-        "browser.start",
-        opts.proxy ? { proxy: opts.proxy } : {},
-        {
-          // The browser takes a few seconds the first time (the display, Chromium's own start).
-          timeoutMs: 60_000,
-          // Registered before later frames are read, so the first DevTools bytes are not lost.
-          onResult: (r) => {
-            cdp = this.openDataStream(r.cdpStream);
-          },
-        },
-      );
-      if (!cdp) throw offline();
-      return { cdp, width: result.width, height: result.height };
-    },
-    stop: async () => {
-      await this.request("browser.stop");
-    },
-    video: async (params: BrowserVideoParams) => {
-      if (!params.on) {
-        await this.request("browser.video", { on: false });
-        return null;
-      }
-      let stream: GuestDataStream | undefined;
-      await this.request<{ videoStream: number }>("browser.video", params, {
-        onResult: (r) => {
-          const existing = this.dataStreams.get(r.videoStream);
-          stream = existing ?? this.openDataStream(r.videoStream);
-        },
-      });
-      return stream ?? null;
     },
   };
 
@@ -956,6 +984,13 @@ export class GuestAgentConnection implements GuestAgentClient {
     return proc;
   }
 
+  importProfile(user: string): Promise<"missing" | "existing" | "claimed" | "imported"> {
+    return this.request("desktop.importProfile", { user }, { timeoutMs: 250000 });
+  }
+  packages(request: PackageRequest): Promise<PackageState> {
+    return this.request("env.packages", request, { timeoutMs: 250_000 });
+  }
+
   async applyEnvironment(packages: string[]): Promise<GuestProcess> {
     let proc: GuestProcess | undefined;
     await this.request<ProcessInfo>(
@@ -971,49 +1006,6 @@ export class GuestAgentConnection implements GuestAgentClient {
     );
     if (!proc) throw offline();
     return proc;
-  }
-}
-
-/** One raw stream (see GuestDataStream). */
-class DataStream implements GuestDataStream {
-  private readonly dataHandlers = new Set<(b: Uint8Array) => void>();
-  private readonly closeHandlers = new Set<() => void>();
-  private seq = 0;
-  private done = false;
-
-  constructor(
-    readonly id: number,
-    private readonly send: (bytes: Uint8Array) => void,
-    private readonly onRelease: () => void,
-  ) {}
-
-  nextSeq(): number {
-    return ++this.seq;
-  }
-  deliver(bytes: Uint8Array): void {
-    for (const h of [...this.dataHandlers]) h(bytes);
-  }
-  closed(): void {
-    if (this.done) return;
-    this.done = true;
-    for (const h of [...this.closeHandlers]) h();
-  }
-  onData(handler: (b: Uint8Array) => void): Unsubscribe {
-    this.dataHandlers.add(handler);
-    return () => this.dataHandlers.delete(handler);
-  }
-  onClose(handler: () => void): Unsubscribe {
-    if (this.done) queueMicrotask(handler);
-    this.closeHandlers.add(handler);
-    return () => this.closeHandlers.delete(handler);
-  }
-  write(bytes: Uint8Array): void {
-    if (!this.done) this.send(bytes);
-  }
-  release(): void {
-    this.dataHandlers.clear();
-    this.onRelease();
-    this.closed();
   }
 }
 

@@ -3,6 +3,7 @@ import {
   type AnyTool,
   ApiError,
   type ErrorCode,
+  isPersonalCaller,
   isWorkspaceAdmin,
   type KeyScope,
   type Principal,
@@ -55,6 +56,7 @@ function deny(code: ErrorCode, reason: string, message: string): Decision {
  * and the target space, never at the network address.
  */
 export class Broker {
+  publicRead?: (person: string, space: string, job: string, url: string) => unknown;
   private appNarrowing: AppNarrowing | undefined;
 
   constructor(
@@ -95,8 +97,29 @@ export class Broker {
     return kind;
   }
 
+  /** Staging exposes the migration controls only. If the starter lost admin,
+   * another admin can find it to cancel it, without inheriting file access. */
+  spaceViewRole(principal: Principal, spaceId: string): SpaceRole | undefined {
+    const person = principal.personId;
+    if (!person) return undefined;
+    const starter = this.facts.migrationStarter?.(spaceId);
+    if (!starter) return this.publishedRole(person, spaceId);
+    if (!this.reachableKind(spaceId)) return undefined;
+    return !principal.service &&
+      isPersonalCaller(principal) &&
+      this.isWorkspaceAdmin(person) &&
+      (person === starter || !this.isWorkspaceAdmin(starter))
+      ? "admin"
+      : undefined;
+  }
+
   /** The role a person effectively holds in a space: workspace admins administer every space. */
   effectiveSpaceRole(personId: string, spaceId: string): SpaceRole | undefined {
+    if (this.facts.migrationStarter?.(spaceId)) return undefined;
+    return this.publishedRole(personId, spaceId);
+  }
+
+  private publishedRole(personId: string, spaceId: string): SpaceRole | undefined {
     const kind = this.reachableKind(spaceId);
     if (!kind) return undefined;
     const wsRole = this.facts.workspaceRole(personId);
@@ -105,6 +128,7 @@ export class Broker {
     // administer the organization: their Director runs on the host.
     if (kind === "director")
       return isWorkspaceAdmin(wsRole) && this.facts.spaceOwner?.(spaceId) === personId ? "admin" : undefined;
+
     if (isWorkspaceAdmin(wsRole)) return "admin";
     // Computer and local spaces have no VM boundary: their jobs run as the computer's user account, so only
     // workspace admins reach them, whatever membership rows say (architecture.md §4, identity.md).
@@ -170,6 +194,22 @@ export class Broker {
       const narrowed = this.appNarrowing(principal, spaceId, tool, input);
       if (!narrowed.allowed) return deny("forbidden", "not_declared", narrowed.message);
     }
+    if (tool.name === "web.fetch" && (input as { delegated?: boolean } | undefined)?.delegated) {
+      if (
+        principal.caller !== "job" ||
+        !principal.personId ||
+        !principal.jobId ||
+        !spaceId ||
+        principal.spaces === "all" ||
+        !principal.spaces.includes(spaceId) ||
+        !this.publicRead?.(principal.personId, spaceId, principal.jobId, (input as { url: string }).url)
+      )
+        return deny(
+          "forbidden",
+          "director_public_read",
+          "No active Director rule covers this job, space and public URL. Leave this request for the person.",
+        );
+    }
     if (tool.needsOutside && this.facts.airGapped()) {
       return deny(
         "unavailable_in_air_gap",
@@ -178,6 +218,20 @@ export class Broker {
       );
     }
 
+    const target = tool.scope === "space" ? spaceId : tool.spaceFrom?.(input);
+    const staging = target ? this.facts.migrationStarter?.(target) : undefined;
+    if (staging && target) {
+      const metadata = tool.name === "spaces.get" && this.spaceViewRole(principal, target);
+      const installer =
+        principal.caller === "session" &&
+        principal.origin === "internal" &&
+        !principal.service &&
+        principal.personId === staging &&
+        this.isWorkspaceAdmin(staging) &&
+        ["extensions.install", "apps.install", "harnesses.install"].includes(tool.name);
+      if (!metadata && !installer)
+        return deny("not_found", "not_member", "That space doesn't exist, or you aren't a member of it.");
+    }
     const personId = principal.personId;
     if (!personId) return this.decideForSpace(principal, tool, spaceId, input);
     const wsRole = this.facts.workspaceRole(personId);
@@ -197,7 +251,6 @@ export class Broker {
     }
 
     // A workspace tool may name one space in its input (`spaceFrom`); then that space is decided like a space tool's.
-    const target = tool.scope === "space" ? spaceId : tool.spaceFrom?.(input);
     if (principal.service && !target) {
       return deny("forbidden", "credential_spaces", "This service credential only covers its own space.");
     }
@@ -234,12 +287,12 @@ export class Broker {
         ? deny("forbidden", "role", "Auditors can only read the audit log.")
         : { allowed: true, access };
     }
-    const role = this.effectiveSpaceRole(personId, target as string);
+    const role = staging ? "admin" : this.publishedRole(personId, target as string);
     if (!role) {
       // A recent signed confirmation only permits replaying a delete after its record is gone.
       if (
         tool.name === "spaces.delete" &&
-        principal.caller === "session" &&
+        isPersonalCaller(principal) &&
         target &&
         !this.facts.spaceKind(target) &&
         this.confirmsDeletedSpace?.(personId, target, input)

@@ -99,6 +99,27 @@ describe("the inbox", () => {
     expect(screen.getByText("Recent task")).toBeVisible();
     expect(callTool.mock.calls.filter(([name]) => /update|delete|markRead/.test(name))).toEqual([]);
   });
+
+  it("keeps stored upstream failures out of the row and its tooltip", async () => {
+    global({
+      "notifications.list": () => ({
+        items: [
+          note({
+            kind: "job.failed",
+            title: "A job failed",
+            body: 'Draft: 500: {"message":"private-example"}',
+          }),
+        ],
+        next: null,
+        unread: 1,
+      }),
+      "notifications.counts": () => ({ unread: 1, urgent: 0, spaces: {} }),
+    });
+    const row = await screen.findByText(/temporarily unavailable/);
+    expect(row).toHaveTextContent("Try again later");
+    expect(row.outerHTML).not.toContain("private-example");
+  });
+
   it("lists every space's notifications with the space named, priority in words, unread marked", async () => {
     const { callTool } = global({
       "notifications.list": () => ({

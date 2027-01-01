@@ -25,18 +25,18 @@ export function localVoiceUnavailable(data: VoiceSettingsView | undefined) {
     : "Local voice is unavailable. Ask an admin to check the local speech worker.";
 }
 
-const Context = createContext<{ start?: () => void; active: boolean }>({ active: false });
+const Context = createContext<{ start?: () => void; active: boolean; off?: boolean }>({ active: false });
 export const useDirectorVoice = () => useContext(Context);
 
-export function DirectorVoiceButton() {
+export function DirectorVoiceButton({
+  className = "size-9 shrink-0 rounded-full text-ink-muted hover:bg-wash sm:size-8",
+}: {
+  className?: string;
+}) {
   const { start, active } = useDirectorVoice();
   if (!start || active) return null;
   return (
-    <IconButton
-      label="Talk to Director"
-      className="size-9 shrink-0 rounded-full text-ink-muted hover:bg-wash sm:size-8"
-      onClick={start}
-    >
+    <IconButton label="Talk to Director" className={className} onClick={start}>
       <MicrophoneIcon aria-hidden className="size-5" />
     </IconButton>
   );
@@ -55,6 +55,8 @@ export function DirectorVoice({ children, admin }: { children: ReactNode; admin:
   const enabled = admin && status?.available && status.enabled && !!spaceId && !!jobId;
   const unavailable = localVoiceUnavailable(data);
   const available = enabled && !unavailable;
+  // An admin switched voice off for the organization: an empty composer keeps its Send button.
+  const off = data?.modes?.agent === false;
   const { client, snapshot } = useVoiceClient();
   const active = snapshot.phase === "starting" || snapshot.phase === "live";
   const [alerts, setAlerts] = useState(true);
@@ -114,7 +116,7 @@ export function DirectorVoice({ children, admin }: { children: ReactNode; admin:
     void client.start({ mode: "agent", engine: "local", director: true, spaceId, jobId });
   }, [available, client, jobId, navigate, paused, unavailable, isError, refetch, spaceId]);
   return (
-    <Context.Provider value={{ active, start: enabled && !isPending ? start : undefined }}>
+    <Context.Provider value={{ active, off, start: enabled && !isPending ? start : undefined }}>
       {children}
       {active ? (
         <LiveVoicePill

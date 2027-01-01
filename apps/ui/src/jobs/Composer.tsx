@@ -286,7 +286,9 @@ export function Composer({
    */
   preserveAttachments?: boolean;
   /** What the working dock shows while a turn runs. */
-  run?: { startedAt?: number | null; model?: string | null; headline?: string | null } | undefined;
+  run?:
+    | { progress?: ReactNode; startedAt?: number | null; model?: string | null; headline?: string | null }
+    | undefined;
   slots?: ComposerSlots;
   voice?: ComposerVoice | undefined;
   placeholder?: string | undefined;
@@ -438,7 +440,8 @@ export function Composer({
       const busy =
         active instanceof HTMLElement &&
         active !== document.body &&
-        (active.tagName === "INPUT" ||
+        (active.hasAttribute("data-launch-picker") ||
+          active.tagName === "INPUT" ||
           active.tagName === "TEXTAREA" ||
           active.tagName === "SELECT" ||
           active.isContentEditable ||
@@ -965,7 +968,7 @@ export function Composer({
   if (!canAct)
     return <ComposerNotice>You can read this job. Sending messages needs member access.</ComposerNotice>;
 
-  const hasActivity = turnActive;
+  const hasActivity = turnActive && !run?.progress;
   const sendDisabled = busy || sendWhenUploaded || !hasSendable || Boolean(disabledReason);
   const voiceInstead = !hasSendable && !busy && voice !== undefined && !turnActive;
   const sendTitle = disabledReason ?? (mode.hint && turnActive ? `${sendName}: ${mode.hint}` : sendName);
@@ -1064,10 +1067,10 @@ export function Composer({
           )
         }
         foldable={hasActivity}
-        activity={turnActive ? dock("dock") : undefined}
+        activity={turnActive ? (run?.progress ?? dock("dock")) : undefined}
         attachments={attachmentsBlock}
         notice={
-          error ? (
+          error && !inline ? (
             <p
               className="px-4 pt-2 font-mono text-micro text-error-ink sm:hidden"
               role="status"
@@ -1084,15 +1087,25 @@ export function Composer({
             screen, which can't hover). Phone form: + , field, voice or send, with every other control in the options
             sheet the + opens. */}
         {inline ? (
-          <div className="flex min-w-0 flex-col rounded-[inherit]">
-            <div className="relative min-w-0 pt-1 pb-2">
+          <div className="flex min-w-0 flex-wrap items-end gap-x-1">
+            {slots.tools?.("popover")}
+            <button
+              type="button"
+              onClick={pickFiles}
+              title="Attach files"
+              aria-label="Attach files"
+              className="grid size-11 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-wash hover:text-ink"
+            >
+              <PaperClipIcon className="size-5" aria-hidden="true" />
+            </button>
+            <div className="relative min-w-0 flex-1 py-2.5">
               <textarea
                 ref={inputRef}
                 {...slash.inputProps}
                 aria-label={`Message ${harnessLabel}`}
                 rows={1}
-                placeholder={field}
-                className={`block min-h-[5.75rem] w-full resize-none overflow-y-auto border-0 bg-transparent text-[15px] leading-relaxed text-ink placeholder:text-ink-subtle focus:outline-none sm:text-[16px] ${holding ? "pr-10" : ""}`}
+                placeholder={phone ? "Describe a task" : field}
+                className={`block min-h-6 w-full resize-none overflow-y-auto border-0 bg-transparent text-[16px] leading-6 text-ink placeholder:text-ink-subtle focus:outline-none ${holding ? "pr-10" : ""}`}
                 value={text}
                 onChange={(e) => {
                   setText(e.target.value);
@@ -1123,61 +1136,37 @@ export function Composer({
                   onClick={clearSuggestion}
                   aria-label="Clear suggestion"
                   title="Clear suggestion (Esc)"
-                  className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-full text-ink-subtle transition-colors duration-[140ms] hover:bg-wash hover:text-ink"
+                  className="absolute right-0 top-1.5 flex size-8 items-center justify-center rounded-full text-ink-subtle transition-colors duration-[140ms] hover:bg-wash hover:text-ink"
                 >
                   <XMarkIcon className="size-4" aria-hidden="true" />
                 </button>
               ) : null}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-                {slots.tools?.("popover")}
-                <button
-                  type="button"
-                  onClick={pickFiles}
-                  title="Attach files"
-                  aria-label="Attach files"
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-micro font-medium text-ink-muted transition-colors duration-[140ms] hover:bg-wash hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/50 pointer-coarse:h-11"
-                >
-                  <PaperClipIcon className="size-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Attach</span>
-                </button>
-                {slots.permission || slots.folder || slots.model ? (
-                  <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line/80" />
-                ) : null}
-                {slots.permission?.("icon")}
-                {slots.folder?.("chip")}
-                {slots.model ? <div className="flex min-w-0">{slots.model("chip")}</div> : null}
-                {hostNode !== undefined ? <HostMarker nodeName={hostNode} /> : null}
-                <span
-                  className={`min-w-0 flex-1 truncate px-1 font-mono text-micro ${error ? "text-error-ink" : "text-ink-subtle"}`}
-                  role="status"
-                  aria-live="polite"
-                >
-                  {status}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-3">
-                {!status ? (
-                  <span className="hidden font-mono text-micro text-ink-subtle sm:inline">
-                    Enter to start
-                  </span>
-                ) : null}
-                <button
-                  key="composer-send"
-                  type="submit"
-                  aria-label={sendName}
-                  title={sendTitle}
-                  onPointerDown={onSendPointerDown}
-                  onClick={onSendClick}
-                  disabled={sendDisabled}
-                  className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-sm px-4 text-ui font-semibold transition-[color,background-color,border-color,transform,filter] duration-[140ms] active:scale-[.97] disabled:cursor-not-allowed pointer-coarse:h-11 prism-btn bg-primary text-primary-content disabled:border disabled:border-line disabled:bg-well disabled:bg-none disabled:shadow-none disabled:text-ink-subtle"
-                >
-                  <span>{sendName}</span>
-                  <PaperAirplaneIcon className="size-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
+            <button
+              key="composer-send"
+              type="submit"
+              aria-label={sendName}
+              title={sendTitle}
+              onPointerDown={onSendPointerDown}
+              onClick={onSendClick}
+              disabled={sendDisabled}
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full px-4 @max-[25rem]/composer:size-11 @max-[25rem]/composer:px-0 text-ui font-semibold transition-[color,background-color,border-color,transform,filter] duration-[140ms] active:scale-[.97] disabled:cursor-not-allowed pointer-coarse:h-11 prism-btn bg-primary text-primary-content disabled:border disabled:border-line disabled:bg-well disabled:bg-none disabled:shadow-none disabled:text-ink-subtle"
+            >
+              <span className="@max-[25rem]/composer:sr-only">{sendName}</span>
+              <PaperAirplaneIcon className="size-4" aria-hidden="true" />
+            </button>
+            {slots.permission?.("icon")}
+            {slots.folder?.("chip")}
+            {slots.model?.("chip")}
+            {hostNode !== undefined ? <HostMarker nodeName={hostNode} /> : null}
+            {status ? (
+              <span
+                role="status"
+                className={`w-full px-4 py-1 text-micro ${error ? "text-error-ink" : "text-ink-subtle"}`}
+              >
+                {status}
+              </span>
+            ) : null}
           </div>
         ) : (
           <div className="flex min-w-0 flex-col">

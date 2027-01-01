@@ -29,7 +29,7 @@ Decided 2026-10-25: **web search works like TurnPanel-hosted models.** The defau
 ## 3. Fetching pages
 
 - `web.fetch` runs on the server for now, not in the VM, so it does not go through a space's egress proxy. It resolves the name first and refuses private, loopback, link-local, carrier-grade NAT and cloud metadata addresses (and rechecks every redirect and connects to the address it checked) unless the space's network policy allows that host. Running it in the VM through the guest agent, so it follows the space's network policy exactly, is still the goal.
-- HTML is reduced with Readability and converted to Markdown with turndown (as in v1). PDFs and other documents go through the one document parser (15.3 in the proposal). Pages that need JavaScript are out of scope for `web.fetch`: the tool says so and suggests `browser.open` (browser.md).
+- HTML is reduced with Readability and converted to Markdown with turndown (as in v1). PDFs and other documents go through the one document parser (15.3 in the proposal). Pages that need JavaScript are out of scope for `web.fetch`: the tool says so and suggests Chromium on Desktop (browser.md).
 - Defaults: 10 seconds, 5 redirects, 2 MB downloaded, 50,000 characters returned, with `truncated` set when cut.
 
 ## 4. Harnesses that already search
@@ -51,3 +51,7 @@ Settings presents Harness built-in, TurnPanel search (recommended), and Your own
 When the account readout says `not_connected`, no organization account connection is stored. Harness authentication and the tunnel do not establish this connection. Settings offers the existing account device connection flow to admins, refreshes search settings on completion, and explains that supported harnesses still search without a key. Missing add-on, unreachable service, reconnect and air-gap states say why; air-gap mode never promises external search. Test search is shown only when the registry search provider is available. Save distinguishes saved, unsaved and saving states; validation errors are shown rather than leaving a changed form silently disabled.
 
 Agent guidance and unavailable or exhausted search errors direct agents to their harness's built-in search where supported, without asking for a key. They must respect air-gapped mode and network policy. Harnesses without native search cannot use this fallback; fetching a known public address still works when network policy allows it.
+
+## Director public reads
+
+For `web.fetch` with `delegated: true` (director.md §5.1), only canonical anonymous HTTPS GETs to an exact trusted origin qualify. No wildcard, credentials, IP literals, custom ports, query, fragment, escaped or ambiguous paths. Check path segments and delimited words so /authors, /payload and /guides/remove-duplicates are readable. Reject sensitive path markers and all redirects before the next request. Existing public-address checks and air-gap policy still apply. Trust only origins intended for public reading. A server controls the semantics of its paths.

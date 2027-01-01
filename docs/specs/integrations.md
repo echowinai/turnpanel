@@ -107,3 +107,7 @@ v1's MCP servers and integrations were machine-wide. The first-start import (v1-
 ## 9. Audit
 
 `integration.connected` (with `copiedFrom` for a copy), `integration.reauthorized`, `integration.updated`, `integration.disconnected`, `integration.failed`, and every tool call as `tool.called` with the connection named.
+
+## Director public reads
+
+Director can start OAuth to give the person the authorization URL. Only the person completes the sign-in. Director cannot submit callbacks or create or change standing space grants. Copying a connection requires confirmation because stored credentials can travel with it (director.md §4).

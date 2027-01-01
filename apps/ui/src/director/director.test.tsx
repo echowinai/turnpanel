@@ -1,12 +1,13 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DirectorStatus } from "@turnpanel/api";
+import { ApiError, type DirectorStatus } from "@turnpanel/api";
 import { Outlet } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage, type ToolHandler } from "../testing/harness";
 import { DirectorVoice } from "../voice/DirectorVoice";
 import { SettingsHub } from "../workspace/SettingsHub";
 import { DirectorPage } from "./DirectorPage";
+import { DirectorSettings } from "./DirectorSettings";
 
 vi.mock("./lazy-job-view", () => ({
   lazyJobView: ({ jobId }: { jobId: string }) => <div>Director chat {jobId}</div>,
@@ -53,8 +54,7 @@ const harness = {
   builtIn: false,
   health: { state: "ok" },
   loginFlow: "none",
-  channel: "pinned",
-  offersLatest: false,
+  autoUpdate: false,
   updateAvailable: false,
   version: "1.0.0",
 };
@@ -188,6 +188,16 @@ describe("the Director page", () => {
     renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
     expect(await screen.findByText("Director is for organization admins.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Turn on Director" })).toBeNull();
+  });
+
+  it("opens Canvas directly on a narrow screen and keeps chat mounted", async () => {
+    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: tools({ value: status({}) }) });
+    const chat = await screen.findByText("Director chat job_director");
+    await userEvent.click(screen.getByRole("button", { name: "Open Canvas" }));
+    expect(screen.getByRole("button", { name: "Canvas" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Close work panel" }));
+    expect(screen.getByText("Director chat job_director")).toBe(chat);
+    expect(screen.getByRole("button", { name: "Open Canvas" })).toBeVisible();
   });
 
   it("opens chat-first with a toggleable Work panel and links to memory and settings", async () => {
@@ -796,6 +806,12 @@ describe("Settings, Director", () => {
     const calls: [string, unknown][] = [];
     open({ value: status() }, calls);
     expect(await screen.findByText(/Spent this month: \$12\.50/)).toBeInTheDocument();
+    const delegation = screen.getByRole("switch", { name: "Delegate job decisions" });
+    expect(delegation).not.toBeChecked();
+    await userEvent.click(delegation);
+    await waitFor(() =>
+      expect(calls).toContainEqual(["director.settings.set", { delegateJobDecisions: true }]),
+    );
     await userEvent.type(screen.getByLabelText("Monthly budget in dollars"), "200");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls).toContainEqual(["director.settings.set", { budgetUsdMonth: 200 }]));
@@ -843,4 +859,23 @@ describe("Settings, Director", () => {
     await userEvent.click(screen.getByRole("switch", { name: "Director" }));
     expect(calls).toContainEqual(["director.disable", {}]);
   });
+});
+
+it("refreshes conflicting public read rules without retrying a stale write", async () => {
+  const current = {
+    value: status({
+      publicReads: [{ spaceId: "spc_docs", origin: "https://docs.example.org" }],
+      publicReadsRevision: 3,
+    }),
+  };
+  const edit = vi.fn((_input: unknown) => {
+    current.value = status({ publicReads: [], publicReadsRevision: 4 });
+    return new ApiError("conflict", "Public read rules changed. Review the latest rules and try again.");
+  });
+  renderPage(<DirectorSettings />, { tools: { ...tools(current), "director.settings.set": edit } });
+  await userEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+  expect(await screen.findByText("No sites allowed yet.")).toBeInTheDocument();
+  expect(await screen.findByText(/Public read rules changed/)).toBeInTheDocument();
+  expect(edit).toHaveBeenCalledTimes(1);
+  expect(edit.mock.calls[0]?.[0]).toEqual({ publicReads: { rules: [], revision: 3 } });
 });

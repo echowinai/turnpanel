@@ -17,6 +17,7 @@ echo failed > "$STATUS"
 
 say() { echo "build-inside: $*"; }
 
+if [ ! -f "$BUILD/container-build" ]; then
 say "installing the tools that make the file system"
 apk add --no-cache e2fsprogs e2fsprogs-extra xz >/dev/null
 
@@ -29,6 +30,7 @@ mkfs.ext4 -q -F -m 0 -O ^has_journal -E lazy_itable_init=0 "$DEV"
 fi
 mkdir -p /target
 mount "$DEV" /target
+fi
 mkdir -p /target/dev /target/proc /target/sys /target/etc/apk
 mount --bind /dev /target/dev
 mount -t proc proc /target/proc
@@ -48,6 +50,7 @@ say "installing Alpine $ALPINE_VERSION packages: $PACKAGES"
 apk add --no-progress --root /target --initdb --arch "$ARCH" --keys-dir /etc/apk/keys \
   --repositories-file /target/etc/apk/repositories --no-cache $PACKAGES
 
+if [ ! -f "$BUILD/container-build" ]; then
 say "building Mesa $MESA_VERSION's Venus driver with the 16 KiB alignment patch"
 # Alpine's mesa-vulkan-virtio (from packages.txt) brings the driver's manifest and libraries; its driver is replaced
 # by this build, without which Vulkan fails on a Mac (guest/venus-16k-align.patch, base-image.md section 1). Only
@@ -71,29 +74,8 @@ ninja -C /tmp/mesa/build src/virtio/vulkan/libvulkan_virtio.so >/tmp/mesa/build.
 install -m 0755 /tmp/mesa/build/src/virtio/vulkan/libvulkan_virtio.so /target/usr/lib/libvulkan_virtio.so
 umount /tmp/mesa && rmdir /tmp/mesa
 
-say "building voxl $(printf %.12s "$VOXL_COMMIT"), the live view's encoder"
-# voxl (MIT) watches the virtual display for changes and encodes only those with x264, for the guest agent to carry to
-# viewers (browser.md section 3). Its runtime libraries come from packages.txt (x264-libs, opus, libyuv); the Rust
-# toolchain and the headers are installed here in the build machine's own root, never in the image. No PulseAudio:
-# the image has no desktop audio. Built in memory for the reason Mesa is (the shared folder's clock runs ahead).
-# Alpine's libyuv-dev supplies headers. libyuv supplies the unversioned shared object the linker needs.
-apk add --no-cache rust cargo clang-libclang x264-dev opus-dev libyuv libyuv-dev esbuild pkgconf patch >/dev/null
-rm -rf /tmp/voxl && mkdir -p /tmp/voxl
-mount -t tmpfs -o size=2g tmpfs /tmp/voxl
-tar -xzf "$BUILD/voxl.tar.gz" -C /tmp/voxl --strip-components=1
-(cd /tmp/voxl && patch -p1 < "$BUILD/voxl-turnpanel.patch")
-(cd /tmp/voxl \
-  && LIBCLANG_PATH=/usr/lib CARGO_HOME=/tmp/voxl/cargo CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=true \
-     cargo build --release --locked --no-default-features >/tmp/voxl/build.log 2>&1) \
-  || { tail -40 /tmp/voxl/build.log; exit 1; }
-install -d -m 0755 /target/usr/lib/turnpanel
-install -m 0755 /tmp/voxl/target/release/voxl /target/usr/lib/turnpanel/voxl
-install -d /target/usr/share/licenses/voxl
-install -m 0644 /tmp/voxl/LICENSE /target/usr/share/licenses/voxl/LICENSE
-install -m 0644 "$BUILD/voxl-turnpanel.patch" /target/usr/share/licenses/voxl/turnpanel.patch
-umount /tmp/voxl && rmdir /tmp/voxl
-chroot /target /usr/lib/turnpanel/voxl --version
-
+fi
+install -d /target/usr/lib/turnpanel
 say "installing Debian's glibc $GLIBC_VERSION for glibc-built programs"
 # Some harnesses ship programs built for glibc (Cursor's agent: its own Node and native add-ons). Alpine's gcompat
 # can't run them, so the image carries Debian's glibc in Debian's own folder, and glibc's loader at the path those
@@ -130,15 +112,8 @@ chroot /target /usr/bin/npm install --no-progress --prefix /opt/pi --omit=dev --
   "$PI_PACKAGE@$PI_VERSION"
 ln -sf /opt/pi/node_modules/.bin/pi /target/usr/local/bin/pi
 
-say "making the agent browser's user"
-# tp-browser owns the browser's profile (browser.md section 2). No login shell, no password, and it
-# joins the shared `space` group so downloads can land in /work. The profile's real home is
-# /data/browser; tp-guest bind-mounts it onto /var/lib/turnpanel/browser when the browser starts.
 chroot /target /usr/sbin/addgroup -S space 2>/dev/null || true
 install -d /target/var/lib/turnpanel
-chroot /target /usr/sbin/adduser -S -D -H -h /var/lib/turnpanel/browser -s /sbin/nologin -G space tp-browser
-install -d -m 0700 /target/var/lib/turnpanel/browser
-chroot /target /bin/chown tp-browser:space /var/lib/turnpanel/browser
 
 say "making the folders the guest agent mounts onto"
 for d in space data work home mnt opt run tmp root; do install -d /target/$d; done
@@ -174,16 +149,11 @@ chmod 0755 /target/usr/lib/turnpanel/turnpanel
 install -d /target/usr/local/bin
 ln -sf /usr/lib/turnpanel/turnpanel /target/usr/local/bin/turnpanel
 
-if [ -d "$BUILD/pi-extension" ]; then
-  say "installing TurnPanel's pi extension"
-  cp -R "$BUILD/pi-extension" /target/usr/lib/turnpanel/pi-extension
-fi
+say "installing TurnPanel's pi extension"
+sh "$BUILD/install-pi-extension.sh" "$BUILD/pi-extension" /target/usr/lib/turnpanel/pi-extension
 
 cmp "$BUILD/tp-guest" /target/usr/lib/turnpanel/tp-guest
 cmp "$BUILD/turnpanel.mjs" /target/usr/lib/turnpanel/turnpanel.mjs
-if [ -d "$BUILD/pi-extension" ]; then
-  diff -r "$BUILD/pi-extension" /target/usr/lib/turnpanel/pi-extension
-fi
 
 say "recording what is in the image"
 # Capture stdout so gh doesn't wait for terminal queries on the VM console.
@@ -201,22 +171,26 @@ CLI_VERSION=$(chroot /target /usr/local/bin/turnpanel --version)
   echo "gh=$(echo "$GH_VERSION" | head -1 | cut -d' ' -f3)"
   echo "pi=$PI_VERSION"
   echo "glibc=$GLIBC_VERSION"
-  echo "voxl=$(printf %.12s "$VOXL_COMMIT") with the TurnPanel patch"
+  if [ ! -f "$BUILD/container-build" ]; then
   echo "venus=mesa $MESA_VERSION with the 16 KiB alignment patch"
-  echo "chromium=$(chroot /target chromium-browser --version 2>/dev/null | sed 's/^[^0-9]*//' | cut -d' ' -f1)"
-  echo "gstreamer=$(chroot /target gst-launch-1.0 --version 2>/dev/null | sed -n 's/^GStreamer //p')"
-  echo "x264enc=$(chroot /target gst-inspect-1.0 x264enc >/dev/null 2>&1 && echo yes || echo no)"
-  echo "ximagesrc=$(chroot /target gst-inspect-1.0 ximagesrc >/dev/null 2>&1 && echo yes || echo no)"
+  fi
   echo "tp-guest=$GUEST_VERSION"
   echo "turnpanel=$CLI_VERSION"
 } > "$BUILD/out/versions.txt"
 chroot /target apk list --installed 2>/dev/null | sort > "$BUILD/out/packages.lock"
 
 say "cleaning up"
-rm -rf /target/var/cache/apk/* /target/root/.npm /target/root/.cache /target/tmp/* /target/etc/resolv.conf
+rm -rf /target/var/cache/apk/* /target/root/.npm /target/root/.cache /target/tmp/*
+if [ -f "$BUILD/preload" ]; then
+  say "caching packages for disconnected containers"
+  xargs chroot /target apk --cache-dir /var/cache/apk cache download < "$BUILD/preload"
+  echo "preloaded=$(tr '\n' ' ' < "$BUILD/preload")" >> "$BUILD/out/versions.txt"
+fi
+rm -f /target/etc/resolv.conf
 : > /target/etc/resolv.conf
 
 umount /target/sys /target/proc /target/dev
+if [ -f "$BUILD/container-build" ]; then exit 0; fi
 if [ -f "$BUILD/refresh-dev" ]; then
   IMG="$DEV"
 else

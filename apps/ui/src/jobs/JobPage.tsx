@@ -30,10 +30,10 @@ import { useCan } from "../api/capabilities";
 import { toolKey, useApi, useTool, useToolMutation } from "../api/hooks";
 import { useSession } from "../auth/session";
 import { useSignInMethods } from "../auth/turnpanel";
-import { JobBrowserStrip } from "../browser/JobBrowserStrip";
 import { rememberAlwaysAllow } from "../composer/always-allow";
 import { JobPermissionControl, useJobPermission } from "../composer/job-slots";
 import { usePhoneComposer } from "../composer/Region";
+import { JobDesktopPreview } from "../DesktopJob";
 import { Button, field, floatLayer, IconButton, menuItem } from "../design/button";
 import { copyText } from "../design/clipboard";
 import { ErrorBlock } from "../design/kit";
@@ -47,6 +47,7 @@ import { previewableKind, rawFileUrl } from "../files/raw";
 import { refreshAccountViews } from "../harnesses/accounts-live";
 import { HarnessSignInDialog } from "../harnesses/HarnessLogin";
 import { HarnessLogo } from "../harnesses/HarnessLogo";
+import { providerSettingsHref } from "../models/availability";
 import { TypingIndicator, TypingReporter } from "../people/PresenceViews";
 import { useJobOwners } from "../people/useJobOwners";
 import { ShellLayoutContext } from "../shell/context";
@@ -78,6 +79,7 @@ import {
 import { BACKGROUND_WORD, statusLook, waitingFor as waitingForAnswer } from "./status";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { PendingMessage, type TranscriptContext, TranscriptView } from "./TranscriptView";
+import { OLDER_PAGE } from "./thread-cache";
 import { useJobArchive, usePendingJobArchives } from "./useJobArchive";
 import { useJobTranscript } from "./useJobTranscript";
 import { useTranscriptScroll } from "./useTranscriptScroll";
@@ -126,6 +128,7 @@ export interface JobEmbed {
    * with nothing from a person between them also show as one, with a time where each later part began.
    */
   agentName?: string;
+  workTarget?: HTMLDivElement | null;
   aboveComposer?: ReactNode;
 }
 interface JobViewProps {
@@ -173,6 +176,7 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
     loading,
     error,
     history,
+    trimHistory,
   } = useJobTranscript(space.id, jobId, me?.id ?? "", listedStatus);
   const { older, loadUntil } = history;
   // A takeover changes the owner live (`job.owner`): the page follows it without a reload.
@@ -292,11 +296,8 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
   // job's Background tasks list points at the call that started it.
   // Director owns its page and accepts request links. App embeds share the host page's URL.
   const navigation = useLocation().key;
-  const targetId = embed
-    ? embed.page
-      ? params.get("request")
-      : null
-    : (params.get("request") ?? params.get("message") ?? params.get("call"));
+  const targetId =
+    embed && !embed.page ? null : (params.get("request") ?? params.get("message") ?? params.get("call"));
   const [signingIn, setSigningIn] = useState(false);
   const switchHarness = useToolMutation("jobs.switchHarness", {
     space: space.id,
@@ -463,17 +464,44 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
           (i.type === "request" && i.requestId === targetId)) &&
         !i.resolved,
     );
-  const { end, scroller, showJump, jump, stopFollowing } = useTranscriptScroll(
+  const { end, scroller, following, showJump, jump, stopFollowing } = useTranscriptScroll(
     `${snapshot.lastSeq}:${loading}:${pending.length}`,
     !loading && (!targetId || targetWaiting),
     // Coming back to this job scrolled up (screens.md section 2, "Coming back"): stay put instead of following.
     resumed ? !resumed.atEnd : false,
+    turnActive,
   );
   // Find searches what is drawn, and coming back scrolled up restores a position measured over the whole thread:
   // both draw all of it, loaded first (ticket #112). Otherwise the latest part is drawn and more as you scroll up.
   const [finding, setFinding] = useState(false);
   const [resumedAway] = useState(() => (resumed ? !resumed.atEnd : false));
   const wholeThread = finding || resumedAway;
+  // Only retire history after new work, never while reading older turns, searching or following a link.
+  const checkedAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (loading || embed?.agentName === undefined) return;
+    if (checkedAt.current === null || wholeThread || targetId || history.loadingOlder || !following.current) {
+      checkedAt.current = snapshot.lastSeq;
+      return;
+    }
+    if (turnActive || snapshot.lastSeq - checkedAt.current < OLDER_PAGE) return;
+    checkedAt.current = snapshot.lastSeq;
+    let live = true;
+    void trimHistory(() => live && following.current).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [
+    loading,
+    embed?.agentName,
+    wholeThread,
+    targetId,
+    history.loadingOlder,
+    following,
+    snapshot.lastSeq,
+    turnActive,
+    trimHistory,
+  ]);
   const { loadAll } = history;
   useEffect(() => {
     if (wholeThread && !loading && older) void loadAll().catch(() => {});
@@ -808,10 +836,14 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
     onSuccess: () => refreshAccountViews(client),
     onError: (e) => toast({ title: "Couldn't switch the account", body: e.message, tone: "error" }),
   });
+  const modelSettings = can("providers.set")
+    ? providerSettingsHref(space.id, snapshot.model ?? job?.model)
+    : null;
   const ctx: TranscriptContext = useMemo(
     () => ({
       store,
       wide: Boolean(embed?.wide),
+      modelSettings,
       harnessLabel: embed?.agentName ?? harnessLabel,
       labelOf: (id: string) =>
         embed?.agentName ?? harnesses.data?.items.find((h) => h.id === id)?.label ?? id,
@@ -840,16 +872,17 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
         ? {
             items: background,
             // Embedded, the address is the app's page: there is nowhere here to open a call or another job.
-            open: embed
-              ? undefined
-              : (item) =>
-                  item.jobId
-                    ? navigate(`/spaces/${space.id}/jobs/${item.jobId}`)
-                    : item.callId
-                      ? navigate({
-                          search: `?call=${encodeURIComponent(item.callId)}`,
-                        })
-                      : undefined,
+            open:
+              embed && !embed.page
+                ? undefined
+                : (item) =>
+                    item.jobId
+                      ? navigate(`/spaces/${space.id}/jobs/${item.jobId}`)
+                      : item.callId
+                        ? navigate({
+                            search: `?${new URLSearchParams({ ...Object.fromEntries([...params].filter(([key]) => key !== "message" && key !== "request")), call: item.callId })}`,
+                          })
+                        : undefined,
             onStop:
               !appReadOnly && !subagent && can("jobs.stopTask") && (isOwner || isAdmin)
                 ? async (item) => {
@@ -923,6 +956,11 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
         automationHref: (id) => `/spaces/${space.id}/automations/${id}`,
         // Closing what a job left open stops its owner's processes: the owner or a space admin decides.
         mayCleanup: !appReadOnly && can("requests.cleanup") && (isOwner || isAdmin),
+        decideHelp:
+          !appReadOnly && isOwner && can("requests.decideHelp")
+            ? async (requestId, decision) =>
+                api.callTool("requests.decideHelp", { jobId, requestId, decision }, { space: space.id })
+            : undefined,
         cleanup: async ({ requestId, close }) => {
           await cleanupAsync({ jobId, requestId, close });
         },
@@ -946,6 +984,8 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
       },
     }),
     [
+      modelSettings,
+      api,
       host,
       store,
       harness,
@@ -959,6 +999,7 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
       retryAsync,
       preferences.expandEdits,
       harnessLabel,
+      params,
       embed?.agentName,
       harnesses.data,
       turnActive,
@@ -1139,6 +1180,7 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
       ) : (
         <AppViewContext.Provider value={appViews}>
           <TranscriptView
+            workTarget={embed?.workTarget}
             snapshot={snapshot}
             ctx={ctx}
             history={history}
@@ -1210,6 +1252,7 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
   const composer = (bare: boolean) => (
     <TypingReporter spaceId={space.id} jobId={jobId}>
       <JobComposer
+        store={store}
         space={space}
         jobId={jobId}
         job={job}
@@ -1596,13 +1639,17 @@ export function JobView({ jobId, space, embed }: JobViewProps) {
       </div>
 
       <div className="sticky bottom-0 z-10 bg-sheet">
+        {space.kind === "regular" &&
+          space.sandbox === "container" &&
+          turnActive &&
+          me &&
+          job?.ownerId === me.id && <JobDesktopPreview space={space.id} jobId={jobId} />}
         {/* Jump back to the newest message. A zero-height rail keeps the control out of the layout: it floats over
             the last rows of the transcript, above the composer, so nothing it could cover moves when it comes. */}
         <div className="pointer-events-none relative z-20 mx-auto w-full max-w-[860px]">
           {jumpButton}
           <TypingIndicator spaceId={space.id} jobId={jobId} />
         </div>
-        <JobBrowserStrip spaceId={space.id} jobId={jobId} items={snapshot.items} />
         {subagent ? (
           <p className="mx-auto flex w-full max-w-[860px] items-center gap-2 px-4 py-3 text-ui text-ink-muted sm:px-8">
             <HarnessLogo id={harnessId} label={harnessLabel} className="size-4 shrink-0" />

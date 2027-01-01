@@ -48,7 +48,8 @@ export const containerDataPath = (dataDir: string, spaceId: string): string =>
   join(dataDir, "spaces", spaceId, "disks", "data");
 
 /** Where a base image is unpacked for containers: next to the image file, `<image>.rootfs`. */
-export const rootfsPath = (imageFile: string): string => `${imageFile.replace(/\.img$/, "")}.rootfs`;
+export const rootfsPath = (imageFile: string): string =>
+  `${imageFile.replace(/\.(img|tar\.gz)$/, "")}.rootfs`;
 
 /** The JSON file turnpanel-sandbox reads (apps/guest-agent/internal/sandbox/config.go, `Config`). */
 export interface SandboxConfig {

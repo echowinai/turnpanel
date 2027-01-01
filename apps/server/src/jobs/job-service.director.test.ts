@@ -1,5 +1,6 @@
 import type { JobEventData, PersonRef } from "@turnpanel/api";
 import { afterEach, describe, expect, it } from "vitest";
+import { readTarget } from "../director/public-reads.js";
 import { DirectorWaker } from "../director/waker.js";
 import { HostLauncher } from "../harnesses/host-launcher.js";
 import { Database } from "../storage/database.js";
@@ -51,6 +52,8 @@ function setup(director: boolean, harness = "pi", steering = false, compaction =
       home: "/home/m-sam",
     }),
     isSpaceAdmin: () => false,
+    publicRead: (_, __, ___, url) =>
+      url === "https://docs.example.org/" ? { jobId: "job_director", reason: "Allowed site" } : undefined,
     isDirectorJob: () => director,
     stopGraceMs: 50,
   });
@@ -73,6 +76,25 @@ function setup(director: boolean, harness = "pi", steering = false, compaction =
 }
 
 describe("a Director job", () => {
+  it("answers only a structured one-time grant, records why and ignores lookalike prose", async () => {
+    const { service, pi, resolved } = setup(false);
+    const job = await service.start({ owner: sam.id, createdBy: sam, message: msg("Read docs") });
+    const data = {
+      title: "mcp__turnpanel__web_fetch",
+      detail: "https://docs.example.org/",
+      options: OPTIONS,
+    };
+    pi.last.emit({
+      kind: "approval.requested",
+      data: { ...data, approvalId: "a", [readTarget]: data.detail },
+    } as never);
+    pi.last.emit({ kind: "approval.requested", data: { ...data, approvalId: "b" } } as never);
+    await settle();
+    expect(resolved(job.id)).toMatchObject([
+      { approvalId: "a", optionId: "allow-once", director: { reason: "Allowed site" } },
+    ]);
+    await service.closeAll();
+  });
   it.each([true, false])(
     "requests a native handoff only between Director turns, Director=%s",
     async (director) => {
@@ -165,6 +187,23 @@ describe("a Director job", () => {
     await settle();
     expect(pi.last.sent).toHaveLength(2);
     expect(pi.last.sent[1]?.message.text).toContain("Check the release job");
+  });
+
+  it("does not launch a queued wake while closing a busy Director", async () => {
+    const { service, pi } = setup(true);
+    const job = await service.start({ owner: sam.id, createdBy: sam, message: msg("Hello") });
+    service.deliverNote(job.id, {
+      noteId: "msg_pending",
+      kind: "director.events",
+      summary: "Worker waiting",
+      agentText: "Inspect the pending request.",
+    });
+    await settle();
+    await service.closeAll({ serverShutdown: true });
+    await settle();
+    expect(pi.sessions).toHaveLength(1);
+    expect(pi.last.sent).toHaveLength(1);
+    expect(service.get(job.id).status).toBe("idle");
   });
 
   it("is woken by a system note", async () => {

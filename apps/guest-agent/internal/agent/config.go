@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/echowinai/turnpanel/apps/guest-agent/internal/browser"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/fs"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/vmsetup"
 )
@@ -47,9 +46,6 @@ type Config struct {
 	GiveUpAfter time.Duration
 	// VM is the disks, folders and network the host asked for (VM and container modes).
 	VM vmsetup.Options
-	// Browser overrides where the agent browser's programs are (tests). Nil means the defaults in a
-	// VM and no browser in host mode, where the server drives Chromium itself (browser.md section 1).
-	Browser *browser.Config
 }
 
 // Env is the part of the process environment the agent reads, so a test can

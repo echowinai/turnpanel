@@ -2,6 +2,26 @@
 
 Your **Canvas** is a persistent, interactive Generative UI workspace docked in the right sidebar of `/director`. It uses TurnPanel's `@turnpanel/ui-schema` Surface renderer (`ui.describe` lists every unit and schema) and stays live across turns, refreshes and server restarts.
 
+## Readable text in a narrow card
+
+Give each pane one subject. Use its title for the subject, a badge for status and a short sentence for the result. Move times and provenance to a caption. Keep the next step visible as a hint. Split separate facts across units instead of joining them with dots.
+
+```json
+{
+  "type": "pane",
+  "title": "Release checks",
+  "badge": "Passed",
+  "badgeTone": "success",
+  "children": [
+    { "type": "text", "variant": "lead", "size": "body", "text": "All three repositories passed." },
+    { "type": "text", "variant": "hint", "text": "Open the report for individual checks." },
+    { "type": "text", "variant": "caption", "text": "Updated at 9 AM UTC" }
+  ]
+}
+```
+
+Set `variant` on `text` to `body` for prose, `label` for a field name or `value` for one key figure. Use a `heading` with `level` 1 to 3 for structure. Text and headings accept `size` (micro, ui, body, h3, h2), `weight` (regular, medium, semibold), `tone` (default, muted, subtle, accent, success, warning, danger) and `align` (start, center, end). Keep important decisions at body size with clear wording. Reserve micro for metadata. Use end alignment for comparable numbers. Use plain strings, without Markdown or CSS.
+
 ## 1. Automatic update lifecycle (do not wait to be asked)
 
 Keep Canvas continuously synced with live reality without waiting for the person to ask:

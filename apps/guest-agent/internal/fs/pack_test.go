@@ -578,3 +578,48 @@ func TestMatchExclude(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelDuringUnpack(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	root := tempDir(t)
+	tr := &Transfers{Paths: Direct{}, Unpack: UnpackOptions{Chown: func(string, int, int) error { close(entered); <-release; return nil }}}
+	id, err := tr.StartUnpack(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := tarOf(t, &tar.Header{Name: "story", Typeflag: tar.TypeReg})
+	feed := make(chan error, 1)
+	go func() { _, err := tr.Feed(id, data, true); feed <- err }()
+	<-entered
+	done := make(chan error, 1)
+	go func() { done <- tr.Cancel(id) }()
+	select {
+	case err := <-done:
+		if err != nil || tr.Len() != 0 {
+			t.Fatalf("cancel: %v", err)
+		}
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("cancel blocked behind the active feed")
+	}
+	_, busy := tr.StartUnpack(root)
+	close(release)
+	if code(busy) != protocol.CodeBusy {
+		t.Fatalf("overlapping writer: %v", busy)
+	}
+	if err := <-feed; err == nil {
+		t.Fatal("cancelled writer reported success")
+	}
+	tr.Unpack = UnpackOptions{}
+	retry, err := tr.StartUnpack(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.Feed(retry, tarOf(t, &tar.Header{Name: "story", Typeflag: tar.TypeReg, Mode: 0600}), true); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(filepath.Join(root, "story"))
+	if err != nil || st.Mode().Perm() != 0600 {
+		t.Fatalf("retry mode: %v %v", st, err)
+	}
+}

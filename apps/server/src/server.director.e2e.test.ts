@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { newId } from "@turnpanel/api";
 import { decodeVoiceFrame, encodeVoiceFrame } from "@turnpanel/api/voice-live";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
@@ -146,6 +147,10 @@ lines.on("line", line => {
     expect(launch?.mcp.url).toMatch(/\/mcp\?tools=core$/);
     const guidance = launch?.guidance?.join("\n");
     expect(guidance).toContain("terminal_run");
+    expect(guidance).toContain("director_routing_set");
+    expect(guidance).toMatch(
+      /offer_install.*Wait for the person's reply.*On acceptance call harnesses_ensure.*sign_in_required.*On decline/,
+    );
     expect(guidance).toContain("director_overview");
     expect(guidance).toContain("/work/Director/Plan.md");
     expect(guidance).toContain("notify_send");
@@ -321,6 +326,47 @@ lines.on("line", line => {
     };
   };
 
+  it("saves personal agent preferences, checks the target and restores default routing", async () => {
+    const director = await asDirector();
+    const initial = await director("director.routing");
+    expect(initial.body).toMatchObject({ preferences: [], accounts: expect.any(Array) });
+    expect(JSON.stringify(initial.body)).not.toContain("accountLabel");
+    const preferences = [
+      { harness: "codex", model: "example", guidance: "Review" },
+      { harness: "pi", model: "local/example", guidance: "Summaries" },
+    ];
+    expect((await director("director.routing.set", { preferences })).body).toEqual({ preferences });
+    const target = await director("director.routing", { spaceId: owner.server.superSpaceId });
+    expect(target.body).toMatchObject({ preferences, availability: ["unavailable", expect.any(String)] });
+    expect(
+      (await director("director.routing.set", { preferences: [{ ...preferences[0], model: " " }] })).status,
+    ).toBeGreaterThanOrEqual(400);
+    expect((await owner.tool("director.routing", {})).body).toMatchObject({ preferences });
+    expect((await director("director.routing.set", { preferences: [] })).body).toEqual({ preferences: [] });
+    expect((await director("director.routing")).body).toEqual(initial.body);
+  });
+
+  it("requires the member session to delegate job decisions and exposes revocation to Director", async () => {
+    const director = await asDirector();
+    expect((await director("director.work")).body.delegateJobDecisions).toBe(false);
+    expect((await director("director.settings.set", { delegateJobDecisions: true })).status).toBe(403);
+    for (const delegateJobDecisions of [true, false]) {
+      const changed = await owner.tool<ToolBody>("director.settings.set", { delegateJobDecisions });
+      expect((await as(noor.cookie)("director.get")).body.delegateJobDecisions).toBe(false);
+      expect(changed.body.delegateJobDecisions).toBe(delegateJobDecisions);
+      expect((await director("director.work")).body.delegateJobDecisions).toBe(delegateJobDecisions);
+    }
+    const audit = await owner.tool<{ items: { details?: { delegateJobDecisions?: boolean } }[] }>(
+      "audit.query",
+      {
+        action: "director.settings_changed",
+      },
+    );
+    expect(audit.body.items.map((event) => event.details?.delegateJobDecisions)).toEqual(
+      expect.arrayContaining([true, false]),
+    );
+  });
+
   it("reads the coordination guide privately and discovers the target space through the proxy", async () => {
     const current = (await owner.tool<ToolBody>("director.get", {})).body.jobId;
     const launch = harness.sessions.find((s) => s.launch.jobId === current)?.launch;
@@ -332,7 +378,14 @@ lines.on("line", line => {
     try {
       await mcp.connect(transport);
       const names = (await mcp.listTools()).tools.map((t) => t.name);
-      expect(names).toEqual(expect.arrayContaining(["skills_use", "jobs_subAgentOptions"]));
+      expect(names).toEqual(
+        expect.arrayContaining([
+          "skills_use",
+          "jobs_subAgentOptions",
+          "director_routing",
+          "director_routing_set",
+        ]),
+      );
       expect(names).not.toContain("services_list");
       const guide = await mcp.callTool({ name: "skills_use", arguments: { skill: "turnpanel-director" } });
       expect(guide.structuredContent).toMatchObject({
@@ -445,6 +498,34 @@ lines.on("line", line => {
     expect(other.body.items).not.toContainEqual(expect.objectContaining({ title: alert.title }));
   });
 
+  it("prepares an explicit agent before starting and asks once for a rollout", async () => {
+    const director = await asDirector();
+    const work = owner.server.superSpaceId;
+    const blocked = await director(
+      "jobs.start",
+      { harness: "codex", message: { text: "Check the notes" } },
+      work,
+    );
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.details).toMatchObject({
+      preparation: { status: "host_install_required", changed: false },
+    });
+    const started = await director(
+      "jobs.start",
+      { harness: "pi", message: { text: "Review the notes" } },
+      work,
+    );
+    expect(started.status).toBe(200);
+    expect(started.body.harness).toBe("pi");
+    const asked = await director("harnesses.ensure", { harness: "pi", spaces: [work, newId("space")] });
+    expect(asked.body.code).toBe("confirmation_pending");
+    const { requestId } = asked.body.details as { requestId: string };
+    const allowed = await owner.tool<ToolBody>("director.confirm", { requestId, allow: true });
+    expect(allowed.status).toBe(200);
+    const single = await director("harnesses.ensure", { harness: "pi", spaces: [work] });
+    expect(single.body.items).toMatchObject([{ space: work, status: "ready", changed: false }]);
+  });
+
   it("waits for its person on a confirm-tier call, then runs it when they allow", async () => {
     const director = await asDirector();
     const work = owner.server.superSpaceId;
@@ -528,6 +609,34 @@ lines.on("line", line => {
     }
   });
 
+  it("uploads, previews and downloads the same private chat attachment only for the owner", async () => {
+    const director = await asDirector();
+    const path = "/space/.jobs/uploads/sample/brief.txt";
+    const bytes = Buffer.from("Studio brief");
+    const put = async (action: string, offset: number) =>
+      owner.tool(
+        "files.write",
+        {
+          path,
+          encoding: "base64",
+          content: action === "chunk" ? bytes.toString("base64") : "",
+          makeDirs: true,
+          upload: { action, offset, size: bytes.length, id: "brief" },
+        },
+        spaceId,
+      );
+    expect((await put("chunk", 0)).status).toBe(200);
+    expect((await put("finish", bytes.length)).status).toBe(200);
+    expect((await director("files.read", { path }, spaceId)).body.content).toBe("Studio brief");
+    for (const download of [0, 1]) {
+      const url = `${owner.server.url}/api/v1/spaces/${spaceId}/files/raw?path=${encodeURIComponent(path)}&download=${download}`;
+      const preview = await fetch(url, { headers: { cookie: owner.cookie() } });
+      expect(preview.status).toBe(200);
+      expect(await preview.text()).toBe("Studio brief");
+      expect(preview.headers.get("content-disposition")).toContain(download ? "attachment" : "inline");
+      expect((await fetch(url, { headers: { cookie: noor.cookie } })).status).toBe(404);
+    }
+  });
   it("shares the private plan with the current Director and refuses stale edits", async () => {
     const director = await asDirector();
     const path = "/work/Director/Plan.md";

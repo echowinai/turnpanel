@@ -2,6 +2,8 @@
 
 How TurnPanel tells a person something happened when they aren't looking at it: a job needs them, an automation failed, a model finished downloading.
 
+For `job.failed` with a provider error, use the same safe guidance as the transcript before storing or delivering notifications. Older or remote events can contain raw provider responses. Inbox also replaces previously stored HTTP failure bodies with safe guidance, including in tooltips.
+
 ## 1. The model
 
 A **notification** is for one person, names the **kind** it is, has a **priority**, and is delivered on the channels that person's rules choose for that kind and priority (decided 2026-11-19, ticket #195).
@@ -85,8 +87,8 @@ mail bridge receives the HTML alternative when it advertises `mail-html` (addon.
 
 The in-app channel is an **inbox** (screens.md §1 and §2):
 
-- **The inbox on the rail:** an Inbox tile at the top of the rail, above the spaces, opens `/inbox`, every notification the person has across their spaces. Its badge counts what is unread, in the attention colour while anything urgent is unread. It replaces the bell that was in the title bar.
-- **A space's inbox:** Inbox is the first page in each space's toolbar (`/spaces/<id>/inbox`), showing only that person's notifications about that space, with its own unread badge.
+- **The inbox on the rail:** an Inbox tile at the top of the rail, above the spaces, opens `/inbox`, every notification the person has across their spaces. Its icon glows red while anything is unread. Its tooltip and accessible name carry the unread and urgent counts. It replaces the bell that was in the title bar.
+- **A space's inbox:** Inbox is the first page in each space's toolbar (`/spaces/<id>/inbox`), showing only that person's notifications about that space, with a glowing red icon while unread. The tooltip and accessible name carry the counts to keep the adjacent icon clear.
 - Both filter by unread and by priority, mark one or all read (all in the space, for a space's inbox), and open a notification's link.
 - **How the redesigned inbox looks:** `/inbox` and `/spaces/<id>/inbox` open with a 3-tile summary strip (**Waiting on you**, **Action board**, **Unread updates**) and a clean view switcher (**Overview**, **Action board**, **Notifications**). Unread waiting approvals and questions are pinned first under **Needs your response** as warm-tinted cards so urgent requests are never buried under routine activity. Remaining notifications sit under day headings (Today, Yesterday, the weekday within a week, then Earlier) inside flat Prism Substrate `bg-well` grouped lists. Each row starts with a kind icon tile in its outcome hue with an unread dot on its corner; read rows go quiet. On hover an unread row offers Mark read. Priority is a dropdown beside the All and Unread switch.
 - **Action board (Kanban backlog for the person, §3b):** Director, jobs or the person can collect items requiring the person's decision, feedback, input or review onto a 4-column Kanban board (**Needs action**, **Backlog**, **In progress**, **Done**) backed by `inbox.tasks.*` (`inbox_tasks` in the cluster directory). Cards support drag-and-drop between columns, kind filtering, space/job links, and inline responses. When the person submits a response or marks a Director-created card done, TurnPanel wakes their Director with a `director.inbox_task_resolved` system note carrying their response so Director acts immediately. Live updates ride the `workspace:notifications` topic (`inbox.tasks.changed`).

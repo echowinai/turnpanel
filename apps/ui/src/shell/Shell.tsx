@@ -26,6 +26,7 @@ import { splashStyle, swatchFor } from "../design/splash";
 import { applySavedTheme, toggleTheme } from "../design/theme";
 import { Tip } from "../design/tip";
 import { toast } from "../design/toast";
+import { useDirectorLive } from "../director/useDirector";
 import { useAccountsLive } from "../harnesses/accounts-live";
 import { NotificationsListener } from "../inbox/NotificationsListener";
 import { useJobArchive } from "../jobs/useJobArchive";
@@ -105,6 +106,7 @@ function SignedInFrame({ spaces, me }: { spaces: Space[]; me: Me }) {
   const queryClient = useQueryClient();
   const railLayout = useRailLayout();
   useWorkspaceStream();
+  useDirectorLive(me.id);
   useAccountsLive();
 
   const location = useLocation();
@@ -413,9 +415,6 @@ function SignedInFrame({ spaces, me }: { spaces: Space[]; me: Me }) {
       }}
       onSignOut={here ? undefined : () => void signOut()}
       onNavigate={onNavigate}
-      // v1's toggle at the top of the rail: collapses the panel column, or closes the phone drawer.
-      panelVisible={drawer ? true : frame.leftOpen}
-      onTogglePanel={selected || drawer ? (drawer ? frame.closeNav : toggleLeft) : undefined}
       onNewSpace={canHere("spaces.create") ? openNewSpace : undefined}
     />
   );
@@ -427,6 +426,7 @@ function SignedInFrame({ spaces, me }: { spaces: Space[]; me: Me }) {
     return () => window.removeEventListener(SHORTCUTS_CHANGED, changed);
   }, []);
 
+  const sidebarLabel = frame.leftOpen ? "Hide sidebar" : "Show sidebar";
   const searchHint = shortcutHint("palette");
   const recentJobsHint = shortcutHint("toggleRight");
   const recentsOpenNow = layout.recentsInline ? layout.recentsVisible : layout.recentsSheetOpen;
@@ -458,6 +458,35 @@ function SignedInFrame({ spaces, me }: { spaces: Space[]; me: Me }) {
                         >
                           <Bars3Icon aria-hidden="true" className="size-5" />
                         </IconButton>
+                      ) : selected ? (
+                        <Tip label={sidebarLabel} side="bottom">
+                          <IconButton
+                            label={sidebarLabel}
+                            aria-expanded={frame.leftOpen}
+                            className="size-8 shrink-0 rounded-sm"
+                            onClick={toggleLeft}
+                          >
+                            <svg
+                              aria-hidden="true"
+                              className="size-5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                            >
+                              <rect x="2.5" y="4" width="19" height="16" rx="3" />
+                              <path d="M9 4v16" />
+                              {frame.leftOpen && (
+                                <path
+                                  fill="currentColor"
+                                  stroke="none"
+                                  opacity=".3"
+                                  d="M3 7q0-2.5 2.5-2.5H9v15H5.5Q3 19.5 3 17Z"
+                                />
+                              )}
+                            </svg>
+                          </IconButton>
+                        </Tip>
                       ) : null
                     }
                   </>

@@ -4,7 +4,8 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import type { SpaceVmStatus } from "@turnpanel/api";
 import type { ServerConfig } from "@turnpanel/config";
-import type { HealthFacts } from "./checks.js";
+import type { VerificationStatus } from "../audit/verification.js";
+import { CHAIN_CACHE_MS, type HealthFacts } from "./checks.js";
 
 /** What the server tells the health module about itself. Each part is a function so tests can stand in for the real thing. */
 export interface HealthSources {
@@ -18,7 +19,9 @@ export interface HealthSources {
     /** The audit log's folder for this node. */
     dir: string;
     /** Verifies every chain and seal on disk (audit.md §5). */
-    verify(): { ok: boolean; events: number; seals: number; firstBreak: { problem: string } | null };
+    verify(): Promise<unknown>;
+    refresh(): Promise<unknown>;
+    status(): VerificationStatus;
   };
   /** This node's clock minus the primary's, in milliseconds; undefined on a single node. */
   clockOffsetMs?(): Promise<number | undefined> | number | undefined;
@@ -60,11 +63,9 @@ export function tcpProbe(
   });
 }
 
-const CHAIN_CACHE_MS = 10 * 60_000;
-
 /** Gathers the facts the checks need. Cheap parts run every time; verifying the audit chain is cached. */
 export class FactCollector {
-  private chain: HealthFacts["audit"]["chain"] = null;
+  private attempted: number | undefined;
 
   constructor(private readonly src: HealthSources) {}
 
@@ -72,23 +73,22 @@ export class FactCollector {
     return this.src.clock?.() ?? new Date();
   }
 
-  private chainResult(force: boolean): HealthFacts["audit"]["chain"] {
-    const now = this.now();
-    if (!force && this.chain && now.getTime() - this.chain.checkedAt.getTime() < CHAIN_CACHE_MS)
-      return this.chain;
-    try {
-      const r = this.src.audit.verify();
-      this.chain = {
-        ok: r.ok,
-        events: r.events,
-        seals: r.seals,
-        problem: r.firstBreak?.problem,
-        checkedAt: now,
-      };
-    } catch (err) {
-      this.chain = { ok: false, events: 0, seals: 0, problem: (err as Error).message, checkedAt: now };
+  private async chainResult(force: boolean): Promise<HealthFacts["audit"]["chain"]> {
+    const audit = this.src.audit;
+    const now = this.now().getTime();
+    const prior = audit.status();
+    const age = now - Math.max(this.attempted ?? 0, prior.completedAt ?? 0);
+    if (force) {
+      this.attempted = now;
+      await audit.verify().catch(() => undefined);
+    } else if (
+      !prior.running &&
+      ((!this.attempted && !prior.completedAt) || age >= CHAIN_CACHE_MS || age < 0)
+    ) {
+      this.attempted = now;
+      void audit.refresh().catch(() => undefined);
     }
-    return this.chain;
+    return audit.status();
   }
 
   private canAccess(path: string, mode: number): boolean {
@@ -191,6 +191,7 @@ export class FactCollector {
       engine = { expected: true, running: false, detail: (err as Error).message };
     }
 
+    const chain = await this.chainResult(opts.verifyAudit === true);
     return {
       now: this.now(),
       platform,
@@ -202,7 +203,7 @@ export class FactCollector {
         writable: existsSync(this.src.audit.dir)
           ? this.canAccess(this.src.audit.dir, constants.W_OK)
           : this.canAccess(join(dir), constants.W_OK),
-        chain: this.chainResult(opts.verifyAudit === true),
+        chain,
       },
       clock: { offsetMs: offset },
       certificate: { mode: v.httpsMode ?? "off", expiresAt: cert.expiresAt, problem: cert.problem },

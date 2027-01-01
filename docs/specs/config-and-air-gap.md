@@ -1,5 +1,9 @@
 # Configuration, outside calls and air-gapped mode
 
+The Pi presets use configured Pollinations Classic, OpenRouter, NVIDIA NIM and Groq addresses. In air-gap mode omit them and block their public endpoints for inference, discovery and connection tests, including previously saved OpenAI-compatible entries.
+
+**Container profile.** Set `TURNPANEL_BASE_IMAGE` to a trusted absolute rootfs archive path ending in `.tar.gz`. Package searches and changes use local caches only under air-gap mode or any space network policy other than open. Build with `--preload` on a connected builder to include requested packages and dependencies. The mutable apk cache belongs to each space. Provisioning the Lima development node itself requires network access.
+
 Where settings come from, every call TurnPanel makes to anything outside the organization, the TurnPanel account connection, telemetry, and air-gapped mode. Calls to TurnPanel's own services are the TurnPanel add-on's (addon.md), not core's.
 
 ## 1. Settings and their sources
@@ -22,8 +26,9 @@ A value from 1 or 2 is shown in the UI as **managed by the server's configuratio
 | Local Director speech worker | `TURNPANEL_LOCAL_VOICE_WORKER` | Probe the installed launcher at startup (voice.md). An absolute trusted executable overrides discovery. Set `off` to disable it. |
 | Memory embedding file | `TURNPANEL_MEMORY_EMBEDDING_FILE` | None; optional 384-dimensional GGUF for memory, not chat |
 | Public URL | `TURNPANEL_PUBLIC_URL` | None |
-| Direct listener | `TURNPANEL_LISTEN` | `127.0.0.1:7337` desktop; `0.0.0.0:7337` Linux and Docker |
+| Direct listener | `TURNPANEL_LISTEN` | `127.0.0.1:7337` desktop; `0.0.0.0:7337` Linux and Docker. The Linux user service sets `TURNPANEL_LISTEN=127.0.0.1:7337`. |
 | Whether there is a direct listener at all (reaching.md §1) | `TURNPANEL_DIRECT_LISTENER` | On |
+| Paired Linux node | `TURNPANEL_CONTAINER_NODE` | Unset. A node ID selects the container profile for new spaces. An explicit loopback node listener advertises only loopback and disables discovery. |
 | Node links | `TURNPANEL_CLUSTER_LISTEN` | `127.0.0.1:7338` desktop until the first invite is made, then every interface; `0.0.0.0:7338` Linux and Docker; `127.0.0.1:7339` on Windows, where 7338 is the proxy listener |
 | Proxy listener | `TURNPANEL_PROXY_SOCKET` | Per OS (reaching.md §1) |
 | Trusted proxies | `TURNPANEL_TRUSTED_PROXIES` | None |
@@ -64,7 +69,7 @@ Every call core makes to anything outside the organization's own nodes goes thro
 | Space base image (first run and updates) | The release bucket (`baseImage`: `<releases base>/base-images`, set by official builds only); a build from source takes the image from a file | None while regular spaces are used; air-gapped installs import the file instead | No |
 | Model catalogue and downloads | Hugging Face | Per download | No |
 | Harness installs (Claude Code, Codex…) | npm, vendors' installers | Per space (environment file) | No |
-| The newest release of a harness and its ACP package, for spaces on a harness's latest channel (harnesses.md §6, "Release channel") | `registry.npmjs.org/<package>/latest` (`npmRegistry`), at most once per package every 10 minutes | Air-gapped mode; such spaces keep what they have, and new installs take the pins | No |
+| The newest release of a harness and its ACP package, for npm installs, upgrades and explicit update checks (harnesses.md §6) | `registry.npmjs.org/<package>/latest` (`npmRegistry`), at most once per package every 10 minutes | Air-gapped mode; such spaces keep what they have, and new installs take the pins | No |
 | Extension marketplace | The default one through the add-on (addon.md §8); a custom URL directly | `TURNPANEL_MARKETPLACE=off`, or a custom URL | To publish |
 | Problem reports sent to support | Through the add-on in official builds (addon.md §9); none in a build from source unless `TURNPANEL_SUPPORT_REPORTS` is a URL | Off by default; `TURNPANEL_SUPPORT_REPORTS=off`; always off in air-gapped mode | No |
 | Telemetry | Through the add-on in official builds (§5, addon.md §9), or `TURNPANEL_TELEMETRY_COLLECTOR` | Off by default | No |
@@ -112,7 +117,11 @@ Space and personal environment variables are specified in secrets.md §2. They a
 ## 5. Telemetry
 
 - **Off by default.** Turned on by an admin in the setup wizard or Settings → Privacy, with a plain description of what's sent.
-- **Public:** the code and the full event list are in the repository (`TELEMETRY.md`); Settings shows the actual payloads that would be sent. The workspace facts (`workspace.started`, `.size`, `.harnesses`) go when the server starts and once a day while it runs, so a server that stays up still counts as active (decided 2026-11-13; before, only at start).
+- **In setup** (screens.md §3) it is optional, on the last page: a switch that shows the organization's current setting, so nothing is preselected and an earlier choice stands. Only using the switch changes it. It is unavailable while the server's configuration manages the setting, in air-gapped mode or with `DO_NOT_TRACK`, and turning it on waits until the page knows whether batches would be linked to the account. While telemetry is off, nothing is counted or queued.
+- **Turning it off drops what is waiting.** Events queued and not yet sent are discarded, so turning it on again, even moments later, sends none of them. Turning air-gapped mode on or off does the same. Every node checks the organization's stored choice before it queues and before each batch, besides its own running configuration, so a node other than the one that made the change stops and drops its queue once the change has replicated. A batch already on its way can't be recalled. A node that started with telemetry off starts sending only after its next start.
+- **Per node.** Each node sends for itself, under its own installation id. The size buckets count the organization; `workspace.harnesses` lists only the harnesses installed in spaces that node hosts. Spaces on other nodes are not looked at.
+- **Preview** (`settings.telemetryPreview`): the organization details as they are now, the events that follow actions with what their properties hold, the build sent with every batch, where batches go and whether they are linked. It never shows the account token and sends nothing.
+- **Public:** the code and the full event list are in the repository (`TELEMETRY.md`); Settings shows the actual payloads that would be sent. The workspace facts (`workspace.started`, `.size`, `.harnesses`) go when the server starts and once a day while it runs, so a server that stays up still counts as active (decided 2026-11-13; before, only at start). Turning telemetry on doesn't send them at once: they follow at the next start or daily report, and wherever it can be turned on says so.
 - **Official builds only:** events go to TurnPanel through the add-on (addon.md §9), so core names no collector. A build from source or a fork has no add-on and sends nothing; anyone can set their own collector with `telemetry_collector` (a URL), which core posts to directly in the same shape.
 - **Never content:** no prompts, transcripts, file contents, secrets, names, email addresses, queries or URLs. Only product events and counts.
 - **Linked to the account** only when the account is connected, the readout's `telemetryLink` is available, and `telemetry_link` is on (deployment configuration for now; no page sets it yet). A deployment's own collector never receives the account token.
@@ -140,3 +149,7 @@ The native GitHub wrapper serializes its dependency-free member-environment read
 ### GitHub CLI sign-in (ticket #168)
 
 `TURNPANEL_GITHUB_HOST` (`github_host`, default `github.com`) is the deployment's GitHub/Enterprise host. `TURNPANEL_GITHUB_BINARY` (`github_binary`) overrides the bundled `bin/gh`; source builds use `gh` on PATH. `githubOAuth` and `githubApi` derive their addresses from this host, with the standard Enterprise `/api/v3` path. The managed CLI is launched only after the config module permits the endpoint. Its environment is built in `packages/config`: a private home/config folder, no ambient auth tokens, disabled update checks and telemetry. Air-gap refuses login/refresh and kills pending sign-ins when their status is checked or the server closes. There is no OAuth client ID setting: the actual `gh auth login` owns that protocol. Runtime calls never download gh; releases bundle the checksum-pinned CLI and licence.
+
+### Desktop automation
+
+Desktop preparation installs the bundled TurnPanel driver into the member profile. No external checkout, provider or model configuration is used. Existing network and package cache rules apply.

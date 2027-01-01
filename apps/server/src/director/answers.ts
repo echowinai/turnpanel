@@ -21,6 +21,7 @@ export interface DirectorAnswerDeps {
   answerAfterMinutes(personId: string): number | null;
   /** Whether the person has that job open right now (the space's presence). */
   viewing(personId: string, spaceId: string, jobId: string): boolean;
+  delegateJobDecisions?(personId: string): boolean;
   clock?: () => Date;
 }
 
@@ -56,10 +57,23 @@ export function directorMayAnswer(
   const pending = deps.pending(call.spaceId, call.job.id, call.requestId);
   // Nothing open: the job service says so in its own words.
   if (!pending) return { allowed: true, startedByDirector: false };
+  if (
+    pending.kind === "elicitation" &&
+    pending.data?.server === "desktop" &&
+    (pending.data.mode !== "form" || call.job.ownerId !== personId || !deps.delegateJobDecisions?.(personId))
+  )
+    return never("Leave desktop sharing to the owner unless they enabled Delegate job decisions.");
   if (call.job.id === call.principal.jobId || call.spaceId === call.principal.directorSpaceId) {
     if (pending.kind === "elicitation" && pending.data?.server === "terminal")
       return never("Only your person can approve your terminal command.");
     return never("Only your person can answer your own approvals and questions.");
+  }
+  if (pending.kind === "approval" && pending.data?.delegatedRead === true)
+    return never("This approval was not verified as an allowed public read. Leave it for your person.");
+  if (pending.kind === "approval" && call.optionId && Array.isArray(pending.data?.options)) {
+    const selected = pending.data.options.filter((o) => o?.id === call.optionId);
+    if (selected.length !== 1 || !["allow_once", "reject_once"].includes(selected[0].kind))
+      return never("Only your person can remember an approval or choose an unrecognized option.");
   }
   if (pending.forPerson)
     return never(

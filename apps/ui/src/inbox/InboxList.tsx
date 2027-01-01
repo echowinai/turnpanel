@@ -173,7 +173,14 @@ function Row({ n, spaceName }: { n: Notification; spaceName?: string | undefined
           <Time iso={n.createdAt} className="shrink-0" />
         </span>
         {spaceName || body ? (
-          <span className="block truncate text-micro text-ink-subtle" title={body || undefined}>
+          <span
+            className={
+              n.kind === "job.failed"
+                ? "block text-micro text-ink-muted [overflow-wrap:anywhere]"
+                : "block truncate text-micro text-ink-subtle"
+            }
+            title={body || undefined}
+          >
             {spaceName ? <span className="font-medium text-ink-muted">{spaceName}</span> : null}
             {spaceName && body ? " · " : null}
             {body}

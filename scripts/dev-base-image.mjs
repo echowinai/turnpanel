@@ -38,6 +38,7 @@ export function devImageInputs(root, goarch) {
     "images/base/build.sh",
     "images/base/recipe.env",
     "images/base/packages.txt",
+    "images/base/vm-packages.txt",
     ...filesUnder(root, "images/base/guest"),
     "packaging/github-cli.lock.json",
     "scripts/bundle-github-cli.mjs",

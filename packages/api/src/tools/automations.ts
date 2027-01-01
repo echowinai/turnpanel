@@ -314,7 +314,7 @@ export const automationsConsent = defineTool({
   name: "automations.consent",
   description:
     "Say whether this automation may run as you. Grant it to approve exactly what the file says now; withdraw it at any time. Only the member the automation names can do this, and only for themselves.",
-  input: z.object({ id: z.string(), grant: z.boolean() }),
+  input: z.object({ id: z.string(), grant: z.boolean(), revision: z.string().optional() }),
   output: automationView,
   access: "self",
   director: "never",

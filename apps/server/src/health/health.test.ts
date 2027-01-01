@@ -28,6 +28,7 @@ afterEach(() => {
 });
 
 interface Options {
+  audit?: Omit<import("./facts.js").HealthSources["audit"], "dir">;
   env?: Record<string, string>;
   vm?: { available: boolean; reason: string };
   fetch?: typeof fetch;
@@ -60,7 +61,15 @@ function build(opts: Options = {}) {
       secretKeySource: () => "key-file",
       audit: {
         dir: join(dataDir, "audit"),
-        verify: () => ({ ok: true, events: 12, seals: 1, firstBreak: null }),
+        verify: async () => {},
+        refresh: async () => {},
+        status: () => ({
+          progress: 12,
+          mode: "full",
+          completedAt: NOW.getTime(),
+          result: { ok: true, events: 12, seals: 1, firstBreak: null },
+        }),
+        ...opts.audit,
       },
       vmCapability: () => opts.vm ?? { available: true, reason: "The hypervisor is available." },
       spaces: () => opts.spaces ?? [{ id: "spc_alpha", name: "Sales", status: "running" }],
@@ -114,7 +123,7 @@ describe("the health service", () => {
     expect(byId.get("node.data_permissions")?.status).toBe(process.platform === "win32" ? "info" : "pass");
     expect(byId.get("node.secret_key")?.status).toBe("pass");
     expect(byId.get("node.audit_writable")?.status).toBe("pass");
-    expect(byId.get("node.audit_chain")?.detail).toBe("12 events and 1 seals verify.");
+    expect(byId.get("node.audit_chain")?.detail).toContain("12 events and 1 seals");
     expect(byId.get("workspace.mail")).toMatchObject({ status: "warn" });
     expect(byId.get("workspace.air_gap")?.status).toBe("pass");
     expect(readout.checkedAt).toBe(NOW.toISOString());
@@ -497,4 +506,40 @@ describe("Report a problem", () => {
     ).rejects.toMatchObject({ code: "not_found" });
     writeFileSync(join(root, "keep"), "");
   });
+});
+
+it("serves pending and stale results without waiting and shows failure until a full diagnostic completes", async () => {
+  let state: import("../audit/verification.js").VerificationStatus = { progress: 0 };
+  const { service } = build({
+    audit: {
+      status: () => state,
+      refresh: async () => {
+        state = { ...state, running: "full", progress: 4096 };
+        await new Promise(() => {});
+      },
+      verify: async () => {
+        state = {
+          progress: 10,
+          mode: "full",
+          completedAt: NOW.getTime(),
+          result: { ok: true, events: 10, seals: 1, firstBreak: null },
+        };
+      },
+    },
+  });
+  const chain = async (force = false) =>
+    (await service.run({ verifyAudit: force })).checks.find((c) => c.id === "node.audit_chain");
+  expect(await chain()).toMatchObject({ status: "unknown", detail: expect.stringMatching(/pending.*4096/) });
+  expect(await chain(true)).toMatchObject({ status: "pass" });
+  state = { ...state, running: "incremental" };
+  expect(await chain()).toMatchObject({
+    status: "unknown",
+    detail: expect.stringMatching(/stale.*2026.*incremental/),
+  });
+  state = { ...state, failed: true };
+  expect(await chain()).toMatchObject({
+    status: "critical",
+    detail: expect.stringContaining("could not complete"),
+  });
+  expect(await chain(true)).toMatchObject({ status: "pass" });
 });

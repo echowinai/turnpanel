@@ -1,5 +1,9 @@
 # Distribution and updates
 
+The source launcher supports a paired Mac front end and a standalone Linux test server. The paired launcher keeps a separate Mac development data directory and key. The Linux service needs fuse2fs, fusermount, e2fsck, debugfs and GNU tar for VM conversion. The manual all-platform CI run builds and exercises container archives on Linux amd64 and arm64. It publishes no release.
+
+**Source builds.** The container archive and Lima development service are opt-in artifacts. Check the SHA-256 against the trusted build manifest before staging. They do not replace the signed release channel or upgrade a VM installation in place.
+
 The server is the product. Server Edition runs on Linux x86-64/arm64 and Apple-silicon macOS. Personal adds a Tauri shell on macOS Apple silicon, Windows x64 and Linux x86-64/ARM64, built only on demand.
 
 ## 1. Artifacts
@@ -12,6 +16,8 @@ The server is the product. Server Edition runs on Linux x86-64/arm64 and Apple-s
 | System extension | Linux x64/arm64, systemd 254+ | Read-only server files and service units; updated by the operator |
 
 The base image downloads on first use; it is not inside each server tarball. Linux also ships the unprivileged container helper. macOS ships libkrun/libkrunfw with the patched guest kernel, gvproxy and the signed VM helper. Intel Macs are not release targets. Windows is a Personal-only target. Mac and Linux packages include the [local speech setup scripts](local-voice-setup.md), worker code, standalone npm lockfile, synthetic tests and notices under `server/local-voice`. Exclude node_modules, runtime markers, legacy virtual environments, downloaded weights, caches and generated logs. The operator's separate offline bundle contains the six verified models and the matching npm content cache. Provision separately on a trusted writable host. For immutable installs or updates that replace programs, keep a private worker outside the distribution and configure its absolute path. Server startup never installs dependencies or downloads models.
+
+The shared server deployment includes `server/dist/audit/scan-worker.js` alongside the compiled audit modules on Linux and macOS. Deployment checks this runtime entry explicitly because the worker is loaded by URL.
 
 ## 2. Install
 

@@ -46,8 +46,9 @@ function windowHas(action: AnyAction, env: ActionEnv): boolean {
  */
 export function mayUse(
   action: AnyAction,
-  ctx: { me: Pick<Me, "role">; space?: Pick<Space, "role">; visible: Set<string> | null },
+  ctx: { me: Pick<Me, "role">; space?: Pick<Space, "role" | "kind">; visible: Set<string> | null },
 ): boolean {
+  if (action.id === "desktop.open" && ctx.space?.kind !== "regular") return false;
   if (
     (action.id === "director.open" || action.id === "director.voice") &&
     ctx.me.role !== "admin" &&

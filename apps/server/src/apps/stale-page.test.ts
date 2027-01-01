@@ -47,7 +47,7 @@ describe("the page for a build that is gone", () => {
 
   it("is what an old build's address answers, in words and never as the error's JSON", async () => {
     const app = routes();
-    const res = await app.request("/app-content/spc_alpha/app_one/b_old");
+    const res = await app.request("/app-content/spc_alpha/app_01j00000000000000000000001/b_old");
     expect(res.status).toBe(404);
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(res.headers.get("content-security-policy")).toContain(STALE_PAGE_HASH);
@@ -56,7 +56,7 @@ describe("the page for a build that is gone", () => {
     expect(html).toContain("This app was updated. Reload it to open the new version.");
     expect(html).not.toContain("not_found");
     // The current build is still the app's page.
-    const current = await app.request("/app-content/spc_alpha/app_one/b_new");
+    const current = await app.request("/app-content/spc_alpha/app_01j00000000000000000000001/b_new");
     expect(current.status).toBe(200);
     expect(await current.text()).toContain('<div id="root"></div>');
   });

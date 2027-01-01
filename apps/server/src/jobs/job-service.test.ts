@@ -100,6 +100,31 @@ function setup(
   return { service, harness, events, kinds, hub };
 }
 
+it("persists desktop permission for the owner until archive, transfer or service revocation", async () => {
+  const { service, harness } = setup();
+  const job = await service.start({ owner: sam.id, createdBy: sam, message: msg("Inspect the desktop") });
+  harness.last.reply("Done");
+  await settle();
+  db.run(
+    "insert into services (id,name,definition,authorization,created_by,created_at,updated_at) values ('svc_lab','desktop-sam','{}',?,'{}',?,?)",
+    [sam.id, job.createdAt, job.createdAt],
+  );
+  service.grantDesktop(job.id, sam.id, "svc_lab");
+  const restored = setup({ restart: true }).service;
+  const approved = () => restored.hasDesktopGrant(job.id, sam.id, "svc_lab");
+  expect(approved()).toBe(true);
+  expect(restored.hasDesktopGrant(job.id, priya.id, "svc_lab")).toBe(false);
+  await restored.archive(job.id, sam, false);
+  await restored.archive(job.id, sam, true);
+  expect(approved()).toBe(false);
+  restored.grantDesktop(job.id, sam.id, "svc_lab");
+  for (const id of [priya.id, sam.id]) db.run("update jobs set owner_id = ? where id = ?", [id, job.id]);
+  expect(approved()).toBe(false);
+  restored.grantDesktop(job.id, sam.id, "svc_lab");
+  db.run("update services set authorization = 'pending' where id = 'svc_lab'");
+  expect(approved()).toBe(false);
+});
+
 describe("usage after a turn", () => {
   it("reads the owner's account again when a turn ends, at most once a minute", async () => {
     const read = vi.fn(async (_job: Job) => {});
@@ -1313,7 +1338,7 @@ describe("jobs", () => {
     });
     await settle();
     expect(first.closed).toBe(true);
-    expect(service.get(job.id).status).toBe("idle");
+    expect(service.get(job.id).status).toBe("failed");
 
     // The person signs in again; the next message in the same job runs on a fresh process with the new token.
     kept = "token-new";
@@ -1519,6 +1544,52 @@ describe("jobs", () => {
     expect(harness.last.launch.resumeFrom).toBe(`session-${job.id}`);
   });
 
+  it("restarts after a refused sign-in once, so a sign-in that stays bad doesn't loop through restarts", async () => {
+    const { service, harness } = setup();
+    const refused = {
+      kind: "turn.ended",
+      data: { outcome: "failed", error: { code: "auth_required", message: "Sign in.", retryable: false } },
+    } as const;
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.emit(refused);
+    await settle();
+    await service.send(job.id, msg("two"), sam);
+    const second = harness.last;
+    expect(harness.sessions).toHaveLength(2);
+    second.emit(refused);
+    await settle();
+    // Refused again by a process that started after the first refusal: the sign-in itself is bad.
+    expect(second.closed).toBe(false);
+    // A new sign-in clears that: the idle process is replaced.
+    service.harnessSignedIn("usr_sam", "fake");
+    await settle();
+    expect(second.closed).toBe(true);
+  });
+
+  it("lets a job be restarted again after a new sign-in, even one made while it had no process", async () => {
+    const { service, harness } = setup({ idleMs: 20 });
+    const refused = {
+      kind: "turn.ended",
+      data: { outcome: "failed", error: { code: "auth_required", message: "Sign in.", retryable: false } },
+    } as const;
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.emit(refused);
+    await settle();
+    await service.send(job.id, msg("two"), sam);
+    harness.last.reply("done");
+    await settle();
+    // The idle release ends the process; the sign-in then finds none to restart.
+    await new Promise((r) => setTimeout(r, 70));
+    expect(harness.last.closed).toBe(true);
+    service.harnessSignedIn("usr_sam", "fake");
+    await service.send(job.id, msg("three"), sam);
+    const fresh = harness.last;
+    fresh.emit(refused);
+    await settle();
+    // A refusal after the new sign-in restarts again: the earlier one no longer counts against it.
+    expect(fresh.closed).toBe(true);
+  });
+
   it("starts a new process for a person's jobs on a harness when they sign in to it again", async () => {
     const { service, harness } = setup();
     const idle = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
@@ -1545,6 +1616,25 @@ describe("jobs", () => {
     expect(harness.last.launch.resumeFrom).toBe(`session-${idle.id}`);
     expect(service.get(busy.id).status).toBe("idle");
     expect(service.get(others.id).status).not.toBe("failed");
+  });
+
+  it("restarts a job for its owner's sign-in, not for the sign-in of whoever sends its messages", async () => {
+    const { service, harness } = setup();
+    const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("one") });
+    harness.last.reply("done");
+    await settle();
+    await service.send(job.id, msg("from priya"), priya);
+    harness.last.reply("done");
+    await settle();
+    const session = harness.last;
+
+    service.harnessSignedIn("usr_priya", "fake");
+    await settle();
+    expect(session.closed).toBe(false);
+
+    service.harnessSignedIn("usr_sam", "fake");
+    await settle();
+    expect(session.closed).toBe(true);
   });
 
   it("keeps the process of a harness that can't resume when what its jobs get changes", async () => {
@@ -1988,7 +2078,7 @@ describe("jobs carried over without a harness session (imported from v1)", () =>
     }
     expect(harness.sessions).toHaveLength(0);
     // Not counted as a crash. Each message stays in the transcript, its turn ended with the notice under it.
-    expect(service.get("job_v1").status).toBe("idle");
+    expect(service.get("job_v1").status).toBe("failed");
     const recorded = events.read("job_v1", 0, 1000).events;
     const notices = recorded.filter((e) => e.kind === "notice" && e.data.code === "model_unavailable");
     expect(notices).toHaveLength(3);

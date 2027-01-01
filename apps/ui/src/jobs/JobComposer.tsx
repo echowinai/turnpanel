@@ -15,8 +15,9 @@ import { onHost } from "../spaces/HostMarker";
 import { useDirectorVoice } from "../voice/DirectorVoice";
 import { usePreferences } from "../workspace/preferences";
 import { Composer, type ComposerCapabilities } from "./Composer";
+import { DirectorProgress } from "./DirectorProgress";
 import { resumeContext } from "./resume-context";
-import type { Snapshot } from "./transcript";
+import type { Snapshot, TranscriptStore } from "./transcript";
 
 type HarnessInfo = ToolOutput<"harnesses.list">["items"][number];
 
@@ -42,6 +43,7 @@ export function JobComposer({
   harnessLabel,
   signInScope = "person",
   snapshot,
+  store,
   turnActive,
   archived,
   canAct,
@@ -59,6 +61,7 @@ export function JobComposer({
   /** Where the harness's sign-in counts: a person's counts everywhere, Cursor's per space. */
   signInScope?: "person" | "space";
   snapshot: Snapshot;
+  store?: TranscriptStore;
   turnActive: boolean;
   archived: boolean;
   canAct: boolean;
@@ -166,20 +169,31 @@ export function JobComposer({
         turnActive={turnActive}
         archived={archived}
         canAct={canAct}
-        placeholder={questionOpen ? "Or reply here instead of answering…" : undefined}
+        placeholder={
+          questionOpen
+            ? "Or reply here instead of answering…"
+            : space.kind === "director" && !turnActive
+              ? "Message Director…"
+              : undefined
+        }
         hostNode={onHost(space) ? space.homeNodeName : undefined}
         newJobHref={newJobHref}
         draftKey={`job:${jobId}`}
         // A request taking the composer's place mid-turn, or a trip to another job, keeps what is attached.
         preserveAttachments
         run={{
+          progress:
+            space.kind === "director" && turnActive ? (
+              <DirectorProgress snapshot={snapshot} store={store} onStop={onStop} />
+            ) : undefined,
           startedAt,
           model,
           headline: snapshot.modelLoading ? `Loading ${snapshot.modelLoading.model}` : null,
         }}
         slots={bare ? {} : slots}
         voice={
-          !bare && voice.start
+          // With the organization switch off there is nothing to start here, so the circle stays Send.
+          !bare && !voice.off && voice.start
             ? { start: voice.start, active: voice.active, blocked: null, label: "Talk to Director" }
             : undefined
         }

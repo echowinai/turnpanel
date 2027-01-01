@@ -56,7 +56,7 @@ describe("AutomationsPage", () => {
       },
     });
     const grant = await screen.findByRole("button", { name: "Allow to run as me" });
-    expect(grant.parentElement).toHaveFocus();
+    expect(grant.closest('[tabindex="-1"]')).toHaveFocus();
     await userEvent.click(grant);
     expect(callTool).toHaveBeenCalledWith(
       "automations.consent",

@@ -1,7 +1,11 @@
 import {
   type ActorRef,
   ApiError,
+  type envTools,
+  findHarness,
+  type harnessTools,
   newId,
+  type Principal,
   type RequestOutcome,
   type RequestSubject,
   type requestTools,
@@ -10,9 +14,11 @@ import {
 import type { JobEventStore } from "../jobs/event-store.js";
 import type { JobService } from "../jobs/job-service.js";
 import { SPACE_OWNER } from "../jobs/space-owner.js";
+import type { CallContext } from "../registry/registry.js";
 import type { Database } from "../storage/database.js";
 import { personalRequests } from "./personal.js";
 
+type Need = ReturnType<typeof requestTools.workerNeed.parse>;
 export interface RequestSpace {
   db: Database;
   jobs: Pick<JobService, "get" | "send">;
@@ -37,6 +43,8 @@ type Decider = { type: "person"; id: string } | "system";
  */
 const subjectKey = (r: RequestSubject): string => {
   switch (r.kind) {
+    case "worker_need":
+      return r.key;
     case "app_install":
       return r.appId;
     case "automation_consent":
@@ -50,6 +58,7 @@ const subjectKey = (r: RequestSubject): string => {
 
 /** The field of the subject `subjectKey` reads. */
 const SUBJECT_FIELD: Record<RequestSubject["kind"], string> = {
+  worker_need: "key",
   app_install: "appId",
   automation_consent: "automationId",
   job_cleanup: "jobId",
@@ -59,6 +68,10 @@ const SUBJECT_FIELD: Record<RequestSubject["kind"], string> = {
 /** What the job is told, in plain words, as the next message from the person who decided. */
 function wordsFor(outcome: RequestOutcome, r: RequestSubject): string {
   // Closing or keeping what a job left open is the person's housekeeping, not something to start a turn over.
+  if (r.kind === "worker_need")
+    return outcome === "approved"
+      ? `Verified ${r.need.kind} ${r.need.name} in this space. Continue the assigned task.`
+      : `The request for ${r.need.name} was declined. Do not request it again.`;
   if (r.kind === "job_cleanup") return "";
   // Director hears the outcome of a confirmation as a system note from the Director module, with the call's result.
   if (r.kind === "director_confirm") return "";
@@ -85,7 +98,7 @@ function wordsFor(outcome: RequestOutcome, r: RequestSubject): string {
 export class RequestService {
   constructor(private readonly deps: RequestDeps) {}
 
-  reviews(spaceId: string, personId: string, role: SpaceRole, handoff: { id: string; jobId: string } | null) {
+  reviews(spaceId: string, personId: string, role: SpaceRole) {
     type Review = requestTools.PendingReview;
     const db = this.deps.space(spaceId).db;
     const admin = role === "admin";
@@ -117,6 +130,8 @@ export class RequestService {
        order by e.at,e.seq,j.id`,
     );
     for (const { id, jobId, lastSeq, kind, owner, runAs, automationId } of cards) {
+      // Director decides a delegated worker's prerequisites (requests.decideHelp), so nothing waits on the person.
+      if (kind === "worker_need") continue;
       if (kind === "automation_consent") {
         if (runAs === personId && automationId) items.push({ id, jobId, lastSeq, kind, automationId });
       } else if (
@@ -126,14 +141,6 @@ export class RequestService {
           (admin && (kind === "job_cleanup" || owner === SPACE_OWNER)))
       )
         items.push({ id, jobId, lastSeq, kind });
-    }
-    if (handoff && role !== "viewer") {
-      const job = db.get<{ lastSeq: number }>(
-        `select last_seq as lastSeq from jobs where id=? and archived_at is null
-        and (owner_id=? or (owner_id=? and ?=1))`,
-        [handoff.jobId, personId, SPACE_OWNER, admin ? 1 : 0],
-      );
-      if (job) items.push({ ...handoff, ...job, kind: "handoff" });
     }
     return items;
   }
@@ -197,6 +204,129 @@ export class RequestService {
     for (const p of this.pending(spaceId, kind, subjectId)) {
       this.close(space, p, outcome, by);
       await this.tell(space, p, outcome, by);
+    }
+  }
+
+  // This lock covers concurrent decisions. The durable request remains open until verification succeeds.
+  private readonly preparing = new Set<string>();
+
+  askForHelp(spaceId: string, principal: Principal, need: Need) {
+    const { jobId, personId } = principal;
+    if (principal.caller !== "job" || !jobId || !personId)
+      throw new ApiError("forbidden", "Only a delegated worker can ask for help.");
+    const space = this.deps.space(spaceId);
+    const job = space.jobs.get(jobId);
+    if (
+      job.ownerId !== personId ||
+      job.origin?.kind !== "director" ||
+      job.archivedAt ||
+      !["running", "waiting", "starting"].includes(job.status)
+    )
+      throw new ApiError("forbidden", "This job is not an active Director delegation.");
+    if (need.kind === "harness" && !findHarness(need.name))
+      throw new ApiError("invalid_input", "Choose an agent from the catalogue.");
+    const key = `${need.kind}/${need.name}`;
+    const pending = this.pending(spaceId, "worker_need", key).find((p) => p.jobId === jobId);
+    if (pending) return pending.requestId;
+    const count = space.db.get<{ total: number; attempts: number }>(
+      `select count(*) total, count(case when json_extract(data,'$.request.key')=? then 1 end) attempts
+      from job_events where job_id=? and kind='request.pending' and json_extract(data,'$.request.kind')='worker_need'`,
+      [key, jobId],
+    );
+    if (count && (count.attempts >= 3 || count.total >= 12))
+      throw new ApiError("rate_limited", "The job has reached its prerequisite request limit.");
+    return this.open(spaceId, jobId, {
+      kind: "worker_need",
+      need,
+      key,
+      ownerId: personId,
+      directorJobId: job.origin.directorJobId,
+    });
+  }
+
+  cancelHelp(spaceId: string, jobId: string) {
+    const space = this.deps.space(spaceId);
+    const rows = space.db.all<{ id: string }>(
+      `select json_extract(data,'$.requestId') id from job_events where job_id=? and kind='request.pending' and json_extract(data,'$.request.kind')='worker_need'`,
+      [jobId],
+    );
+    for (const row of rows) this.decideOne(spaceId, jobId, row.id, "superseded", "system");
+  }
+
+  async decideHelp(
+    ctx: CallContext,
+    { jobId, requestId, decision }: ReturnType<typeof requestTools.requestsDecideHelp.input.parse>,
+  ): Promise<ReturnType<typeof requestTools.requestsDecideHelp.output.parse>> {
+    const spaceId = ctx.spaceId as string;
+    const p = ctx.principal;
+    const open = this.find(spaceId, jobId, requestId);
+    if (open?.request.kind !== "worker_need")
+      throw new ApiError("not_found", "This prerequisite request is no longer open.");
+    const { ownerId, directorJobId, need } = open.request;
+    if (
+      ownerId !== p.personId ||
+      !(p.caller === "session" || (p.caller === "director" && p.jobId === directorJobId))
+    )
+      throw new ApiError("forbidden", "Only the original Director or this job's owner may decide.");
+    const space = this.deps.space(spaceId);
+    const active = () => {
+      const job = space.jobs.get(jobId);
+      return (
+        !job.archivedAt &&
+        job.ownerId === ownerId &&
+        job.origin?.kind === "director" &&
+        job.origin.directorJobId === directorJobId &&
+        ["running", "waiting", "starting", "idle"].includes(job.status)
+      );
+    };
+    const cancelled = {
+      status: "cancelled" as const,
+      need,
+      next: "The job is no longer active. No reply was sent.",
+    };
+    if (!active()) {
+      this.decideOne(spaceId, jobId, requestId, "superseded", "system");
+      return cancelled;
+    }
+    if (decision === "inspect")
+      return {
+        status: "pending",
+        need,
+        next: "Check this request against the original assignment before deciding.",
+      };
+    if (this.preparing.has(requestId))
+      throw new ApiError("conflict", "This request is already being decided.");
+    this.preparing.add(requestId);
+    try {
+      let blocker: string | undefined;
+      if (decision === "prepare") {
+        if (need.kind === "package") {
+          const state = (await ctx.call("space.env.add", { packages: [need.name] })) as ReturnType<
+            typeof envTools.spaceEnvInfo.parse
+          >;
+          if (state.pending || state.error || !Object.hasOwn(state.installed ?? {}, need.name))
+            blocker = "Check the package in space.env.get and retry when installed.";
+        } else {
+          const state = (await ctx.call("harnesses.prepare", {
+            harness: need.name,
+            forWorker: true,
+          })) as harnessTools.PreparedHarness;
+          if (state.status !== "ready") blocker = state.next;
+        }
+      }
+      if (!active()) {
+        this.decideOne(spaceId, jobId, requestId, "superseded", "system");
+        return cancelled;
+      }
+      if (blocker !== undefined) return { status: "blocked", need, next: blocker };
+      const status = decision === "prepare" ? "approved" : "declined";
+      const by = { type: "person" as const, id: ownerId };
+      const resolved = this.decideOne(spaceId, jobId, requestId, status, by);
+      if (!resolved) return cancelled;
+      await this.tell(space, resolved, status, by);
+      return { status, need, next: "The decision is recorded in the worker chat." };
+    } finally {
+      this.preparing.delete(requestId);
     }
   }
 
@@ -289,6 +419,7 @@ export class RequestService {
 }
 
 function sameAsk(a: RequestSubject, b: RequestSubject): boolean {
+  if (a.kind === "worker_need" && b.kind === "worker_need") return a.key === b.key;
   if (a.kind === "app_install" && b.kind === "app_install") return a.manifestHash === b.manifestHash;
   if (a.kind === "automation_consent" && b.kind === "automation_consent") {
     return a.runAs.id === b.runAs.id && a.triggerSummary === b.triggerSummary && a.name === b.name;

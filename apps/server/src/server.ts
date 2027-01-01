@@ -8,11 +8,13 @@ import {
   accountScopeOf,
   findHarness,
   HARNESS_CATALOGUE,
+  harnessTools,
   isWorkspaceAdmin,
   jobTools,
   normalizeToolName,
   permissionModeOf,
   portTools,
+  requestTools,
   runsOnHost,
   settingsTools,
   spaceTools,
@@ -46,7 +48,7 @@ import { composeAdmin, composeRotation } from "./compose/admin.js";
 import { composeApps } from "./compose/apps.js";
 import { composeAutomations } from "./compose/automations.js";
 import { composeBackupRestore, composeBackups, resticSpawner } from "./compose/backups.js";
-import { composeBrowser, createHostChromium } from "./compose/browser.js";
+import { createHostChromium } from "./compose/browser.js";
 import { type ClusterParts, composeCluster, createReplication, routedRegistry } from "./compose/cluster.js";
 import { composeDirector, type DirectorParts } from "./compose/director.js";
 import { composeEgress, type EgressParts } from "./compose/egress.js";
@@ -62,6 +64,7 @@ import { createLayout } from "./compose/layout.js";
 import { composeModels } from "./compose/models.js";
 import { composeMove } from "./compose/move.js";
 import { composeNotifications } from "./compose/notifications.js";
+import { packageRuntime } from "./compose/packages.js";
 import { composeRail } from "./compose/rail.js";
 import { applyEnvironment, imageVersion, selectRuntime } from "./compose/runtime.js";
 import { composeSecrets } from "./compose/secrets.js";
@@ -70,6 +73,7 @@ import { composeSettings, defaultProxySocket } from "./compose/settings.js";
 import { TlsController } from "./compose/tls.js";
 import { composeVoice } from "./compose/voice.js";
 import { composeWeb } from "./compose/web.js";
+import { remoteWake } from "./director/waker.js";
 import { GvproxyForwarder } from "./egress/index.js";
 import { GithubAccounts, gitEnvFor, githubIdentity } from "./github/accounts.js";
 import { GithubCli } from "./github/cli.js";
@@ -157,6 +161,7 @@ import { type NodeKeyStore, nodeKeyStoreFor } from "./secrets/node-key-store.js"
 import { createRedactor } from "./secrets/redact.js";
 import { runProgram } from "./secrets/run-program.js";
 import { registerSecretTools } from "./secrets/tools.js";
+import { registerDesktopControl } from "./services/desktop-control.js";
 import { ServiceStore } from "./services/store.js";
 import { registerFolderTools, SpaceFolders } from "./spaces/folders.js";
 import { linuxUserFor } from "./spaces/linux-users.js";
@@ -178,6 +183,7 @@ import { runStopSteps } from "./stop-steps.js";
 import { Database } from "./storage/database.js";
 import { Hub } from "./stream/hub.js";
 import { StreamServer } from "./stream/server.js";
+import { installedHarnessKinds } from "./telemetry/harness-kinds.js";
 import { TelemetryService } from "./telemetry/service.js";
 import { registerTerminalTools, TerminalService } from "./terminal/service.js";
 import { fetchManifest as fetchServerManifest, readStatus } from "./updates/apply.js";
@@ -349,10 +355,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   let spaces: SpaceContexts | undefined;
   const contexts = () => spaces as SpaceContexts;
   let egress: EgressParts | undefined;
+  const store = new SpaceStore(cluster);
   const runtime =
     opts.runtime ??
     selectRuntime({
       config: opts.config,
+      hasLegacyVMs:
+        Boolean(cfg.containerNode) &&
+        store
+          .all({ includeArchived: true })
+          .some((s) => s.homeNodeId === node.id && s.kind === "regular" && s.sandbox === "vm"),
       dataDir,
       egressPort: (id) => egress?.egress.portFor(id),
       log,
@@ -366,7 +378,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     workspaceId: boot.workspaceId,
     nodeKey: node.privateKey,
     joinRecordHash: boot.joinRecordHash,
+    anchors: () =>
+      cluster.all<import("./audit/seal.js").Seal>(
+        `SELECT segment, first_seq AS firstSeq, last_seq AS lastSeq, last_hash AS lastHash,
+                event_count AS count, from_time AS "from", to_time AS "to", clock_offset_ms AS clockOffsetMs,
+                signature FROM audit_seals WHERE node_id = ?`,
+        [node.id],
+      ),
   });
+  await audit.writerReady;
   const hub = new Hub();
   let lastTitleBarColour = titleBarColour(cluster);
   cluster.observe(() => {
@@ -415,7 +435,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   let clusterParts: ClusterParts | undefined;
   const routed = routedRegistry(registry, () => clusterParts?.service.tools);
   const tokens = new TokenIssuer(derive(key, "job-tokens"));
-  const store = new SpaceStore(cluster);
   const isSuper = (spaceId: string) => store.get(spaceId)?.kind === "super";
   // No VM: Computer and local spaces run directly on this node's host (space-runtime.md).
   const onHost = (spaceId: string) => runsOnHost(store.get(spaceId));
@@ -438,6 +457,20 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // People's harness accounts, kept in the directory under the workspace data key, and the one broker that hands
   // them to their own processes (harnesses.md §6).
   const harnessAccounts = new HarnessAccounts(cluster, () => secrets.dataKey.get());
+  // A running process keeps the credential it started with: a new sign-in (a login, a saved account switched in)
+  // reaches the person's live jobs in every open space.
+  harnessAccounts.onSignIn((personId, harness) => {
+    // One space failing leaves the person's jobs in the others on the old credential, so each is tried and logged.
+    for (const id of spaces?.openIds() ?? []) {
+      try {
+        spaces?.get(id).jobs.harnessSignedIn(personId, harness);
+      } catch (err) {
+        nodeLog.warn(
+          `Restarting ${harness} jobs after a sign-in failed in space ${id}: ${(err as Error).message}`,
+        );
+      }
+    }
+  });
   const credentialBroker = new CredentialBroker({
     accounts: harnessAccounts,
     platformOf: (spaceId) => (onHost(spaceId) ? process.platform : "linux"),
@@ -452,6 +485,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         }
       | undefined;
     scrub = (text) => {
+      // A process can report its exit after shutdown. Never reopen secrets or log unredacted text.
+      if (!cluster.isOpen) return "[server stopped]";
       if (!cached || Date.now() - cached.at > 30_000) {
         const values = secrets.workspaceSecrets.list().flatMap((s) => {
           const value = secrets.workspaceSecrets.reveal(s.name);
@@ -495,6 +530,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       restartTls: () => tlsController.restart(),
       tlsStatus: () => tlsController.status(),
       airGapChanged: (enabled) => settingsHooks.airGapChanged(enabled),
+      // The telemetry service is made later; settings are only changed once the server is serving.
+      telemetryChanged: () => telemetry.consentChanged(),
       directorChanged: (enabled) => settingsHooks.directorChanged(enabled),
     },
   });
@@ -656,6 +693,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const superUrl = () => `http://127.0.0.1:${superInternalPort}`;
   let appRef: ReturnType<typeof createApp> | undefined;
   const manager = new SpaceManager({
+    movingFromHere: (id) => clusterParts?.service.moves.movingFromHere(id) ?? false,
     dataDir,
     store,
     contexts,
@@ -684,9 +722,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       beforeEnsure: async (space) => void (await egress?.beforeEnsure(space)),
       afterEnsure: async (space) => {
         await egress?.afterEnsure(space);
-        void browser.spaceReady(space.id).catch((err) => problem("Couldn't warm the space browser", err));
       },
       afterRunning: async (space) => {
+        if (space.sandbox === "container")
+          await packages(space.id, "sync").catch((e) => problem("Could not apply system packages", e));
         // A space that starts (every space does when TurnPanel starts after an update) brings its harnesses to the
         // versions this TurnPanel pins (harnesses.md section 6, "Updates").
         await bringHarnessesCurrent?.(space.id);
@@ -701,7 +740,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // Set once the harnesses are composed below; a space that starts before then is brought current by its first job.
   let bringHarnessesCurrent: ((spaceId: string, harness?: string) => Promise<void>) | undefined;
 
-  // The one owner of making members' Linux users in VMs: jobs, terminals, files and the browser all go through it.
+  // The one owner of making members' Linux users in VMs: jobs, terminals and files all go through it.
   const guestUsers = new GuestUsers((spaceId, user) => {
     // The VM's own setup makes `space-runner` (guest-agent.md §4); a host-mode agent needs it ensured.
     if (user === SPACE_RUNNER_USER)
@@ -729,10 +768,17 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
     return launcher;
   };
-  const envChanged = (spaceId: string) =>
-    applyEnvironment(runtime, layout, spaceId, (e) =>
-      problem(`Couldn't apply the environment of space ${spaceId}`, e),
-    );
+  const packages = packageRuntime({
+    runtime,
+    path: layout.envFilePath,
+    host: onHost,
+    offline: (id) => cfg.airGap === true || store.get(id)?.networkPolicy.mode !== "open",
+    legacy: (id) =>
+      applyEnvironment(runtime, layout, id, (e) => problem("Could not apply the legacy environment", e)),
+  });
+  const envChanged = (id: string) => {
+    if (!onHost(id)) void packages(id, "sync").catch((e) => problem("Could not apply the environment", e));
+  };
 
   // What a job's calls leave for a person to decide (an app install, an automation's consent), kept as job events.
   const requests = new RequestService({
@@ -741,7 +787,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   registerRequestTools(registry, {
     requests,
     role: (personId, spaceId) => broker.effectiveSpaceRole(personId, spaceId),
-    handoff: (spaceId) => browser.pendingHandoff(spaceId),
     proposals: (spaceId, personId) => new ServiceStore(spaceCtx(spaceId).db).pendingReviews(personId),
   });
   // A Director's call to a `confirm` tool waits as a card on its Director job (director.md §4.1).
@@ -761,7 +806,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       return requestId;
     },
   });
-  // Computer's and local spaces' Chromium (browser.md section 1): their browsers and app tests share it.
+  // Host Chromium renders app tests.
   const hostChromium = createHostChromium({ config: opts.config, dataDir, log });
   const apps = composeApps({
     requests,
@@ -852,6 +897,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   };
   directorParts = composeDirector({
     mayManageServices,
+    relayWake: async (home, wake) => {
+      if (!clusterParts) return false;
+      return (await clusterParts.service.nodeLinks.request(home, "director.wake", wake, 15000)) === true;
+    },
     wakeError: (error) => unexpected("Director wake-up", error),
     cluster,
     registry,
@@ -885,6 +934,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     spaceName: (id) => store.get(id)?.name,
   });
   const director = directorParts;
+  broker.publicRead = director.launch.publicRead;
   const { models } = composeModels({
     registry,
     broker,
@@ -942,6 +992,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     models,
     store,
     version: SERVER_VERSION,
+    harnessKinds: () => installedHarnessKinds(localSpaceDatabases()),
+    // The telemetry service is made just below; this is only asked once the server is serving.
+    telemetryEnvelope: () => telemetry.envelope(),
     proxyListener: defaultProxySocket(dataDir, cfg.proxySocket),
     // The cluster decides the front door (reaching.md §3); a node on its own is its own front door.
     isFrontDoor: () => clusterParts?.service.isFrontDoor() ?? true,
@@ -964,7 +1017,21 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       : {}),
   });
 
+  /** The databases of the spaces this node hosts. One that won't open is left out; Health reports it. */
+  function* localSpaceDatabases() {
+    for (const space of store.all({ includeArchived: false })) {
+      if (space.homeNodeId !== node.id) continue;
+      try {
+        yield spaceCtx(space.id).db;
+      } catch (err) {
+        log(`Telemetry left out a space it couldn't open: ${(err as Error).message}`);
+      }
+    }
+  }
+
   // Product events: counts only, delivered through the add-on or a deployment's own collector (addon.md §9).
+  const telemetryLinked = () =>
+    opts.config.values.telemetryLink === true && account.info.features.telemetryLink.available;
   const telemetry = new TelemetryService({
     config: opts.config,
     addon: addon.client,
@@ -975,10 +1042,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       os: process.platform,
       arch: process.arch,
     },
-    accountToken: async () =>
-      opts.config.values.telemetryLink && account.info.features.telemetryLink.available
-        ? await account.deviceToken()
-        : undefined,
+    accountToken: async () => (telemetryLinked() ? await account.deviceToken() : undefined),
+    accountLinked: telemetryLinked,
+    consent: () => settingsService.telemetryConsent(),
     log: (line) => nodeLog.child("telemetry").info(line),
     facts: () =>
       previewTelemetry(settingsParts.telemetryFacts()).events.map((e) => ({
@@ -1001,7 +1067,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       telemetry.emit(e.action, { step: String(step), outcome: String(status) });
     }
   });
-  telemetry.start();
   const githubAccounts = new GithubAccounts(
     cluster,
     secrets.personSecrets,
@@ -1244,6 +1309,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
   });
   const harnesses = composeHarnesses({
+    route: (req) => routed.call(req),
+    installPolicy: (id) => {
+      if (onHost(id)) return "host";
+      const s = store.get(id);
+      const caps = runtime?.capabilities();
+      if (!s || !(s.sandbox === "container" ? caps?.containers : caps?.vms)) return "unsupported";
+      return s.networkPolicy.mode === "offline" ? "offline" : "open";
+    },
     registry,
     log: (line) => nodeLog.error(line),
     layout,
@@ -1378,6 +1451,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   });
   // Long-lived processes the space keeps running, outside any job (services.md).
   const services = composeServices({
+    isContainer: (id) => store.get(id)?.sandbox === "container",
     personForRunAs: (shortId) =>
       cluster.get<{ user_id: string }>(
         "select user_id from people where short_id = ? and removed_at is null",
@@ -1814,6 +1888,34 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     dir: layout.dir,
     db: (id) => spaceCtx(id).db,
   });
+  const endDesktopControl = registerDesktopControl(registry, {
+    jobs: (id) => spaceCtx(id).jobs,
+    services: (id) => services.forSpace(id),
+    launcher: (id) => manager.launcher(id),
+    home: layout.home,
+    container: (id) =>
+      store.get(id)?.sandbox === "container" && !onHost(id) && runtime?.status(id) === "running",
+  });
+  const approveTerminal = async (spaceId: string, jobId: string, action: string) => {
+    const jobs = spaceCtx(spaceId).jobs;
+    const job = jobs.get(jobId);
+    const mode = permissionModeOf(job.harness, job.permissionMode)?.level;
+    if (mode === "always" || mode === "auto") return;
+    if (mode === "plan")
+      throw new ApiError("forbidden", "Switch out of Plan mode before running a terminal.");
+    const answer = await jobs.ask(jobId, {
+      server: "terminal",
+      mode: "form",
+      message: action,
+      requestedSchema: {
+        type: "object",
+        properties: { allow: { type: "boolean", title: "Allow this terminal action" } },
+        required: ["allow"],
+      },
+    });
+    if (answer.action !== "accept" || answer.content?.allow !== true)
+      throw new ApiError("forbidden", "The person did not approve this terminal action.");
+  };
   const terminals = new TerminalService({
     job: (spaceId, jobId) => spaceCtx(spaceId).jobs.get(jobId),
     mayControl: (principal, spaceId) =>
@@ -1843,25 +1945,19 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
             principal.directorSpaceId &&
           broker.decide(principal, terminalTools.terminalRun, target, {}).allowed,
       ),
-    approve: async (spaceId, jobId, action) => {
-      const jobs = spaceCtx(spaceId).jobs;
-      const job = jobs.get(jobId);
-      const mode = permissionModeOf(job.harness, job.permissionMode)?.level;
-      if (mode === "always" || mode === "auto") return;
-      if (mode === "plan")
-        throw new ApiError("forbidden", "Switch out of Plan mode before running a terminal.");
-      const answer = await jobs.ask(jobId, {
-        server: "terminal",
-        mode: "form",
-        message: action,
-        requestedSchema: {
-          type: "object",
-          properties: { allow: { type: "boolean", title: "Allow this terminal action" } },
-          required: ["allow"],
-        },
-      });
-      if (answer.action !== "accept" || answer.content?.allow !== true)
-        throw new ApiError("forbidden", "The person did not approve this terminal action.");
+    approve: async (spaceId, jobId, action, target) => {
+      const home = store.get(spaceId)?.homeNodeId;
+      if (target && home && home !== node.id) {
+        if (!clusterParts) throw new ApiError("unavailable", "The Director node is offline.");
+        await clusterParts.service.nodeLinks.request(
+          home,
+          "terminal.approve",
+          { spaceId, jobId, action, target },
+          110000,
+        );
+        return;
+      }
+      await approveTerminal(spaceId, jobId, action);
     },
     activity: (spaceId, jobId, action, terminalId, reason) =>
       audit.record({
@@ -1901,32 +1997,51 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       type?: string;
       job?: { id: string; archivedAt?: string | null };
     };
+    if (topic.startsWith("job:") && e.jobId && (e.kind === "turn.ended" || e.kind === "job.archived"))
+      endDesktopControl(e.jobId);
+    if (topic.startsWith("job:") && e.kind === "request.pending" && e.spaceId && e.jobId) {
+      const { request, requestId } = (
+        raw as {
+          data: { request?: { kind: string; ownerId: string; directorJobId: string }; requestId: string };
+        }
+      ).data;
+      if (request?.kind === "worker_need") {
+        const home = store
+          .all({ includeArchived: false })
+          .find((s) => s.kind === "director" && s.ownerPersonId === request.ownerId)?.homeNodeId;
+        // A disconnected Director recovers outstanding needs through director.work.
+        if (home && home !== node.id)
+          void clusterParts?.service.nodeLinks
+            .request(
+              home,
+              "director.workerWaiting",
+              {
+                spaceId: e.spaceId,
+                jobId: e.jobId,
+                requestId,
+                ownerId: request.ownerId,
+                directorJobId: request.directorJobId,
+              },
+              15000,
+            )
+            .catch(() => {});
+      }
+    }
+    if (
+      topic.startsWith("job:") &&
+      e.jobId &&
+      e.spaceId &&
+      (e.kind === "job.archived" ||
+        (e.kind === "turn.ended" && (raw as { data?: { outcome?: string } }).data?.outcome === "stopped"))
+    )
+      requests.cancelHelp(e.spaceId, e.jobId);
     if (topic.startsWith("job:") && e.kind === "job.archived" && e.spaceId && e.jobId)
       void terminals.closeJob(e.spaceId, e.jobId);
     const spaceId = /^space:([^:]+):jobs$/.exec(topic)?.[1];
     if (spaceId && e.type === "job.updated" && e.job?.archivedAt) void terminals.closeJob(spaceId, e.job.id);
     if (spaceId && e.type === "job.deleted" && e.jobId) void terminals.closeJob(spaceId, e.jobId);
   });
-  const browser = composeBrowser({
-    registry,
-    config: opts.config,
-    hostChromium,
-    log,
-    layout,
-    broker,
-    runtime,
-    onHost,
-    egressPort: (id) => egress?.egress.portFor(id),
-    linuxUser: linuxUserOf,
-    spaceRunnerUser: SPACE_RUNNER_USER,
-    guestUsers,
-    space: (id) => spaceCtx(id),
-    blobs: jobBlobs,
-    notifications: notifications.service,
-    spaceAdmins: notifications.spaceAdmins,
-    audit,
-  });
-  // What a job left open when a turn ended (terminal.md and browser.md, "When the job is done"): idle terminals stop,
+  // What a job left open when a turn ended (terminal.md, "When the job is done"): idle terminals stop,
   // the rest is asked about once on the job, through the request panel.
   const turnCleanup = new TurnCleanup({
     settled: (spaceId, jobId) => {
@@ -1940,10 +2055,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     terminals: (spaceId, jobId) => terminals.jobTerminals(spaceId, jobId),
     stopTerminal: (spaceId, jobId, terminalId, reason) =>
       terminals.stopForJob(spaceId, jobId, terminalId, reason),
-    tabs: (spaceId, jobId) => browser.jobTabs(spaceId, jobId),
-    closeTabs: (spaceId, jobId, tabIds) => browser.closeJobTabs(spaceId, jobId, "person", tabIds),
-    // Archiving or deleting a job closes its tabs, as it stops its terminals (above).
-    closeAllTabs: (spaceId, jobId) => browser.closeJobTabs(spaceId, jobId, "job-archived"),
     listens: async (spaceId, jobId) =>
       runtime && !onHost(spaceId) && runtime.status(spaceId) === "running"
         ? (await runtime.agent(spaceId).listPorts()).some((p) => p.jobId === jobId)
@@ -2070,7 +2181,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
     // The VM went away, so what ran in it did too.
     terminals.closeSpace(e.spaceId);
-    void browser.spaceStopped(e.spaceId);
     // Devices keep their forwards and show "Waiting for space"; the port is exposed again once it runs.
     void portTunnels.closeSpace(e.spaceId);
   });
@@ -2180,6 +2290,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     personName,
     // Jobs and spaces homed on another node are served by that node (cluster.md section 5).
     remote: {
+      railPeers(join) {
+        const links = clusterParts?.service.nodeLinks;
+        if (!links) return () => {};
+        const detach = links.onUp((peer) => join(peer.id));
+        for (const id of links.upNodes()) join(id);
+        return detach;
+      },
       otherHome: (spaceId) => {
         const home = store.get(spaceId)?.homeNodeId;
         return home && home !== node.id ? home : undefined;
@@ -2191,7 +2308,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
     voice: voice.stream,
     terminal: terminals,
-    browser,
+    desktop: endDesktopControl.attach,
+    desktopJob: endDesktopControl.watch,
   });
   streamRef = stream;
   clusterParts = composeCluster({
@@ -2212,7 +2330,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     directListen: listenAddress,
     // A subscription another node forwards here runs as an ordinary client connection whose socket is the link.
     streams: (socket, principal) => {
-      const conn = stream.connect(socket, principal);
+      const conn = stream.connect(socket, principal, { forwarded: true });
       return {
         handle: (raw) => conn.handle(raw),
         close: () => stream.disconnect(conn),
@@ -2226,6 +2344,83 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     log: (line) => nodeLog.child("cluster").info(line),
   });
   await clusterParts.start();
+  clusterParts.service.nodeLinks.handle("director.wake", async (value, peer) => {
+    const wake = remoteWake.parse(value);
+    const signals = wake.signals.filter(({ spaceId }) => {
+      const space = store.get(spaceId);
+      return (
+        space &&
+        space.kind !== "director" &&
+        space.homeNodeId === peer.id &&
+        broker.effectiveSpaceRole(wake.personId, spaceId) !== undefined
+      );
+    });
+    if (!signals.length) return true;
+    return director.waker.receive({ ...wake, signals });
+  });
+  clusterParts.service.nodeLinks.handle("director.workerWaiting", async (value, peer) => {
+    const { spaceId, jobId, requestId, ownerId, directorJobId } = value as Record<string, string>;
+    if (
+      !spaceId ||
+      !jobId ||
+      !requestId ||
+      !ownerId ||
+      !directorJobId ||
+      store.get(spaceId)?.homeNodeId !== peer.id
+    )
+      throw new ApiError("forbidden", "Only the worker node may announce a prerequisite.");
+    const current = director.credentials.current(ownerId, directorJobId);
+    if (!current || store.get(current.spaceId)?.homeNodeId !== node.id) return false;
+    const result = requestTools.requestsDecideHelp.output.parse(
+      await routed.call({
+        principal: {
+          caller: "director",
+          origin: "internal",
+          personId: ownerId,
+          jobId: directorJobId,
+          directorSpaceId: current.spaceId,
+          spaces: "all",
+        },
+        space: spaceId,
+        tool: "requests.decideHelp",
+        input: { jobId, requestId, decision: "inspect" },
+      }),
+    );
+    if (result.status !== "pending" || !director.credentials.current(ownerId, directorJobId)) return false;
+    director.waker.workerWaiting(ownerId, spaceId, jobId, requestId);
+    hub.publish(`director:${ownerId}`, { type: "director.changed" });
+    return true;
+  });
+  clusterParts.service.nodeLinks.handle("terminal.approve", async (value, peer) => {
+    const { spaceId, jobId, target, action } = value as Record<string, string>;
+    const person = spaceId && director.service.ownerOf(spaceId);
+    if (
+      !person ||
+      !spaceId ||
+      !jobId ||
+      !target ||
+      typeof action !== "string" ||
+      store.get(target)?.homeNodeId !== peer.id ||
+      store.get(spaceId)?.homeNodeId !== node.id ||
+      director.credentials.current(person, jobId)?.spaceId !== spaceId ||
+      !broker.decide(
+        {
+          caller: "director",
+          origin: "internal",
+          personId: person,
+          jobId,
+          directorSpaceId: spaceId,
+          spaces: "all",
+        },
+        terminalTools.terminalRun,
+        target,
+        {},
+      ).allowed
+    )
+      throw new ApiError("forbidden", "The Director or destination is no longer available.");
+    await approveTerminal(spaceId, jobId, action);
+    return { allowed: true };
+  });
   sessionsEnded = (personId) =>
     stream.sessionsEnded(
       personId,
@@ -2288,7 +2483,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     jobs: (id) => spaceCtx(id).jobs,
     status: (id) => manager.status(id),
     agent: (id) => (runtime && !onHost(id) ? runtime.agent(id) : undefined),
-    destroy: async (space) => void (await manager.destroy(space)),
+    resetStaging: (space) => manager.cleanupStaging(space, true),
+    destroy: (space) => manager.cleanupStaging(space, false),
     linuxUser: linuxUserOf,
     personName,
     workspaceRole: (id) => facts.workspaceRole(id),
@@ -2375,6 +2571,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       registryVersion: SERVER_VERSION,
     });
     registerSpaceTools(registry, {
+      remoteStatuses: (id, ids) => clusterParts?.remoteStatuses(id, ids) ?? Promise.resolve(new Map()),
       store,
       broker,
       hostAccess: () => cfg.hostAccess !== false,
@@ -2430,6 +2627,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       },
     });
     registerActionTools(registry, {
+      hasDesktop: (spaceId) => store.get(spaceId)?.kind === "regular",
       broker,
       hub,
       publicUrl,
@@ -2612,6 +2810,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       blobs: jobBlobs,
       route: (req) => routed.call(req),
       subAgents: {
+        canInstall: (principal, id, harness) =>
+          !onHost(id) &&
+          store.get(id)?.networkPolicy.mode !== "offline" &&
+          broker.decide(principal, harnessTools.harnessesInstall, id, { harness }).allowed,
         allowList: (spaceId) => readSubAgentHarnesses(spaceCtx(spaceId).db),
         installed: (spaceId) => {
           const have = installedHarnesses(spaceCtx(spaceId).db);
@@ -2678,6 +2880,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         readMemorySettings(spaceCtx(spaceId).db).pastJobSearch,
     });
     registerAgentTools(registry, {
+      route: (req) => routed.call(req),
       machine: async (spaceId) => {
         const space = store.get(spaceId);
         if (!space) return undefined;
@@ -2738,7 +2941,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       isSpaceAdmin: (personId, spaceId) => broker.effectiveSpaceRole(personId, spaceId) === "admin",
       spaceName: (spaceId) => store.get(spaceId)?.name,
       envFilePath: layout.envFilePath,
-      envChanged,
+      packageRuntime: packages,
+      isContainer: (id) => store.get(id)?.sandbox === "container",
+      onHost,
       // Running jobs start again with the change after their turn; terminals and runs read it when they start.
       deliveryChanged: ({ spaceId, personId }) => {
         const open = spaces?.openIds() ?? [];
@@ -2804,7 +3009,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   /**
    * Closes what holds a space's database or folders open: its servers, automations, knowledge, login callbacks,
-   * terminals and browser. Before it is deleted, and before a restore moves its folder.
+   * terminals and services. Before it is deleted, and before a restore moves its folder.
    */
   async function closeSpaceParts(spaceId: string): Promise<string[]> {
     const steps = [
@@ -2814,7 +3019,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       ["knowledge indexing", () => knowledge.forget(spaceId)],
       ["terminals", () => terminals.closeSpace(spaceId)],
       ["port forwards", () => portTunnels.closeSpace(spaceId)],
-      ["browser sessions", () => browser.spaceStopped(spaceId)],
       ["network listeners", () => egress?.closeSpace(spaceId)],
     ] as const;
     const warnings: string[] = [];
@@ -3320,7 +3524,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       });
       automations.mountWebhooks(a);
       integrations.mountCallback(a);
-      apps.mountRoutes(a);
+      apps.mountRoutes(a, {
+        selfId: node.id,
+        home: (spaceId) => store.get(spaceId)?.homeNodeId,
+        links: clusterParts.service.nodeLinks,
+      });
       egress?.mount(a);
     },
   });
@@ -3392,6 +3600,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   notifications.start();
   director.waker.start();
   account.start();
+  // Started here, not where it is made: its first report reads the installed harnesses from the spaces.
+  telemetry.start();
   health.start();
   serverUpdates.start();
   backups.start();
@@ -3405,50 +3615,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       problem(`Couldn't open space ${id}`, e);
     }
   }
-  // Host spaces have no guest readiness event. Reconcile new host spaces as well as those present at startup.
-  const warmedSpaces = new Set<string>();
-  // A space whose browser couldn't start (no Chromium on this computer) is tried again every minute, and the log
-  // says why once, not on every tick.
-  const browserFailures = new Map<
-    string,
-    {
-      at: number;
-      message: string;
-    }
-  >();
-  const warmBrowsers = () => {
-    for (const space of store.all({
-      includeArchived: false,
-    })) {
-      if (
-        space.homeNodeId !== node.id ||
-        warmedSpaces.has(space.id) ||
-        !onHost(space.id) ||
-        hostClosed(space.id)
-      )
-        continue;
-      // Kept warm once there is a browser to run; TurnPanel's own is downloaded on first use, not at every start.
-      if (!hostChromium.available()) continue;
-      const failed = browserFailures.get(space.id);
-      if (failed && Date.now() - failed.at < 60_000) continue;
-      warmedSpaces.add(space.id);
-      void browser.spaceReady(space.id).then(
-        () => browserFailures.delete(space.id),
-        (err) => {
-          warmedSpaces.delete(space.id);
-          const message = err instanceof Error ? err.message : String(err);
-          if (browserFailures.get(space.id)?.message !== message)
-            problem("Couldn't warm the space browser", err);
-          browserFailures.set(space.id, {
-            at: Date.now(),
-            message,
-          });
-        },
-      );
-    }
-  };
-  warmBrowsers();
-  const browserWarmTimer = setInterval(warmBrowsers, 1000).unref();
   movedAway = () => move.mode().mode !== "normal";
   if (!movedAway()) {
     void manager.startAll().catch((error) => problem("Couldn't start spaces", error));
@@ -3559,7 +3725,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     restartRequested: () => restartAsked,
     stop: async () => {
       clearInterval(forwardTimer);
-      clearInterval(browserWarmTimer);
       // Each step is timed: one that hangs is named in the log and left behind (stop-steps.ts).
       await runStopSteps(
         [
@@ -3585,7 +3750,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
               return terminals.stopAll();
             },
           ],
-          ["browser", () => browser.disconnectAll()],
           ["tunnel", () => settingsParts?.tunnel.stop()],
           // Last delivery attempt while the add-on is still up.
           ["telemetry", () => telemetry.stop()],

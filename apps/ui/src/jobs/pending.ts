@@ -12,7 +12,7 @@ export function isPendingForYou(
   if (item.type === "approval") return !item.resolved && responder.mayAnswer(item.forPerson);
   if (item.type === "question" || item.type === "elicitation") return !item.resolved && responder.mayAnswer();
   if (item.type === "request") {
-    if (item.resolved) return false;
+    if (item.resolved || item.request.kind === "worker_need") return false;
     if (item.request.kind === "job_cleanup") return host.mayCleanup;
     if (item.request.kind === "director_confirm") return responder.mayAnswer();
     return item.request.kind === "app_install" ? host.mayInstall : item.request.runAs.id === host.personId;

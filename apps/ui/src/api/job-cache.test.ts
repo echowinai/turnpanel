@@ -1,7 +1,14 @@
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { makeJob as fixture } from "../testing/fixtures";
-import { addJobEntry, patchJobDeleted, patchJobEntry, toolKey } from "./hooks";
+import {
+  addJobEntry,
+  CROSS_SPACE_REFRESH_MS,
+  invalidateJobSearch,
+  patchJobDeleted,
+  patchJobEntry,
+  toolKey,
+} from "./hooks";
 import { type JobsCache, jobFitsList, jobsInCache } from "./job-cache";
 
 const makeJob = (over: Partial<Parameters<typeof fixture>[0]> & { id: string }) =>
@@ -69,5 +76,26 @@ describe("cached job lists", () => {
     const job = makeJob({ id: "job_new" });
     expect(jobFitsList({ ids: ["job_pinned"] }, job)).toBe(false);
     expect(jobFitsList({ ids: ["job_new"] }, job)).toBe(true);
+  });
+});
+
+describe("cross-space job refresh", () => {
+  it("refreshes at once, then shares one refresh per window however many jobs change", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new QueryClient();
+      const invalidate = vi.spyOn(client, "invalidateQueries");
+      const recent = () => invalidate.mock.calls.filter(([f]) => f?.queryKey?.[1] === "jobs.recent").length;
+      for (let i = 0; i < 100; i++) invalidateJobSearch(client);
+      expect(recent()).toBe(1);
+      await vi.advanceTimersByTimeAsync(CROSS_SPACE_REFRESH_MS);
+      expect(recent()).toBe(2);
+      await vi.advanceTimersByTimeAsync(CROSS_SPACE_REFRESH_MS * 3);
+      expect(recent()).toBe(2);
+      invalidateJobSearch(client);
+      expect(recent()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

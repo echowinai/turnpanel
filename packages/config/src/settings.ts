@@ -133,6 +133,14 @@ export const SETTINGS = {
     default: () => true,
     fromEnvironment: true,
   }),
+  containerNode: define({
+    key: "container_node",
+    description:
+      "Paired Linux node for new container spaces. Keep Computer and Director local. No VM fallback when the node is offline.",
+    schema: z.string().regex(/^node_[a-z0-9]{26}$/),
+    default: () => undefined,
+    fromEnvironment: true,
+  }),
   clusterListen: define({
     key: "cluster_listen",
     description:
@@ -600,7 +608,7 @@ export const SETTINGS = {
   baseImage: define({
     key: "base_image",
     description:
-      "A base image file to boot every space from, instead of <data>/images/<version>.img. Its file name, without .img, is the image version.",
+      "A base image file to boot every space from, instead of <data>/images/<version>.img. A .tar.gz rootfs selects containers only. The file name without .img or .tar.gz is the image version.",
     schema: z.string(),
     default: () => undefined,
     fromEnvironment: true,

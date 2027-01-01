@@ -30,6 +30,8 @@ const NEVER = [
   "github.cancelConnect",
   "github.useToken",
   "harnesses.login",
+  "integrations.linkSpace",
+  "integrations.setSpaceGrant",
   "keys.create",
   "outcomes.checkNow",
   "people.transferOwnership",
@@ -61,6 +63,7 @@ const CONFIRM = [
   "harnesses.logout",
   "harnesses.remove",
   "import.start",
+  "integrations.copy",
   "integrations.disconnect",
   "jobs.delete",
   "jobs.takeOver",
@@ -136,11 +139,19 @@ describe("Director rules", () => {
   it("never lets Director change its own settings, and lets it read its own work", () => {
     // director.work only reads: the jobs Director started, which it needs to keep track of (director.md section 7).
     const own = TOOLS.filter(
-      (t) => t.name.startsWith("director.") && !["director.work", "director.overview"].includes(t.name),
+      (t) =>
+        t.name.startsWith("director.") &&
+        !["director.work", "director.overview", "director.routing", "director.routing.set"].includes(t.name),
     );
     expect(own.length).toBeGreaterThan(0);
     for (const tool of own) expect(directorRuleFor(tool, {}), tool.name).toBe("never");
     expect(directorRuleFor(byName("director.overview"), {})).toBe("allow");
+    expect(byName("director.routing").annotations?.readOnlyHint).toBe(true);
+    for (const name of ["director.routing", "director.routing.set"]) {
+      const tool = byName(name);
+      expect(tool.exposure.job).toBe(false);
+      expect(directorRuleFor(tool, {})).toBe("allow");
+    }
     const work = byName("director.work");
     expect(work.annotations?.readOnlyHint).toBe(true);
     expect(directorRuleFor(work, {})).toBe("allow");
@@ -187,6 +198,7 @@ describe("Director rules", () => {
 
   it("refuses a call that carries a secret value and allows the same call without one", () => {
     const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+      ["integrations.authorize", { callback: { code: "x", state: "y" } }, {}],
       ["integrations.connect", { credential: "k" }, { target: "x" }],
       ["integrations.connect", { secretHeaders: { "X-Api-Key": "k" } }, {}],
       ["integrations.connect", { oauthClientSecret: "k" }, {}],

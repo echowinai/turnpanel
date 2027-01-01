@@ -9,7 +9,6 @@ export function registerRequestTools(
     requests: RequestService;
     role(personId: string, spaceId: string): SpaceRole | undefined;
     proposals(spaceId: string, personId: string): { serviceId: string; proposalId: string }[];
-    handoff(spaceId: string): { id: string; jobId: string } | null;
   },
 ): void {
   registry.implement(requestTools.requestsPending, (_, ctx) => {
@@ -19,10 +18,19 @@ export function registerRequestTools(
     const role = deps.role(personId, spaceId);
     if (!role) throw new ApiError("not_found", "Space unavailable.");
     return {
-      items: deps.requests.reviews(spaceId, personId, role, deps.handoff(spaceId)),
+      items: deps.requests.reviews(spaceId, personId, role),
       proposals: role === "viewer" ? [] : deps.proposals(spaceId, personId),
     };
   });
+  registry.implement(
+    requestTools.requestsHelp,
+    (input, ctx) => ({
+      requestId: deps.requests.askForHelp(ctx.spaceId as string, ctx.principal, input),
+      status: "pending" as const,
+    }),
+    { listedWhen: (p) => p.caller === "job" },
+  );
+  registry.implement(requestTools.requestsDecideHelp, (input, ctx) => deps.requests.decideHelp(ctx, input));
   registry.implement(requestTools.requestsDismiss, async (input, ctx) => {
     if (!ctx.principal.personId) throw new ApiError("unauthenticated", "Sign in first.");
     await deps.requests.dismiss(ctx.spaceId as string, input.jobId, input.requestId, {

@@ -192,7 +192,7 @@ function InSpace({
   const me = useSession().data;
   const space = useTool("spaces.get", {}, { space: spaceId });
   const save = useDirectorAction("director.settings.set");
-  const harnesses = useDirectorHarnesses(spaceId);
+  const harnesses = useDirectorHarnesses(spaceId, step === "harnesses");
   if (!space.data || harnesses.isPending)
     return space.error ? <Outcome error={space.error} /> : <PageSkeleton label="Loading Director's space" />;
   const back = () => go(-1);
@@ -769,7 +769,7 @@ function Review({
         intro={
           status.enabled
             ? "Director carries on with these choices. Change any of it later in Settings."
-            : "Here is how it will start. Change any of it later in Settings."
+            : "These choices run Director itself. In chat, you can tell Director which agents and models to prefer for different tasks or keep the defaults."
         }
       />
       {harness && signedOut && status.spaceId ? (

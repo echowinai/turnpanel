@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -296,7 +297,7 @@ func TestHelloStatusAndUnimplementedMethods(t *testing.T) {
 	if status.CPU.Cores < 1 {
 		t.Fatalf("%+v", status)
 	}
-	for _, m := range []string{"browser.start", "browser.stop", "browser.video", "fs.freeze", "fs.thaw", "env.apply"} {
+	for _, m := range []string{"fs.freeze", "fs.thaw", "env.apply", "env.packages"} {
 		if res := r.host.call(m, map[string]any{"packages": []string{"git"}}); res.Error == nil || res.Error.Code != "not_implemented" {
 			t.Errorf("%s: %+v", m, res.Error)
 		}
@@ -618,6 +619,11 @@ func TestPortProbeReachesAServiceAndRejectsInvalidPorts(t *testing.T) {
 }
 
 func TestPortProbeChecksTheGuestInterfaceInsteadOfLoopback(t *testing.T) {
+	address := netip.MustParsePrefix("127.0.0.2/8")
+	if runtime.GOOS == "darwin" {
+		// macOS only configures a single IPv4 loopback address by default.
+		address = netip.MustParsePrefix("::1/128")
+	}
 	loopback, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -626,8 +632,8 @@ func TestPortProbeChecksTheGuestInterfaceInsteadOfLoopback(t *testing.T) {
 	port := loopback.Addr().(*net.TCPAddr).Port
 	raw, _ := json.Marshal(map[string]int{"port": port})
 	for _, mode := range []Mode{ModeVM, ModeContainer} {
-		a := &Agent{cfg: Config{Mode: mode, VM: vmsetup.Options{GuestAddr: netip.MustParsePrefix("127.0.0.2/8")}}}
-		result, err := a.dispatch(nil, "ports.probe", raw)
+		a := &Agent{cfg: Config{Mode: mode, VM: vmsetup.Options{GuestAddr: address}}}
+		result, err := a.dispatch(nil, "ports.probe", raw, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -635,7 +641,7 @@ func TestPortProbeChecksTheGuestInterfaceInsteadOfLoopback(t *testing.T) {
 			t.Fatal("a loopback-only service was reported reachable on the guest interface")
 		}
 	}
-	guest, err := net.Listen("tcp", net.JoinHostPort("127.0.0.2", strconv.Itoa(port)))
+	guest, err := net.Listen("tcp", net.JoinHostPort(address.Addr().String(), strconv.Itoa(port)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -646,8 +652,8 @@ func TestPortProbeChecksTheGuestInterfaceInsteadOfLoopback(t *testing.T) {
 			conn.Close()
 		}
 	}()
-	a := &Agent{cfg: Config{Mode: ModeVM, VM: vmsetup.Options{GuestAddr: netip.MustParsePrefix("127.0.0.2/8")}}}
-	result, err := a.dispatch(nil, "ports.probe", raw)
+	a := &Agent{cfg: Config{Mode: ModeVM, VM: vmsetup.Options{GuestAddr: address}}}
+	result, err := a.dispatch(nil, "ports.probe", raw, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

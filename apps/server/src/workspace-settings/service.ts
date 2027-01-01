@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { ApiError, type AuditRecordInput, type Principal, type settingsTools } from "@turnpanel/api";
 import { endpoint, SETTINGS, type ServerConfig, type SettingName } from "@turnpanel/config";
@@ -100,6 +101,8 @@ export interface SettingsHooks {
   };
   /** Air-gapped mode changed: stop what reaches outside (the tunnel), drop open outside connections. */
   airGapChanged(enabled: boolean): void | Promise<void>;
+  /** Telemetry or air-gapped mode changed: whatever was waiting to be sent is dropped. */
+  telemetryChanged?(): void;
   /** The organization setting `director` changed: Directors stop or may carry on (director.md section 1). */
   directorChanged?(enabled: boolean): void | Promise<void>;
 }
@@ -200,6 +203,25 @@ export class WorkspaceSettingsService {
 
   private isManaged(name: SettingName): boolean {
     return this.d.config.sources[name] !== "default";
+  }
+
+  /**
+   * Whether the organization allows telemetry now, read from the directory and not from the running configuration:
+   * a change made through another node reaches the directory here, but this node's configuration only at its next
+   * start. `marker` changes whenever the choice does, so off and on again in between is still noticed.
+   */
+  telemetryConsent(): { allowed: boolean; marker: string } {
+    const json = this.workspaceJson();
+    const stored = (json.config as Record<string, unknown> | undefined) ?? {};
+    const on = (name: "telemetry" | "airGap") => {
+      if (this.isManaged(name)) return this.values[name] === true;
+      const parsed = SETTINGS[name].schema.safeParse(stored[SETTINGS[name].key]);
+      return parsed.success && parsed.data === true;
+    };
+    return {
+      allowed: on("telemetry") && !on("airGap"),
+      marker: typeof json.telemetryMarker === "string" ? json.telemetryMarker : "",
+    };
   }
 
   /**
@@ -461,7 +483,13 @@ export class WorkspaceSettingsService {
         },
       });
     }
-    this.saveWorkspaceJson({ ...json, config: stored });
+    const consentChanged = done.includes("telemetry") || done.includes("airGap");
+    this.saveWorkspaceJson({
+      ...json,
+      config: stored,
+      ...(consentChanged ? { telemetryMarker: randomUUID() } : {}),
+    });
+    if (consentChanged) this.d.hooks.telemetryChanged?.();
     return done;
   }
 

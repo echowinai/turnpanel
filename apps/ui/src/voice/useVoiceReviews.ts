@@ -19,7 +19,6 @@ const reviewControls = {
   approval: ["Approval", "jobs.respond"],
   question: ["Question", "jobs.respond"],
   elicitation: ["Input", "jobs.respond"],
-  handoff: ["Browser handoff", "jobs.respond"],
   app_install: ["Request", "apps.install"],
   job_cleanup: ["Request", "requests.cleanup"],
   automation_consent: ["Request", "automations.consent"],
@@ -117,15 +116,12 @@ export function useVoiceReviews(status: DirectorStatus) {
         director && jobId === status.jobId
           ? "/director/chat"
           : `/spaces/${encodeURIComponent(space.id)}/jobs/${encodeURIComponent(jobId)}`;
-      const browser = kind === "handoff";
       items.push({
-        key: JSON.stringify(browser ? ["handoff", space.id, id] : [space.id, jobId, id]),
+        key: JSON.stringify([space.id, jobId, id]),
         kind: label,
         ...(automationId ? { automationId: JSON.stringify([space.id, automationId]) } : {}),
         context: space.name,
-        route: browser
-          ? `${path}?handoff=${encodeURIComponent(jobId)}`
-          : `${path}?request=${encodeURIComponent(id)}`,
+        route: `${path}?request=${encodeURIComponent(id)}`,
       });
     }
   }

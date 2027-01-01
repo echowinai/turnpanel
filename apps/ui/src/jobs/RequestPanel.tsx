@@ -174,13 +174,15 @@ export function PendingLine({ item }: { item: Pending }) {
         ? `${item.text} Waiting for your answer below.`
         : item.type === "elicitation"
           ? `${item.server}: ${item.message} Waiting for your answer below.`
-          : item.request.kind === "job_cleanup"
-            ? `This job left ${cleanupCount(item.request.items)} open: close or keep ${item.request.items.length === 1 ? "it" : "them"} below.`
-            : item.request.kind === "director_confirm"
-              ? `${item.request.summary} Waiting for your decision below.`
-              : item.request.kind === "app_install"
-                ? `"${item.request.name}" ${item.request.updated ? "update" : "install"}: waiting for your decision below.`
-                : `"${item.request.name}" to run as you: waiting for your decision below.`;
+          : item.request.kind === "worker_need"
+            ? `Requested ${item.request.need.name}`
+            : item.request.kind === "job_cleanup"
+              ? `This job left ${cleanupCount(item.request.items)} open: close or keep ${item.request.items.length === 1 ? "it" : "them"} below.`
+              : item.request.kind === "director_confirm"
+                ? `${item.request.summary} Waiting for your decision below.`
+                : item.request.kind === "app_install"
+                  ? `"${item.request.name}" ${item.request.updated ? "update" : "install"}: waiting for your decision below.`
+                  : `"${item.request.name}" to run as you: waiting for your decision below.`;
   return (
     <QuietLine icon={icon} tone="warning">
       {text}
@@ -1251,7 +1253,7 @@ function DecisionPrompt({
       setPending(null);
     }
   };
-  if (r.kind === "job_cleanup" || r.kind === "director_confirm") return null;
+  if (r.kind === "worker_need" || r.kind === "job_cleanup" || r.kind === "director_confirm") return null;
   const app = r.kind === "app_install";
   return (
     <PromptFrame

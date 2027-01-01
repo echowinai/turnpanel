@@ -49,6 +49,7 @@ import {
   SUBAGENT_GUIDANCE,
   SURFACES_GUIDANCE,
 } from "../agent/guidance.js";
+import { readTarget } from "../director/public-reads.js";
 import type {
   HarnessAdapter,
   HarnessEvent,
@@ -225,6 +226,7 @@ export interface JobServiceDeps {
    * The current Director job gets conversational guidance and pre-approved TurnPanel tools
    * (director.md sections 10 and 12). Absent for ordinary jobs.
    */
+  publicRead?(person: string, space: string, job: string, url: string): DirectorAnswer | undefined;
   isDirectorJob?(job: Job): boolean;
   /**
    * Whether a job's model is one this space has, for harnesses that take any model (pi), and what stands in
@@ -480,6 +482,10 @@ export class JobService {
   private readonly stoppingTurns = new WeakSet<Turn>();
   /** Jobs whose harness is being started, with the messages that came in meanwhile; they go after the first turn. */
   private readonly launching = new Map<string, { message: UserMessage; by: ActorRef }[]>();
+  /** Jobs whose process was still starting when its owner signed in again: it restarts once it is up. */
+  private readonly restartWhenStarted = new Set<string>();
+  /** Jobs whose process was restarted after a refused sign-in and hasn't had a turn done or a new sign-in since. */
+  private readonly authRestarted = new Set<string>();
   /** Jobs stopped while their harness was starting: their turn ends as soon as it has started. */
   private readonly stopWhenStarted = new Set<string>();
   private readonly approvalTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -687,6 +693,20 @@ export class JobService {
 
   // Reading
 
+  hasDesktopGrant(jobId: string, owner: string, serviceId: string): boolean {
+    return !!this.deps.db.get(
+      "select id from jobs where id = ? and owner_id = ? and desktop_service_id = ? and archived_at is null",
+      [jobId, owner, serviceId],
+    );
+  }
+
+  grantDesktop(jobId: string, owner: string, serviceId: string): void {
+    this.deps.db.run(
+      "update jobs set desktop_service_id = ? where id = ? and owner_id = ? and archived_at is null",
+      [serviceId, jobId, owner],
+    );
+  }
+
   /** A job's record; a job made before it had a permission mode (an imported one) is in the space's default. */
   private toJob(row: JobRow): Job {
     const job = toJob(row, this.deps.spaceId);
@@ -711,6 +731,11 @@ export class JobService {
     const chosen = this.deps.settings.permissionMode(harness);
     if (!chosen || (isAlwaysAllow(harness, chosen) && !this.alwaysAllowed())) return fallback;
     return chosen;
+  }
+
+  activeTurnId(jobId: string): string | undefined {
+    const live = this.live.get(jobId);
+    return live?.turn && !live.closing && !this.stoppingTurns.has(live.turn) ? live.turn.turnId : undefined;
   }
 
   get(jobId: string): Job {
@@ -1254,6 +1279,7 @@ export class JobService {
     const unsent = this.launching.get(job.id)?.length ?? 0;
     this.launching.delete(job.id);
     this.stopWhenStarted.delete(job.id);
+    this.restartWhenStarted.delete(job.id);
     const label = this.deps.adapter(job.harness)?.label ?? job.harness;
     this.append(job, [
       ...(err instanceof Object && startFailures.has(err)
@@ -1295,10 +1321,7 @@ export class JobService {
     ]);
     this.reportHelperDeath(job, `Could not start or resume: ${errorOf(err).message}`);
     if (errorOf(err).code === "auth_required") this.deps.signedOut?.(job.ownerId, job.harness);
-    if (err instanceof ModelMissing) {
-      this.setStatus(this.get(job.id), "idle");
-      this.admitWaiting();
-    } else if (isSandboxFailure(err)) {
+    if (err instanceof ModelMissing || isSandboxFailure(err)) {
       this.setStatus(this.get(job.id), "failed");
       this.admitWaiting();
     } else this.noteCrash(job, err);
@@ -1488,6 +1511,7 @@ export class JobService {
       for (const callId of [child.origin.callId, ...(child.origin.callIds ?? [])])
         if (callId) live.subagentCalls.set(callId, id);
     }
+    if (this.restartWhenStarted.delete(job.id)) live.restartAfterTurn = true;
     this.live.set(job.id, live);
     void this.pump(job.id, live);
     return live;
@@ -1718,8 +1742,26 @@ export class JobService {
     if (tagged.kind === "job.title" && !["first_line", "harness"].includes(this.titleSource(job.id))) return;
     const limit = tagged.kind === "approval.requested" ? this.deps.approvalTimeoutMs?.(job) : undefined;
     // Decided before the request is published, so whoever hears of it (notifications) knows nobody is asked.
-    const auto =
-      tagged.kind === "approval.requested" ? this.autoAllowOption(this.get(job.id), tagged.data) : undefined;
+    const request = tagged.kind === "approval.requested" ? tagged.data : undefined;
+    const target = (request as { [readTarget]?: string } | undefined)?.[readTarget];
+    const once = request?.options.filter((o) => o.kind === "allow_once");
+    const option = once?.length === 1 ? once[0]?.id : undefined;
+    const grant =
+      target &&
+      request &&
+      !request.plan &&
+      !request.forPerson &&
+      option &&
+      request.options.filter((o) => o.id === option).length === 1
+        ? this.deps.publicRead?.(job.ownerId, job.spaceId, job.id, target)
+        : undefined;
+    const auto = grant
+      ? option
+      : request?.delegatedRead
+        ? undefined
+        : request
+          ? this.autoAllowOption(this.get(job.id), request)
+          : undefined;
     let settleAuto: ((allowed: boolean) => void) | undefined;
     if (tagged.kind === "approval.requested" && auto) {
       const key = `${job.id}:${tagged.data.approvalId}`;
@@ -1763,7 +1805,7 @@ export class JobService {
         "insert into pending_requests (id, job_id, kind, for_person, created_at) values (?, ?, ?, ?, ?)",
         [id, job.id, kind, forPerson, this.now()],
       );
-      if (auto) void this.autoAllow(job.id, id, auto).then((allowed) => settleAuto?.(allowed));
+      if (auto) void this.autoAllow(job.id, id, auto, grant).then((allowed) => settleAuto?.(allowed));
       else {
         this.setStatus(job, "waiting");
         this.reportNeedsInput(job, tagged);
@@ -2791,13 +2833,16 @@ export class JobService {
     if (switching) this.switching.add(job.id);
     const limited = outcome === "failed" && isUsageLimit(error);
     if (limited) this.pauseUsage(this.get(job.id), error?.resetsAt);
-    else this.setStatus(this.get(job.id), outcome === "interrupted" ? "interrupted" : "idle");
+    else
+      this.setStatus(this.get(job.id), outcome === "interrupted" || outcome === "failed" ? outcome : "idle");
     // A helper tells its parent how its turn went; a usage limit is told as a pause, by pauseUsage.
     if (turnId && !limited) this.reportTurnToParent(job, turnId, outcome, error);
     if (switching) {
       void this.switchAccount(job, live, turnId, error?.resetsAt);
       return;
     }
+    // closeProcess can finish a turn after removing its live session. Never launch queued work into a closing database.
+    if (this.closingAll) return;
     if (limited) {
       const by = (turnId ? this.turnBy(job.id, turnId) : undefined) ?? job.createdBy;
       this.waitForUsage(this.get(job.id), by, error?.resetsAt, 0);
@@ -2806,8 +2851,14 @@ export class JobService {
     }
     // The process holds the credential it started with (a token goes into its environment): after a refused sign-in
     // it would refuse every later message too, even once the person signs in again. The next turn gets a new one.
-    if (outcome === "failed" && error?.code === "auth_required" && this.canResume(job))
-      live.restartAfterTurn = true;
+    // Once: a process that started after a refusal and was refused again means the sign-in itself is bad, and
+    // restarting on each refusal would only loop through the queued messages. A new sign-in clears it.
+    if (outcome === "failed" && error?.code === "auth_required" && this.canResume(job)) {
+      if (!this.authRestarted.has(job.id)) {
+        this.authRestarted.add(job.id);
+        live.restartAfterTurn = true;
+      }
+    } else if (outcome === "done") this.authRestarted.delete(job.id);
     if (live.restartAfterTurn && this.live.get(job.id) === live) {
       void this.restart(job.id, live);
       return;
@@ -4782,6 +4833,7 @@ export class JobService {
   private autoAllowOption(job: Job, data: JobEventData<"approval.requested">): string | undefined {
     if (
       !data.plan &&
+      !data.delegatedRead &&
       !data.forPerson &&
       this.callsTurnpanelTool(job, data.callId) &&
       this.deps.isDirectorJob?.(job)
@@ -4799,7 +4851,12 @@ export class JobService {
    * Answers an approval in the job's mode, recorded as `approval.resolved` with `auto` in the name of whoever chose
    * the mode, so its tool row says "Auto-allowed". If the harness won't take the answer it waits for a person.
    */
-  private async autoAllow(jobId: string, approvalId: string, optionId: string): Promise<boolean> {
+  private async autoAllow(
+    jobId: string,
+    approvalId: string,
+    optionId: string,
+    grant?: DirectorAnswer,
+  ): Promise<boolean> {
     const live = this.live.get(jobId);
     try {
       if (!live) throw new Error("no harness");
@@ -4815,7 +4872,13 @@ export class JobService {
       {
         kind: "approval.resolved",
         ...(live.turn ? { turnId: live.turn.turnId } : {}),
-        data: { approvalId, optionId, by: this.modeChooser(job), auto: true },
+        data: {
+          approvalId,
+          optionId,
+          ...(grant
+            ? { by: { type: "person" as const, id: job.ownerId }, director: grant }
+            : { by: this.modeChooser(job), auto: true as const }),
+        },
       },
     ]);
     return true;
@@ -4933,6 +4996,7 @@ export class JobService {
    * can steer, otherwise sent as its own turn, which wakes an idle job. Used by the Director (director.md section 6).
    */
   deliverNote(jobId: string, note: SystemNote, onError?: (err: unknown) => void): void {
+    if (this.closingAll) return;
     const job = this.get(jobId);
     if (job.archivedAt) return;
     const live = this.live.get(jobId);
@@ -5038,12 +5102,39 @@ export class JobService {
    * resumes the session with the new sign-in.
    */
   harnessSignedIn(ownerId: string, harness: string): void {
+    // A new sign-in is a fresh start for a job refused before, live or not.
+    for (const jobId of [...this.authRestarted]) {
+      try {
+        const job = this.get(jobId);
+        if (job.ownerId === ownerId && job.harness === harness) this.authRestarted.delete(jobId);
+      } catch {
+        this.authRestarted.delete(jobId);
+      }
+    }
+    // The credential a job's process gets is its owner's (`launcherFor`), whoever sends the messages.
     for (const [jobId, live] of this.live) {
       if (live.closing) continue;
-      const job = this.get(jobId);
+      let job: Job;
+      try {
+        job = this.get(jobId);
+      } catch {
+        continue;
+      }
       if (job.ownerId !== ownerId || job.harness !== harness || !this.canResume(job)) continue;
-      if (live.turn) live.restartAfterTurn = true;
-      else void this.restart(jobId, live);
+      this.authRestarted.delete(jobId);
+      // A process running a turn, or holding background work the job waits on, restarts when that ends.
+      if (live.turn || this.waitsInBackground(jobId, live)) live.restartAfterTurn = true;
+      else void this.restart(jobId, live).catch(() => {});
+    }
+    // A process still starting read the credential before this sign-in: it restarts once it is up.
+    for (const jobId of this.launching.keys()) {
+      try {
+        const job = this.get(jobId);
+        if (job.ownerId === ownerId && job.harness === harness && this.canResume(job))
+          this.restartWhenStarted.add(jobId);
+      } catch {
+        // The job is gone.
+      }
     }
   }
 
@@ -5058,6 +5149,7 @@ export class JobService {
     this.clearIdle(live);
     this.live.delete(jobId);
     await live.session.close().catch(() => {});
+    if (this.closingAll) return;
     const [next, ...rest] = queued;
     if (!next) {
       this.admitWaiting();
@@ -5238,6 +5330,8 @@ export class JobService {
     live.closing = true;
     this.clearIdle(live);
     this.live.delete(jobId);
+    this.authRestarted.delete(jobId);
+    this.restartWhenStarted.delete(jobId);
     if (live.turn) {
       const job = this.get(jobId);
       // Director has already disconnected on shutdown. Leave its delegated turn for recoverAfterRestart,

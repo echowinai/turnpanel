@@ -111,7 +111,7 @@ export function MachinePage() {
           const d = m.baseImage.download;
           const busy = d.state === "downloading" || d.state === "verifying";
           // A Linux machine can run its spaces in containers when it can't run VMs (space-runtime.md section 9).
-          const sandboxed = m.vms.available || m.containers?.available === true;
+          const sandboxed = Boolean(m.containerNode) || m.vms.available || m.containers?.available === true;
           const linux = m.platform === "linux";
           return (
             <>
@@ -119,28 +119,44 @@ export function MachinePage() {
                 <Rise className="flex flex-col gap-3">
                   {sandboxed ? null : (
                     <OutcomeBlock tone="warning" title="This machine can't run sandboxes">
-                      {m.vms.reason}
-                      {m.vms.howToFix ? <> {m.vms.howToFix}</> : null}
-                      {linux && m.containers?.reason ? (
-                        <>
-                          {" "}
-                          Containers can't run either: {m.containers.reason}
-                          {m.containers.howToFix ? <> {m.containers.howToFix}</> : null}
-                        </>
-                      ) : null}
+                      You can continue setup. For isolated jobs,{" "}
+                      {linux
+                        ? "check the requirements in Details or use a Linux host with container support"
+                        : "pair this Mac with a Linux node"}
+                      . Jobs on this computer can change your files.
+                      <details>
+                        <summary className="cursor-pointer">Details</summary>
+                        {m.vms.reason}
+                        {m.vms.howToFix ? <> {m.vms.howToFix}</> : null}
+                        {linux && m.containers?.reason ? (
+                          <>
+                            {" "}
+                            Containers can't run either: {m.containers.reason}
+                            {m.containers.howToFix ? <> {m.containers.howToFix}</> : null}
+                          </>
+                        ) : null}
+                      </details>
                     </OutcomeBlock>
                   )}
                   {m.diskEncryption.state !== "on" ? (
                     <OutcomeBlock tone="warning" title={ENCRYPTION_WORDS[m.diskEncryption.state]}>
-                      To turn it on: {m.diskEncryption.howToEnable}
+                      Encryption helps protect your files if the computer is lost. You can continue setup.
+                      <details>
+                        <summary className="cursor-pointer">Details</summary>
+                        {m.diskEncryption.howToEnable}
+                      </details>
                     </OutcomeBlock>
                   ) : null}
                 </Rise>
               )}
               <Rise>
                 <dl className="flex flex-col gap-3 rounded-md bg-well p-4">
-                  <Reading label="Space VMs">{m.vms.available ? "Available" : "Not available"}</Reading>
-                  {linux && m.containers ? (
+                  {m.containerNode ? (
+                    <Reading label="Containers">Paired Linux node</Reading>
+                  ) : !m.containers?.available ? (
+                    <Reading label="Space VMs">{m.vms.available ? "Available" : "Not available"}</Reading>
+                  ) : null}
+                  {!m.containerNode && linux && m.containers ? (
                     <Reading label="Containers">
                       {m.containers?.available
                         ? m.containers.limits
@@ -168,7 +184,9 @@ export function MachinePage() {
                   </Reading>
                 </dl>
               </Rise>
-              {sandboxed ? <BaseImage machine={m} busy={busy} start={() => download.mutate({})} /> : null}
+              {sandboxed && !m.containerNode ? (
+                <BaseImage machine={m} busy={busy} start={() => download.mutate({})} />
+              ) : null}
               <Outcome error={download.error} />
               <StepFooter
                 onBack={() => back("machine")}

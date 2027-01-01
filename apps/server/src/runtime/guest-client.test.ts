@@ -1,6 +1,6 @@
 import net from "node:net";
 import { ApiError } from "@turnpanel/api";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GuestAgentConnection } from "./guest-client.js";
 import { encodeControl, encodeData, FrameDecoder } from "./guest-protocol.js";
 import type { GuestProcess } from "./types.js";
@@ -334,5 +334,111 @@ describe("GuestAgentConnection", () => {
     await auth;
     await expect(client.status()).rejects.toMatchObject({ code: "unavailable" });
     agent.destroy();
+  });
+});
+
+describe("folder transfer deadlines", () => {
+  async function setup() {
+    const client = new GuestAgentConnection({ idleTimeoutMs: 0 });
+    const { agent, auth, server, hostSide } = await pair(client, "tok");
+    servers.push(server);
+    agent.write(encodeControl({ t: "auth", token: "tok", protocol: 1 }));
+    await auth;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const reply = (id: number, result: unknown) =>
+      hostSide.emit("data", encodeControl({ t: "res", id, result }));
+    const progress = (id: number, count: number) =>
+      hostSide.emit("data", encodeControl({ t: "evt", event: "fs.progress", data: { id, count } }));
+    return { client, agent, reply, progress };
+  }
+  afterEach(() => vi.useRealTimers());
+  async function* archive() {
+    yield Buffer.from("story");
+  }
+  const counts = { files: 1, dirs: 0, links: 0 };
+
+  it.each([true, false])("allows slow unpack on a guest with progress support %s", async (modern) => {
+    const { client, reply, progress, agent } = await setup();
+    try {
+      const result = client.pack.write("/work", archive());
+      reply(1, { unpackId: "up" });
+      await vi.advanceTimersByTimeAsync(90000);
+      if (modern) {
+        progress(2, 42);
+        await vi.advanceTimersByTimeAsync(90000);
+      }
+      reply(2, counts);
+      await expect(result).resolves.toEqual(counts);
+    } finally {
+      agent.destroy();
+    }
+  });
+
+  it.each(["stall", "stale", "limit", "cancel"])(
+    "bounds an unpack on %s and ignores late replies",
+    async (reason) => {
+      const { client, reply, progress, agent } = await setup();
+      const controller = new AbortController();
+      try {
+        const result = client.pack.write("/work", archive(), controller.signal);
+        const failed = expect(result).rejects.toThrow(reason === "cancel" ? "stop" : "fs.unpack");
+        reply(1, { unpackId: "up" });
+        await vi.advanceTimersByTimeAsync(0);
+        if (reason === "cancel") controller.abort(new Error("stop"));
+        if (reason === "limit") {
+          for (let i = 1; i <= 9; i++) {
+            await vi.advanceTimersByTimeAsync(60000);
+            progress(2, i);
+          }
+        } else if (reason === "stale") {
+          progress(2, 3);
+          await vi.advanceTimersByTimeAsync(90000);
+          progress(1, 55);
+          progress(2, 3);
+          progress(2, 1);
+          await vi.advanceTimersByTimeAsync(30001);
+        } else if (reason === "stall") await vi.advanceTimersByTimeAsync(120001);
+        await vi.advanceTimersByTimeAsync(0);
+        reply(2, counts);
+        reply(3, {});
+        await failed;
+        const again = client.pack.write("/work", archive());
+        reply(4, { unpackId: "new" });
+        await vi.advanceTimersByTimeAsync(0);
+        reply(5, counts);
+        await expect(again).resolves.toEqual(counts);
+      } finally {
+        agent.destroy();
+      }
+    },
+  );
+
+  it("owns the remainder when a producer reuses a multi-chunk array", async () => {
+    const { client, agent, reply } = await setup();
+    try {
+      vi.useRealTimers();
+      const frames = reader(agent);
+      const n = 512 * 1024;
+      async function* reused() {
+        const b = new Uint8Array(n + 3).fill(65);
+        yield b;
+        b.fill(66);
+        yield b.subarray(0, 2);
+      }
+      const result = client.pack.write("/work", reused());
+      reply(1, { unpackId: "up" });
+      await expect.poll(() => frames.length).toBeGreaterThanOrEqual(2);
+      reply(2, {});
+      const tail = () =>
+        frames.find((f) => f.kind === "control" && f.message.t === "req" && f.message.id === 3);
+      await expect.poll(tail).toBeDefined();
+      expect(tail()).toMatchObject({
+        message: { params: { bytes: Buffer.from("AAABB").toString("base64"), eof: true } },
+      });
+      reply(3, counts);
+      await result;
+    } finally {
+      agent.destroy();
+    }
   });
 });

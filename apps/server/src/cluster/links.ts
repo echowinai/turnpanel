@@ -592,8 +592,9 @@ export class NodeLinks {
     this.messages.set(method, fn);
   }
 
-  onUp(fn: (peer: PeerRecord) => void): void {
+  onUp(fn: (peer: PeerRecord) => void): () => void {
     this.upCallbacks.add(fn);
+    return () => this.upCallbacks.delete(fn);
   }
 
   onDown(fn: (peer: PeerRecord) => void): void {

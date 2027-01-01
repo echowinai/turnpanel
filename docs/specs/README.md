@@ -1,5 +1,7 @@
 # Specifications
 
+**Container development profile (29 December 2026).** Native Linux and a dedicated Linux node in Lima on Apple silicon share the runtime described in [space-runtime §9](space-runtime.md). The [roadmap](../proposals/implementation-roadmap.md) covers setup and release gates. The packaged desktop and legacy disk images keep their existing platform rules.
+
 > Naming note (decided 2026-10-30): the top-level container that holds people, settings, nodes and spaces is called an organization in everything people read. Code identifiers, tool names, tables and settings keys keep "workspace" so stored data and clients keep working.
 
 These documents are the contracts TurnPanel v2 is built against. Each one is short enough to review before its code is written, and is changed in the same change as any code that departs from it.

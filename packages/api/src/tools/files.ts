@@ -49,6 +49,7 @@ export const filesRead = defineTool({
   input: z.object({
     path,
     offset: z.number().int().min(0).default(0),
+    attachmentSnapshot: z.boolean().optional(),
     length: z.number().int().min(1).max(FILE_READ_MAX_BYTES).optional(),
   }),
   output: z.object({

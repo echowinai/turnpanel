@@ -36,7 +36,7 @@ export function WidgetsPage({ spaces, onToggle }: PageContext) {
   };
   return (
     <div className="flex h-full min-h-0 flex-col p-2 pb-12 coarse:pb-15">
-      <div className="mx-2 flex h-7 shrink-0 items-center coarse:h-11">
+      <div className="flex h-7 shrink-0 items-center coarse:h-11">
         <h2 className={`flex min-w-0 grow items-center ${SLOT_GUTTER}`}>
           <span className={`min-w-0 grow truncate ${SLOT_TEXT_PAD} ${LABEL_CLASS}`}>Widgets</span>
         </h2>
@@ -58,12 +58,16 @@ export function WidgetsPage({ spaces, onToggle }: PageContext) {
       <WidgetEditor open={editing} onOpenChange={setEditing} order={order} onChange={setStored} />
       <div
         data-widgets-body=""
-        className="sidebar-scroll min-h-0 flex-1 overflow-y-auto pb-3 pt-3 coarse:pt-4"
+        className="@container/card sidebar-scroll min-h-0 flex-1 overflow-y-auto pb-3 pt-3 scroll-py-3 [mask-image:linear-gradient(to_bottom,transparent,black_0.75rem,black_calc(100%_-_0.75rem),transparent)]"
       >
         {order.map((id) => {
           const widget = sidebarWidgets.find((item) => item.id === id);
           return widget ? (
-            <div key={id} data-sidebar-widget={id} className="mb-2">
+            <div
+              key={id}
+              data-sidebar-widget={id}
+              className="mb-2 last:mb-0 md:[&_.tp-widget]:px-2 [&_.tp-widget-actions]:mr-0 [&_.tp-widget-header]:flex-wrap @max-[13rem]/card:[&_.tp-wrow]:gap-0.5"
+            >
               {widget.render(context)}
             </div>
           ) : null;

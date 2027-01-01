@@ -21,7 +21,6 @@ import type { SpaceRecord, SpaceStore } from "../spaces/space-store.js";
 
 /** Where a space's certificate bundle is in its VM: system roots plus the space's own CA (vm-networking.md §4). */
 export const CA_BUNDLE_PATH = "/space/.turnpanel/ca-bundle.pem";
-export const CA_ONLY_PATH = "/space/.turnpanel/ca.pem";
 const SYSTEM_ROOTS = "/etc/ssl/certs/ca-certificates.crt";
 const SERVICE_USER = "space-runner";
 
@@ -98,8 +97,6 @@ export function composeEgress(o: {
         mode: 0o644,
         makeDirs: true,
       });
-      // Chromium trusts NSS, not the bundle: the agent imports this file into the browser's database at browser.start.
-      await agent.fs.write(SERVICE_USER, CA_ONLY_PATH, Buffer.from(ca), { mode: 0o644, makeDirs: true });
       caReady.add(spaceId);
     } catch (err) {
       o.log(`Couldn't install the egress CA in space ${spaceId}: ${(err as Error).message}`);
@@ -148,7 +145,6 @@ export function composeEgress(o: {
       await egress.ensureSpace(space.id);
     },
     async afterEnsure(space) {
-      // Warm browser startup must import the CA after it is installed, including on a resumed space.
       await installCa(space.id);
       if (internal.has(space.id) || !o.runtime.internalListener) return;
       const where = o.runtime.internalListener(space.id);
