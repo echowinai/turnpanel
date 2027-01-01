@@ -114,7 +114,13 @@ If it reports that enabling lingering failed, run
 `sudo loginctl enable-linger "$USER"` from the installing account. You need to
 be in the `kvm` group for regular spaces.
 
-Remove with `install.sh --uninstall --system` (or `--user`). Your data stays.
+To remove a Linux tarball installation, run the matching command from the
+extracted Server Edition tarball directory:
+
+- System service: `sudo ./install.sh --uninstall --system`.
+- User service: `./install.sh --uninstall --user` as the user who installed it.
+
+Both commands keep your data.
 
 ### HTTPS on your own domain
 
