@@ -61,9 +61,19 @@ export class InboxTaskStore {
     private readonly clock: () => Date = () => new Date(),
   ) {}
 
+  pending(personId: string, cursor = "") {
+    return this.db.all<Pick<InboxTask, "id" | "kind" | "spaceId">>(
+      `select id, kind, space_id as spaceId from inbox_tasks indexed by inbox_tasks_pending
+       where person_id = ? and status = 'needs_action' and resolved_at is null and id > ?
+       order by id limit 201`,
+      [personId, cursor],
+    );
+  }
+
   list(
     personId: string,
     opts: {
+      taskId?: string | undefined;
       status?: InboxTaskStatus | undefined;
       spaceId?: string | undefined;
       includeDone?: boolean;
@@ -72,6 +82,10 @@ export class InboxTaskStore {
   ): InboxTask[] {
     const where = ["person_id = ?"];
     const params: unknown[] = [personId];
+    if (opts.taskId) {
+      where.push("id = ?");
+      params.push(opts.taskId);
+    }
     if (opts.status) {
       where.push("status = ?");
       params.push(opts.status);

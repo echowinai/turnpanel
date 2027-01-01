@@ -6,6 +6,7 @@ import { useToolMutation } from "../api/hooks";
 import { Button } from "../design/button";
 import { FormDialog, Group, Outcome } from "../design/kit";
 import { Time } from "../design/time";
+import { useReviewTarget } from "../jobs/useReviewTarget";
 
 export function actorWords(a: serviceTools.ServiceActor, spaceId: string): ReactNode {
   if (a.type === "director") return "Director";
@@ -106,6 +107,7 @@ export function ReviewUpdate({
     if (before === after) return [];
     return [{ key, label: fieldNames[key] ?? key.charAt(0).toUpperCase() + key.slice(1), before, after }];
   });
+  const target = useReviewTarget<HTMLDivElement>("proposal", inline ? undefined : proposal.id);
   const title = `Update ${service.name}${spaceName ? ` in ${spaceName}` : ""}?`;
   const locked = review.isPending || review.isSuccess;
   const actions = (
@@ -149,11 +151,13 @@ export function ReviewUpdate({
   );
   if (!inline)
     return (
-      <Group title={title}>
-        {details}
-        <div className="mt-3">{actions}</div>
-        <Outcome error={review.error} />
-      </Group>
+      <div ref={target} tabIndex={-1}>
+        <Group title={title}>
+          {details}
+          <div className="mt-3">{actions}</div>
+          <Outcome error={review.error} />
+        </Group>
+      </div>
     );
   const first = changes[0];
   return (

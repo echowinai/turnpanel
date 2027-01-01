@@ -27,6 +27,8 @@ export const useActions = (): ActionsApi | null => useContext(ActionsContext);
 /** What the window itself must offer for a window-only action to work. */
 function windowHas(action: AnyAction, env: ActionEnv): boolean {
   switch (action.id) {
+    case "director.voice":
+      return !!env.directorVoice;
     case "panel.toggle":
       return Boolean(env.toggleLeft);
     case "terminal.toggle":
@@ -47,7 +49,12 @@ export function mayUse(
   ctx: { me: Pick<Me, "role">; space?: Pick<Space, "role" | "kind">; visible: Set<string> | null },
 ): boolean {
   if (action.id === "desktop.open" && ctx.space?.kind !== "regular") return false;
-  if (action.id === "director.open" && ctx.me.role !== "admin" && ctx.me.role !== "owner") return false;
+  if (
+    (action.id === "director.open" || action.id === "director.voice") &&
+    ctx.me.role !== "admin" &&
+    ctx.me.role !== "owner"
+  )
+    return false;
   const tool = action.needs;
   if (!tool) return true;
   if (ctx.visible && !ctx.visible.has(tool.name)) return false;

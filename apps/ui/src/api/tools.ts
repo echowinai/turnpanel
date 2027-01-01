@@ -175,6 +175,7 @@ export const uiTools = {
   "blobs.get": jobTools.blobsGet,
   "ui.respond": surfaceTools.uiRespond,
   "requests.dismiss": requestTools.requestsDismiss,
+  "requests.pending": requestTools.requestsPending,
   "requests.decideHelp": requestTools.requestsDecideHelp,
   "requests.cleanup": requestTools.requestsCleanup,
 
@@ -356,6 +357,7 @@ export const uiTools = {
 
   "notifications.list": notificationTools.notificationsList,
   "notifications.counts": notificationTools.notificationsCounts,
+  "inbox.tasks.pending": inboxTaskTools.inboxTasksPending,
   "inbox.tasks.list": inboxTaskTools.inboxTasksList,
   "inbox.tasks.create": inboxTaskTools.inboxTasksCreate,
   "inbox.tasks.update": inboxTaskTools.inboxTasksUpdate,

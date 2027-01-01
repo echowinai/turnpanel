@@ -24,3 +24,7 @@ apps/desktop/src-tauri/tauri.release.conf.json
 dist/cache/
 # Written by scripts/write-official-build.mjs at release time (docs/specs/addon.md section 2.1)
 packages/config/src/official.generated.ts
+
+# Offline voice transfer contains private model and dependency assets.
+scripts/voice-bundle.tar
+scripts/voice-bundle/

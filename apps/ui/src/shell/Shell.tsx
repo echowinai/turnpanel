@@ -48,6 +48,7 @@ import { readLastSpace } from "../spaces/resume";
 import { SpacePanel } from "../spaces/SpacePanel";
 import { spacePath } from "../spaces/sections";
 import { drawerControl } from "../terminal/drawer";
+import { DirectorVoice, DirectorVoiceButton, useDirectorVoice } from "../voice/DirectorVoice";
 import {
   NewSpaceContext,
   type ShellLayout,
@@ -89,6 +90,15 @@ function resumeSpace(spaces: Space[], personId: string | undefined) {
 
 /** The signed-in frame (screens.md §1): title bar, rail, and whatever the route puts beside the sheet. */
 export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
+  return (
+    <DirectorVoice key={me.id} admin={isAdminRole(me.role)}>
+      <SignedInFrame spaces={spaces} me={me} />
+    </DirectorVoice>
+  );
+}
+
+function SignedInFrame({ spaces, me }: { spaces: Space[]; me: Me }) {
+  const directorVoice = useDirectorVoice();
   const navigate = useNavigate();
   const api = useApi();
   const stream = useStream();
@@ -359,6 +369,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
       navigate,
       spaceId: selected?.id,
       openNewSpace,
+      directorVoice: directorVoice.active ? undefined : directorVoice.start,
       showShortcuts: () => setHelpOpen(true),
       toggleTheme,
       toggleLeft: selected ? toggleLeft : undefined,
@@ -367,7 +378,18 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
       // You can't sign out of your own computer in Personal.
       signOut: here ? undefined : () => void signOut(),
     }),
-    [navigate, selected, openNewSpace, toggleLeft, toggleRight, openTerminal, here, signOut],
+    [
+      directorVoice.start,
+      directorVoice.active,
+      navigate,
+      selected,
+      openNewSpace,
+      toggleLeft,
+      toggleRight,
+      openTerminal,
+      here,
+      signOut,
+    ],
   );
   const onActionRun = useCallback(
     (action: AnyAction, _params: Record<string, string>, spaceId?: string) => {
@@ -419,50 +441,55 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
               <NotificationsListener />
               <TitleBar
                 nav={
-                  // Below md the title bar opens the drawer, including on pages outside a space.
-                  frame.belowMd ? (
-                    <IconButton
-                      label={frame.navOpen ? "Close navigation" : "Open navigation"}
-                      aria-expanded={frame.navOpen}
-                      data-nav-toggle=""
-                      className="size-8 rounded-sm"
-                      onClick={() => {
-                        frame.setStatsOpen(false);
-                        frame.setNavOpen((o) => !o);
-                      }}
-                    >
-                      <Bars3Icon aria-hidden="true" className="size-5" />
-                    </IconButton>
-                  ) : selected ? (
-                    <Tip label={sidebarLabel} side="bottom">
-                      <IconButton
-                        label={sidebarLabel}
-                        aria-expanded={frame.leftOpen}
-                        className="size-8 shrink-0 rounded-sm"
-                        onClick={toggleLeft}
-                      >
-                        <svg
-                          aria-hidden="true"
-                          className="size-5"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
+                  <>
+                    <DirectorVoiceButton />
+                    {
+                      // Below md the title bar opens the drawer, including on pages outside a space.
+                      frame.belowMd ? (
+                        <IconButton
+                          label={frame.navOpen ? "Close navigation" : "Open navigation"}
+                          aria-expanded={frame.navOpen}
+                          data-nav-toggle=""
+                          className="size-8 rounded-sm"
+                          onClick={() => {
+                            frame.setStatsOpen(false);
+                            frame.setNavOpen((o) => !o);
+                          }}
                         >
-                          <rect x="2.5" y="4" width="19" height="16" rx="3" />
-                          <path d="M9 4v16" />
-                          {frame.leftOpen && (
-                            <path
-                              fill="currentColor"
-                              stroke="none"
-                              opacity=".3"
-                              d="M3 7q0-2.5 2.5-2.5H9v15H5.5Q3 19.5 3 17Z"
-                            />
-                          )}
-                        </svg>
-                      </IconButton>
-                    </Tip>
-                  ) : null
+                          <Bars3Icon aria-hidden="true" className="size-5" />
+                        </IconButton>
+                      ) : selected ? (
+                        <Tip label={sidebarLabel} side="bottom">
+                          <IconButton
+                            label={sidebarLabel}
+                            aria-expanded={frame.leftOpen}
+                            className="size-8 shrink-0 rounded-sm"
+                            onClick={toggleLeft}
+                          >
+                            <svg
+                              aria-hidden="true"
+                              className="size-5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                            >
+                              <rect x="2.5" y="4" width="19" height="16" rx="3" />
+                              <path d="M9 4v16" />
+                              {frame.leftOpen && (
+                                <path
+                                  fill="currentColor"
+                                  stroke="none"
+                                  opacity=".3"
+                                  d="M3 7q0-2.5 2.5-2.5H9v15H5.5Q3 19.5 3 17Z"
+                                />
+                              )}
+                            </svg>
+                          </IconButton>
+                        </Tip>
+                      ) : null
+                    }
+                  </>
                 }
                 spaceName={selected?.name ?? (inDirector ? "Director" : undefined)}
                 openJob={openJob}

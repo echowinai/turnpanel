@@ -186,9 +186,15 @@ try {
         }
 
         if (width === 320) {
-          await activate(toolbar.getByRole("button", { name: "Talk to Director" }));
-          const voice = page.getByRole("dialog", { name: "Use your microphone?" });
-          await voice.getByRole("button", { name: "Cancel" }).click();
+          // The gesture starts local Director voice directly. The fixture refuses it before any microphone opens.
+          const talk = toolbar.getByRole("button", { name: "Talk to Director" });
+          await activate(talk);
+          await page.waitForFunction(() => window.voiceStarts.length === 1);
+          assert.deepEqual(await page.evaluate(() => window.voiceStarts.splice(0)), [
+            { mode: "agent", engine: "local", director: true, jobId: "job_director" },
+          ]);
+          await talk.waitFor();
+          assert.equal(await page.getByRole("dialog").count(), 0);
           assert.equal(
             await channel.getByText(/orchard irrigation review|conversation was compacted/).count(),
             0,

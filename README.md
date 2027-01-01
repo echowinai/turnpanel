@@ -8,7 +8,7 @@ This repository contains the server, browser UI, desktop shell, and space runtim
 
 One headless server serves individuals and teams on Linux x86-64/ARM64 and Apple-silicon macOS. Open it in your browser or install the web app. Linux uses systemd; macOS uses a per-user launchd service. See [distribution](docs/specs/distribution.md) for packaging and installation.
 
-Connect model providers or externally managed inference endpoints for chat. Gemini Live provides voice. Vector memory search uses an embedding-only llama.cpp runtime with a lightweight hashing fallback.
+Connect model providers or externally managed inference endpoints for chat. Director uses [local speech](docs/specs/local-voice-setup.md) on supported Mac and Linux hosts after setup. Vector memory search uses an embedding-only llama.cpp runtime with a lightweight hashing fallback.
 
 ## Personal Edition (desktop)
 

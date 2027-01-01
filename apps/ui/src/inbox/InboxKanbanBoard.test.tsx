@@ -28,6 +28,14 @@ const sampleTask = (over: Partial<InboxTask> = {}): InboxTask => ({
 });
 
 describe("InboxKanbanBoard", () => {
+  it("focuses the linked task without moving it", () => {
+    const { callTool } = renderPage(
+      <InboxKanbanBoard tasks={[sampleTask(), sampleTask({ id: "tsk_2" })]} />,
+      { path: "/inbox?task=tsk_2", route: "/inbox" },
+    );
+    expect(document.activeElement).toHaveAttribute("data-inbox-task", "tsk_2");
+    expect(callTool).not.toHaveBeenCalled();
+  });
   it("groups tasks into Kanban columns, adds new tasks, and submits inline responses to Director", async () => {
     const decision = sampleTask();
     const feedback = sampleTask({

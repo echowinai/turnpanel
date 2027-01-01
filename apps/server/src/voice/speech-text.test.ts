@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finaliseDictation, SentenceStream, toSpeakable } from "./speech-text.js";
+import { finaliseDictation, SentenceStream, SpokenWords, toSpeakable } from "./speech-text.js";
 
 describe("toSpeakable", () => {
   it("summarises code, tables and links instead of reading them", () => {
@@ -58,5 +58,23 @@ describe("finaliseDictation", () => {
     expect(finaliseDictation("  hello   world \n")).toBe("hello world");
     expect(finaliseDictation("hello", { trailingSpace: true })).toBe("hello ");
     expect(finaliseDictation("   ", { trailingSpace: true })).toBe("");
+  });
+});
+
+describe("SpokenWords", () => {
+  it("releases whole words before punctuation and drains only the new suffix", () => {
+    const s = new SpokenWords();
+    expect(s.feed("The bu", false)).toBe("The");
+    expect(s.feed("The build is ", false)).toBe("build is");
+    expect(s.feed("The build is ", false)).toBe("");
+    expect(s.feed("The build is done.", true)).toBe("done.");
+  });
+  it("holds unfinished markup and never reads the destination or quiet marker", () => {
+    const s = new SpokenWords();
+    expect(s.feed('Please check <button path="/work/secret file', false)).toBe("Please check");
+    expect(s.feed('Please check <button path="/work/secret file">this report</button> [quiet]', true)).toBe(
+      "this report",
+    );
+    expect(new SpokenWords().feed("[quiet]", true)).toBe("");
   });
 });

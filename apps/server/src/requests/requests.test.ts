@@ -82,7 +82,11 @@ describe("an app install a job asked for", () => {
     kit = setupApps({ requests: appInstallRequests(lazy) });
     ctx = requestsOver(kit.db, kit.hub, SPACE);
     service = ctx.service;
-    registerRequestTools(kit.registry, { requests: service });
+    registerRequestTools(kit.registry, {
+      requests: service,
+      role: (id, space) => kit.broker.effectiveSpaceRole(id, space),
+      proposals: () => [],
+    });
     const made = await kit.installed([], {
       capabilities: ["storage", "tools:jobs.start", "net:https://api.example.org"],
     });
@@ -91,6 +95,49 @@ describe("an app install a job asked for", () => {
   }
 
   afterEach(() => kit.cleanup());
+
+  it("lists only answerable metadata on idle jobs without notifications and tracks external resolution", async () => {
+    await start();
+    const read = (id: string) => kit.call(session(id), "requests.pending", {});
+    for (const [id, kind, assigned] of [
+      ["a", "approval", PRIYA],
+      ["q", "question", null],
+      ["e", "elicitation", null],
+    ] as const)
+      kit.db.run("insert into pending_requests(id,job_id,kind,for_person,created_at) values(?,?,?,?,?)", [
+        id,
+        JOB,
+        kind,
+        assigned,
+        id,
+      ]);
+    await kit.call(job(), "apps.install", { appId });
+    const requestId = ctx.service.latest(SPACE, "app_install", appId)?.requestId;
+    const card = { id: requestId, jobId: JOB, kind: "app_install", lastSeq: 1 };
+    expect(await read(SAM)).toEqual({
+      proposals: [],
+      items: [
+        { id: "e", jobId: JOB, kind: "elicitation", lastSeq: 1 },
+        { id: "q", jobId: JOB, kind: "question", lastSeq: 1 },
+        card,
+      ],
+    });
+    expect(await read(PRIYA)).toEqual({
+      proposals: [],
+      items: [{ id: "a", jobId: JOB, kind: "approval", lastSeq: 1 }, card],
+    });
+    expect(await read(VIEWER)).toEqual({ proposals: [], items: [] });
+    await expect(kit.call(job(), "requests.pending", {})).rejects.toThrow();
+    await expect(kit.call(apiKey(SAM, "manage", [SPACE]), "requests.pending", {})).rejects.toThrow();
+    expect(ctx.sent).toEqual([]);
+    await kit.call(session(SAM), "apps.install", { appId, approvedHash: hash });
+    kit.db.run("update pending_requests set resolved_at='now' where id='a'");
+    expect(await read(PRIYA)).toEqual({ proposals: [], items: [] });
+    kit.facts.member(SAM, SPACE, "viewer");
+    expect(await read(SAM)).toEqual({ proposals: [], items: [] });
+    kit.facts.members.delete(`${SAM}/${SPACE}`);
+    await expect(read(SAM)).rejects.toMatchObject({ code: "not_found" });
+  });
 
   it("reviews a Director install once and requires the actual reviewed manifest", async () => {
     await start();
@@ -122,6 +169,7 @@ describe("an app install a job asked for", () => {
       await kit.registry.runConfirmed({ ...request, input: reviewed, confirmRequestId: "req_review" }),
     ).toMatchObject({ status: "installed", manifestHash: hash });
   });
+
   it("is recorded on the job, with what the person needs to decide", async () => {
     await start();
     // A person asking from the app's page is not a job: nothing is recorded.
@@ -299,6 +347,10 @@ describe("an automation consent a job asked for", () => {
       runAsName: "Sam Rivera",
     });
 
+    expect(ctx.service.reviews("spc_alpha", MEMBERS.sam, "member")).toMatchObject([
+      { kind: "automation_consent", automationId: created.id },
+    ]);
+    expect(ctx.service.reviews("spc_alpha", MEMBERS.priya, "admin")).toEqual([]);
     // Neither a job nor someone else can allow it.
     await expect(
       call(jobToken(MEMBERS.sam, "spc_alpha", JOB), "automations.consent", { id: created.id, grant: true }),
@@ -315,6 +367,7 @@ describe("an automation consent a job asked for", () => {
       by: { type: "person", id: MEMBERS.sam },
     });
     expect(ctx.sent[0]?.text).toContain("Allowed");
+    expect(ctx.service.reviews("spc_alpha", MEMBERS.sam, "member")).toEqual([]);
   });
 
   it("is declined by the member, recorded, and the job is told", async () => {
@@ -488,7 +541,7 @@ describe("worker prerequisites", () => {
       requestTools.requestsDecideHelp,
       envTools.spaceEnvAdd,
     ]);
-    registerRequestTools(registry, { requests: ctx.service });
+    registerRequestTools(registry, { requests: ctx.service, role: () => "admin", proposals: () => [] });
     let ready = false;
     let installs = 0;
     registry.implement(envTools.spaceEnvAdd, ({ packages }, call) => {
@@ -530,6 +583,8 @@ describe("worker prerequisites", () => {
     const { requestId } = await t.ask();
     expect(await t.ask()).toMatchObject({ requestId });
     expect(waitingIn(kit.db, JOB)).toMatchObject([{ kind: "worker_need", jobId: JOB, requestId }]);
+    // Director decides this one. It must neither reach the person's voice reviews nor fail the whole read.
+    expect(t.service.reviews(SPACE, SAM, "admin")).toEqual([]);
     expect(await t.decide(requestId, "inspect")).toMatchObject({ status: "pending", need: { name: "tree" } });
     expect(t.installs()).toBe(0);
     expect(await t.decide(requestId)).toMatchObject({ status: "blocked" });

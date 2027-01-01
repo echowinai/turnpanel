@@ -1,7 +1,47 @@
 /**
  * What gets spoken (voice.md section 5): markdown becomes plain prose, and code, tables and links are
- * summarised instead of read out. Pure, no dependencies.
+ * summarised instead of read out. Keep speech cursors on visible text.
  */
+
+import { partialTagLength, splitReasoning, withoutQuietMarker } from "@turnpanel/api";
+
+const CLOSE = /<\/think(?::opensource)?>/;
+/** A close the shared rules left in place, with everything before it. */
+const UNMATCHED_CLOSE = /^[\s\S]*<\/(?:think(?::opensource)?|hidden)>/;
+
+/**
+ * What may be said of a finalized reply. Speech is stricter than the chat and drops what it can't place, since
+ * audio cannot be recalled.
+ */
+export function speechDraft(raw: string): string {
+  const text = raw.slice(0, raw.length - partialTagLength(raw));
+  // Cut off inside a closing tag: what came before it may be reasoning.
+  if (raw.startsWith("</", text.length)) return "";
+  const visible = splitReasoning(text).visible.replace(UNMATCHED_CLOSE, "");
+  // A marker cut off halfway is still a marker.
+  return withoutQuietMarker(visible, false).trim();
+}
+
+/**
+ * What may be said of a reply still being written: nothing until the reasoning that opens it has closed. Before
+ * that, a bare closing tag can still turn all of it into reasoning (`splitReasoning`). Afterwards no tag can reach
+ * back. Keeps trailing whitespace, so a complete word can leave at once.
+ */
+export function streamingDraft(raw: string): string {
+  const text = raw.slice(0, raw.length - partialTagLength(raw));
+  const close = CLOSE.exec(text);
+  if (!close || raw.startsWith("</", text.length) || /<\/?hidden>/.test(text)) return "";
+  // Text ahead of the first opener is unproven too. Leave that message for its final event.
+  if (
+    text
+      .slice(0, close.index)
+      .trimStart()
+      .search(/<think(?::opensource)?>/) > 0
+  )
+    return "";
+  const { visible } = splitReasoning(text);
+  return UNMATCHED_CLOSE.test(visible) ? "" : withoutQuietMarker(visible, false).trimStart();
+}
 
 const ON_SCREEN_CODE = " I've put the code on screen. ";
 const ON_SCREEN_TABLE = " There's a table on screen with the details. ";
@@ -126,4 +166,40 @@ export function finaliseDictation(raw: string, opts: { trailingSpace?: boolean }
   const text = raw.replace(/\s+/g, " ").trim();
   if (!text) return "";
   return opts.trailingSpace ? `${text} ` : text;
+}
+
+/** Commit only complete plain words. Once formatting starts, let the normal
+ * markdown cleaner handle the remainder when the message is final. */
+export class SpokenWords {
+  private sent = "";
+  private held = false;
+  private offset = 0;
+
+  feed(raw: string, final: boolean): string {
+    if (final) {
+      const clean = toSpeakable(raw);
+      // A harness can revise the final message. Never repeat an already spoken prefix.
+      if (!clean.startsWith(this.sent)) return "";
+      const tail = clean.slice(this.sent.length).trim();
+      this.sent = clean;
+      this.offset = raw.length;
+      this.held = false;
+      return tail;
+    }
+    if (this.held) return "";
+    const words = [];
+    const from = this.offset;
+    for (const match of raw.slice(from).matchAll(/(\S+)\s+/gu)) {
+      const word = match[1] ?? "";
+      if (!/^[\p{L}\p{N}][\p{L}\p{N}’'.,?!-]*$/u.test(word) || /^\d+[.]$/.test(word)) {
+        this.held = true;
+        break;
+      }
+      words.push(word);
+      this.offset = from + (match.index ?? 0) + match[0].length;
+    }
+    const piece = words.join(" ");
+    if (piece) this.sent = this.sent ? `${this.sent} ${piece}` : piece;
+    return piece;
+  }
 }

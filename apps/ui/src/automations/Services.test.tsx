@@ -205,8 +205,9 @@ describe("services under Automations", () => {
           ],
         },
       ],
-      path: "/spaces/spc_marketing/automations/services/svc_1",
+      path: `/spaces/spc_marketing/automations/services/svc_1?proposal=${proposalId}`,
     });
+    expect((await screen.findByRole("region", { name: "Update site?" })).parentElement).toHaveFocus();
     expect((await screen.findByText("Current")).parentElement).toHaveTextContent('"npm start"');
     expect(screen.getByText("Proposed").parentElement).toHaveTextContent('"npm run serve"');
     expect(screen.getByRole("button", { name: "Reject update" })).toBeEnabled();
@@ -243,9 +244,10 @@ describe("services under Automations", () => {
           ],
         },
       ],
-      path: "/spaces/spc_marketing/automations/services/svc_1",
+      path: `/spaces/spc_marketing/automations/services/svc_1?consent=${revision}`,
     });
     const allow = await screen.findByRole("button", { name: "Allow to run as me" });
+    expect(allow.closest("[tabindex='-1']")).toHaveFocus();
     expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
     await userEvent.click(allow);
     const dialog = await screen.findByRole("dialog");

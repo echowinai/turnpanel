@@ -9,6 +9,7 @@ export interface ActionEnv {
   showShortcuts(): void;
   toggleTheme(): void;
   toggleLeft?: (() => void) | undefined;
+  directorVoice?: (() => void) | undefined;
   toggleRight(): void;
   /** The quick terminal; absent where the person gets none. */
   toggleTerminal?: (() => void) | undefined;
@@ -57,6 +58,7 @@ export const ACTION_HANDLERS: { [Id in ActionId]: Handler<Id> } = {
   "automations.open": page,
   "automations.new": page,
   "inbox.open": page,
+  "director.voice": (_p, env) => env.directorVoice?.(),
   "director.open": page,
   "activity.open": page,
   "ports.open": page,

@@ -1,5 +1,5 @@
 import type { Broker } from "../broker/broker.js";
-import { SPACE_OWNER } from "../jobs/space-owner.js";
+import { personalRequests } from "../requests/personal.js";
 import type { SpaceStore } from "../spaces/space-store.js";
 import type { Database } from "../storage/database.js";
 import type { Hub } from "../stream/hub.js";
@@ -11,14 +11,8 @@ import { RailMarkers } from "../stream/rail.js";
  * for an admin, since only its owner can answer it.
  */
 export function openRequestsFor(db: Database, personId: string, spaceAdmin: boolean): number {
-  return (
-    db.get<{ n: number }>(
-      `select count(*) as n from pending_requests r join jobs j on j.id = r.job_id
-       where r.resolved_at is null and j.archived_at is null
-         and (r.for_person = ? or (r.for_person is null and (j.owner_id = ? or (j.owner_id = ? and ? = 1))))`,
-      [personId, personId, SPACE_OWNER, spaceAdmin ? 1 : 0],
-    )?.n ?? 0
-  );
+  const { from, params } = personalRequests(personId, spaceAdmin);
+  return db.get<{ n: number }>(`select count(*) as n ${from}`, params)?.n ?? 0;
 }
 
 /** The rail's markers (screens.md §1), answered from the directory and each local space's database. */

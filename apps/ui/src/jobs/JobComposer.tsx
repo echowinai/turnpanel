@@ -12,7 +12,7 @@ import { myLogin } from "../harnesses/harness";
 import { SignInFirst } from "../harnesses/SignInFirst";
 import { LongContextWarning } from "../models/LongContextWarning";
 import { onHost } from "../spaces/HostMarker";
-import type { useVoiceSession } from "../voice/VoicePanel";
+import { useDirectorVoice } from "../voice/DirectorVoice";
 import { usePreferences } from "../workspace/preferences";
 import { Composer, type ComposerCapabilities } from "./Composer";
 import { DirectorProgress } from "./DirectorProgress";
@@ -47,7 +47,6 @@ export function JobComposer({
   turnActive,
   archived,
   canAct,
-  voice,
   onSend,
   onStop,
   onSignIn,
@@ -66,7 +65,6 @@ export function JobComposer({
   turnActive: boolean;
   archived: boolean;
   canAct: boolean;
-  voice: ReturnType<typeof useVoiceSession>;
   onSend: React.ComponentProps<typeof Composer>["onSend"];
   onStop: () => Promise<unknown>;
   /** Opens the harness's sign-in, offered in place of the composer when the harness says the person is signed out. */
@@ -76,6 +74,7 @@ export function JobComposer({
   /** Only the field, attach and send, for a small space (a compact chat in an app): no model, mode or folder controls. */
   bare?: boolean;
 }) {
+  const voice = useDirectorVoice();
   const me = useSession().data;
   const { preferences } = usePreferences();
   const navigate = useNavigate();
@@ -193,14 +192,10 @@ export function JobComposer({
         }}
         slots={bare ? {} : slots}
         voice={
-          bare || voice.off
-            ? undefined
-            : {
-                start: voice.start,
-                active: voice.active,
-                blocked: voice.blocked,
-                label: voice.label,
-              }
+          // With the organization switch off there is nothing to start here, so the circle stays Send.
+          !bare && !voice.off && voice.start
+            ? { start: voice.start, active: voice.active, blocked: null, label: "Talk to Director" }
+            : undefined
         }
         beforeSendWarning={() => resumeContext(harnessId, snapshot, Date.now())?.warning ?? null}
         onNewJob={() => navigate(newJobHref)}

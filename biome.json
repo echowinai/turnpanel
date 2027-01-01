@@ -12,6 +12,10 @@
       "!**/src-tauri/gen",
       "!apps/desktop/src-tauri/resources",
       "!images/base/out",
+      "!scripts/local-voice/.venv",
+      "!scripts/local-voice/.runtime",
+      "!scripts/local-voice/.npm-cache",
+      "!scripts/local-voice/weights",
       "!.dev"
     ]
   },

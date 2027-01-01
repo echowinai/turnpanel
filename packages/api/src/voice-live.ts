@@ -91,6 +91,7 @@ export function decodeVoiceFrame(data: Uint8Array): VoiceFrame | undefined {
  * frame for each subscriber, because only the connection knows the subscription id.
  */
 export interface VoiceAudioOut {
+  sent?: (seq: number) => void;
   voiceAudio: true;
   seq: number;
   sampleRate: number;
@@ -112,7 +113,15 @@ export const voiceState = z.enum(VOICE_STATES);
 export type VoiceState = z.infer<typeof voiceState>;
 
 /** JSON events on `voice:<sessionId>`. */
+export const voiceView = z.object({
+  spaceId: z.string().regex(/^spc_[a-zA-Z0-9_-]{1,80}$/),
+  jobId: z.string().regex(/^job_[a-zA-Z0-9_-]{1,80}$/),
+});
+export type VoiceView = z.infer<typeof voiceView>;
 export const voiceEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("voice_debug") }),
+  z.object({ type: z.literal("director.reply"), messageId: z.string(), text: z.string() }),
+  z.object({ type: z.literal("review"), route: z.string().nullable() }),
   z.object({ type: z.literal("state"), state: voiceState }),
   /** What the person said (`user`) or what is being said back (`assistant`). A partial is replaced by the next one. */
   z.object({
@@ -133,10 +142,76 @@ export type VoiceEvent = z.infer<typeof voiceEvent>;
 
 /** JSON `input` on `voice:<sessionId>`. */
 export const voiceInput = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("voice_debug"),
+    stage: z.enum([
+      "mic.open",
+      "mic.active",
+      "barge.detect",
+      "cancel.send",
+      "cancel.receive",
+      "play.enqueue",
+      "play.start",
+      "play.end",
+      "play.drop",
+    ]),
+    at: z.number().int().nonnegative(),
+    seq: z.number().int().nonnegative().optional(),
+    checksum: z.number().int().nonnegative().optional(),
+    reason: z.enum(["invalid", "level", "format", "order", "cancel", "tone", "disconnect"]).optional(),
+  }),
+  z.object({ type: z.literal("view"), view: voiceView.nullable() }),
+  z.object({ type: z.literal("speaker"), muted: z.boolean() }),
+  z.object({ type: z.literal("alerts"), enabled: z.boolean() }),
+  z.object({ type: z.literal("playback"), playing: z.boolean() }),
   /** The client stopped playing the reply because the person spoke. */
-  z.object({ type: z.literal("barge_in") }),
+  z.object({ type: z.literal("barge_in"), provisional: z.literal(true).optional() }),
   z.object({ type: z.literal("mute"), muted: z.boolean() }),
   /** End the current utterance now (dictation: the person pressed stop). */
   z.object({ type: z.literal("commit") }),
 ]);
 export type VoiceInput = z.infer<typeof voiceInput>;
+
+/** Check local mono PCM again at the speaker boundary. FNV-1a over little endian bytes. */
+export function inspectSpeech(pcm: Int16Array, sampleRate: number) {
+  let peak = 0,
+    sum = 0,
+    diff = 0,
+    clipped = 0,
+    checksum = 2166136261;
+  let previous = 0,
+    prior = 0,
+    cross = 0,
+    middle = 0,
+    outer = 0;
+  for (const [i, x] of pcm.entries()) {
+    checksum = Math.imul(Math.imul(checksum ^ (x & 255), 16777619) ^ (x >>> 8), 16777619);
+    peak = Math.max(peak, Math.abs(x));
+    sum += x * x;
+    if (Math.abs(x) >= 32767) clipped++;
+    if (i) diff += (x - previous) ** 2;
+    if (i >= 2) {
+      cross += previous * (x + prior);
+      middle += previous * previous;
+      outer += (x + prior) ** 2;
+    }
+    prior = previous;
+    previous = x;
+  }
+  const rms = Math.sqrt(sum / Math.max(1, pcm.length)) / 32768;
+  // A sustained high tone obeys x[n]+x[n-2] = 2 cos(w) x[n-1].
+  const tone =
+    pcm.length >= 240 &&
+    rms > 0.025 &&
+    ((diff > 1.7 * sum && rms > 0.16) ||
+      (cross < 1.85 * middle && outer - (cross * cross) / middle < 0.002 * sum));
+  const reason =
+    sampleRate !== 24000 || !pcm.length
+      ? ("format" as const)
+      : rms > 0.34 || clipped > pcm.length * 0.01
+        ? ("level" as const)
+        : tone
+          ? ("tone" as const)
+          : undefined;
+  return { sampleRate, bytes: pcm.byteLength, peak, rms, checksum: checksum >>> 0, reason };
+}

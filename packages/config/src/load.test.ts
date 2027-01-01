@@ -5,6 +5,22 @@ import { loadServerConfig } from "./load.js";
 const base = { platform: "darwin" as const, home: "/Users/sam" };
 
 describe("server configuration", () => {
+  it("discovers only the installation worker and respects explicit overrides", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const config = loadServerConfig({ platform, env: {} });
+      expect(config.values.localVoiceWorker).toMatch(/^\/.*\/scripts\/local-voice\/run.sh$/);
+      expect(config.sources.localVoiceWorker).toBe("default");
+    }
+    expect(loadServerConfig({ platform: "win32", env: {} }).values.localVoiceWorker).toBeUndefined();
+    const readFile = () => 'local_voice_worker = "/opt/speech/worker"';
+    const env = { TURNPANEL_CONFIG: "/etc/example.toml" };
+    expect(loadServerConfig({ env, readFile }).values.localVoiceWorker).toBe("/opt/speech/worker");
+    expect(
+      loadServerConfig({ env: { ...env, TURNPANEL_LOCAL_VOICE_WORKER: "off" }, readFile }).values
+        .localVoiceWorker,
+    ).toBe("off");
+  });
+
   it("uses per-OS defaults", () => {
     expect(loadServerConfig({ ...base, env: {} }).values.listen).toBe("127.0.0.1:7337");
     expect(loadServerConfig({ ...base, platform: "linux", env: {} }).values.listen).toBe("0.0.0.0:7337");

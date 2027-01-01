@@ -29,6 +29,7 @@ import {
 import { buttonLinkClass } from "../design/link-button";
 import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
+import { useReviewTarget } from "../jobs/useReviewTarget";
 import { useSpace } from "../spaces/SpaceLayout";
 import { ServiceApproval } from "./ServiceApproval";
 import { serviceSubline } from "./ServicesList";
@@ -308,6 +309,13 @@ export function ServiceDetail() {
     { space: space.id, refetchInterval: 10_000 },
   );
   useServicesLive(space.id);
+  const authorization = got.data?.service.authorization;
+  const consentTarget = useReviewTarget<HTMLDivElement>(
+    "consent",
+    authorization?.state === "pending" && authorization.personId === me?.id
+      ? authorization.revision
+      : undefined,
+  );
   const [confirm, setConfirm] = useState(false);
   const refresh = () => {
     void client.invalidateQueries({ queryKey: toolKey("services.get", space.id) });
@@ -459,15 +467,17 @@ export function ServiceDetail() {
         </div>
       </Group>
       {canGrant || authorizedByMe ? (
-        <Group title="Member authorization">
-          {canGrant ? (
-            <ServiceApproval spaceId={space.id} service={s} refresh={refresh} />
-          ) : (
-            <Button disabled={consent.isPending} onClick={() => consent.mutate({ id: s.id, grant: false })}>
-              Withdraw authorization and stop
-            </Button>
-          )}
-        </Group>
+        <div ref={consentTarget} tabIndex={-1}>
+          <Group title="Member authorization">
+            {canGrant ? (
+              <ServiceApproval spaceId={space.id} service={s} refresh={refresh} />
+            ) : (
+              <Button disabled={consent.isPending} onClick={() => consent.mutate({ id: s.id, grant: false })}>
+                Withdraw authorization and stop
+              </Button>
+            )}
+          </Group>
+        </div>
       ) : null}
       <Group title="Logs">
         <LiveLogs s={s} spaceId={space.id} />

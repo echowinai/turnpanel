@@ -124,7 +124,7 @@ export interface ComposerSlots {
 }
 
 export interface ComposerVoice {
-  /** Starts the voice session for this job. */
+  /** Starts the shared Director voice session. */
   start: () => void;
   active: boolean;
   /** Why voice can't be used here; null when it can. */

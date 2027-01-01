@@ -1,0 +1,12 @@
+{
+  "name": "local-director-voice",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "onnxruntime-node": "1.31.1",
+    "transcribe-cpp": "0.6.0"
+  }
+}

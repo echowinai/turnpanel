@@ -1,3 +1,4 @@
+import { ApiError } from "@turnpanel/api";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useApi, useStream } from "../api/hooks";
 import { VoiceClient, type VoiceSnapshot } from "./client";
@@ -39,8 +40,18 @@ export function useVoiceClient(): { client: VoiceClient; snapshot: VoiceSnapshot
             throw new Error("The connection to the server isn't ready. Reload the page and try again.");
           return stream.open(topic, handlers);
         },
-        startSession: ({ mode, spaceId, jobId }) =>
-          api.callTool("voice.start", { mode, jobId }, { space: spaceId }),
+        startSession: async ({ mode, spaceId, jobId, engine, director }) => {
+          const session = await api.callTool(
+            "voice.start",
+            { mode, jobId, ...(director ? { director } : {}), ...(engine ? { engine } : {}) },
+            { space: spaceId },
+          );
+          if (engine === "local" && session.engine !== "local") {
+            await api.callTool("voice.stop", { sessionId: session.sessionId }).catch(() => undefined);
+            throw new ApiError("unavailable", "Local voice could not start. Check the server’s voice setup.");
+          }
+          return session;
+        },
         stopSession: async (sessionId) => {
           await api.callTool("voice.stop", { sessionId });
         },

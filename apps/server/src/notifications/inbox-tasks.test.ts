@@ -40,6 +40,46 @@ function setup() {
 }
 
 describe("Inbox Kanban tasks (inbox.tasks.*)", () => {
+  it("pages past 200, omits private contents and inaccessible tasks, and opens the exact older item", async () => {
+    const t = setup();
+    const create = (person: string, spaceId: string) =>
+      t.store.create(person, {
+        title: "Private",
+        kind: "decision",
+        status: "needs_action",
+        priority: "normal",
+        createdBy: "person",
+        spaceId,
+      });
+    for (let i = 0; i < 201; i++) create(PRIYA, DEV);
+    const mine = Array.from({ length: 205 }, () => create(PRIYA, MKTG));
+    const other = create(SAM, MKTG);
+    const denied = create(PRIYA, DEV);
+    const read = (cursor?: string) =>
+      t.registry.call({
+        principal: session(PRIYA),
+        tool: "inbox.tasks.pending",
+        input: { cursor },
+      }) as Promise<{ items: Pick<InboxTask, "id" | "kind" | "spaceId">[]; next: string | null }>;
+    const first = await read();
+    if (!first.next) throw new Error("Expected another page");
+    const last = await read(first.next);
+    expect(last.next).toBeNull();
+    expect([...first.items, ...last.items]).toEqual(
+      mine.map(({ id, spaceId, kind }) => ({ id, spaceId, kind })).sort((a, b) => (a.id < b.id ? -1 : 1)),
+    );
+    const exact = (taskId: string) =>
+      t.registry.call({ principal: session(PRIYA), tool: "inbox.tasks.list", input: { taskId } });
+    expect(await exact(other.id)).toEqual({ items: [] });
+    expect(await exact(denied.id)).toEqual({ items: [] });
+    const id = last.items.at(-1)?.id;
+    if (!id) throw new Error("Expected a linked item");
+    expect(await exact(id)).toEqual({ items: [t.store.get(PRIYA, id)] });
+    t.store.update(PRIYA, id, { status: "done" });
+    expect((await read(first.next)).items.map((t) => t.id)).not.toContain(id);
+    expect(t.changed).toEqual([]);
+  });
+
   it("lets Director queue decisions and feedback for the person, and wakes Director when the person responds", async () => {
     const t = setup();
     const director = directorOf(SAM, DIR_SPACE);

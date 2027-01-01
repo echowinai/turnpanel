@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetComposerDraftsForTests } from "../composer/drafts";
 import { makeJob, marketing } from "../testing/fixtures";
 import { renderPage } from "../testing/harness";
+import { DirectorVoice } from "../voice/DirectorVoice";
 import { JobComposer, runStartedAt } from "./JobComposer";
 import { TranscriptStore } from "./transcript";
 
@@ -77,6 +78,7 @@ const claudeHarness = {
 };
 
 function show({
+  withVoice = false,
   director = false,
   caps = {},
   turnActive = false,
@@ -86,6 +88,7 @@ function show({
   ownerId = "usr_sam",
   voiceOff = false,
 }: {
+  withVoice?: boolean;
   director?: boolean;
   caps?: Record<string, boolean>;
   turnActive?: boolean;
@@ -105,7 +108,7 @@ function show({
     applies: "now",
   }));
   const store = new TranscriptStore();
-  const view = renderPage(
+  const composer = (
     <JobComposer
       space={director ? { ...marketing, kind: "director", id: "spc_director" } : marketing}
       jobId="job_1"
@@ -123,12 +126,12 @@ function show({
       turnActive={turnActive}
       archived={false}
       canAct
-      voice={
-        { active: false, blocked: null, off: voiceOff, label: "Talk to this job", start: vi.fn() } as never
-      }
       onSend={send}
       onStop={async () => ({})}
-    />,
+    />
+  );
+  const view = renderPage(
+    withVoice ? <DirectorVoice admin={role === "owner"}>{composer}</DirectorVoice> : composer,
     {
       me: { id: "usr_sam", role },
       tools: {
@@ -163,7 +166,20 @@ function show({
           hostedModels: { available: true },
         }),
         "skills.find": () => ({ items: [] }),
-        "voice.settings.get": () => ({ settings: {}, effective: {} }),
+        "director.get": () => ({
+          available: true,
+          enabled: true,
+          state: "idle",
+          spaceId: "spc_d",
+          jobId: "job_d",
+        }),
+        "voice.settings.get": () => ({
+          localAvailable: !voiceOff,
+          modes: { agent: !voiceOff },
+          settings: { geminiVoice: "Kore" },
+        }),
+        "voice.start": () => ({ sessionId: "vsn_other", engine: "gemini" }),
+        "voice.stop": () => ({ ok: true }),
       },
     },
   );
@@ -176,6 +192,16 @@ beforeEach(() => {
 });
 
 describe("a job's composer", () => {
+  it("talks to the local Director from a different job without a fallback", async () => {
+    const { callTool } = show({ withVoice: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Talk to Director" }));
+    await waitFor(() => expect(callTool).toHaveBeenCalledWith("voice.stop", { sessionId: "vsn_other" }));
+    expect(callTool.mock.calls.filter(([name]) => name === "voice.start")).toEqual([
+      ["voice.start", { mode: "agent", engine: "local", director: true, jobId: "job_d" }, { space: "spc_d" }],
+    ]);
+    expect(screen.queryByText(/Gemini|Allow the microphone/)).toBeNull();
+  });
+
   it.each([true, false])("reserves the single progress line for Director (director=%s)", (director) => {
     show({ director, turnActive: true });
     const activity = within(screen.getByRole("group", { name: "Agent activity" }));
@@ -353,14 +379,18 @@ describe("a job's composer", () => {
     expect(setPermissionMode).not.toHaveBeenCalled();
   });
 
-  it("offers voice in an empty composer", () => {
-    show();
-    expect(screen.getByRole("button", { name: "Talk to this job" })).toBeInTheDocument();
+  it("offers voice in an empty composer", async () => {
+    show({ withVoice: true });
+    expect(await screen.findByRole("button", { name: "Talk to Director" })).toBeInTheDocument();
   });
 
-  it("shows no voice control once an admin has turned voice off, only Send", () => {
-    show({ voiceOff: true });
-    expect(screen.queryByRole("button", { name: "Talk to this job" })).not.toBeInTheDocument();
+  it("shows no voice control once an admin has turned voice off, only Send", async () => {
+    const { callTool } = show({ withVoice: true, voiceOff: true });
+    await waitFor(() =>
+      expect(callTool.mock.calls.some(([name]) => name === "voice.settings.get")).toBe(true),
+    );
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Talk to Director" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Send/ })).toBeDisabled();
   });
 

@@ -22,6 +22,7 @@ function setup(delegate?: EngineHost["delegate"]) {
   const delegated: { text: string; progress: (n: string) => void; signal: AbortSignal }[] = [];
   const host: EngineHost = {
     sink,
+    heard: async () => "turn",
 
     delegate:
       delegate ??
@@ -155,6 +156,7 @@ describe("Gemini Live engine", () => {
     const { engine, sockets } = setup();
     const pending = engine.open(init, {
       sink: recordingSink(),
+      heard: async () => "turn",
       delegate: async () => "",
     });
     const settled = expect(pending).rejects.toThrow(/refused the connection/);
@@ -172,6 +174,7 @@ describe("Gemini Live engine", () => {
     });
     const pending = quick.open(init, {
       sink: recordingSink(),
+      heard: async () => "turn",
       delegate: async () => "",
     });
     const settled = expect(pending).rejects.toThrow(/didn't answer in time/);
@@ -197,6 +200,7 @@ describe("Gemini Live engine", () => {
     const { engine, sockets } = setup();
     const pending = engine.open(init, {
       sink: recordingSink(),
+      heard: async () => "turn",
       delegate: async () => "",
     });
     await vi.waitFor(() => expect(sockets[0]?.sent.length).toBe(1));

@@ -11,6 +11,7 @@ import { DirectorPage } from "../src/director/DirectorPage";
 import { useDirector, useDirectorLive } from "../src/director/useDirector";
 import { MotionProvider } from "../src/motion";
 import { makeJob, makeSpace, owner } from "../src/testing/fixtures";
+import { DirectorVoice } from "../src/voice/DirectorVoice";
 import "../src/index.css";
 
 const space = makeSpace({ id: "spc_director", name: "Director", kind: "director", role: "admin" });
@@ -116,6 +117,8 @@ const harness = {
   permissionModes: [],
 };
 let toolReads = 0;
+const voiceStarts: object[] = [];
+Object.assign(window, { voiceStarts });
 const client = {
   async callTool(name: string, input: object) {
     toolReads++;
@@ -156,7 +159,16 @@ const client = {
       case "preferences.get":
         return { walkthroughVersion: 999 };
       case "voice.settings.get":
-        return { effective: { agent: { available: true }, dictation: { available: true } } };
+        return {
+          modes: { agent: true },
+          localAvailable: true,
+          effective: { agent: { available: true } },
+          voices: { local: ["soprano"], gemini: [] },
+        };
+      case "voice.start":
+        // Refusing here keeps the smoke away from any microphone: the client asks for one only after this answers.
+        voiceStarts.push(input);
+        throw new ApiError("unavailable", "The fixture has no speech worker.");
       case "harnesses.list":
         return {
           items: [
@@ -195,11 +207,13 @@ const scene = (
           <MemoryRouter initialEntries={["/director"]}>
             <div className="signed-in-shell fixed inset-0 flex flex-col responsive-frame">
               <header className="title-bar flex h-12 shrink-0 items-center px-4">Director</header>
-              <Routes>
-                <Route element={<Outlet context={{ spaces: [] }} />}>
-                  <Route path="/director/*" element={<DirectorPage />} />
-                </Route>
-              </Routes>
+              <DirectorVoice admin>
+                <Routes>
+                  <Route element={<Outlet context={{ spaces: [] }} />}>
+                    <Route path="/director/*" element={<DirectorPage />} />
+                  </Route>
+                </Routes>
+              </DirectorVoice>
             </div>
           </MemoryRouter>
         </TipProvider>

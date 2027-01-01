@@ -401,6 +401,15 @@ describe("the request panel", () => {
     expect(region()).toHaveAccessibleName("First command");
   });
 
+  it("focuses the exact question in a group without answering it", () => {
+    const r = responder();
+    panel([ask("q1", "First?", { groupId: "g" }), ask("q2", "Second?", { groupId: "g" })], r, host(), {
+      focusId: "q2",
+    });
+    expect(document.activeElement).toHaveAttribute("data-question-id", "q2");
+    expect(r.respond).not.toHaveBeenCalled();
+  });
+
   it("asks questions asked together on one page, with multi-select, descriptions and Other", async () => {
     const r = responder();
     panel(

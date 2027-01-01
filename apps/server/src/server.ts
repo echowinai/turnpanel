@@ -162,6 +162,7 @@ import { createRedactor } from "./secrets/redact.js";
 import { runProgram } from "./secrets/run-program.js";
 import { registerSecretTools } from "./secrets/tools.js";
 import { registerDesktopControl } from "./services/desktop-control.js";
+import { ServiceStore } from "./services/store.js";
 import { registerFolderTools, SpaceFolders } from "./spaces/folders.js";
 import { linuxUserFor } from "./spaces/linux-users.js";
 import { MigrationService } from "./spaces/migration/service.js";
@@ -785,6 +786,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   });
   registerRequestTools(registry, {
     requests,
+    role: (personId, spaceId) => broker.effectiveSpaceRole(personId, spaceId),
+    proposals: (spaceId, personId) => new ServiceStore(spaceCtx(spaceId).db).pendingReviews(personId),
   });
   // A Director's call to a `confirm` tool waits as a card on its Director job (director.md §4.1).
   registry.onDirectorConfirm({

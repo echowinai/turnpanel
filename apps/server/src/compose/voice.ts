@@ -12,7 +12,7 @@ import {
   secretCredentials,
 } from "../voice/index.js";
 
-/** Voice (voice.md): Gemini Live. Its stream hooks go to the stream server. */
+/** Local Director speech and the dormant Gemini implementation (voice.md). Its stream hooks go to the stream server. */
 export function composeVoice(o: {
   registry: ToolRegistry;
   config: ServerConfig;

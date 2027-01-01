@@ -18,7 +18,12 @@ import { describe, expect, it } from "vitest";
 import { releaseOverlay } from "../apps/desktop/scripts/prepare-release-config.mjs";
 import { loadNodeSecretKey } from "../apps/server/src/secrets/node-key.js";
 // @ts-expect-error a plain script with no types
-import { checkDeployed, pruneDeployed, RUNTIME_FILES } from "../packaging/scripts/deploy-app.mjs";
+import {
+  checkDeployed,
+  deployLocalVoice,
+  pruneDeployed,
+  RUNTIME_FILES,
+} from "../packaging/scripts/deploy-app.mjs";
 // @ts-expect-error a plain script with no types
 import { PINS } from "../packaging/scripts/stage-macos.mjs";
 // @ts-expect-error a plain script with no types
@@ -27,6 +32,50 @@ import { stampVersion } from "./stamp-version.mjs";
 import { buildChannelManifest } from "./write-channel-manifest.mjs";
 
 describe("deploy-app", () => {
+  it("ships a runnable local launcher without a prepared environment or model downloads", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tp-voice-deploy-"));
+    try {
+      deployLocalVoice(dir);
+      const worker = join(dir, "server/local-voice");
+      expect(statSync(join(worker, "setup.sh")).mode & 0o111).toBeTruthy();
+      expect(statSync(join(worker, "run.sh")).mode & 0o111).toBeTruthy();
+      const files = readdirSync(worker);
+      expect(files).toEqual(
+        expect.arrayContaining([
+          "catalogue.mjs",
+          "bundle.sh",
+          "platform.sh",
+          "NOTICE",
+          "package.json",
+          "package-lock.json",
+          "worker.mjs",
+          "readiness.mjs",
+          "protocol.mjs",
+          "parakeet.mjs",
+          "speech-detector.mjs",
+          "soprano.mjs",
+          "soprano-text.mjs",
+          "speech-guard.mjs",
+          "timeline.mjs",
+          "installed.test.mjs",
+          "protocol.test.mjs",
+          "parakeet.test.mjs",
+          "setup.test.mjs",
+          "soprano.test.mjs",
+          "speech-guard.test.mjs",
+        ]),
+      );
+      expect(files.some((name) => name.endsWith(".py"))).toBe(false);
+      expect(files.every((name) => statSync(join(worker, name)).isFile() && !name.endsWith(".npz"))).toBe(
+        true,
+      );
+      expect(files.filter((name) => name.startsWith(".") || name === "weights")).toEqual([]);
+      expect(() => execFileSync(join(worker, "run.sh"), ["--check"], { stdio: "pipe" })).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("fails a deploy that is missing what the server loads at runtime, such as pi and its extension", () => {
     const dir = mkdtempSync(join(tmpdir(), "tp-deploy-"));
     try {
