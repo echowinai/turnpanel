@@ -1,6 +1,6 @@
 import type { KeyObject } from "node:crypto";
 import { verifySnapshot } from "./scan.js";
-import { FileGuard, manifest } from "./snapshot.js";
+import { FileGuard, manifest, scanTimeout } from "./snapshot.js";
 import type { Checkpoint, VerifyOptions, VerifyResult } from "./verify.js";
 
 const DAY = 86400000;
@@ -24,13 +24,13 @@ export class Verification {
     private readonly dir: string,
     private readonly snapshot: () => Pick<VerifyOptions, "nodeId" | "joinRecordHash" | "head" | "anchors">,
     private readonly signal: AbortSignal,
-    private readonly timeout: number,
+    private readonly timeout: number | undefined,
   ) {}
   read() {
     return structuredClone(this.status);
   }
   run(key: KeyObject, force: boolean): Promise<VerifyResult> {
-    return this.request(key, force, performance.now() + this.timeout);
+    return this.request(key, force, performance.now() + (this.timeout ?? scanTimeout(manifest(this.dir))));
   }
 
   private request(key: KeyObject, force: boolean, deadline: number): Promise<VerifyResult> {

@@ -52,7 +52,7 @@ describe("space runtime readings", () => {
     manager.close();
   });
 
-  it("forwards guest metrics and ports, then stops forwarding after the VM stops", () => {
+  it.each(["container", "vm"])("streams disk and folder usage for a %s", (sandbox) => {
     const statusListeners = new Set<(event: Extract<RuntimeEvent, { kind: "status" }>) => void>();
     const guestListeners = new Set<(event: GuestEvent) => void>();
     const runtime = {
@@ -60,6 +60,7 @@ describe("space runtime readings", () => {
         if (kind === "status") statusListeners.add(listener);
         return () => statusListeners.delete(listener);
       },
+      metrics: () => ({ diskBytes: 8 * 2 ** 30 }),
       agent: () => ({
         onEvent: (listener: (event: GuestEvent) => void) => {
           guestListeners.add(listener);
@@ -81,7 +82,7 @@ describe("space runtime readings", () => {
     const manager = new SpaceManager({
       hostCores: 12,
       dataDir: "/tmp/turnpanel-test",
-      store: { get: () => undefined } as never,
+      store: { get: () => ({ sandbox, resources: { diskGiB: 4 } }) } as never,
       contexts: () => ({}) as never,
       hub,
       audit: {} as never,
@@ -118,6 +119,7 @@ describe("space runtime readings", () => {
         cpuPercent: 12.5,
         memoryUsedMiB: 512,
         memoryTotalMiB: 1024,
+        ...(sandbox === "container" ? { containerDiskBytes: 8 * 2 ** 30 } : {}),
         diskUsedGiB: 2,
         diskTotalGiB: 20,
       },

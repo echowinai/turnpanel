@@ -1,14 +1,16 @@
 import type { ActorRef, JobEvent, Principal } from "@turnpanel/api";
-import { automationTools, requestTools } from "@turnpanel/api";
+import { automationTools, envTools, requestTools } from "@turnpanel/api";
 import { afterEach, describe, expect, it } from "vitest";
 import { type AppsKit, PRIYA, SAM, SPACE, setupApps, VIEWER } from "../apps/test-kit.js";
 import { type Harness, MEMBERS, setup as setupAutomations } from "../automations/test-kit.js";
 import { registerAutomationTools } from "../automations/tools.js";
 import { Broker } from "../broker/broker.js";
+import { routedRegistry } from "../compose/cluster.js";
+import { waitingIn } from "../director/work.js";
 import { JobEventStore } from "../jobs/event-store.js";
 import { ToolRegistry } from "../registry/registry.js";
 import type { Database } from "../storage/database.js";
-import { apiKey, FakeFacts, jobToken, session } from "../testing/fakes.js";
+import { apiKey, directorOf, FakeFacts, jobToken, MemoryAudit, session } from "../testing/fakes.js";
 import { appInstallRequests, automationConsentRequests, consentDecidedFor } from "./adapters.js";
 import { RequestService } from "./request-service.js";
 import { registerCleanupTool, registerRequestTools } from "./tools.js";
@@ -23,7 +25,12 @@ interface Sent {
 }
 
 /** A request service over a space database with two jobs, recording what the jobs are told. */
-function requestsOver(db: Database, hub: ConstructorParameters<typeof JobEventStore>[2], spaceId: string) {
+function requestsOver(
+  db: Database,
+  hub: ConstructorParameters<typeof JobEventStore>[2],
+  spaceId: string,
+  worker = false,
+) {
   for (const id of [JOB, OTHER_JOB]) {
     db.run(
       "insert into jobs (id, title, harness, owner_id, created_by, status, created_at, updated_at) values (?, 't', 'fake', 'usr_sam', '{}', 'idle', 'now', 'now')",
@@ -37,7 +44,17 @@ function requestsOver(db: Database, hub: ConstructorParameters<typeof JobEventSt
       db,
       events,
       jobs: {
-        get: (id: string) => ({ id }) as never,
+        get: (id: string) =>
+          ({
+            id,
+            ...(worker
+              ? {
+                  ownerId: SAM,
+                  status: "running",
+                  origin: { kind: "director", directorJobId: "job_director" },
+                }
+              : {}),
+          }) as never,
         send: async (jobId: string, message: { text: string }, by: ActorRef) => {
           sent.push({ jobId, text: message.text, by });
           return "turn" as const;
@@ -75,6 +92,36 @@ describe("an app install a job asked for", () => {
 
   afterEach(() => kit.cleanup());
 
+  it("reviews a Director install once and requires the actual reviewed manifest", async () => {
+    await start();
+    kit.facts.person(SAM, "admin");
+    const principal = directorOf(SAM, "spc_private");
+    const routed = routedRegistry(kit.registry, () => undefined);
+    let reviewed: unknown;
+    let summary = "";
+    kit.registry.onDirectorConfirm({
+      confirm: (call) => {
+        reviewed = call.input;
+        summary = call.summary;
+        return "req_review";
+      },
+    });
+    const request = { principal, tool: "apps.install", space: SPACE, input: { appId, approvedHash: hash } };
+    await expect(routed.call(request)).rejects.toMatchObject({ code: "confirmation_pending" });
+    expect(summary).toContain("tools:jobs.start");
+    expect(summary).toContain(SPACE);
+    expect(reviewed).toEqual({ appId, approvedHash: hash });
+    await expect(
+      kit.registry.runConfirmed({
+        ...request,
+        input: { appId, approvedHash: "stale" },
+        confirmRequestId: "req_review",
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(
+      await kit.registry.runConfirmed({ ...request, input: reviewed, confirmRequestId: "req_review" }),
+    ).toMatchObject({ status: "installed", manifestHash: hash });
+  });
   it("is recorded on the job, with what the person needs to decide", async () => {
     await start();
     // A person asking from the app's page is not a job: nothing is recorded.
@@ -425,5 +472,101 @@ describe("a Director confirmation", () => {
     expect(ctx.service.decideOne(SPACE, JOB, first, "declined", { type: "person", id: SAM })).toBeUndefined();
     expect(ctx.service.find(SPACE, JOB, second)).toBeDefined();
     expect(ctx.sent).toEqual([]);
+  });
+});
+
+describe("worker prerequisites", () => {
+  let kit: AppsKit;
+  afterEach(() => kit.cleanup());
+  const setup = () => {
+    kit = setupApps();
+    const ctx = requestsOver(kit.db, kit.hub, SPACE, true);
+    const facts = new FakeFacts().person(SAM, "admin").person(PRIYA, "admin").space(SPACE);
+    const registry = new ToolRegistry(new Broker(facts), new MemoryAudit(), [
+      requestTools.requestsDismiss,
+      requestTools.requestsHelp,
+      requestTools.requestsDecideHelp,
+      envTools.spaceEnvAdd,
+    ]);
+    registerRequestTools(registry, { requests: ctx.service });
+    let ready = false;
+    let installs = 0;
+    registry.implement(envTools.spaceEnvAdd, ({ packages }, call) => {
+      expect(call.spaceId).toBe(SPACE);
+      expect(call.principal.personId).toBe(SAM);
+      expect(packages).toEqual(["tree"]);
+      installs++;
+      return { packages: ["tree"], pending: !ready, ...(ready ? { installed: { tree: "1.0" } } : {}) };
+    });
+    const worker = jobToken(SAM, SPACE, JOB);
+    const director = directorOf(SAM, "spc_private");
+    const ask = (extra = {}) =>
+      registry.call({
+        principal: worker,
+        tool: "requests.help",
+        space: SPACE,
+        input: { kind: "package", name: "tree", reason: "List the project files", ...extra },
+      }) as Promise<{ requestId: string }>;
+    const decide = (requestId: string, decision = "prepare", principal = director) =>
+      registry.call({
+        principal,
+        tool: "requests.decideHelp",
+        space: SPACE,
+        input: { jobId: JOB, requestId, decision },
+      });
+    return {
+      ...ctx,
+      worker,
+      ask,
+      decide,
+      installs: () => installs,
+      ready: () => {
+        ready = true;
+      },
+    };
+  };
+  it("reuses the request, verifies the observed installation and resumes once", async () => {
+    const t = setup();
+    const { requestId } = await t.ask();
+    expect(await t.ask()).toMatchObject({ requestId });
+    expect(waitingIn(kit.db, JOB)).toMatchObject([{ kind: "worker_need", jobId: JOB, requestId }]);
+    expect(await t.decide(requestId, "inspect")).toMatchObject({ status: "pending", need: { name: "tree" } });
+    expect(t.installs()).toBe(0);
+    expect(await t.decide(requestId)).toMatchObject({ status: "blocked" });
+    expect(t.sent).toHaveLength(0);
+    t.ready();
+    const results = await Promise.allSettled([t.decide(requestId), t.decide(requestId)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(t.installs()).toBe(2);
+    expect(t.sent).toHaveLength(1);
+    expect(t.of(JOB, "request.resolved")).toHaveLength(1);
+    expect(waitingIn(kit.db, JOB)).toEqual([]);
+    await expect(t.decide(requestId)).rejects.toMatchObject({ code: "not_found" });
+  });
+  it("rejects commands, target overrides, arbitrary admins, worker self-approval and stale Directors", async () => {
+    const t = setup();
+    for (const extra of [
+      { name: "tree && echo bad" },
+      { spaceId: "spc_other" },
+      { personId: PRIYA },
+      { jobId: OTHER_JOB },
+    ])
+      await expect(t.ask(extra)).rejects.toMatchObject({ code: "invalid_input" });
+    const { requestId } = await t.ask();
+    for (const caller of [t.worker, session(PRIYA), directorOf(SAM, "spc_private", "job_other")])
+      await expect(t.decide(requestId, "prepare", caller)).rejects.toMatchObject({ code: "forbidden" });
+    t.service.cancelHelp(SPACE, JOB);
+    await expect(t.decide(requestId)).rejects.toMatchObject({ code: "not_found" });
+    expect(t.installs()).toBe(0);
+    expect(t.sent).toHaveLength(0);
+  });
+  it("bounds retries and records the owner's refusal without installing", async () => {
+    const t = setup();
+    for (let i = 0; i < 3; i++) {
+      const { requestId } = await t.ask();
+      expect(await t.decide(requestId, "decline", session(SAM))).toMatchObject({ status: "declined" });
+    }
+    await expect(t.ask()).rejects.toMatchObject({ code: "rate_limited" });
+    expect(t.installs()).toBe(0);
   });
 });

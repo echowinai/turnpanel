@@ -1,4 +1,4 @@
-import { type Job, type JobEvent, type JobStatus, jobEvent } from "@turnpanel/api";
+import { type Job, type JobEvent, type JobStatus, jobEvent, lightenJobEvent } from "@turnpanel/api";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { useApi, useStreamTopic } from "../api/hooks";
 import { isLowSpecDevice } from "../design/device";
@@ -10,6 +10,8 @@ import type { Snapshot, TranscriptStore } from "./transcript";
 export interface ThreadHistory {
   /** There are older events than those held. */
   older: boolean;
+  /** First sequence in the loaded page range, excluding pinned events. */
+  from?: number;
   /** An older page is on its way. */
   loadingOlder: boolean;
   loadOlder(): Promise<void>;
@@ -28,10 +30,15 @@ export interface JobTranscript {
   loading: boolean;
   error: Error | null;
   history: ThreadHistory;
+  trimHistory(stillFollowing: () => boolean): Promise<void>;
 }
 
 const FLUSH_MS = 40;
 const LOW_SPEC_FLUSH_MS = 64;
+// A busy tool can publish output and progress much faster than a person can read them.
+// Group those bursts without slowing down batches that start with streamed prose.
+const TOOL_FLUSH_MS = 100;
+const BACKGROUND_FLUSH_MS = 1000;
 
 /**
  * Validates a streamed job event. Hot-path token deltas (`message.delta` and `thinking.delta`, 95%+ of
@@ -147,12 +154,27 @@ export function useJobTranscript(
     };
   }, [api, thread, personId, spaceId, jobId]);
 
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  const flush = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    const batch = pending.current;
+    pending.current = [];
+    thread.append(batch);
+  }, [thread]);
+
+  // Keep background work batched even with an active audio session. Catch up immediately on return.
+  useEffect(() => {
+    const onVisible = () => {
+      if (!document.hidden && pending.current.length) flush();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      clearTimeout(timer.current);
+      timer.current = undefined;
+      pending.current = [];
+    };
+  }, [flush]);
 
   // The stream follows the thread on show, from the last event it covers.
   const resume = afterSeq?.thread === thread ? afterSeq.seq : null;
@@ -160,14 +182,11 @@ export function useJobTranscript(
   useStreamTopic(resume === null ? null : `job:${jobId}`, resume ?? undefined, (raw) => {
     const parsed = parseJobStreamEvent(raw);
     if (!parsed) return;
-    pending.current.push(parsed);
+    // Match light history before buffering. The full event stays loadable by seq.
+    pending.current.push(lightenJobEvent(parsed));
     if (timer.current) return;
-    timer.current = setTimeout(() => {
-      timer.current = undefined;
-      const batch = pending.current;
-      pending.current = [];
-      thread.append(batch);
-    }, flushMs);
+    const delay = parsed.kind.startsWith("tool.") ? TOOL_FLUSH_MS : flushMs;
+    timer.current = setTimeout(flush, document.hidden ? BACKGROUND_FLUSH_MS : delay);
   });
 
   const track = useCallback(
@@ -182,7 +201,7 @@ export function useJobTranscript(
     },
     [thread],
   );
-  const older = thread.older;
+  const { older, from } = thread;
   // The actions stay the same functions while the thread does, so effects can depend on them.
   const actions = useMemo(
     () => ({
@@ -194,10 +213,14 @@ export function useJobTranscript(
     [track, thread, api],
   );
   const history = useMemo<ThreadHistory>(
-    () => ({ older, loadingOlder, ...actions }),
-    [older, loadingOlder, actions],
+    () => ({ older, from, loadingOlder, ...actions }),
+    [older, from, loadingOlder, actions],
   );
 
+  const trimHistory = useCallback(
+    (stillFollowing: () => boolean) => thread.trimHistory(api, stillFollowing),
+    [api, thread],
+  );
   const snapshot = useSyncExternalStore(thread.store.subscribe, thread.store.getSnapshot);
   // Read from the snapshot rendered, so the view redraws as the catch-up lands.
   const looksLive = snapshot.turnActive || (snapshot.status !== null && LIVE.has(snapshot.status));
@@ -209,6 +232,7 @@ export function useJobTranscript(
     loading: (!thread.ready || outdated) && error === null,
     error,
     history,
+    trimHistory,
   };
 }
 

@@ -36,6 +36,7 @@ import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
 import { HostMarker, onHost } from "../spaces/HostMarker";
 import { useSpace } from "../spaces/SpaceLayout";
+import { AutomationConsent, needsMyConsent } from "./AutomationConsent";
 import { AutomationForm } from "./AutomationForm";
 import { changesOf, definitionOf, draftOf, emptyDraft, problemWith } from "./draft";
 import { useAutomationsLive } from "./live";
@@ -602,7 +603,7 @@ export function AutomationDetail() {
             <Button
               size="sm"
               variant="primary"
-              disabled={run.isPending}
+              disabled={run.isPending || a.status === "needs_consent"}
               onClick={() => run.mutate({ id: a.id })}
             >
               <PlayIcon aria-hidden="true" className="size-4" />
@@ -647,7 +648,9 @@ export function AutomationDetail() {
           ) : null}
         </div>
       </div>
-      {a.statusReason && a.status !== "disabled" ? (
+      {!editing && needsMyConsent(a, myShortId) ? (
+        <AutomationConsent automation={a} spaceId={space.id} />
+      ) : a.statusReason && a.status !== "disabled" ? (
         <Callout tone={a.status === "invalid" ? "danger" : "warning"}>{a.statusReason}</Callout>
       ) : null}
       {(run.error ?? enable.error ?? remove.error ?? rotate.error ?? run.data) ? (

@@ -137,6 +137,7 @@ export const skillsEdit = defineTool({
   access: "manage",
   exposure: exposedTo("session", "key", "job", "run"),
   scope: "space",
+  director: (input) => (input.nativeId || input.deleteFolder ? "confirm" : "allow"),
   auditInput: ["skill", "path"],
 });
 

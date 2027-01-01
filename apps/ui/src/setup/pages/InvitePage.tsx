@@ -22,15 +22,21 @@ interface Sent {
   error?: string;
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = /^[^\s@<>;]+@[^\s@<>;]+\.[^\s@<>;]+$/;
 
-/** Addresses typed or pasted together: split on commas, semicolons, spaces or lines, each once. */
+/** Addresses typed or pasted together: split on commas or lines, each once. */
 export function parseEmails(text: string): { valid: string[]; invalid: string[] } {
   const parts = [
     ...new Set(
       text
-        .split(/[\s,;]+/)
-        .map((p) => p.trim().toLowerCase())
+        .split(/[,\r\n]+/)
+        .map((p) =>
+          p
+            .trim()
+            .replace(/^[^<>@]*<([^<>]+)>$/, "$1")
+            .trim()
+            .toLowerCase(),
+        )
         .filter(Boolean),
     ),
   ];
@@ -57,28 +63,23 @@ export function InvitePage() {
   const [note, setNote] = useState<string | null>(null);
   const others = Math.max(0, (people.data?.items.length ?? 1) - 1);
   const pending = (invites.data?.items ?? []).filter((i) => !i.expired);
-  const regular = (spaces.data?.items ?? []).filter((s) => s.kind !== "super");
+  const regular = (spaces.data?.items ?? []).filter((s) => s.kind === "regular" || s.kind === "local");
   // The first space is ticked until the person changes the choice.
   const chosen = joins ?? (firstSpace ? [firstSpace.id] : []);
   const waitingFor = new Set(pending.map((i) => i.email.toLowerCase()));
 
   const addRows = () => {
     const { valid, invalid } = parseEmails(text);
+    if (invalid.length) {
+      setNote("Check the email address in each entry. Separate addresses with commas or new lines.");
+      return;
+    }
     const known = new Set(rows.map((r) => r.email));
     const fresh = valid.filter((e) => !known.has(e) && !waitingFor.has(e));
     const already = valid.filter((e) => waitingFor.has(e));
     setRows((r) => [...r, ...fresh.map((email) => ({ email, role: "member" as Role }))]);
-    setText(invalid.join(", "));
-    setNote(
-      [
-        invalid.length
-          ? `${pluralise(invalid.length, "address isn't", "addresses aren't")} an email: ${invalid.join(", ")}.`
-          : "",
-        already.length ? `Already invited: ${already.join(", ")}.` : "",
-      ]
-        .filter(Boolean)
-        .join(" ") || null,
-    );
+    setText("");
+    setNote(already.length ? `Already invited: ${already.join(", ")}` : null);
   };
 
   const send = async () => {
@@ -150,7 +151,11 @@ export function InvitePage() {
           <Button type="submit" variant="neutral" className="self-start" disabled={busy || !text.trim()}>
             Add to the list
           </Button>
-          {note ? <p className="text-ui text-ink-muted">{note}</p> : null}
+          {note ? (
+            <p role="status" className="text-ui text-ink-muted">
+              {note}
+            </p>
+          ) : null}
         </form>
       </Rise>
       {rows.length > 0 ? (

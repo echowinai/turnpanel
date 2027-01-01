@@ -1,0 +1,79 @@
+/* biome-ignore-all lint/correctness/noUnknownTypeSelector: Waybar uses GTK widget selectors. */
+/* biome-ignore-all lint/correctness/noUnknownPseudoClass: GTK exposes the selected state. */
+* {
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+}
+window#waybar {
+  background: #121824;
+  color: #e2e8f5;
+  border-top: 1px solid #313849;
+}
+#custom-apps,
+#custom-files,
+#custom-terminal,
+#custom-browser,
+#clock,
+#window {
+  padding: 0 12px;
+}
+#custom-apps {
+  color: #95dfed;
+  font-weight: 600;
+  margin-left: 5px;
+}
+#custom-apps:hover,
+#custom-files:hover,
+#custom-terminal:hover,
+#custom-browser:hover {
+  background: #232d40;
+}
+#window {
+  color: #b6bfd3;
+}
+#workspaces button {
+  border: none;
+  padding: 0 10px;
+  min-width: 12px;
+  margin: 6px 2px;
+}
+#workspaces button.focused {
+  background: #282e47;
+  color: #c9c6ff;
+  border-radius: 8px;
+}
+
+window:not(#waybar),
+#outer-box,
+#inner-box,
+#scroll {
+  background: #151b27;
+  color: #f2f5fc;
+}
+#outer-box {
+  padding: 10px;
+  border: 1px solid #39475e;
+}
+#input {
+  background: #212837;
+  color: #f2f5fc;
+  border: 1px solid #405268;
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+}
+#entry {
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+#entry:selected {
+  background: #293a50;
+}
+#text {
+  color: #e2e8f5;
+  margin-left: 10px;
+}
+#text:selected {
+  color: #95dfed;
+}

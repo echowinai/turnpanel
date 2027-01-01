@@ -18,6 +18,21 @@ const claims = z.object({
 });
 export type AppSessionClaims = z.infer<typeof claims>;
 
+/** A routing hint only. The home still verifies the token and its open session. */
+export function appSpaceHint(token: string): string | undefined {
+  if (!token.startsWith(PREFIX)) return;
+  const end = token.indexOf(".", PREFIX.length);
+  if (end < 0 || end > 4096) return;
+  try {
+    const parsed = claims.safeParse(
+      JSON.parse(Buffer.from(token.slice(PREFIX.length, end), "base64url").toString("utf8")),
+    );
+    return parsed.success ? parsed.data.spaceId : undefined;
+  } catch {
+    return;
+  }
+}
+
 /** A token lives at most this long; the page asks for a fresh one before it ends. */
 export const APP_SESSION_TTL_MS = 12 * 3600 * 1000;
 

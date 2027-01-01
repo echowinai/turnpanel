@@ -34,6 +34,7 @@ export {
   INPUT_UNIT_TYPES,
   INTERACTIVE_WIDGET_TYPES,
   routeSchema,
+  type SurfaceTextProps,
   spacePathSchema,
   UNIT_SPECS,
   UNIT_TYPES,

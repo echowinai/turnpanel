@@ -3,6 +3,7 @@ import {
   type AnyTool,
   ApiError,
   type ErrorCode,
+  isPersonalCaller,
   isWorkspaceAdmin,
   type KeyScope,
   type Principal,
@@ -105,7 +106,7 @@ export class Broker {
     if (!starter) return this.publishedRole(person, spaceId);
     if (!this.reachableKind(spaceId)) return undefined;
     return !principal.service &&
-      principal.caller === "session" &&
+      isPersonalCaller(principal) &&
       this.isWorkspaceAdmin(person) &&
       (person === starter || !this.isWorkspaceAdmin(starter))
       ? "admin"
@@ -291,7 +292,7 @@ export class Broker {
       // A recent signed confirmation only permits replaying a delete after its record is gone.
       if (
         tool.name === "spaces.delete" &&
-        principal.caller === "session" &&
+        isPersonalCaller(principal) &&
         target &&
         !this.facts.spaceKind(target) &&
         this.confirmsDeletedSpace?.(personId, target, input)

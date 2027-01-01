@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { settingsTools } from "@turnpanel/api";
 import { BASE_IMAGE_PUBLIC_KEYS, endpoint, type ServerConfig } from "@turnpanel/config";
 import type { AccountConnection } from "../account/account-connection.js";
 import type { AddonManager } from "../addon/manager.js";
@@ -71,6 +72,10 @@ export function composeSettings(o: {
   models: Models;
   store: SpaceStore;
   version: string;
+  /** The harnesses installed in this node's spaces (telemetry/harness-kinds.ts). */
+  harnessKinds(): string[];
+  /** What the telemetry service puts around its events. */
+  telemetryEnvelope(): settingsTools.TelemetryEnvelope;
   proxyListener: string | undefined;
   /** This node, which the tunnel names to the tunnel service. */
   node: {
@@ -187,13 +192,14 @@ export function composeSettings(o: {
       o.cluster.get<{
         n: number;
       }>("select count(*) as n from nodes")?.n ?? 1,
-    harnessKinds: ["pi"],
+    harnessKinds: o.harnessKinds(),
   });
   registerSettingsTools(o.registry, {
     settings,
     smtp: () => o.mail.smtpSettings(),
     mail: o.mail,
     telemetryFacts,
+    telemetryEnvelope: o.telemetryEnvelope,
     tunnel,
     hostedAccess,
   });
@@ -202,6 +208,7 @@ export function composeSettings(o: {
     gpuName: async () => (await o.models.hardware.info()).gpu[0]?.name ?? null,
   });
   registerMachineTools(o.registry, {
+    ...(o.config.values.containerNode ? { containerNode: o.config.values.containerNode } : {}),
     probe: {
       variant: () => o.config.values.variant ?? "server",
       website: () => {

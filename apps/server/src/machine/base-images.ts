@@ -129,7 +129,7 @@ export class BaseImages {
         configured
           .split(/[\\/]/)
           .pop()
-          ?.replace(/\.img$/, "") ?? null
+          ?.replace(/\.(img|tar\.gz)$/, "") ?? null
       );
     if (BASE_IMAGE_VERSION) return existsSync(this.pathOf(BASE_IMAGE_VERSION)) ? BASE_IMAGE_VERSION : null;
     const pointed = (await readFile(this.pointer, "utf8").catch(() => "")).trim();
@@ -145,7 +145,7 @@ export class BaseImages {
         configured
           .split(/[\\/]/)
           .pop()
-          ?.replace(/\.img$/, "") ?? null
+          ?.replace(/\.(img|tar\.gz)$/, "") ?? null
       );
     if (BASE_IMAGE_VERSION) return existsSync(this.pathOf(BASE_IMAGE_VERSION)) ? BASE_IMAGE_VERSION : null;
     try {

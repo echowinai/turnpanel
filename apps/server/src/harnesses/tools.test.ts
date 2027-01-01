@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findHarness, harnessTools } from "@turnpanel/api";
+import { findHarness, harnessTools, newId } from "@turnpanel/api";
 import { loadServerConfig } from "@turnpanel/config";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Broker } from "../broker/broker.js";
@@ -10,7 +10,7 @@ import { accountPorts } from "../saved-accounts/ports.js";
 import { SavedAccounts } from "../saved-accounts/store.js";
 import { PersonSecrets } from "../secrets/person-secrets.js";
 import { Database } from "../storage/database.js";
-import { FakeFacts, jobToken, MemoryAudit, seedPeople, session } from "../testing/fakes.js";
+import { directorOf, FakeFacts, jobToken, MemoryAudit, seedPeople, session } from "../testing/fakes.js";
 import { CredentialBroker } from "./accounts/broker.js";
 import { HarnessAccounts } from "./accounts/store.js";
 import type { AntigravityUsageReading } from "./antigravity-usage.js";
@@ -23,8 +23,8 @@ import { type HarnessUpdates, plain, registerHarnessTools, tokenOf, VENDOR_INSTA
 import { HarnessUsageReports } from "./usage.js";
 import { UsageSnapshots } from "./usage-snapshots.js";
 
-const SPACE = "spc_alpha";
-const OTHER = "spc_beta";
+const SPACE = newId("space");
+const OTHER = newId("space");
 const facts = new FakeFacts()
   .person("usr_ada", "admin")
   .person("usr_sam", "member")
@@ -2764,5 +2764,97 @@ describe("account allowances", () => {
       windows: [],
     });
     expect(launcher.starts).toHaveLength(0);
+  });
+});
+
+describe("agent provisioning", () => {
+  const ensure = async (spaces: string[], who = "usr_sam", model?: string) =>
+    (
+      (await registry.call({
+        principal: session(who),
+        tool: "harnesses.ensure",
+        input: { harness: "codex", spaces, model },
+      })) as { items: harnessTools.PreparedHarness[] }
+    ).items;
+  it("deduplicates, leaves denied spaces alone and verifies the caller independently on retry", async () => {
+    script = installScript("0.172.0");
+    const first = await ensure([SPACE, OTHER, SPACE]);
+    expect(first).toMatchObject([
+      { space: SPACE, status: "sign_in_required", installed: true, changed: true },
+      { space: OTHER, status: "denied", installed: null, changed: false },
+    ]);
+    expect(installed).toEqual(["codex"]);
+    expect(otherDb.get("select * from harness_installs")).toBeUndefined();
+    const retry = await ensure([OTHER], "usr_ada");
+    expect(retry).toMatchObject([{ status: "sign_in_required", changed: true }]);
+    expect(await ensure([SPACE], "usr_priya")).toMatchObject([
+      { status: "sign_in_required", changed: false },
+    ]);
+    keyEnv = { CODEX_API_KEY: "tp_ph_placeholder" };
+    const ready = await ensure([SPACE, OTHER], "usr_ada");
+    expect(ready.map((i) => i.status)).toEqual(["ready", "ready"]);
+    expect(JSON.stringify(ready)).not.toMatch(/placeholder|accountLabel|usr_/);
+    expect(installed).toEqual(["codex", "codex"]);
+  });
+  it("enforces model policy before installing and never lets a job install", async () => {
+    db.run("insert into space_settings(key,value) values('subagent_harnesses',?)", [
+      JSON.stringify([{ harness: "codex", models: ["gpt-a"] }]),
+    ]);
+    expect(
+      await call("usr_sam", "harnesses.prepare", { harness: "codex", model: "gpt-b", forWorker: true }),
+    ).toMatchObject({ status: "denied", changed: false });
+    await expect(
+      registry.call({
+        principal: jobToken("usr_sam", SPACE),
+        space: SPACE,
+        tool: "harnesses.prepare",
+        input: { harness: "codex" },
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(launcher.starts).toHaveLength(0);
+  });
+  it("offers the same explicit agent to an admin and Director while enforcing the worker list", async () => {
+    db.run("insert into space_settings(key,value) values('subagent_harnesses',?)", [
+      JSON.stringify([{ harness: "codex", models: "all" }]),
+    ]);
+    for (const principal of [session("usr_ada"), directorOf("usr_ada", "spc_director")]) {
+      const prepare = (forWorker: boolean) =>
+        registry.call({
+          principal,
+          space: SPACE,
+          tool: "harnesses.prepare",
+          input: { harness: "pi", forWorker },
+        });
+      await expect(prepare(true)).resolves.toMatchObject({ status: "denied", changed: false });
+      await expect(prepare(false)).resolves.toMatchObject({ status: "ready", changed: false });
+    }
+  });
+  it("checks requested models and keeps sign-in state per caller", async () => {
+    script = installScript("0.172.0");
+    await ensure([SPACE]);
+    accounts.recordState({
+      personId: "usr_sam",
+      harness: "codex",
+      state: "signed_in",
+      accountLabel: "sam@example.org",
+    });
+    modelReports.report(SPACE, "codex", {
+      items: [{ id: "gpt-a", label: "Example A", options: [] }],
+      defaultModel: "gpt-a",
+    });
+    expect(await ensure([SPACE], "usr_sam", "Example A")).toMatchObject([
+      { status: "ready", model: "gpt-a" },
+    ]);
+    expect(await ensure([SPACE], "usr_sam", "gpt-b")).toMatchObject([{ status: "model_unavailable" }]);
+    expect(await ensure([SPACE], "usr_priya", "gpt-a")).toMatchObject([{ status: "sign_in_required" }]);
+  });
+  it("keeps a broken install, redacts process output and leaves repair explicit", async () => {
+    script = installScript("0.172.0");
+    await ensure([SPACE]);
+    script = () => ({ code: 1, err: "private failure detail" });
+    const broken = await ensure([SPACE]);
+    expect(broken).toMatchObject([{ status: "repair_required", installed: true, changed: false }]);
+    expect(JSON.stringify(broken)).not.toContain("private failure detail");
+    expect(installed).toEqual(["codex"]);
   });
 });

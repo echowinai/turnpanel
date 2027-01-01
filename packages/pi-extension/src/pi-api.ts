@@ -4,7 +4,10 @@
 // version the server pins.
 
 export interface ToolResult {
-  content: { type: "text"; text: string }[];
+  content: (
+    | { type: "text"; text: string }
+    | { type: "image"; mimeType: "image/jpeg"; data: string; text?: never }
+  )[];
   details: unknown;
   isError?: boolean;
 }

@@ -68,6 +68,12 @@ const NAMES: Record<Resource, string> = { memory: "Memory", disk: "Disk", work: 
 
 function text(w: ResourceWarning, machine: string, canResize: boolean): { title: string; body: string } {
   const amount = `${formatBytes(w.used)} of ${formatBytes(w.total)} in use`;
+  if (machine === "container" && w.resource === "disk") {
+    return {
+      title: `Shared disk is ${w.level === "critical" ? "nearly full" : "running low"} (${formatBytes(Math.max(0, w.total - w.used))} free)`,
+      body: "All spaces on this node share its disk. Free space on the node or expand its storage to keep jobs running.",
+    };
+  }
   const title = `${NAMES[w.resource]} is ${w.level === "critical" ? "nearly full" : "running low"} (${amount})`;
   if (w.resource === "memory")
     return {
@@ -93,7 +99,11 @@ export function ResourceBanner({ space }: { space: Space }) {
   const kills = vm.metrics?.oomKills;
   const unseenKills = newOomKills(kills, oomSeen);
   const showing = useRef<Set<Resource>>(new Set());
-  const warnings = resourceWarnings(vm.metrics, showing.current);
+  // Older nodes compare the folder with an unenforced size. Only alert on filesystem readings.
+  const warnings = resourceWarnings(vm.metrics, showing.current).filter(
+    (w) =>
+      w.resource !== "disk" || space.sandbox !== "container" || vm.metrics?.containerDiskBytes !== undefined,
+  );
   const [dismissed, setDismissed] = useState<Map<Resource, ResourceWarning["level"]>>(new Map());
   const key = warnings.map((w) => `${w.resource}:${w.level}`).join(",");
   useEffect(() => {
@@ -155,7 +165,7 @@ export function ResourceBanner({ space }: { space: Space }) {
             <span className="flex flex-col gap-2">
               <span>{t.body}</span>
               <span className="flex flex-wrap items-center gap-3">
-                {resize}
+                {machine === "container" && w.resource === "disk" ? null : resize}
                 <Button
                   size="sm"
                   variant="ghost"
