@@ -102,11 +102,29 @@ sudo -u turnpanel env TURNPANEL_DATA_DIR=/var/lib/turnpanel \
   TURNPANEL_CONFIG=/etc/turnpanel/turnpanel.toml /opt/turnpanel/bin/turnpanel setup
 ```
 
+If the browser setup link expired or you lost it, use the same command with
+`setup-link` in place of `setup` to print a fresh link while the organization
+has no owner and browser setup is enabled.
+
 Setup prints a one-time sign-in link. To get back in later if you are locked out, use the same command with `signin-link <email>` in place of `setup`, substituting your account email.
 
-For one person on one machine, `./install.sh --user` installs a user service and turns on lingering so spaces keep running after you log out. You need to be in the `kvm` group for regular spaces.
+For one person on one machine, run `./install.sh --user` as your own account.
+The user service listens on `127.0.0.1:7337`. Open `http://localhost:7337` on
+that machine, or use SSH port forwarding as described above. Check its logs
+with `journalctl --user -u turnpanel`.
 
-Remove with `install.sh --uninstall --system` (or `--user`). Your data stays.
+The installer enables lingering so spaces can keep running after you log out.
+If it reports that enabling lingering failed, run
+`sudo loginctl enable-linger "$USER"` from the installing account. You need to
+be in the `kvm` group for regular spaces.
+
+To remove a Linux tarball installation, run the matching command from the
+extracted Server Edition tarball directory:
+
+- System service: `sudo ./install.sh --uninstall --system`.
+- User service: `./install.sh --uninstall --user` as the user who installed it.
+
+Both commands keep your data.
 
 ### HTTPS on your own domain
 
@@ -116,7 +134,17 @@ Caddy is skipped when something else already listens on port 80 or 443, or with 
 
 ## Settings
 
-Every setting can be an environment variable (`TURNPANEL_<NAME>`), a line in `turnpanel.toml`, or set in the UI unless it is fixed by one of the first two. The ones a host usually needs:
+For settings available in all three places, environment variables take
+precedence over `turnpanel.toml`, which takes precedence over values saved in
+the UI. Deployment-managed values appear read-only in Settings.
+
+Docker automatically reads `/data/turnpanel.toml` when present. The Linux system
+service reads `/etc/turnpanel/turnpanel.toml`. The Linux user service and macOS
+Server installer use `~/.config/turnpanel/turnpanel.toml`. If you set
+`TURNPANEL_CONFIG` explicitly, the file must exist and be readable by the server.
+For Docker, use a path inside the container.
+
+Common settings for hosts:
 
 | Setting | Variable | Notes |
 |---|---|---|
