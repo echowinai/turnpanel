@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { DIRECTOR_HISTORY_PAGES } from "./thread-cache";
 import type { ThreadHistory } from "./useJobTranscript";
 
 /** Rows drawn when a thread opens, and how many more each step up adds (ticket #112). */
@@ -73,9 +74,15 @@ export function restoreAnchor(box: HTMLElement, scroller: HTMLElement, anchor: A
  */
 export function useRowWindow(
   keys: readonly string[],
-  options: { all?: boolean | undefined; reveal?: number | undefined; history?: ThreadHistory | undefined },
+  options: {
+    missingConversation?: boolean | undefined;
+    fillViewport?: boolean | undefined;
+    all?: boolean | undefined;
+    reveal?: number | undefined;
+    history?: ThreadHistory | undefined;
+  },
 ) {
-  const { all, reveal, history } = options;
+  const { all, reveal, history, fillViewport, missingConversation } = options;
   const box = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const firstKey = useRef<string | null>(null);
@@ -152,21 +159,47 @@ export function useRowWindow(
     return () => observer.disconnect();
   }, []);
 
-  const showMore = useCallback(() => {
-    if (start > 0) {
-      capture();
-      firstKey.current = keys[Math.max(0, start - MORE_ROWS)] ?? null;
-      redraw();
-    }
-    // Fetched while the rows above are still being drawn, so the top is never reached empty-handed.
-    if (history?.older && !history.loadingOlder && start - MORE_ROWS <= MORE_ROWS) {
-      capture();
-      void history.loadOlder().catch(() => {});
-    }
-  }, [start, keys, capture, history]);
+  // A page can consist entirely of Director activity. Bound the extra work
+  // per visit and require the history cursor to advance before fetching again.
+  const prefetched = useRef<{ pages: number; from: number | undefined }>({ pages: 0, from: undefined });
+  const showMore = useCallback(
+    (automatic = false) => {
+      if (start > 0) {
+        capture();
+        firstKey.current = keys[Math.max(0, start - MORE_ROWS)] ?? null;
+        redraw();
+      }
+      // Fetched while the rows above are still being drawn, so the top is never reached empty-handed.
+      if (history?.older && !history.loadingOlder && start - MORE_ROWS <= MORE_ROWS) {
+        const { pages, from } = prefetched.current;
+        // A manual request or a trimmed timeline starts a fresh bounded search.
+        const restart =
+          missingConversation &&
+          (!automatic || (from !== undefined && history.from !== undefined && history.from > from));
+        if (automatic && !restart && pages > 0) {
+          if (
+            !fillViewport ||
+            start > 0 ||
+            pages >= (missingConversation ? DIRECTOR_HISTORY_PAGES : 4) ||
+            from === undefined ||
+            history.from === undefined ||
+            history.from >= from
+          )
+            return;
+          const s = scrollerOf(box.current);
+          if (!missingConversation && (!s?.clientHeight || s.scrollHeight > s.clientHeight + 1)) return;
+        }
+        prefetched.current = { pages: restart ? 1 : pages + 1, from: history.from };
+        capture();
+        void history.loadOlder().catch(() => {});
+      }
+    },
+    [start, keys, capture, history, fillViewport, missingConversation],
+  );
 
   useEffect(() => {
-    if (nearTop && !all) showMore();
+    if (!nearTop) prefetched.current = { pages: 0, from: undefined };
+    else if (!all) showMore(true);
   }, [nearTop, all, showMore]);
 
   return {
@@ -176,7 +209,7 @@ export function useRowWindow(
     /** Rows above the first drawn one, or older history, remain. */
     more: start > 0 || history?.older === true,
     loading: history?.loadingOlder === true,
-    showMore,
+    showMore: () => showMore(),
     /** Rows before this index were drawn before; rows above it came from history. */
     previousStart: previousStart.current,
   };

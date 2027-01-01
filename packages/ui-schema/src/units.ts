@@ -15,6 +15,25 @@ const action = id.describe("The outcome id reported to the agent when the person
 const gap = z.enum(["xs", "sm", "md", "lg"]);
 const tone = z.enum(["neutral", "info", "success", "warning", "danger", "accent"]);
 const align = z.enum(["start", "center", "end"]);
+const typography = z.strictObject({
+  size: z
+    .enum(["micro", "ui", "body", "h3", "h2"])
+    .optional()
+    .describe("12, 13, 15, 20 or 25px at default zoom. Does not change heading semantics."),
+  weight: z.enum(["regular", "medium", "semibold"]).optional(),
+  tone: z.enum(["default", "muted", "subtle", "accent", "success", "warning", "danger"]).optional(),
+  align: align.optional(),
+});
+const textProps = typography.extend({
+  text: text(),
+  variant: z
+    .enum(["body", "lead", "label", "value", "caption", "hint"])
+    .optional()
+    .describe(
+      "Use lead for a takeaway, label for a field, value for a key figure, caption for metadata and hint for visible help.",
+    ),
+});
+export type SurfaceTextProps = z.infer<typeof textProps>;
 
 /**
  * Only https links leave TurnPanel; a surface can't open file:, javascript: or a loopback address. The cap
@@ -324,13 +343,15 @@ export const UNIT_SPECS: Record<UnitType, UnitSpec> = {
   },
   heading: {
     category: "content",
-    summary: "A heading.",
-    props: z.strictObject({ text: label, level: z.number().int().min(1).max(3).default(2) }),
+    summary:
+      "A semantic heading. Set level for structure and optionally override size, weight, tone or align.",
+    props: typography.extend({ text: label, level: z.number().int().min(1).max(3).default(2) }),
   },
   text: {
     category: "content",
-    summary: "A paragraph of plain text. No Markdown.",
-    props: z.strictObject({ text: text(), tone: z.enum(["default", "muted"]).optional() }),
+    summary:
+      "Plain text, no Markdown. Choose body, lead, label, value, caption or hint with variant. Optional size, weight, tone and align overrides.",
+    props: textProps,
   },
   code: {
     category: "content",

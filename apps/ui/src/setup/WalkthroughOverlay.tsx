@@ -62,7 +62,9 @@ export function DesktopWalkthrough({
 }) {
   // The phone-only steps and drawer handling from #160 stay disabled.
   const mobile = Boolean(layout?.belowMd);
-  const steps = WALKTHROUGH_CONTENT.filter((step) => !step.mobileOnly);
+  const visibleSteps = () =>
+    WALKTHROUGH_CONTENT.filter((step) => !step.mobileOnly && findAnchor(WALKTHROUGH_ANCHORS[step.id]));
+  const [steps, setSteps] = useState(visibleSteps);
   const STEP_COUNT = steps.length;
   const currentLayout = useRef(layout);
   currentLayout.current = layout;
@@ -90,6 +92,8 @@ export function DesktopWalkthrough({
     const tryOpen = () => {
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return false;
       started.current = true;
+      direction.current = 1;
+      setSteps(visibleSteps());
       setIndex(0);
       setOpen(true);
       return true;
@@ -111,6 +115,8 @@ export function DesktopWalkthrough({
   useEffect(() => {
     const replay = () => {
       started.current = true;
+      direction.current = 1;
+      setSteps(visibleSteps());
       setIndex(0);
       setOpen(true);
     };
@@ -139,8 +145,8 @@ export function DesktopWalkthrough({
   const step = steps[index];
   const stepId = step?.id;
   useEffect(() => {
-    if (open && index >= STEP_COUNT) close();
-  }, [open, index, STEP_COUNT, close]);
+    if (open && index >= STEP_COUNT) setOpen(false);
+  }, [open, index, STEP_COUNT]);
   useEffect(() => {
     if (!open) return;
     const l = currentLayout.current;
@@ -236,9 +242,8 @@ export function DesktopWalkthrough({
         setReady(true);
       } else if (performance.now() - start > 2400) {
         // A missing control never gets an empty spotlight, including pages without a composer.
-        const destination = index + direction.current;
-        if (destination < 0 || destination >= STEP_COUNT) close();
-        else setIndex(destination);
+        setSteps((current) => current.filter((item) => item.id !== stepId));
+        if (direction.current < 0 && index > 0) setIndex(index - 1);
         return;
       }
       frame = requestAnimationFrame(measure);

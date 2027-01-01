@@ -82,7 +82,7 @@ describe("space settings, Migrate", () => {
     expect(link).toHaveAttribute("href", `/spaces/${alpha.id}/settings/migrate`);
     await user.click(link);
     expect(await screen.findByRole("button", { name: "Migrate" })).toBeInTheDocument();
-    expect(screen.getByText(/A migration makes a new space where you choose/)).toBeInTheDocument();
+    expect(screen.getByText(/A migration makes a new space on/)).toBeInTheDocument();
   });
 
   it("isn't shown to anyone else, even a space admin", async () => {

@@ -8,6 +8,8 @@ import {
   findHarness,
   HARNESS_CATALOGUE,
   type HarnessCommand,
+  type harnessTools,
+  isPersonalCaller,
   type Job,
   type JobOrigin,
   jobTools,
@@ -83,6 +85,7 @@ export interface JobsToolsDeps {
   /** What a job may start sub-agents on (jobs.md section 3). Without it, jobs are not limited. */
   subAgents?: {
     /** The space's allow list; null is every installed harness and model. */
+    canInstall?(principal: Principal, spaceId: string, harness: string): boolean;
     allowList(spaceId: string): spaceTools.SubAgentHarness[] | null;
     /** Installed harness ids with their labels (pi is always among them). */
     installed(spaceId: string): { id: string; label: string }[];
@@ -624,6 +627,17 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
           )
         : { harness: input.harness, model };
     if (p.caller === "job" && sub) await checkSubAgentModel(sub, ctx.spaceId as string, p, pick);
+    if (p.caller === "director" && input.harness && findHarness(input.harness)) {
+      const prepared = (await ctx.call("harnesses.prepare", {
+        harness: input.harness,
+        model: input.model,
+      })) as harnessTools.PreparedHarness;
+      if (prepared.status !== "ready")
+        throw new ApiError(prepared.status === "denied" ? "forbidden" : "conflict", prepared.next, {
+          preparation: prepared,
+        });
+      pick.model = prepared.model ?? undefined;
+    }
     // Answered once the message is recorded: the job shows its harness starting, and a failure to start there.
     // The origin is the caller's, never the request's: an app's page or program is an app principal.
     const origin: JobOrigin | undefined =
@@ -679,7 +693,7 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     const spaceId = ctx.spaceId as string;
     if (!sub) return { unrestricted: true, default: null, harnesses: [], notInstalled: [] };
     const installed = sub.installed(spaceId);
-    const allow = sub.allowList(spaceId);
+    const allow = isPersonalCaller(ctx.principal) ? null : sub.allowList(spaceId);
     const fallback = sub.defaultHarnessModel(spaceId);
     const entries = usableEntries({ allow, installed: installed.map((h) => h.id), fallback });
     const harnesses = await Promise.all(
@@ -697,6 +711,12 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     const notInstalled = HARNESS_CATALOGUE.filter((h) => !have.has(h.id)).map((h) => ({
       harness: h.id,
       label: h.label,
+      next:
+        allow && !allow.some((e) => e.harness === h.id)
+          ? ("blocked" as const)
+          : sub.canInstall?.(ctx.principal, spaceId, h.id)
+            ? ("prepare" as const)
+            : ("ask_admin" as const),
       ...(h.ownModels ? { ownModels: h.ownModels.name } : {}),
     }));
     if (harnesses.length === 0)
@@ -812,6 +832,21 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         ? { kind: "approval", optionId: input.optionId, ...(feedback ? { feedback } : {}) }
         : { kind: "question", answer: input.answer as string };
     const job = requireOwner(ctx.principal, ctx.spaceId, input.jobId, "answer its approvals and questions");
+    if (space(ctx.spaceId).jobs.pendingRequest(input.jobId, input.requestId)?.data?.server === "desktop") {
+      const { caller, personId } = ctx.principal;
+      const oneTurn =
+        caller === "director" &&
+        deps.directorMayAnswer &&
+        answer.kind === "elicitation" &&
+        (answer.action !== "accept" ||
+          (answer.content?.allow === true && (answer.content.rememberForJob ?? false) === false));
+      if (job.ownerId !== personId || (caller !== "session" && !oneTurn))
+        throw new ApiError(
+          "forbidden",
+          "Only the signed-in owner can share for the whole job. Their Director may approve one turn with allow set to true.",
+          caller === "director" ? { reason: "director_never" } : undefined,
+        );
+    }
     let director: { jobId: string; reason: string } | undefined;
     let directorStarted = false;
     if (ctx.principal.caller === "director") {

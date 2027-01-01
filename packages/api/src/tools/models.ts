@@ -200,7 +200,21 @@ export const providersList = defineTool({
   annotations: { readOnlyHint: true },
   description: "List the model providers with keys: name, kind, models and scope. Keys are never shown.",
   input: z.object({}),
-  output: z.object({ items: z.array(providerInfo) }),
+  output: z.object({
+    items: z.array(providerInfo),
+    presets: z
+      .array(
+        z.object({
+          name: z.string(),
+          label: z.string(),
+          baseUrl: z.string().url(),
+          kind: providerKind,
+          model: providerModel,
+          keyUrl: z.string().url().optional(),
+        }),
+      )
+      .optional(),
+  }),
   access: "workspace_admin",
   director: "allow",
   exposure: exposedTo("session"),
@@ -221,6 +235,8 @@ export const providersSet = defineTool({
     kind: providerKind,
     /** Required for openai_compatible; the others have defaults. */
     baseUrl: z.string().url().optional(),
+    /** Refuse to update an existing entry when connecting from a preset. */
+    createOnly: z.boolean().optional(),
     /** Omit to keep the existing key. An OpenAI-compatible endpoint may have none. */
     apiKey: z.string().min(1).max(8192).optional(),
     /** Forget the saved key (for an endpoint that needs none). */

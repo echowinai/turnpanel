@@ -127,7 +127,8 @@ describe("runtime settings", () => {
     expect(screen.queryByRole("slider", { name: "vCPUs slider" })).not.toBeInTheDocument();
     expect(screen.queryByRole("slider", { name: "Memory slider" })).not.toBeInTheDocument();
     expect(screen.getAllByText("All of this computer's")).toHaveLength(2);
-    expect(screen.getByRole("slider", { name: "Disk slider" })).toBeInTheDocument();
+    expect(screen.queryByRole("slider", { name: "Disk slider" })).not.toBeInTheDocument();
+    expect(screen.getByText("Shared disk")).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(cap);
     expect(await screen.findByRole("slider", { name: "vCPUs slider" })).toBeInTheDocument();
@@ -302,8 +303,6 @@ describe("runtime settings", () => {
           idleTimeoutMinutes: 30,
           concurrentJobLimit: 3,
           maxSubagents: 0,
-          browserMaxTabs: 8,
-          browserCdp: false,
           autoContinue: true,
           autoContinueLimit: 5,
         },

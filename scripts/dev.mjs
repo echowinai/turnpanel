@@ -37,6 +37,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { addonBinaryPath, findAddonRepo } from "./addon-dev.mjs";
 import { buildDevImage, devImageInputs } from "./dev-base-image.mjs";
+import { devContainerNode } from "./dev-lima.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const args = new Set(process.argv.slice(2));
@@ -282,7 +283,7 @@ function baseImagePath() {
 }
 
 if (args.has("--no-vm")) {
-  say("Skipping VM setup (--no-vm): only the Super Space will run.");
+  say("Skipping the local VM build (--no-vm).");
 } else {
   const why = setUpVms();
   if (why) warn(`Regular spaces are off: ${why}. The Super Space and everything else still work.`);
@@ -356,6 +357,13 @@ ui.stdout.on("data", (chunk) => {
   }
 });
 
+// Opt in with the name of a staged Lima instance. Keep the VM runtime for spaces still on this Mac.
+const limaFile = join(dev, "lima-node");
+const limaName = platform() === "darwin" && existsSync(limaFile) ? readFileSync(limaFile, "utf8").trim() : "";
+if (limaName) {
+  env.TURNPANEL_CONTAINER_NODE = devContainerNode(dev, limaName);
+  env.TURNPANEL_CLUSTER_LISTEN = "127.0.0.1:7338";
+}
 const server = spawn("node", [...watched.map((p) => `--watch-path=${p}`), "apps/server/dist/main.js"], {
   cwd: root,
   env,
@@ -418,6 +426,15 @@ uiBuild.stdout.on("data", reportUiBuild);
 uiBuild.stderr.on("data", reportUiBuild);
 
 const children = [
+  ...(limaName
+    ? [
+        spawn("bash", ["scripts/lima-containers.sh", "dev-link"], {
+          cwd: root,
+          env: { ...process.env, TURNPANEL_LIMA_NAME: limaName },
+          stdio: "inherit",
+        }),
+      ]
+    : []),
   spawn(pnpm[0], [...pnpm.slice(1), "exec", "tsc", "-b", "--watch", "--preserveWatchOutput"], {
     cwd: root,
     stdio: "inherit",

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render as renderDom, screen } from "@testing-library/react";
+import { act, render as renderDom, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,13 +48,18 @@ const show = () =>
   render(
     <MotionProvider>
       <nav aria-label="Spaces">
-        <a href="#space">Space</a>
+        <a href="/spaces/example">Space</a>
       </nav>
-      <form aria-label="Message">
-        <button type="button" aria-label="Model: Example">
+      <a href="/director" data-rail-director="">
+        Director
+      </a>
+      <nav aria-label="Space pages">Apps</nav>
+      <form aria-label="Message" />
+      <fieldset aria-label="Job settings">
+        <button type="button" data-launch-picker="" aria-label="Model: Example">
           Model
         </button>
-      </form>
+      </fieldset>
       <section data-recent-jobs="">
         <h2>Recent jobs</h2>
       </section>
@@ -74,18 +79,45 @@ describe("the setup tour", () => {
     Reflect.deleteProperty(document, "elementFromPoint");
   });
 
-  it("opens by itself the first time and walks the four steps", async () => {
+  it("does not complete an empty tour and can replay when a target appears", async () => {
+    render(
+      <MotionProvider>
+        <Walkthrough />
+      </MotionProvider>,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1400)));
+    expect(document.querySelector("[data-walkthrough-layer]")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    const target = document.createElement("form");
+    target.setAttribute("aria-label", "Message");
+    document.body.append(target);
+    try {
+      act(() => requestWalkthrough());
+      expect(await screen.findByRole("dialog", { name: /step 1 of 1/ }, LATE)).toBeVisible();
+      target.remove();
+      await waitFor(() => expect(document.querySelector("[data-walkthrough-layer]")).toBeNull(), LATE);
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      target.remove();
+    }
+  }, 8000);
+
+  it("opens by itself the first time and walks the six steps", async () => {
     show();
     const user = userEvent.setup();
-    expect(await screen.findByRole("dialog", { name: /Spaces, step 1 of 4/ }, LATE)).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Spaces, step 1 of 6/ }, LATE)).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Next" }));
-    expect(await screen.findByRole("dialog", { name: /Start a job, step 2 of 4/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Director, step 2 of 6/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(await screen.findByRole("dialog", { name: /step 1 of 4/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /step 1 of 6/ })).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Next" }));
     await user.click(await screen.findByRole("button", { name: "Next" }));
     await user.click(await screen.findByRole("button", { name: "Next" }));
-    expect(await screen.findByRole("dialog", { name: /Recent jobs, step 4 of 4/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Start a job, step 4 of 6/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("dialog", { name: /Choose a model, step 5 of 6/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("dialog", { name: /Recent jobs, step 6 of 6/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(version).toBe(WALKTHROUGH_VERSION);
@@ -114,7 +146,7 @@ describe("the setup tour", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     act(() => requestWalkthrough());
-    expect(await screen.findByRole("dialog", { name: /step 1 of 4/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /step 1 of 6/ })).toBeInTheDocument();
   });
 
   it("does not auto-reopen a dismissed tour when saving completion fails", async () => {
@@ -137,7 +169,7 @@ describe("the setup tour", () => {
             Refresh {count}
           </button>
           <nav aria-label="Spaces">
-            <a href="#space">Space</a>
+            <a href="/spaces/example">Space</a>
           </nav>
           <Walkthrough />
         </MotionProvider>
@@ -160,20 +192,20 @@ describe("the setup tour", () => {
           <button type="button">Covered space</button>
         </nav>
         <nav aria-label="Spaces">
-          <button type="button">A space</button>
+          <a href="/spaces/visible">A space</a>
         </nav>
         <Walkthrough />
       </MotionProvider>,
     );
     // jsdom has no layout, so give the rail a box the tour can measure.
-    const rail = screen.getAllByRole("navigation", { name: "Spaces" })[1];
+    const rail = screen.getByRole("link", { name: "A space" });
     if (!rail) throw new Error("Missing visible rail");
     Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => rail });
     rail.getBoundingClientRect = () => new DOMRect(0, 0, 70, 600);
     window.dispatchEvent(new Event("resize"));
     await screen.findByRole("dialog", undefined, LATE);
     expect(document.querySelectorAll("[data-walkthrough-band]")).toHaveLength(4);
-    await userEvent.setup().click(screen.getByRole("button", { name: "A space" }));
+    await userEvent.setup().click(screen.getByRole("link", { name: "A space" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
@@ -270,7 +302,7 @@ describe("tour layout eligibility", () => {
     expect(save).not.toHaveBeenCalled();
     expect(version).toBe(0);
     resize(768);
-    await screen.findByRole("dialog", { name: /Spaces, step 1 of 4/ }, LATE);
+    await screen.findByRole("dialog", { name: /Spaces, step 1 of 6/ }, LATE);
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -322,7 +354,7 @@ function LayoutTour() {
         {String(layout.navOpen)}:{String(layout.statsOpen)}:{layout.page.id}
       </span>
       <nav aria-label="Spaces">
-        <a href="#space">Space</a>
+        <a href="/spaces/example">Space</a>
       </nav>
       <Walkthrough layout={layout} />
     </>

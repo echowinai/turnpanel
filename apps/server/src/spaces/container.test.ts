@@ -1,5 +1,5 @@
 import { TOOLS } from "@turnpanel/api";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Broker } from "../broker/broker.js";
 import { ToolRegistry } from "../registry/registry.js";
 import { FakeFacts, MemoryAudit, session } from "../testing/fakes.js";
@@ -24,10 +24,13 @@ function build(node: { vm: boolean; container: boolean }, host = true) {
     archivedAt: null,
     icon: null,
   });
+  const remoteStatuses = vi.fn(
+    async (_node: string, _ids: string[]) => new Map([["spc_new", "running" as const]]),
+  );
   const registry = new ToolRegistry(new Broker(facts), new MemoryAudit(), TOOLS);
   registerSpaceTools(registry, {
     store: {
-      all: () => [],
+      all: () => [{ ...record(), homeNodeId: "node_2", sandbox: "container" }],
       get: () => record(),
       create: (input: Record<string, unknown>) => {
         made.push(input);
@@ -37,6 +40,7 @@ function build(node: { vm: boolean; container: boolean }, host = true) {
     broker: new Broker(facts),
     lifecycle: { status: () => "stopped", bringUp: async () => {} } as never,
     localNodeId: "node_1",
+    remoteStatuses,
     nodeName: () => "cloud-1",
     canRun: (_id, sandbox) => node[sandbox],
     canUseGpu: () => true,
@@ -49,8 +53,18 @@ function build(node: { vm: boolean; container: boolean }, host = true) {
       tool: "spaces.create",
       input: { name: "Reports", ...input },
     });
-  return { create, made };
+  const list = () => registry.call({ principal: session("usr_ada"), tool: "spaces.list", input: {} });
+  return { create, made, list, remoteStatuses };
 }
+
+it("reports the container home’s status and keeps the directory readable on link failure", async () => {
+  const { list, remoteStatuses } = build({ vm: true, container: false });
+  await expect(list()).resolves.toMatchObject({ items: [{ status: "running" }] });
+  expect(remoteStatuses).toHaveBeenCalledWith("node_2", ["spc_new"]);
+  remoteStatuses.mockRejectedValueOnce(new Error("Disconnected"));
+  await expect(list()).resolves.toMatchObject({ items: [{ status: "unavailable" }] });
+  await expect(list()).resolves.toMatchObject({ items: [{ status: "running" }] });
+});
 
 describe("creating a container space", () => {
   it("makes one on a node with containers, and says what it is", async () => {
