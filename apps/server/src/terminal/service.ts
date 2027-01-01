@@ -133,7 +133,7 @@ export interface TerminalDeps {
     signal: AbortSignal,
   ): Promise<"finished" | "declined" | "cancelled">;
   mayRun?(principal: Principal, target: string): boolean;
-  approve?(spaceId: string, jobId: string, action: string): Promise<void>;
+  approve?(spaceId: string, jobId: string, action: string, target?: string): Promise<void>;
   /**
    * A job's terminals changed (one started, changed state or ended), so open sidebars list them again. Bursts are
    * coalesced per space; personal shells never call it.
@@ -191,7 +191,14 @@ export class TerminalService implements TerminalTopicHooks {
       s.transient ||
       s.spaceId !== spaceId ||
       !this.currentOwner(s) ||
-      (principal.jobId ? s.jobId !== principal.jobId : !s.jobId && s.personId !== principal.personId)
+      (principal.caller === "director"
+        ? !principal.jobId ||
+          s.director?.jobId !== principal.jobId ||
+          s.director.spaceId !== principal.directorSpaceId ||
+          s.personId !== principal.personId
+        : principal.jobId
+          ? s.jobId !== principal.jobId
+          : !s.jobId && s.personId !== principal.personId)
     )
       throw new ApiError("not_found", "That terminal doesn't exist, or it isn't yours. Open a new one.");
     if (write && !principal.jobId && !this.writable(principal, s))
@@ -288,12 +295,9 @@ export class TerminalService implements TerminalTopicHooks {
     transient: boolean,
   ): Promise<Session> {
     // A Director job is local to its home space. Only ordinary jobs own a guest process in this space.
-    if (!transient && principal.caller === "director")
-      throw new ApiError(
-        "forbidden",
-        "Use terminal.run for quick commands or delegate interactive work to a job.",
-      );
-    const jobId = transient ? undefined : principal.jobId;
+    if (principal.caller === "director" && spaceId === principal.directorSpaceId)
+      throw new ApiError("invalid_input", "Choose a target project space.");
+    const jobId = transient || principal.caller === "director" ? undefined : principal.jobId;
     const job = jobId ? this.d.job?.(spaceId, jobId) : undefined;
     if (jobId && (!job || job.archivedAt)) throw new ApiError("conflict", "The job is no longer active.");
     const personId = job?.ownerId ?? principal.personId;
@@ -313,11 +317,17 @@ export class TerminalService implements TerminalTopicHooks {
     if (principal.caller === "director") {
       if (!principal.jobId || !principal.directorSpaceId || !this.d.approve)
         throw new ApiError("forbidden", "Use terminal.run for short commands in a project space.");
+      if (opts.env && Object.keys(opts.env).length)
+        throw new ApiError(
+          "invalid_input",
+          "Put non-secret environment assignments in the command so they appear in the approval.",
+        );
       director = { spaceId: principal.directorSpaceId, jobId: principal.jobId };
       await this.d.approve(
         director.spaceId,
         director.jobId,
-        `Run in ${spaceId} (directory: ${opts.cwd ?? "home"})\n${opts.command}`,
+        `Run in ${spaceId} (directory: ${opts.cwd ?? "home"})\n${opts.command ?? "Open interactive shell"}`,
+        spaceId,
       );
       if (!this.d.mayRun?.(principal, spaceId))
         throw new ApiError("forbidden", "Director no longer has access to run this command.");
@@ -450,9 +460,11 @@ export class TerminalService implements TerminalTopicHooks {
           !s.transient &&
           s.spaceId === spaceId &&
           this.currentOwner(s) &&
-          (principal.jobId
-            ? s.jobId === principal.jobId
-            : s.personId === principal.personId || Boolean(s.jobId)),
+          (principal.caller === "director"
+            ? s.personId === principal.personId || Boolean(s.jobId)
+            : principal.jobId
+              ? s.jobId === principal.jobId
+              : s.personId === principal.personId || Boolean(s.jobId)),
       )
       .map((s) => this.summary(s));
   }
@@ -675,6 +687,17 @@ export class TerminalService implements TerminalTopicHooks {
     keys: Array<keyof typeof terminalTools.TERMINAL_KEYS> = [],
   ): Promise<void> {
     const s = this.mine(principal, spaceId, id, true);
+    if (principal.caller === "director" && s.director) {
+      if (!this.d.approve) throw new ApiError("forbidden", "Terminal approval is unavailable.");
+      await this.d.approve(
+        s.director.spaceId,
+        s.director.jobId,
+        `Send to ${spaceId} in ${s.title}\n${input} ${keys.join(" ")}`,
+        spaceId,
+      );
+      if (!this.d.mayRun?.(principal, spaceId))
+        throw new ApiError("forbidden", "Director no longer has access.");
+    }
     if (principal.caller === "job" && principal.jobId)
       await this.d.approve?.(spaceId, principal.jobId, `Type into terminal: ${s.title}`);
     this.mine(principal, spaceId, id, true);

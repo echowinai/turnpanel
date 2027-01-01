@@ -7,7 +7,6 @@ import { isWide, SettingsLayout } from "../design/SettingsLayout";
 import { PortsPage } from "../ports/PortsPage";
 import { HostBanner, onHost } from "../spaces/HostMarker";
 import { useSpace } from "../spaces/SpaceLayout";
-import { BrowserSettings } from "./BrowserSettings";
 import { ExtensionsSettings } from "./Extensions";
 import { FoldersSettings } from "./Folders";
 import { GeneralSettings } from "./General";
@@ -48,8 +47,6 @@ function Body({ id }: { id: SettingsSectionId }) {
       return <PortsPage />;
     case "network":
       return <NetworkSettings />;
-    case "browser":
-      return <BrowserSettings />;
     case "web":
       return <WebSearchSettings />;
     case "integrations":

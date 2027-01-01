@@ -499,6 +499,7 @@ export const diskEncryption = z.object({
 });
 
 export const machineView = z.object({
+  containerNode: z.string().optional(),
   /**
    * Who this organization is set up for (editions.md section 0). Personal is one person with no accounts: in on this
    * computer, and from other devices only through Sign in with TurnPanel on a paid plan.

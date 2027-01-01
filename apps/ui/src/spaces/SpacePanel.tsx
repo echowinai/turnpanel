@@ -1,4 +1,3 @@
-import { HomeIcon as HomeSolidIcon } from "@heroicons/react/16/solid";
 import {
   ArchiveBoxIcon,
   ArrowLeftIcon,
@@ -6,7 +5,6 @@ import {
   ArrowRightIcon,
   ArrowRightStartOnRectangleIcon,
   ArrowTopRightOnSquareIcon,
-  ArrowUpRightIcon,
   BriefcaseIcon,
   ChevronRightIcon,
   DocumentDuplicateIcon,
@@ -48,7 +46,6 @@ import { JobEngineLine, JobLeadingEmoji, JobRow } from "../sidebar/JobRow";
 import { PanelEmpty, PanelSectionHeader, SectionBody, WindowMore } from "../sidebar/Section";
 import { SpaceSelector } from "../sidebar/SpaceSelector";
 import "../sidebar/sidebar.css";
-import { AppIcon } from "../apps/AppIcon";
 import { useHomeApp } from "../apps/home";
 import { useAppsLive } from "../apps/live";
 import type { TransferMode } from "../apps/TransferAppDialog";
@@ -58,7 +55,6 @@ const TransferAppDialog = lazy(() =>
 );
 
 import { reloadApp } from "../apps/warm";
-import { tabsOfJob, useBrowserTabs } from "../browser/useBrowserTabs";
 import { clearComposerDraft, newJobDraftKey } from "../composer/drafts";
 import { backgroundWait, waitLabel } from "../jobs/background";
 import { useJobPages, usePinnedJobs } from "../jobs/job-pages";
@@ -70,17 +66,13 @@ import { useSpaceViewer } from "../people/useWaitingFor";
 import { usePortsList } from "../ports/usePorts";
 import { useSidebarApps } from "../recents/app-pages";
 import { useOpenNewSpace } from "../shell/context";
-import { BrowserTabRow } from "../sidebar/BrowserTabRow";
 import { ChildElbow } from "../sidebar/ChildElbow";
 import { splitPinned, useJobPins } from "../sidebar/pins";
-import { SUB_ROW_PX } from "../sidebar/SubRow";
-import { APP_ROW_PX, ToolRow } from "../sidebar/ToolRow";
 import {
   groupByApp,
   hasActiveDescendant,
   INDENT_CAP,
   isHarnessAgent,
-  isLive,
   latchOnActivity,
   partitionJobs,
   pruneExpanded,
@@ -89,28 +81,11 @@ import {
 import { useJobActions } from "../sidebar/useJobActions";
 import { useSpaceMenu } from "../sidebar/useSpaceMenu";
 import { useWindowedRows } from "../sidebar/windowed";
+import { SpaceAppGrid } from "./SpaceAppGrid";
 import { SpaceInviteButton, useCanInviteToSpace } from "./SpaceInvite";
-import { SpaceToolbar } from "./SpaceToolbar";
-import { type SectionId, spacePath } from "./sections";
+import { spacePath } from "./sections";
 import { VmActions, VmDot } from "./vm";
 import { settingsSectionList } from "./workspace-pages";
-
-/** Sections that are destinations, as the row of icons under the space's name (SpaceToolbar). */
-const DESTINATIONS: readonly SectionId[] = [
-  "inbox",
-  "files",
-  "browser",
-  "terminal",
-  "memory",
-  "skills",
-  "automations",
-  "settings",
-];
-
-/** The Apps region's cap beside an open accordion body: four rows and a visible hint that more scroll. */
-const APPS_CAP_PX = APP_ROW_PX * 4.5;
-/** The same region's cap when apps list their own jobs beneath them: room for a few of those rows too. */
-const APPS_WITH_JOBS_CAP_PX = APP_ROW_PX * 7.5;
 
 /** A stable empty list, so the job memos don't recompute on every render with no apps. */
 const NO_JOBS: Job[] = [];
@@ -273,25 +248,14 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
     };
   }, [liveItems, shown, installedAppIds, pins]);
 
-  // The browser's tabs hang under the job that owns them. The space's browser state is watched only while some
-  // job is live, since a viewer keeps the browser's picture running.
-  const anyLive = liveItems.some(isLive);
-  const browser = useBrowserTabs(space.id, anyLive);
-  const tabsFor = useCallback((jobId: string) => tabsOfJob(browser.state, jobId), [browser.state]);
-
   // Which parents are open: the person's own choice wins; otherwise only while something under them is live.
   const [manualOpen, setManualOpen] = usePersisted<Record<string, boolean>>(personKey(me.id, "jobTree"), {});
   const forcedOpen = useMemo(() => {
     const ids = new Set<string>();
     for (const parent of childrenByParent.keys())
       if (hasActiveDescendant(parent, childrenByParent)) ids.add(parent);
-    // A live job's open tabs are live work too; a handoff opens its job whatever state it shows.
-    const st = browser.state;
-    const liveJobs = new Set(liveItems.filter(isLive).map((j) => j.id));
-    for (const tab of st?.tabs ?? [])
-      if (liveJobs.has(tab.owner) || st?.handoff?.jobId === tab.owner) ids.add(tab.owner);
     return ids;
-  }, [childrenByParent, browser.state, liveItems]);
+  }, [childrenByParent]);
   const prevForced = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
     const before = prevForced.current;
@@ -301,9 +265,8 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
   useEffect(() => {
     if (!regularJobs.isSuccess) return;
     const parents = new Set(childrenByParent.keys());
-    for (const tab of browser.state?.tabs ?? []) parents.add(tab.owner);
     setManualOpen((map) => pruneExpanded(map, parents));
-  }, [regularJobs.isSuccess, childrenByParent, browser.state, setManualOpen]);
+  }, [regularJobs.isSuccess, childrenByParent, setManualOpen]);
   const toggleOpen = useCallback(
     (id: string, open: boolean) => setManualOpen((map) => ({ ...map, [id]: !open })),
     [setManualOpen],
@@ -340,12 +303,6 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
     more: regularJobs.more,
   });
   const archivedWindow = useWindowedRows(archivedItems, { resetKey: space.id, more: archivedJobs.more });
-  // Past the last app, scrolling on loads the apps' older jobs.
-  const appsWindow = useWindowedRows(appItems, {
-    resetKey: space.id,
-    ...(listedAppIds.length > 0 ? { more: appJobPages.more } : {}),
-  });
-
   const ownerOf = useJobOwners(space.id);
   const viewer = useSpaceViewer(space);
   const canInvite = useCanInviteToSpace(space);
@@ -357,28 +314,6 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
     () => ({ rename: canRename, archive: canArchive, remove: canRemove, compact: canCompact }),
     [canRename, canArchive, canRemove, canCompact],
   );
-
-  /** The compact rows a job carries besides its child jobs: its browser tabs. */
-  const subRowsOf = (job: Job): { key: string; node: ReactNode }[] => {
-    const st = browser.state;
-    const rows: { key: string; node: ReactNode }[] = [];
-    if (st)
-      for (const tab of tabsFor(job.id))
-        rows.push({
-          key: `tab:${tab.tabId}`,
-          node: (
-            <BrowserTabRow
-              spaceId={space.id}
-              jobId={job.id}
-              tab={tab}
-              state={st}
-              closeTab={browser.closeTab}
-              onNavigate={onNavigate}
-            />
-          ),
-        });
-    return rows;
-  };
 
   // The row the new job page stands for while the job is being written, and after it is left while anything unsent
   // is in its composer; it sits at the top of the regular rows.
@@ -433,11 +368,10 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
   /** One job and what hangs under it. Only a top-level row in Jobs can be pinned. */
   const renderJob = (job: Job, depth: number, pinnable = false): ReactNode => {
     const children = childrenByParent.get(job.id) ?? [];
-    const subRows = subRowsOf(job);
     // Waiting in the background (jobs.md section 3): the row doesn't look done while its harness still works.
     const waitingOn =
       waitLabel(backgroundWait(job, job.tasks ?? [], children.filter(isHarnessAgent))) || undefined;
-    const total = children.length + subRows.length;
+    const total = children.length;
     const open = total > 0 && resolveExpanded({ forced: forcedOpen.has(job.id), manual: manualOpen[job.id] });
     const row = (
       <JobRow
@@ -486,7 +420,7 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
               <div key={child.id} className="relative min-w-0 pb-0.5 pl-5">
                 {renderJob(child, depth + 1)}
                 <ChildElbow
-                  last={i === children.length - 1 && subRows.length === 0}
+                  last={i === children.length - 1}
                   hasChildren={(childrenByParent.get(child.id)?.length ?? 0) > 0}
                 />
               </div>
@@ -496,14 +430,6 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
               </div>
             ),
           )}
-          {subRows.map((sub, i) => (
-            <div key={sub.key} className={`relative min-w-0 pb-0.5 ${indented ? "pl-5" : ""}`}>
-              {sub.node}
-              {indented ? (
-                <ChildElbow last={i === subRows.length - 1} hasChildren={false} rowPx={SUB_ROW_PX} />
-              ) : null}
-            </div>
-          ))}
         </div>
       </Fragment>
     );
@@ -708,14 +634,8 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
     navigate(newJobPath);
     onNavigate?.();
   };
-  // Rows the apps region shows beneath its apps, for sizing it.
-  const nestedRows = appItems.reduce(
-    (n, a) => n + ((appJobsOpen[a.id] ?? true) ? (appJobs.get(a.id)?.length ?? 0) : 0),
-    0,
-  );
   const jobsBodyId = `jobs-body-${space.id}`;
   const archivedBodyId = `archived-body-${space.id}`;
-  const appsBodyId = `apps-body-${space.id}`;
   const waiting =
     jobItems.filter((j: Job) => j.status === "waiting").length +
     [...liveAppJobs.values()].flat().filter((j: Job) => j.status === "waiting").length;
@@ -748,16 +668,6 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
           badge={<VmDot space={space} />}
           actions={<VmActions space={space} onBusy={setVmBusy} />}
           actionsPinned={vmBusy}
-          footer={
-            <SpaceToolbar
-              spaceId={space.id}
-              // A terminal runs in the space's VM and acts there: members of a regular space only.
-              sections={DESTINATIONS.filter(
-                (id) => id !== "terminal" || (space.kind === "regular" && can("terminal.open")),
-              )}
-              onNavigate={onNavigate}
-            />
-          }
         >
           <SpacePresenceLine
             spaceId={space.id}
@@ -766,119 +676,63 @@ function Panel({ space, me, onNavigate, isJobInactive }: SpacePanelProps & { me:
         </SpaceSelector>
         {waiting > 0 ? <p className="sr-only">{waiting} waiting for you</p> : null}
         <div data-sidebar-sections="" className="flex min-h-0 grow flex-col">
-          {appItems.length > 0 ? (
-            <>
-              <PanelSectionHeader
-                id="apps"
-                label="Apps"
-                icon={Squares2X2Icon}
-                bodyId={appsBodyId}
-                collapsed={!current.appsOpen}
-                count={appItems.length}
-                onToggle={() => setState({ ...current, appsOpen: !current.appsOpen })}
-                action={
-                  <Link
-                    to={spacePath(space.id, "apps")}
-                    title="All apps"
-                    aria-label="All apps"
-                    onClick={onNavigate}
-                    className="rounded-sm text-ink-muted transition-[color,background-color,transform] duration-100 hover:bg-wash hover:text-ink active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
+          <SpaceAppGrid
+            key={space.id}
+            spaceId={space.id}
+            personId={me.id}
+            desktop={space.kind === "regular"}
+            terminal={space.kind === "regular" && can("terminal.open")}
+            apps={appItems}
+            open={current.appsOpen}
+            toggle={() => setState({ ...current, appsOpen: !current.appsOpen })}
+            fill={current.open === null}
+            appMenu={appMenu}
+            home={homeApp.isHome}
+            more={listedAppIds.length ? appJobPages.more : undefined}
+            onNavigate={onNavigate}
+            renderJobs={(app) => {
+              const startedJobs = appJobs.get(app.id);
+              if (!startedJobs?.length) return null;
+              const jobsOpen = appJobsOpen[app.id] ?? true;
+              return (
+                <div key={app.id} className="shrink-0">
+                  <button
+                    type="button"
+                    aria-expanded={jobsOpen}
+                    aria-label={`${jobsOpen ? "Hide" : "Show"} jobs started by ${app.name}`}
+                    onClick={() => setAppJobsOpen((map) => ({ ...map, [app.id]: !jobsOpen }))}
+                    className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 text-micro font-medium text-ink-muted hover:bg-wash coarse:min-h-11"
                   >
-                    <ArrowUpRightIcon aria-hidden="true" />
-                  </Link>
-                }
-              />
-              <AnimatePresence initial={false}>
-                {current.appsOpen ? (
-                  <SectionBody
-                    key={appsBodyId}
-                    id={appsBodyId}
-                    ref={appsWindow.scrollRef}
-                    role="list"
-                    aria-label="Apps"
-                    cap={{
-                      px: Math.min(
-                        (appsWindow.rows.length + nestedRows) * APP_ROW_PX + 4,
-                        nestedRows > 0 ? APPS_WITH_JOBS_CAP_PX : APPS_CAP_PX,
-                      ),
-                      fillsColumn: current.open === null,
-                    }}
-                  >
-                    {appsWindow.rows.map((app) => {
-                      const startedJobs = appJobs.get(app.id) ?? [];
-                      const jobsOpen = startedJobs.length > 0 && (appJobsOpen[app.id] ?? true);
-                      return (
-                        <Fragment key={app.id}>
-                          <div className="relative">
-                            <ToolRow
-                              to={`/spaces/${space.id}/apps/${app.id}`}
-                              label={app.name}
-                              title={app.description || app.name}
-                              prominent
-                              reserveTrailing={startedJobs.length > 0}
-                              badge={
-                                homeApp.isHome(app.id)
-                                  ? { icon: <HomeSolidIcon />, label: "Home app" }
-                                  : undefined
-                              }
-                              subtitle={app.description || undefined}
-                              icon={
-                                <AppIcon
-                                  name={app.name}
-                                  iconUrl={app.iconUrl}
-                                  className="size-full rounded-[8px] bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))]"
-                                  letterClassName="text-ui font-semibold leading-none text-splash-ink"
-                                />
-                              }
-                              onNavigate={onNavigate}
-                              menuLabel="App actions"
-                              items={appMenu(app)}
-                            />
-                            {startedJobs.length > 0 ? (
-                              <button
-                                type="button"
-                                aria-expanded={jobsOpen}
-                                aria-label={`${jobsOpen ? "Hide" : "Show"} jobs started by ${app.name}`}
-                                title={`${startedJobs.length} ${startedJobs.length === 1 ? "job" : "jobs"} started by this app`}
-                                onClick={() => setAppJobsOpen((map) => ({ ...map, [app.id]: !jobsOpen }))}
-                                className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-ink-subtle transition-colors duration-100 hover:bg-wash hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-splash/40"
-                              >
-                                <ChevronRightIcon
-                                  aria-hidden="true"
-                                  className={`size-3.5 transition-transform duration-100 ${jobsOpen ? "rotate-90" : ""}`}
-                                />
-                              </button>
-                            ) : null}
-                          </div>
-                          {jobsOpen ? (
-                            // biome-ignore lint/a11y/useSemanticElements: a group of job rows, not a form fieldset
-                            <div
-                              role="group"
-                              aria-label={`Jobs started by ${app.name}`}
-                              data-app-jobs={app.id}
-                              className="flex flex-col"
-                            >
-                              {startedJobs.map((job, i) => (
-                                <div key={job.id} className="relative min-w-0 pb-0.5 pl-5">
-                                  {renderJob(job, 1)}
-                                  <ChildElbow
-                                    last={i === startedJobs.length - 1}
-                                    hasChildren={(childrenByParent.get(job.id)?.length ?? 0) > 0}
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          ) : null}
-                        </Fragment>
-                      );
-                    })}
-                    <WindowMore rows={appsWindow} />
-                  </SectionBody>
-                ) : null}
-              </AnimatePresence>
-            </>
-          ) : null}
-
+                    <ChevronRightIcon
+                      className={`size-3.5 shrink-0 ${jobsOpen ? "rotate-90" : ""}`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{app.name}</span>
+                    <span className="ml-auto">{startedJobs.length}</span>
+                  </button>
+                  {jobsOpen ? (
+                    // biome-ignore lint/a11y/useSemanticElements: a group of job rows, not a form fieldset
+                    <div
+                      role="group"
+                      aria-label={`Jobs started by ${app.name}`}
+                      data-app-jobs={app.id}
+                      className="flex flex-col"
+                    >
+                      {startedJobs.map((job, i) => (
+                        <div key={job.id} className="relative min-w-0 pb-0.5 pl-5">
+                          {renderJob(job, 1)}
+                          <ChildElbow
+                            last={i === startedJobs.length - 1}
+                            hasChildren={(childrenByParent.get(job.id)?.length ?? 0) > 0}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            }}
+          />
           <PanelSectionHeader
             id="jobs"
             label="Jobs"

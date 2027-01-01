@@ -217,3 +217,31 @@ describe("large attachments", () => {
     await session.close();
   });
 });
+
+it("scales Pi compaction to small context windows without changing large models", async () => {
+  const launcher = piLauncher([]);
+  const small = new PiAdapter({
+    command: ["pi"],
+    extension: "/opt/turnpanel/pi-extension.ts",
+    models: () => [
+      {
+        id: "turnpanel",
+        baseUrl: "https://models.example.org/v1",
+        api: "openai-completions",
+        apiKeyEnv: "TURNPANEL_TOKEN",
+        models: [
+          { id: "demo/short", contextWindow: 4096 },
+          { id: "demo/long", contextWindow: 131072 },
+        ],
+      },
+    ],
+  });
+  const session = await small.start(launchFor(launcher, { model: "demo/short" }));
+  const settings = JSON.parse(
+    launcher.files.get("/home/m-sam/.pi-turnpanel/job_test/settings.json")?.text ?? "{}",
+  );
+  expect(settings.compaction.modelOverrides).toEqual({
+    "turnpanel/demo/short": { reserveTokens: 1024, keepRecentTokens: 1024 },
+  });
+  await session.close();
+});

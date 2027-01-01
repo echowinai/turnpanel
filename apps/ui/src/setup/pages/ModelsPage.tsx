@@ -4,6 +4,8 @@ import { useTool, useToolMutation } from "../../api/hooks";
 import { Button, field } from "../../design/button";
 import { Labeled, Outcome, Select } from "../../design/kit";
 import { OutcomeBlock, Rise, StepFooter, StepHeading } from "../../design/onboarding";
+import { usableModel } from "../../models/availability";
+import { PiQuickStart } from "../../models-page/PiQuickStart";
 import { ConnectFlow } from "../../workspace/Account";
 import { useSetup } from "../context";
 
@@ -11,10 +13,11 @@ type Kind = "openai_compatible" | "anthropic" | "openrouter" | "google";
 
 /** Pi's models (screens.md section 3): a provider, an endpoint of your own, or a TurnPanel account. */
 export function ModelsPage() {
-  const { advance, back, isLast, skipCost } = useSetup();
-  const models = useTool("models.list", {});
+  const { firstSpace: project, computer, advance, back, isLast, skipCost } = useSetup();
+  const firstSpace = project ?? computer;
+  const models = useTool("models.list", { spaceId: firstSpace?.id });
   const [added, setAdded] = useState<string[]>([]);
-  const items = models.data?.items ?? [];
+  const items = models.data?.items.filter(usableModel) ?? [];
   const providers = [
     ...new Set(items.filter((m) => m.kind !== "local" && m.provider).map((m) => m.provider)),
   ];
@@ -26,20 +29,22 @@ export function ModelsPage() {
       />
       {providers.length > 0 || added.length > 0 ? (
         <Rise>
-          <OutcomeBlock tone="success" title="Models are available">
+          <OutcomeBlock tone="success" title="Providers configured">
             {[...providers, ...added].join(", ")}
           </OutcomeBlock>
         </Rise>
       ) : null}
       <Rise className="flex flex-col gap-3">
-        <h2 className="font-display text-h3 font-semibold">Online provider</h2>
+        <h2 className="font-display text-h3 font-semibold">Your own provider</h2>
         <p className="text-ui text-ink-muted">The key is stored and never shown again.</p>
-        <ProviderForm onSaved={(line) => setAdded((a) => [...a, line])} />
+        <ProviderForm defaultKind="openai_compatible" onSaved={(line) => setAdded((a) => [...a, line])} />
+        {firstSpace && <PiQuickStart spaces={[firstSpace]} />}
       </Rise>
       <Rise className="flex flex-col gap-3">
         <h2 className="font-display text-h3 font-semibold">A TurnPanel account</h2>
         <p className="text-ui text-ink-muted">
-          Unlocks hosted models (some on a paid plan) and the tunnel. Nothing is sent until you connect.
+          With the add-on, an account can provide hosted models and remote access. Some features require a
+          paid plan.
         </p>
         <ConnectFlow />
       </Rise>
@@ -48,7 +53,7 @@ export function ModelsPage() {
         onSkip={() => advance("models", "skipped")}
         skipNote={skipCost("models")}
         primary={
-          <Button variant="primary" onClick={() => advance("models", "done")}>
+          <Button variant="primary" disabled={!items.length} onClick={() => advance("models", "done")}>
             {isLast("models") ? "Finish" : "Continue"}
           </Button>
         }
@@ -68,6 +73,8 @@ export function ProviderForm({
   defaultKind?: Kind;
   onSaved?: (line: string) => void;
 }) {
+  const { firstSpace, computer } = useSetup();
+  const target = firstSpace ?? computer;
   const client = useQueryClient();
   const set = useToolMutation("providers.set");
   const [name, setName] = useState("");
@@ -78,12 +85,15 @@ export function ProviderForm({
   const [added, setAdded] = useState<string[]>([]);
   const save = (e: FormEvent) => {
     e.preventDefault();
+    if (set.isPending || !modelNames.split(/[,\n]/).some((m) => m.trim())) return;
     set.mutate(
       {
         name,
         kind,
+        createOnly: true,
+        ...(target ? { spaceId: target.id } : {}),
         ...(baseUrl ? { baseUrl } : {}),
-        apiKey,
+        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
         models: modelNames
           .split(/[\n,]+/)
           .map((m) => m.trim())
@@ -91,7 +101,7 @@ export function ProviderForm({
       },
       {
         onSuccess: (p) => {
-          const line = `${p.name} (${p.models.length} models)`;
+          const line = `${p.name} (${p.models.length} ${p.models.length === 1 ? "model" : "models"})`;
           setAdded((a) => [...a, line]);
           onSaved?.(line);
           setApiKey("");
@@ -103,6 +113,10 @@ export function ProviderForm({
   };
   return (
     <form className="flex flex-col gap-3" onSubmit={save}>
+      <p className="text-ui text-ink-muted">
+        {target ? `Everyone in ${target.name}` : "Everyone in this organization"} can use this provider.
+        Prompts and files in context may reach its endpoint.
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Labeled label="Provider name">
           <input
@@ -117,7 +131,11 @@ export function ProviderForm({
           <Select
             label="Kind"
             value={kind}
-            onValueChange={setKind}
+            onValueChange={(k: Kind) => {
+              setApiKey("");
+              setBaseUrl("");
+              setKind(k);
+            }}
             options={[
               { value: "anthropic", label: "Anthropic" },
               { value: "openai_compatible", label: "OpenAI-compatible" },
@@ -139,14 +157,14 @@ export function ProviderForm({
           />
         </Labeled>
       ) : null}
-      <Labeled label="API key">
+      <Labeled label={kind === "openai_compatible" ? "API key (optional)" : "API key"}>
         <input
           className={field}
           type="password"
           autoComplete="off"
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
-          required
+          required={kind !== "openai_compatible"}
         />
       </Labeled>
       <Labeled label="Models to offer" hint="One per line or separated by commas.">
@@ -157,7 +175,12 @@ export function ProviderForm({
         />
       </Labeled>
       <Outcome error={set.error} done={added.length ? `Saved: ${added.join(", ")}.` : undefined} />
-      <Button type="submit" variant="neutral" className="self-start" disabled={set.isPending}>
+      <Button
+        type="submit"
+        variant="neutral"
+        className="self-start"
+        disabled={set.isPending || !modelNames.split(/[,\n]/).some((m) => m.trim())}
+      >
         {set.isPending ? "Saving" : "Save provider"}
       </Button>
     </form>

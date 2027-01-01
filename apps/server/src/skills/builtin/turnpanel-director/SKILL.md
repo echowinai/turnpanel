@@ -13,6 +13,7 @@ Use this guide for a Director request. A job reading it still works within its o
 | --- | --- |
 | “How is it going?” | `director.work` for delegated work, `jobs.recent` for other activity, `jobs.search` for a past decision including archived conversations. Read only the matching job. |
 | “Continue yesterday's fix” | Find the job and its space. Check the latest result and open requests. Continue with `jobs.send` when the same brief still fits. |
+| “Set up an agent” | Call `harnesses.ensure` with the requested harness and target space IDs. Report readiness per space. Return sign-in to the person. |
 | “Investigate, build or change this” | Choose the project space, check `jobs.subAgentOptions` (and `harnesses.usage` before fanning out), then delegate with `jobs.start`. Divide multi-part work into parallel jobs with disjoint write ownership and right-sized models; keep small or coupled work in one job. |
 | “Do this whenever something happens” | Look in `automations.list`. Choose a schedule, webhook or supported space event. Run a program for fixed logic or a job for judgment. |
 | “Keep this running” | Check `services.list` for a supervised process. A terminal is for interactive work. A port forward only provides access. |
@@ -43,4 +44,4 @@ Read only the matching reference with `files.read` in Director's space, under `/
 - `outcomes.md` covers outcome goals, scoping conversations, measurement modes and iterative experiment cycles.
 - `delegation.md` covers routing, divide-and-conquer parallelization, token discipline, work briefs, waiting requests and recovery.
 - `systems.md` covers recurring workflows, apps, integrations, services and handover.
-- `operations.md` covers usage, health, files, moving work, notifications and navigation.
+- `operations.md` covers browser and desktop automation setup, delegation, usage, health, files, moving work, notifications and navigation.

@@ -189,6 +189,23 @@ describe("a Director job", () => {
     expect(pi.last.sent[1]?.message.text).toContain("Check the release job");
   });
 
+  it("does not launch a queued wake while closing a busy Director", async () => {
+    const { service, pi } = setup(true);
+    const job = await service.start({ owner: sam.id, createdBy: sam, message: msg("Hello") });
+    service.deliverNote(job.id, {
+      noteId: "msg_pending",
+      kind: "director.events",
+      summary: "Worker waiting",
+      agentText: "Inspect the pending request.",
+    });
+    await settle();
+    await service.closeAll({ serverShutdown: true });
+    await settle();
+    expect(pi.sessions).toHaveLength(1);
+    expect(pi.last.sent).toHaveLength(1);
+    expect(service.get(job.id).status).toBe("idle");
+  });
+
   it("is woken by a system note", async () => {
     const { service, pi } = setup(true);
     const job = await service.start({ owner: "usr_sam", createdBy: sam, message: msg("Hello") });

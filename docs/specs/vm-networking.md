@@ -114,7 +114,6 @@ Decided 2026-11-07 (ticket #141), superseding the desktop-only execution and bro
 
 Signing in to a harness inside a space (screens.md §4) runs the harness's login command in the VM as the member's user, through `tp-guest`.
 - **Device-code and copy-code flows** (a URL and a code to paste) are shown in TurnPanel's UI as a button and a code. They work from any browser, anywhere.
-- **Chromium** trusts NSS, not the bundle: when the agent starts the browser it imports `/space/.turnpanel/ca.pem` (the space's CA alone, written beside the bundle) into the browser user's NSS database with `certutil` (`nss-tools`).
 - **Local callback flows** (the harness opens a temporary server on `localhost:<port>` and waits for the browser to be redirected there): when the person's browser is on the node itself, the desktop app forwards that port from the host's loopback to the VM for the duration of the login. When the browser is elsewhere, TurnPanel asks the harness for its copy-code or device flow instead, and says so if the harness has none.
 
 ## 7. Bandwidth and limits

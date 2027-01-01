@@ -4,14 +4,10 @@
  * base-content ink, and v1's radius-lg (14px) is v2's radius-md.
  */
 
-/* The travelling selection bar uses the same accent across spaces. */
-:root {
-  --color-rail-selected: light-dark(#1e74d9, #65edff);
-}
-
 /* Rail tiles: icon over a 12px label on a 14px tile. The tile is the hit area and the hover ground; the
    selection is the tile's own ::before, which the travelling indicator moves from tile to tile. */
 .sidebar-nav-rail {
+  isolation: isolate;
   color: var(--color-ink-muted);
   border-radius: var(--radius-md);
   transition:
@@ -25,12 +21,11 @@
 .sidebar-nav-rail[data-rail-selected]::before {
   content: "";
   position: absolute;
-  left: 0;
-  top: calc(50% - 12px);
-  width: 3px;
-  height: 24px;
-  border-radius: 9999px;
-  background: var(--color-rail-selected);
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid color-mix(in oklab, var(--color-splash-ink) 38%, transparent);
+  background: color-mix(in oklab, var(--color-splash-ink) 12%, transparent);
+  z-index: -1;
   pointer-events: none;
 }
 .sidebar-nav-rail .sidebar-nav-icon,
@@ -122,10 +117,6 @@
 @media (max-height: 400px) {
   .space-rail .rail-tool-row {
     height: 2rem;
-  }
-
-  .space-rail > hr {
-    display: none;
   }
 
   .space-rail .rail-tools {

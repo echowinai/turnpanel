@@ -31,3 +31,10 @@ describe("space.env.toml packages", () => {
     expect(withApkPackages("", ["jq"])).toBe('version = 1\n\n[packages]\napk = ["jq"]\n');
   });
 });
+
+it("keeps existing version constraints and rejects ambiguous or malformed package lists", () => {
+  expect(readApkPackages('[packages]\napk=["a=1.2-r0","b~2"]')).toEqual(["a=1.2-r0", "b~2"]);
+  for (const list of ['["a","a~2"]', '["--force"]', '["git"', '"tree"']) {
+    expect(() => readApkPackages(`[packages]\napk=${list}`)).toThrow(/apk list/);
+  }
+});

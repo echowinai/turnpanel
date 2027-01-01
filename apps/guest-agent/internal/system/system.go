@@ -127,7 +127,7 @@ func (NoopMounter) MountAll() error { return nil }
 
 // Package names are passed to apk as arguments; requiring a leading letter or
 // digit keeps a name from being read as an option.
-var packageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*(=[A-Za-z0-9._+~-]+)?$`)
+var packageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*([=~][A-Za-z0-9._+~-]+)?$`)
 
 // ApkAddCommand is the command env.apply runs.
 func ApkAddCommand(packages []string) ([]string, error) {

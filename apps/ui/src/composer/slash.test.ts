@@ -180,7 +180,7 @@ describe("TurnPanel's commands", () => {
     const names = rows.map((r) => r.name);
     expect(names.slice(0, 4)).toEqual(["new", "model", "compact", "stop"]);
     expect(names).toEqual(
-      expect.arrayContaining(["files", "browser", "app", "settings", "help", "memory", "skills"]),
+      expect.arrayContaining(["files", "desktop", "app", "settings", "help", "memory", "skills"]),
     );
     expect(names).not.toContain("sign-out-session");
     expect(new Set(names).size).toBe(names.length);
@@ -203,8 +203,8 @@ describe("TurnPanel's commands", () => {
     expect(run).toHaveBeenLastCalledWith("jobs.new", { prompt: "Write the changelog" });
     by("files")?.run?.("");
     expect(run).toHaveBeenLastCalledWith("files.open", { path: "/work/site" });
-    by("browser")?.run?.("");
-    expect(run).toHaveBeenLastCalledWith("jobs.browser", { jobId: "job_1" });
+    by("desktop")?.run?.("");
+    expect(run).toHaveBeenLastCalledWith("desktop.open", {});
     by("app")?.run?.("tracker");
     expect(run).toHaveBeenLastCalledWith("apps.open", { appId: "app_tracker" });
     expect(() => by("app")?.run?.("nothing")).toThrow(/no app called/);

@@ -769,7 +769,7 @@ function Review({
         intro={
           status.enabled
             ? "Director carries on with these choices. Change any of it later in Settings."
-            : "Here is how it will start. Change any of it later in Settings."
+            : "These choices run Director itself. In chat, you can tell Director which agents and models to prefer for different tasks or keep the defaults."
         }
       />
       {harness && signedOut && status.spaceId ? (

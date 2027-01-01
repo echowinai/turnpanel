@@ -70,6 +70,7 @@ export interface ClusterServiceOptions {
    */
   listen?: { host?: string; port?: number; widenOnInvite?: boolean };
   /** Addresses other nodes can reach this one at (given the port it listens on); found from the network interfaces when absent. */
+  containerNode?: string;
   advertise?: string[] | ((port: number) => string[]);
   hooks?: MoveHooks;
   /** `false` turns discovery off. */
@@ -275,6 +276,7 @@ export class ClusterService {
       ...(this.opts.inviteTtlMs !== undefined ? { inviteTtlMs: this.opts.inviteTtlMs } : {}),
     });
     this.router = new ToolRouter({
+      ...(this.opts.containerNode ? { containerNode: this.opts.containerNode } : {}),
       selfId: identity.id,
       links: this.links,
       presence: this.presence,
