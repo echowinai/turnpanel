@@ -114,6 +114,20 @@ The desktop is a member service in a running container. Use the existing supervi
 
 The server supplies the theme and launcher under the member's home only after verified package installation. Desktop preparation installs the bundled Latin Instrument Sans and IBM Plex Mono faces and their licenses for this member. A dedicated Fontconfig fragment sets generic sans and monospace defaults, preserving system fallback fonts and user configuration. The launcher starts a private D-Bus and a software-rendered Sway session with a clean environment. One session per member per space. Same-account jobs share that trust boundary. A session must never attach to the host display. A private runtime directory holds the compositor sockets and session metadata. A healthy display says nothing about model availability.
 
+### One desktop and golden ratio tiles
+
+The display has one desktop. The profile has no workspace indicator, switch or move binding, scroll action, menu or help entry. Don't add one: a window on a hidden workspace is out of sight for the person and for a job's observation.
+
+`desktop/tiling.py` arranges regular windows through Sway's private socket. Sway starts it with the profile, and it ends with the compositor. If it stops early, windows keep working in Sway's own even splits.
+
+- **Split.** A new window splits the focused tile along its longer side, title bar included. The window already there keeps about 61.8% and the new one takes about 38.2%, recursively. On 1280 × 762 above the panel, three windows are 791 × 762, 489 × 471 and 489 × 291.
+- **Many windows.** No split makes a tile narrower than 300 or shorter than 200 pixels. When the focused tile is too small to split, the largest tile that can split makes room. When none can, further windows share one tile as tabs, with the new one in front. That gives six tiles on an untouched display. Every tab keeps its name and close mark, and its mark closes it without selecting it first.
+- **Close.** The neighbour takes the space of a closed tile. A pair whose longer side changed splits along the new one, at the golden ratio. Tabs get tiles of their own again as soon as one fits. Rearranging never moves keyboard focus.
+- **Resize.** A border dragged by hand keeps its position when windows open or close elsewhere. Only a pair that has to change direction returns to the golden ratio.
+- **Dialogs and fullscreen.** Floating dialogs are never tiled. While a window fills the screen nothing moves behind it. Windows opened meanwhile get their tiles when it leaves fullscreen.
+
+Re-run preparation to send a changed profile to an existing desktop, then restart its service. Open windows close with the restart. Files and browser profiles stay.
+
 ### Job control
 
 A visible password field does not block desktop actions. Omit detected password controls and their descendants from accessibility output. Mask their bounds before encoding screenshots and verification thumbnails. When the driver detects a password field without usable bounds, mask the frame and retain keyboard navigation. The job hands credential entry to the member.
