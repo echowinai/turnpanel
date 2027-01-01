@@ -180,7 +180,7 @@ Claude Code and Codex map through their ACP packages (ticket #157, harnesses.md 
 
 **Sub-agents.** A harness's own sub-agents (Claude Code's Agent tool, Codex agent threads) don't add kinds: their events are these, recorded in a child job of their own, and the parent keeps the one tool row for the call that ran it (harnesses.md section 2, jobs.md section 3).
 
-An adapter that meets something it can't map emits a `notice` with code `unmapped_event` and the event's type, never drops it silently, and never invents fields. The one exception is an ACP extension notification (a method starting with `_`, such as Grok's `_x.ai/queue/changed`): it carries the harness's own UI state, ACP tells clients to ignore those they don't know, and Grok sends dozens a turn, so the ACP adapter leaves them out (decided 2026-10-27).
+An adapter that meets something it can't map emits a `notice` with code `unmapped_event` and the event's type, never drops it silently, and never invents fields. Account status notifications (`auth/status_update` and `quota/status_update`) stay out of the job transcript because Tools and Usage read account state separately. A prompt that fails at a usage limit still reports the error (harnesses.md §6). The one exception for unknown methods is an ACP extension notification (a method starting with `_`, such as Grok's `_x.ai/queue/changed`): it carries the harness's own UI state, ACP tells clients to ignore those they don't know, and Grok sends dozens a turn, so the ACP adapter leaves them out (decided 2026-10-27).
 
 ## 4. Storage and delivery
 

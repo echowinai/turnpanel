@@ -341,7 +341,7 @@ function planView(toolCall: Json | undefined, known: { rawInput?: unknown } | un
 }
 
 /** Notifications a harness sends that TurnPanel learns from elsewhere. */
-const QUIET_NOTIFICATIONS = new Set(["auth/status_update"]);
+const QUIET_NOTIFICATIONS = new Set(["auth/status_update", "quota/status_update"]);
 
 /** Updates that are the harness working: what opens a sub-agent's turn, or a turn Claude Code starts by itself. */
 const SPOKEN = new Set([
@@ -740,7 +740,7 @@ class AcpSession implements HarnessSession {
           return;
         }
         // ACP extension notifications (`_x.ai/...`) are a harness's own UI state; a client ignores those it doesn't know.
-        // Sign-in state (`auth/status_update`) is the Tools page's to read, from the harness's own status command.
+        // Tools and Usage read account status separately. Prompt errors still report actual limits.
         if (ctx.method.startsWith("_") || QUIET_NOTIFICATIONS.has(ctx.method)) return;
         this.events.push({
           kind: "notice",

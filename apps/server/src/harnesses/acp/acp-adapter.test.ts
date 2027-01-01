@@ -1071,6 +1071,19 @@ describe("turn endings", () => {
     expect(texts.some((t) => t.includes("_x.ai"))).toBe(false);
   });
 
+  it("keeps account status out of the transcript while reporting unknown quota events", async () => {
+    const events = await endWith(async (_params, agent) => {
+      await agent.client.notify("auth/status_update", {});
+      await agent.client.notify("quota/status_update", {});
+      await agent.client.notify("quota/status_update", {});
+      await agent.client.notify("quota/future_event", {});
+      return { stopReason: "end_turn" };
+    });
+    expect(only(events, "notice").map((n) => n.data.text)).toEqual([
+      expect.stringContaining("quota/future_event"),
+    ]);
+  });
+
   it("keeps a message in order around a tool call", async () => {
     const events = await endWith(async (params, agent) => {
       const send = (update: Record<string, unknown>) =>
