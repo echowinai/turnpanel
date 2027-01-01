@@ -5,6 +5,7 @@ import { useApi, useTool, useToolMutation } from "../api/hooks";
 import { signInHere } from "../auth/personal";
 import { isAdminRole, useSession } from "../auth/session";
 import { OnboardingShell, type ProgressStep, StepList, StepProgress } from "../design/onboarding";
+import { usableModel } from "../models/availability";
 import { SetupContext, type SetupState } from "./context";
 import { SandboxDownload } from "./ImageDownload";
 import {
@@ -70,7 +71,7 @@ export function SetupLayout() {
   const ready = admin;
   const machine = useTool("machine.get", {}, { enabled: ready });
   const settings = useTool("settings.get", {}, { enabled: ready });
-  const models = useTool("models.list", {}, { enabled: ready });
+
   const spaces = useTool("spaces.list", {}, { enabled: ready });
   const people = useTool("people.list", {}, { enabled: ready });
   const detect = useTool("import.detect", {}, { enabled: ready });
@@ -85,7 +86,10 @@ export function SetupLayout() {
     [marks, onboarding.data],
   );
 
-  const firstSpace = spaces.data?.items.find((s) => s.kind !== "super") ?? null;
+  const firstSpace = spaces.data?.items.find((s) => s.kind === "regular" || s.kind === "local") ?? null;
+  const computer = spaces.data?.items.find((s) => s.kind === "super") ?? null;
+  const target = firstSpace ?? computer;
+  const models = useTool("models.list", { spaceId: target?.id }, { enabled: ready && !!target });
   const found = detect.data?.found === true;
   const ownVariant = machine.data?.variant ?? status.data?.variant;
   const previewing = replay ? readReplayVariant() : null;
@@ -117,12 +121,12 @@ export function SetupLayout() {
     machine: done(Boolean(machine.data?.baseImage.current)),
     email: done(settings.data?.email.configured),
     reaching: done(settings.data && settings.data.https.mode !== "off"),
-    models: done((models.data?.items.length ?? 0) > 0),
+    models: done(!!models.data?.items.some(usableModel)),
     agents: done(Boolean(firstSpace)),
     "first-space": done(Boolean(firstSpace)),
     "sign-in": null,
     // A model for pi is a connected agent anyone can use; other sign-ins are each person's own, so the page's mark says.
-    harnesses: done((models.data?.items.length ?? 0) > 0),
+    harnesses: done(!!models.data?.items.some(usableModel)),
     invite: done((people.data?.items.length ?? 0) > 1),
     import: done(detect.data?.alreadyImported || importStatus.data?.state === "complete"),
     done: null,
@@ -187,6 +191,7 @@ export function SetupLayout() {
       me,
       ownerExists,
       firstSpace,
+      computer,
       picked,
       setPicked: (ids) => {
         writePicked(ids);
@@ -207,7 +212,7 @@ export function SetupLayout() {
       isLast: (id) => steps[steps.length - 1]?.id === id,
       replay,
     }),
-    [variant, steps, me, ownerExists, firstSpace, picked, client, open, replay, record],
+    [variant, steps, me, ownerExists, firstSpace, computer, picked, client, open, replay, record],
   );
 
   if (
@@ -217,6 +222,7 @@ export function SetupLayout() {
     (ready &&
       (detect.isPending ||
         spaces.isPending ||
+        (!current && !!target && models.isPending) ||
         machine.isPending ||
         settings.isPending ||
         onboarding.isPending))

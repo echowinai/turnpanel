@@ -622,7 +622,7 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
   });
 
   describe("the agent browser", () => {
-    it("is wired to the space's guest agent: a host-mode agent says it has no browser, in words", async () => {
+    it("does not expose the retired shared browser to jobs", async () => {
       const jobs = await owner.tool<{ items: { id: string }[] }>("jobs.list", {}, spaceId);
       const jobId = jobs.body.items[0]?.id as string;
       const owned = (await owner.tool<{ person: { id: string } }>("people.me")).body.person.id;
@@ -633,7 +633,7 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
           space: spaceId,
           input: { url: "https://example.org" },
         }),
-      ).rejects.toMatchObject({ message: expect.stringMatching(/browser/i) });
+      ).rejects.toMatchObject({ code: "unavailable" });
     });
   });
 

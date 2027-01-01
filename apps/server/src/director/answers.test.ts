@@ -50,6 +50,35 @@ describe("directorMayAnswer", () => {
   const child = job("job_child", { parentJobId: "job_started" });
   const mine = job("job_mine");
 
+  it("leaves desktop sharing to the owner when the delegation setting is unavailable", () => {
+    expect(
+      ask(
+        deps({
+          wait: 0,
+          pending: {
+            kind: "elicitation",
+            createdAt: new Date(NOW - 60000).toISOString(),
+            forPerson: null,
+            data: { server: "desktop", mode: "form" },
+          },
+        }),
+        started,
+      ),
+    ).toMatchObject({ allowed: false, code: "forbidden" });
+  });
+  it("answers delegated questions immediately and respects the owner's wait and presence elsewhere", () => {
+    const pending = {
+      kind: "question" as const,
+      forPerson: null,
+      createdAt: new Date(NOW - 60_000).toISOString(),
+      data: { text: "Which format?" },
+    };
+    expect(ask(deps({ pending }), started).allowed).toBe(true);
+    expect(ask(deps({ pending }), mine)).toMatchObject({ allowed: false, code: "conflict" });
+    expect(ask(deps({ pending, wait: 0, viewing: true }), mine).allowed).toBe(false);
+    expect(ask(deps({ pending, wait: 0 }), mine).allowed).toBe(true);
+  });
+
   it("cannot approve its own terminal command, host approval, or question even after the waiting period", () => {
     const dTerminal = deps({
       wait: 0,

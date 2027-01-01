@@ -44,9 +44,6 @@ func (a *Agent) serve(ctx context.Context, conn *protocol.Conn) {
 	cancel()
 	conn.Close()
 	a.procs.Detach(conn)
-	if a.browser != nil {
-		a.browser.Detach(conn)
-	}
 	s.wg.Wait()
 }
 
@@ -92,11 +89,6 @@ func (s *session) readLoop() error {
 			return err
 		}
 		if f.Type != protocol.TypeControl {
-			// The only data frames the host sends are DevTools messages for the browser's stream;
-			// process input is a request.
-			if s.a.browser != nil {
-				s.a.browser.Write(f.Stream, f.Data)
-			}
 			continue
 		}
 		kind, err := protocol.Kind(f.Control)

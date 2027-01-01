@@ -54,6 +54,15 @@ describe("the rail markers", () => {
     expect(seen.at(-1)).toMatchObject({ offline: false });
   });
 
+  it("clears a running snapshot when a job predates the first subscription", () => {
+    const { state, rail, hub, seen } = setup();
+    state.running = true;
+    expect(rail.snapshot("sam")[0]?.running).toBe(true);
+    state.running = false;
+    hub.publish("space:spc_a:jobs", { type: "job.updated" });
+    expect(seen).toEqual([expect.objectContaining({ personId: "sam", running: false })]);
+  });
+
   it("tells a new subscriber only the spaces that aren't idle", () => {
     const { state, rail } = setup();
     expect(rail.snapshot("sam")).toEqual([]);

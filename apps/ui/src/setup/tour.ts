@@ -1,5 +1,5 @@
 /**
- * The tour that follows setup: a short walk over the real controls (the rail, the composer, the model picker
+ * The tour that follows setup: a short walk over the real controls (the rail, Director, apps, the composer, the model picker
  * and recents), shown once and replayable from the workspace menu. Pure, so the gate, the geometry and the
  * keyboard rules can be tested without a DOM.
  *
@@ -12,7 +12,15 @@
  */
 export const WALKTHROUGH_VERSION = 1;
 
-export type WalkthroughStepId = "rail" | "composer" | "model" | "recents" | "gestures" | "widgets";
+export type WalkthroughStepId =
+  | "rail"
+  | "director"
+  | "apps"
+  | "composer"
+  | "model"
+  | "recents"
+  | "gestures"
+  | "widgets";
 export type WalkthroughLocation = "main" | "left" | "right" | "top" | "composer";
 
 /**
@@ -22,9 +30,11 @@ export type WalkthroughLocation = "main" | "left" | "right" | "top" | "composer"
 export const WALKTHROUGH_ANCHORS: Record<WalkthroughStepId, string> = {
   gestures: "header[data-title-bar-colour]",
   widgets: '[aria-label="Edit widgets"]',
-  rail: 'nav[aria-label="Spaces"]',
+  rail: 'nav[aria-label="Spaces"] a[data-rail-current], nav[aria-label="Spaces"] a[href^="/spaces/"]',
+  director: "[data-rail-director]",
+  apps: 'nav[aria-label="Space pages"]',
   composer: 'form[aria-label="Message"]',
-  model: 'form[aria-label="Message"] [aria-label^="Model"]',
+  model: '[data-launch-picker][aria-label^="Model:"], form[aria-label="Message"] [aria-label^="Model"]',
   recents: "[data-recent-jobs]",
 };
 
@@ -54,18 +64,32 @@ export const WALKTHROUGH_CONTENT: readonly WalkthroughStepContent[] = [
     body: "A space keeps related jobs, files, memory and tools together. Switch spaces here.",
   },
   {
+    id: "director",
+    location: "left",
+    emoji: "🪐",
+    title: "Director",
+    body: "Ask Director to coordinate jobs across spaces. Open Canvas for live results and review automation approvals right in the conversation.",
+  },
+  {
+    id: "apps",
+    location: "left",
+    emoji: "🧩",
+    title: "Your apps",
+    body: "Open apps and space tools here. Choose Edit apps to drag shortcuts into order, hide them or bring them back.",
+  },
+  {
     id: "composer",
     location: "composer",
     emoji: "💬",
     title: "Start a job",
-    body: "Every conversation is a job. Describe what you want, attach files, or talk to it.",
+    body: "Describe what you want or attach files. Check the agent, permissions and working folder below before you start.",
   },
   {
     id: "model",
     location: "composer",
     emoji: "🧠",
     title: "Choose a model",
-    body: "Switch between local and online models right from the composer, per job.",
+    body: "Choose a model for this job. The available models depend on the harness you select.",
   },
   {
     id: "recents",

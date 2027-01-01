@@ -1,6 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { agentTools, jobTools, type Principal, spaceTools, terminalTools } from "@turnpanel/api";
+import {
+  agentTools,
+  jobTools,
+  type Principal,
+  serviceTools,
+  spaceTools,
+  terminalTools,
+} from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import { Broker } from "../broker/broker.js";
 import { type Authenticator, createApp } from "../http/app.js";
@@ -32,8 +39,25 @@ function client(path: string, token = "tp_key_test") {
   }));
   registry.implement(spaceTools.spacesList, () => ({ items: [] }));
   registry.implement(agentTools.toolsSearch, () => ({ items: [] }));
+  if (token === "tp_job_desktop") {
+    registry.implement(serviceTools.desktopStep, () => ({
+      status: "observed" as const,
+      jpeg: "YWJj",
+      windows: [],
+      controls: [],
+    }));
+    registry.implement(agentTools.toolsCall, (input, ctx) => ctx.call(input.name, input.input));
+  }
   const auth: Authenticator = {
     async authenticate(headers, origin) {
+      if (headers.get("authorization") === "Bearer tp_job_desktop")
+        return {
+          caller: "job",
+          personId: "usr_sam",
+          jobId: "job_display",
+          spaces: ["spc_alpha"],
+          ...origin,
+        } as Principal;
       if (headers.get("authorization") === "Bearer tp_job_director")
         return {
           caller: "director",
@@ -76,6 +100,27 @@ function client(path: string, token = "tp_key_test") {
 }
 
 describe("MCP", () => {
+  it("returns desktop images directly to the calling harness through core MCP and the tool proxy", async () => {
+    const { mcp, transport } = client("/mcp/spaces/spc_alpha?tools=core", "tp_job_desktop");
+    await mcp.connect(transport);
+    try {
+      expect((await mcp.listTools()).tools.map((t) => t.name)).toContain("desktop_step");
+      for (const name of ["desktop_step", "tools_call"]) {
+        const input = { action: "observe" };
+        const result = await mcp.callTool({
+          name,
+          arguments: name === "tools_call" ? { name: "desktop.step", input } : input,
+        });
+        expect(result.content).toEqual([
+          { type: "text", text: JSON.stringify({ status: "observed", windows: [], controls: [] }) },
+          { type: "image", mimeType: "image/jpeg", data: "YWJj" },
+        ]);
+        expect(result.structuredContent).not.toHaveProperty("jpeg");
+      }
+    } finally {
+      await mcp.close();
+    }
+  });
   it("lists space tools with underscore names on a space endpoint", async () => {
     const { mcp, transport } = client("/mcp/spaces/spc_alpha");
     await mcp.connect(transport);

@@ -23,8 +23,23 @@ export const NEVER_SENT = [
   "Search queries and URLs",
 ];
 
+/**
+ * The events that follow something happening, rather than the server's start (server.ts emits them from the audit
+ * log). Their properties are described, not filled in, since there is nothing to show before it happens.
+ */
+export const ACTION_EVENTS: settingsTools.TelemetryActionEvent[] = [
+  { name: "space.created", when: "A space is created", properties: {} },
+  { name: "job.started", when: "A job is started", properties: {} },
+  {
+    name: "onboarding.step",
+    when: "An admin finishes, skips or reopens a setup page",
+    properties: { step: "the page, for example first-space", outcome: "done, skipped or reopened" },
+  },
+];
+
 export function previewTelemetry(f: TelemetryFacts): {
   events: settingsTools.TelemetryEvent[];
+  onAction: settingsTools.TelemetryActionEvent[];
   neverSent: string[];
 } {
   const bucket = (n: number) => (n <= 1 ? "1" : n <= 5 ? "2-5" : n <= 20 ? "6-20" : "21+");
@@ -40,6 +55,7 @@ export function previewTelemetry(f: TelemetryFacts): {
       },
       { name: "workspace.harnesses", properties: { kinds: f.harnessKinds } },
     ],
+    onAction: ACTION_EVENTS,
     neverSent: NEVER_SENT,
   };
 }

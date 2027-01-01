@@ -38,8 +38,9 @@ const surfaceExamples = [
       root: {
         type: "stack",
         children: [
-          { type: "heading", text: "Import complete" },
-          { type: "text", text: "Imported 24 files. The two duplicates were skipped." },
+          { type: "heading", text: "Import complete", level: 3 },
+          { type: "text", variant: "lead", weight: "semibold", text: "24 files imported" },
+          { type: "text", variant: "hint", text: "Two duplicates were skipped." },
         ],
       },
     },
