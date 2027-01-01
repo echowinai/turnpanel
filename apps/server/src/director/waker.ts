@@ -13,6 +13,7 @@ import type { NotificationCandidate } from "../notifications/service.js";
 import type { Hub } from "../stream/hub.js";
 import { startedByDirector } from "./answers.js";
 import { outcomeCheckNote } from "./outcomes-tools.js";
+import type { SelfWakes } from "./self-wakes.js";
 import type { DirectorSettings } from "./store.js";
 import { describeRequest } from "./work.js";
 
@@ -135,6 +136,8 @@ export interface WakerDeps {
   remoteWork?(personId: string, spaceId: string, jobId: string, since: number): Promise<boolean>;
   /** Claims active outcomes due for a scheduled check-in, advancing each to its next check slot. */
   claimDueOutcomes?(personId: string, nowMs: number): OutcomeSummary[];
+  /** Director's own one-time wakes (director.md section 6.1). */
+  selfWakes?: Pick<SelfWakes, "recover" | "claim" | "delivered" | "release" | "stopped">;
   /** The start of a job's latest assistant message, told with a turn's end. */
   lastMessage?(spaceId: string, jobId: string): string | null;
   /** How a job that keeps asking could ask less, for the note about its latest approval (director.md section 5.2). */
@@ -185,6 +188,8 @@ export class DirectorWaker {
   private readonly lastSent = new Map<string, number>();
   private readonly lastHeartbeat = new Map<string, number>();
   private readonly statuses = new Map<string, JobStatus>();
+  /** Directors whose self-wakes were recovered since they could last run. */
+  private readonly recovered = new Set<string>();
   private readonly detach: (() => void)[] = [];
   private timer: unknown;
   private ready = false;
@@ -251,6 +256,7 @@ export class DirectorWaker {
     this.seen.clear();
     this.forwarding.clear();
     this.statuses.clear();
+    this.recovered.clear();
     for (const off of this.detach.splice(0)) off();
     if (this.timer !== undefined)
       (this.d.clearInterval ?? ((h) => clearInterval(h as NodeJS.Timeout)))(this.timer);
@@ -391,8 +397,16 @@ export class DirectorWaker {
    * to answer; and the end of a turn of a job Director started, with the start of its last message.
    */
   private onJobEvent(raw: unknown, autoChecked = false): void {
-    const event = raw as { kind?: string; spaceId?: string; jobId?: string; data?: Record<string, unknown> };
+    const event = raw as {
+      kind?: string;
+      spaceId?: string;
+      jobId?: string;
+      turnId?: string;
+      data?: Record<string, unknown>;
+    };
     if (!event?.kind || !event.spaceId || !event.jobId) return;
+    if (event.kind === "turn.ended" && event.data?.outcome === "stopped" && event.turnId)
+      this.d.selfWakes?.stopped(event.spaceId, event.jobId, event.turnId);
     const opened = REQUEST_EVENTS[event.kind as keyof typeof REQUEST_EVENTS];
     if (event.kind === "turn.started") return; // The flush below releases notes held behind a person.
     const queued = event.kind === "job.status" && event.data?.status === "idle";
@@ -636,6 +650,11 @@ export class DirectorWaker {
       } catch (error) {
         this.d.onError?.(error);
       }
+      try {
+        this.selfWakes(personId);
+      } catch (error) {
+        this.d.onError?.(error);
+      }
     }
   }
 
@@ -797,6 +816,41 @@ export class DirectorWaker {
     }
     if (due.length === 0) return;
     this.d.deliver(s.spaceId, s.jobId, outcomeCheckNote(due, now));
+  }
+
+  /** One note for every self-wake that is due. They wait, kept in the Director space, while Director can't run. */
+  private selfWakes(personId: string): void {
+    const wakes = this.d.selfWakes;
+    if (!wakes) return;
+    const s = this.localDirector(personId);
+    if (!s?.spaceId || !s.jobId) {
+      this.recovered.delete(personId);
+      return;
+    }
+    if (this.d.personMessageWaiting?.(s.spaceId, s.jobId)) return;
+    if (!this.recovered.has(personId)) {
+      wakes.recover(personId, s.spaceId, s.jobId);
+      this.recovered.add(personId);
+    }
+    const due = wakes.claim(personId, s.spaceId, s.jobId);
+    if (!due) return;
+    try {
+      this.d.deliver(s.spaceId, s.jobId, due.note);
+    } catch (error) {
+      wakes.release(s.spaceId, due.note.noteId);
+      throw error;
+    }
+    wakes.delivered(personId, due.wakes);
+    // The person's own notice about the same job's failure is still gathering: Director has just heard.
+    const told = new Set(
+      due.wakes.flatMap((w) => (w.trigger.type === "job.finished" ? [w.trigger.jobId] : [])),
+    );
+    const queue = this.queues.get(personId);
+    if (!queue || !told.size) return;
+    queue.events = queue.events.filter(
+      (e) => !(e.remote?.kind === "job.failed" && e.remote.jobId && told.has(e.remote.jobId)),
+    );
+    if (!queue.events.length && !queue.folded) this.queues.delete(personId);
   }
 
   private spaceLabel(spaceId: string): string {

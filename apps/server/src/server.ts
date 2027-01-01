@@ -899,6 +899,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     return role === "member" || role === "admin";
   };
   directorParts = composeDirector({
+    broker,
     mayManageServices,
     relayWake: async (home, wake) => {
       if (!clusterParts) return false;
@@ -1415,6 +1416,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     jobs: (id) => spaceCtx(id).jobs,
   });
   const automations = composeAutomations({
+    onSpaceEvent: (spaceId, event) => director.selfWakes.event(spaceId, event),
     paused: () => movedAway(),
     closed: hostClosed,
     ...(runtime

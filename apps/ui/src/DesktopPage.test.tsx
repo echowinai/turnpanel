@@ -119,6 +119,184 @@ it("shows the member display and gates keyboard input on taking control", async 
   }
 });
 
+/** A connected desktop in full screen, through the fallback that jsdom and iPhone Safari share. */
+async function fullScreenDesktop() {
+  const input = vi.fn();
+  const open = vi.fn((_topic: string, _handlers: Parameters<StreamClient["open"]>[1]) => ({
+    input,
+    close: vi.fn(),
+  }));
+  const client = { open, close: vi.fn(), onStatusChange: () => () => {} } as unknown as StreamClient;
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:desktop");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  renderPage(
+    <StreamProvider client={client}>
+      <DesktopPage />
+    </StreamProvider>,
+    { space: { ...marketing, sandbox: "container" } },
+  );
+  await screen.findByText("Connecting to your desktop…");
+  const handlers = open.mock.calls[0]?.[1];
+  if (!handlers) throw Error("Missing desktop subscription");
+  const connect = () =>
+    act(() =>
+      handlers.onBinary(
+        encodeLiveFrame("view", {
+          width: 1280,
+          height: 800,
+          seq: 1,
+          keyframe: true,
+          codec: "jpeg",
+          captureTime: 1,
+          payload: Uint8Array.of(255, 216),
+        }),
+        "view",
+      ),
+    );
+  connect();
+  const image = screen.getByAltText("Live desktop");
+  const header = screen.getByRole("group", { name: "Desktop controls" }).closest("header");
+  if (!header) throw Error("Missing desktop header");
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const button = (name: string) => screen.getByRole("button", { name });
+  vi.useFakeTimers();
+  return { input, handlers, image, header, wait, button };
+}
+const endFullScreenDesktop = () => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+};
+
+it("floats the bar in full screen and hides it when unused", async () => {
+  try {
+    const { input, handlers, image, header, wait, button } = await fullScreenDesktop();
+    wait(60000);
+    expect(header).not.toHaveClass("absolute");
+    expect(header).not.toHaveClass("opacity-0");
+
+    fireEvent.click(button("Full screen"));
+    expect(header).toHaveClass("absolute");
+    expect(header).not.toHaveClass("opacity-0");
+    wait(3000);
+    expect(header).toHaveClass("opacity-0", "pointer-events-none");
+
+    // A flick past the edge, a drag along it and a finger on it all leave the bar hidden.
+    fireEvent.pointerMove(image, { clientY: 0, pointerType: "mouse" });
+    wait(150);
+    fireEvent.pointerMove(image, { clientY: 60, pointerType: "mouse" });
+    wait(1000);
+    fireEvent.pointerMove(image, { clientY: 0, buttons: 1, pointerType: "mouse" });
+    wait(1000);
+    fireEvent.pointerMove(image, { clientY: 0, pointerType: "touch" });
+    wait(1000);
+    expect(header).toHaveClass("opacity-0");
+
+    fireEvent.pointerMove(image, { clientY: 2, pointerType: "mouse" });
+    wait(200);
+    expect(header).not.toHaveClass("opacity-0");
+    fireEvent.pointerMove(header, { clientY: 20, pointerType: "mouse" });
+    wait(60000);
+    expect(header).not.toHaveClass("opacity-0");
+    fireEvent.pointerOut(header, { pointerType: "mouse", relatedTarget: image });
+    wait(600);
+    expect(header).toHaveClass("opacity-0");
+
+    // The edge does not swallow input meant for the desktop.
+    act(() => handlers.onEvent({ control: true, browser: false }));
+    fireEvent.pointerMove(image, { clientY: 0, pointerType: "mouse" });
+    expect(input).toHaveBeenLastCalledWith(expect.objectContaining({ action: "move" }));
+    fireEvent.keyDown(image, { key: "Escape" });
+    expect(input).toHaveBeenLastCalledWith({ action: "key", key: "Escape", mods: [] });
+    wait(200);
+    expect(header).not.toHaveClass("opacity-0");
+    fireEvent.pointerDown(image, { button: 0, pointerType: "mouse" });
+    expect(header).toHaveClass("opacity-0");
+
+    fireEvent.click(button("Exit full screen"));
+    expect(header).not.toHaveClass("absolute");
+    expect(header).not.toHaveClass("opacity-0");
+    expect(screen.queryByRole("button", { name: "Show desktop controls" })).toBeNull();
+  } finally {
+    endFullScreenDesktop();
+  }
+});
+
+it("reaches the hidden full-screen bar by keyboard and by touch", async () => {
+  try {
+    const { image, header, wait, button } = await fullScreenDesktop();
+    fireEvent.click(button("Full screen"));
+    wait(3000);
+
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    act(() => button("Exit full screen").focus());
+    wait(60000);
+    expect(header).not.toHaveClass("opacity-0");
+    act(() => button("Exit full screen").blur());
+    expect(header).toHaveClass("opacity-0");
+
+    const handle = button("Show desktop controls");
+    fireEvent.pointerDown(handle, { pointerType: "touch" });
+    fireEvent.click(handle);
+    expect(header).not.toHaveClass("opacity-0");
+    expect(handle).not.toBeInTheDocument();
+    wait(2000);
+    // Using the bar starts the wait again.
+    fireEvent.pointerDown(button("Paste"), { pointerType: "touch" });
+    wait(2000);
+    expect(header).not.toHaveClass("opacity-0");
+    fireEvent.pointerDown(image, { pointerType: "touch" });
+    expect(header).toHaveClass("opacity-0");
+  } finally {
+    endFullScreenDesktop();
+  }
+});
+
+it("shows the full-screen bar when control is refused or the desktop drops", async () => {
+  try {
+    const { handlers, image, header, wait, button } = await fullScreenDesktop();
+    fireEvent.click(button("Full screen"));
+    wait(3000);
+    fireEvent.pointerDown(image, { button: 0, pointerType: "mouse" });
+    act(() => handlers.onEvent({ control: false, browser: false }));
+    expect(header).not.toHaveClass("opacity-0");
+    expect(screen.getByText("Another session has control.")).toBeInTheDocument();
+    wait(3000);
+    expect(header).toHaveClass("opacity-0");
+
+    act(() => handlers.onError?.("unavailable", "Desktop unavailable"));
+    wait(60000);
+    expect(header).not.toHaveClass("opacity-0");
+    expect(button("Exit full screen")).toBeInTheDocument();
+  } finally {
+    endFullScreenDesktop();
+  }
+});
+
+it("follows native full screen, including leaving it with Escape", async () => {
+  let element: Element | null = null;
+  Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => element });
+  try {
+    const { header, wait, button } = await fullScreenDesktop();
+    const panel = header.parentElement as HTMLElement;
+    const change = (next: Element | null) => {
+      element = next;
+      act(() => void document.dispatchEvent(new Event("fullscreenchange")));
+    };
+    panel.requestFullscreen = async () => change(panel);
+    await act(async () => void fireEvent.click(button("Full screen")));
+    wait(3000);
+    expect(header).toHaveClass("absolute", "opacity-0");
+    // The browser takes Escape for itself and only reports the change.
+    change(null);
+    expect(header).not.toHaveClass("absolute");
+    expect(header).not.toHaveClass("opacity-0");
+  } finally {
+    Reflect.deleteProperty(document, "fullscreenElement");
+    endFullScreenDesktop();
+  }
+});
+
 it("reviews the assigned desktop and reconnects only after approval and health", async () => {
   const open = vi.fn((_topic: string, _handlers: Parameters<StreamClient["open"]>[1]) => ({
     input: vi.fn(),

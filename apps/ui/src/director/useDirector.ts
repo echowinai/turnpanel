@@ -60,9 +60,21 @@ export function useDirectorLive(personId: string) {
       if (tools.length > pending.length) pending = tools;
       schedule();
     });
+    // This topic doesn't resume (api.md section 4): read again what changed while the stream was down, so no job
+    // keeps a state it has left and one that started meanwhile shows.
+    let wasDown = false;
+    const stopStatus = stream.onStatusChange((status) => {
+      if (status === "reconnecting") wasDown = true;
+      else if (status === "open" && wasDown) {
+        wasDown = false;
+        pending = ALL;
+        schedule();
+      }
+    });
     document.addEventListener("visibilitychange", schedule);
     return () => {
       unsubscribe();
+      stopStatus();
       document.removeEventListener("visibilitychange", schedule);
       clearTimeout(timer);
       clearTimeout(crossSpaceTimer);

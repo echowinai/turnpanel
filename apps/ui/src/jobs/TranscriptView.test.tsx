@@ -1706,6 +1706,35 @@ describe("quiet turns (director.md section 6)", () => {
     expect(screen.queryByText(/Checked active work|private context/)).not.toBeInTheDocument();
   });
 
+  it("moves a self-wake to recent activity and keeps what Director says about it", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.started", { by: system as never, messageId: "m1" }, "t1"),
+          ev(
+            "system.note",
+            {
+              noteId: "note",
+              kind: "director.self_wake",
+              summary: "Self-wake: Check the deploy",
+              agentText: "private context",
+            },
+            "t1",
+          ),
+          ev("message.assistant", { messageId: "a1", text: "The deploy is healthy." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    expect(screen.getByText("The deploy is healthy.")).toBeVisible();
+    expect(screen.queryByText(/Self-wake/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    expect(screen.getByText(/Self-wake: Check the deploy/)).toBeVisible();
+    expect(screen.queryByText("private context")).not.toBeInTheDocument();
+  });
+
   it("keeps what a quiet turn did under its line", () => {
     setup(
       {},

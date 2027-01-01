@@ -3,7 +3,7 @@ import { join, relative, sep } from "node:path";
 import { ApiError, type AuditRecordInput, type Job } from "@turnpanel/api";
 import type { Hono } from "hono";
 import { RunExecutor, readRunTurn } from "../automations/runner.js";
-import { type AutomationNotice, AutomationService } from "../automations/service.js";
+import { type AutomationNotice, AutomationService, type SpaceEvent } from "../automations/service.js";
 import { AutomationStartup } from "../automations/startup.js";
 import { ProgramState } from "../automations/state.js";
 import { registerAutomationTools, registerStateTools } from "../automations/tools.js";
@@ -74,6 +74,8 @@ export function composeAutomations(o: {
     o: { runId: string; ownerId: string; user: string },
   ): Promise<{ env: Record<string, string>; redact: { name: string; value: string }[] }>;
   notifications: NotificationService;
+  /** Hears each space event the automations do (Director's self-wakes). */
+  onSpaceEvent?(spaceId: string, event: SpaceEvent): void;
   audit: { record(input: AuditRecordInput): unknown };
   log?(line: string): void;
 }): AutomationParts {
@@ -167,6 +169,7 @@ export function composeAutomations(o: {
       defaultTimeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
       consentDecided: consentDecidedFor(o.requests, spaceId),
       ...(o.log ? { log: o.log } : {}),
+      observeEvent: (event) => o.onSpaceEvent?.(spaceId, event),
       notify: (n: AutomationNotice) => {
         // A consent a job asked for is answered on its card in that job (notifications.md).
         const asked =

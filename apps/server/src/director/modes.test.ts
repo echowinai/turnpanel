@@ -108,13 +108,15 @@ async function world(
     .space(WORK)
     .member(SAM, WORK, "admin")
     .member("usr_priya", WORK, "admin");
-  const registry = new ToolRegistry(new Broker(facts), audit, TOOLS);
+  const broker = new Broker(facts);
+  const registry = new ToolRegistry(broker, audit, TOOLS);
   const requests = new RequestService({ space });
   // Where the cluster router would sit: tests replace it to stand in for another node.
   const routing = { call: (req: CallRequest) => registry.call(req) };
   const parts = composeDirector({
     cluster,
     registry,
+    broker,
     route: (req) => routing.call(req),
     store: {
       get: (id: string) => records.find((r) => r.id === id),

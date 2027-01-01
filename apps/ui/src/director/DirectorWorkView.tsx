@@ -41,7 +41,7 @@ import {
 } from "./DirectorPlan";
 import { compactJobPreview, formatSpaceTitle, spaceEmoji } from "./topology-data";
 import type { InspectTarget } from "./useDirectorData";
-import { workGroup } from "./work-group";
+import { requestKindLabel, workGroup } from "./work-group";
 
 interface DirectorWorkViewProps {
   activityRef?: (element: HTMLDivElement | null) => void;
@@ -88,15 +88,6 @@ const LANES = [
   { key: "Planned", dot: "bg-sky" },
   { key: "Done", dot: "bg-ink-subtle" },
 ] as const;
-
-function requestKindLabel(kind: WaitingKind | undefined, count: number): string {
-  if (count > 1) return `${count} requests`;
-  if (kind === "approval") return "Approval";
-  if (kind === "question") return "Question";
-  if (kind === "worker_need") return "Prerequisite";
-  if (kind === "elicitation") return "Input";
-  return "Waiting";
-}
 
 function shortModelLabel(model: string | null, harness: string): string {
   if (model) {

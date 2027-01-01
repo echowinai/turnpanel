@@ -44,6 +44,7 @@ export const ID_PREFIXES = {
   outcomeCycle: "cyc",
   outcomeMeasurement: "msr",
   inboxTask: "tsk",
+  selfWake: "wak",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

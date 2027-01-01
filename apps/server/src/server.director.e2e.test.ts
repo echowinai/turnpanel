@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { newId } from "@turnpanel/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import WebSocket from "ws";
 import { FAKE_CAPABILITIES, FakeHarness } from "./testing/fake-harness.js";
 import { type OwnerServer, startOwnerServer, waitFor } from "./testing/owner-server.js";
 import { FakeSocket } from "./voice/fakes.js";
@@ -673,12 +674,45 @@ describe("Director", () => {
   it("keeps track of the jobs it started, with what they ask, until it archives them", async () => {
     const director = await asDirector();
     const work = owner.server.superSpaceId;
+    // A job the person starts themselves is theirs, not Director's work.
+    const own = await owner.tool<{ id: string }>(
+      "jobs.start",
+      { message: { text: "draft the payroll note" }, title: "Payroll note" },
+      work,
+    );
+    const me = await owner.tool<{ person: { id: string } }>("people.me", {});
+    const ws = new WebSocket(`${owner.server.url.replace("http", "ws")}/api/v1/stream`, {
+      headers: { cookie: owner.cookie(), origin: owner.server.url },
+    });
+    await new Promise((resolve, reject) => ws.once("open", resolve).once("error", reject));
+    let changes = 0;
+    ws.on("message", (raw) => {
+      if ((JSON.parse(String(raw)) as { event?: { scope?: string } }).event?.scope === undefined) changes++;
+    });
+    ws.send(JSON.stringify({ op: "sub", id: "d", topic: `director:${me.body.person.id}` }));
+    // Let what came before go quiet, so the next change is the start's own.
+    let before = -1;
+    await waitFor(async () => {
+      before = changes;
+      await new Promise((r) => setTimeout(r, 400));
+      return changes === before;
+    });
     const started = await director(
       "jobs.start",
       { message: { text: "pick a release branch" }, title: "Release prep" },
       work,
     );
     const child = started.body.id as string;
+    // Its person's chat is told at once, and the job is already listed.
+    await waitFor(() => changes > before);
+    ws.close();
+    const first = (await owner.tool<{ items: { jobId: string }[] }>("director.work", {})).body.items;
+    expect(first.map((i) => i.jobId)).toContain(child);
+    expect(first.map((i) => i.jobId)).not.toContain(own.body.id);
+    // Another admin's Director, and so their chat, has none of it.
+    expect((await as(noor.cookie)("director.work")).body.items).not.toContainEqual(
+      expect.objectContaining({ jobId: child }),
+    );
     await waitFor(() => harness.sessions.some((s) => s.launch.jobId === child));
     harness.sessions
       .find((s) => s.launch.jobId === child)
@@ -836,6 +870,63 @@ it("steers an approval immediately and reports interrupted work across a clean r
       "restart wake-up",
     );
     expect(notes().filter((text) => text.includes("interrupted by a restart"))).toHaveLength(1);
+  } finally {
+    await second.server.stop();
+  }
+});
+
+it("wakes itself once when a person's job finishes, and keeps a delayed wake across a restart", async () => {
+  const secretKey = randomBytes(32);
+  const pi = new FakeHarness("pi", { ...FAKE_CAPABILITIES, steering: true });
+  const server = { adapters: () => new Map([["pi", pi]]) };
+  const first = await startOwnerServer({ secretKey, server });
+  let directorId = "";
+  const director = async (tool: string, input: unknown) => {
+    const mcp = pi.sessions.find((s) => s.launch.jobId === directorId)?.launch.mcp;
+    const res = await fetch(`${mcp?.url.replace(/\/mcp\?tools=core$/, "")}/api/v1/tools/${tool}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${mcp?.token}` },
+      body: JSON.stringify(input),
+    });
+    return { status: res.status, body: (await res.json()) as ToolBody };
+  };
+  const wakes = async (base: OwnerServer) =>
+    (await base.tool<{ items: { reason: string; status: string }[] }>("wakes.list", { includeEnded: true }))
+      .body.items;
+  try {
+    const space = first.server.superSpaceId;
+    directorId = (await first.tool<{ jobId: string }>("director.enable", {})).body.jobId;
+    await waitFor(() => pi.sessions.some((s) => s.launch.jobId === directorId));
+    const mine = await first.tool<{ id: string }>(
+      "jobs.start",
+      { message: { text: "Export the list" } },
+      space,
+    );
+    await waitFor(() => pi.sessions.some((s) => s.launch.jobId === mine.body.id));
+    const event = { type: "job.finished", spaceId: space, jobId: mine.body.id };
+    expect((await director("wakes.create", { reason: "Tell them it is done", event })).status).toBe(200);
+    const delay = { amount: 2, unit: "hours" };
+    expect((await director("wakes.create", { reason: "Look again later", delay })).status).toBe(200);
+    expect((await first.tool("wakes.create", { reason: "x", delay })).status).toBe(403);
+
+    pi.sessions.find((s) => s.launch.jobId === mine.body.id)?.reply("Exported.");
+    const told = () =>
+      pi.sessions
+        .filter((s) => s.launch.jobId === directorId)
+        .flatMap((s) => [...s.steered.map((m) => m.text), ...s.sent.map((m) => m.message.text)])
+        .filter((text) => text.includes("Tell them it is done"));
+    await waitFor(() => told().length > 0, 15_000, "self-wake");
+    expect(told()).toHaveLength(1);
+    expect(told()[0]).toContain(mine.body.id);
+  } finally {
+    await first.server.stop();
+  }
+  const second = await startOwnerServer({ secretKey, server, dataDir: first.dataDir });
+  try {
+    expect((await wakes(second)).map((w) => [w.reason, w.status])).toEqual([
+      ["Look again later", "pending"],
+      ["Tell them it is done", "fired"],
+    ]);
   } finally {
     await second.server.stop();
   }

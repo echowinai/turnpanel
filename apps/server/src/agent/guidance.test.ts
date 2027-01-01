@@ -39,6 +39,18 @@ describe("agent guidance", () => {
     expect(instructions).not.toContain("terminal_handToPerson");
   });
 
+  it("teaches Director one-time self-wakes apart from the wakes it already gets", () => {
+    for (const lines of [agentGuidance(["wakes.create"], true), directorGuidance("Sam Rivera")]) {
+      const own = lines.filter((line) => line.includes("wakes_create"));
+      expect(own).toHaveLength(1);
+      expect(own[0]).toMatch(/in 5 minutes.*"amount":5,"unit":"minutes".*in 300 seconds.*same wake/);
+      expect(own[0]).toMatch(
+        /Prefer the wakes you already have.*Never poll.*not a new instruction or permission/,
+      );
+    }
+    expect(agentGuidance(["wakes.create"]).join(" ")).not.toContain("wakes_create");
+  });
+
   it("teaches Director when to notify privately without repeating progress", () => {
     const instructions = agentGuidance(["notify.send"], true).join(" ");
     expect(instructions).toMatch(/notify_send.*omit space, to and roles.*important.*urgent.*chat echoes/);

@@ -221,13 +221,14 @@ try {
           send({ action: "up", x: up, y: 14, button: 1 });
         };
         clickBar(14, 14);
-        clickBar(622, 680);
+        clickBar(773, 830);
         const beforeClose = frames;
         await waitFor(() => frames >= beforeClose + 2);
         assert.equal((await terminals()).length, 2);
-        // Focus the neighbor, then close the left tile by its top-right corner.
+        // The first window keeps the golden 791 of 1280 pixels. Focus its neighbor, then close
+        // the left tile by its top-right corner.
         await command("turnpanel-desktop exec swaymsg focus right");
-        clickBar(622, 622);
+        clickBar(773, 773);
         await waitFor(async () => (await terminals()).length === 1);
         assert.notEqual((await terminals())[0], first);
         send({ action: "move", x: 300, y: 240, button: 1 });
@@ -247,10 +248,10 @@ try {
           15000,
           "Chromium window",
         );
-        const chromium = JSON.parse(await command("turnpanel-desktop exec swaymsg -rt get_tree"))
-          .nodes.flatMap((output) => output.nodes)
-          .flatMap((workspace) => workspace.nodes)
-          .find((node) => node.app_id === "chromium");
+        const all = (node) => [node, ...node.nodes.flatMap(all)];
+        const chromium = all(JSON.parse(await command("turnpanel-desktop exec swaymsg -rt get_tree"))).find(
+          (node) => node.app_id === "chromium",
+        );
         assert.equal(chromium?.deco_rect.height, 0, "Chromium keeps only its own title bar");
         console.log("Chromium running inside Desktop with its own controls");
         const clip = async (input) => {
