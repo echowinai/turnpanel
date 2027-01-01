@@ -6,7 +6,6 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCan } from "../api/capabilities";
 import { toolKey, useTool, useToolMutation } from "../api/hooks";
-import { Button } from "../design/button";
 import { Highlight } from "../design/Highlight";
 import { ConfirmDialog, EmptyState, Loaded, Outcome, Page, Switch } from "../design/kit";
 import { buttonLinkClass } from "../design/link-button";
@@ -17,6 +16,7 @@ import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
 import { HostMarker, onHost } from "../spaces/HostMarker";
 import { useSpace } from "../spaces/SpaceLayout";
+import { AutomationConsent, needsMyConsent } from "./AutomationConsent";
 import { useAutomationsLive } from "./live";
 import { ServicesList } from "./ServicesList";
 import { ACTION_WORD, runsAsWords, STATUS } from "./words";
@@ -69,12 +69,11 @@ function AutomationRow({
   const enable = useToolMutation("automations.enable", { space: spaceId, onSuccess: refresh });
   const run = useToolMutation("automations.run", { space: spaceId, onSuccess: refresh });
   const remove = useToolMutation("automations.delete", { space: spaceId, onSuccess: refresh });
-  const consent = useToolMutation("automations.consent", { space: spaceId, onSuccess: refresh });
   const status =
     a.status === "active" && ["failed", "timed_out", "interrupted"].includes(a.lastRunStatus ?? "")
       ? { word: "Failing", dot: "failed" as const }
       : STATUS[a.status];
-  const asksMe = myShortId !== undefined && a.runAs === myShortId && a.consented === false;
+  const asksMe = needsMyConsent(a, myShortId);
   const to = `/spaces/${spaceId}/automations/${a.id}`;
   const target = a.definition?.action.type === "job" ? a.definition.action.job_id : undefined;
 
@@ -99,13 +98,14 @@ function AutomationRow({
             icon: PencilIcon,
             onSelect: () => navigate(to),
           },
-        can("automations.run") && {
-          kind: "action",
-          id: "run",
-          label: "Run now",
-          icon: PlayIcon,
-          onSelect: () => run.mutate({ id: a.id }),
-        },
+        a.status !== "needs_consent" &&
+          can("automations.run") && {
+            kind: "action",
+            id: "run",
+            label: "Run now",
+            icon: PlayIcon,
+            onSelect: () => run.mutate({ id: a.id }),
+          },
         can("automations.enable") && {
           kind: "action",
           id: "enable",
@@ -175,32 +175,10 @@ function AutomationRow({
         ) : null}
       </div>
 
-      {asksMe ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3 pl-9 text-ui">
-          <span className="min-w-0 flex-1 text-warning-ink">
-            Waiting for you. It would use your sign-ins and personal secrets in this space.
-          </span>
-          <Button
-            size="sm"
-            variant="tonal"
-            disabled={consent.isPending}
-            onClick={() => consent.mutate({ id: a.id, grant: true })}
-          >
-            Allow to run as me
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={consent.isPending}
-            onClick={() => consent.mutate({ id: a.id, grant: false })}
-          >
-            Not now
-          </Button>
-        </div>
-      ) : null}
-      {enable.error || run.error || remove.error || consent.error ? (
+      {asksMe ? <AutomationConsent automation={a} spaceId={spaceId} /> : null}
+      {enable.error || run.error || remove.error ? (
         <div className="px-3 pb-2 pl-9">
-          <Outcome error={enable.error ?? run.error ?? remove.error ?? consent.error} />
+          <Outcome error={enable.error ?? run.error ?? remove.error} />
         </div>
       ) : null}
 

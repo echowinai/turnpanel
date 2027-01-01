@@ -67,6 +67,7 @@ export interface SpaceManagerDeps {
   dataDirOf?(space: SpaceRecord): string;
   /** How many VMs start at once when the node starts (space-runtime.md §3). */
   startConcurrency?: number;
+  movingFromHere?(id: string): boolean;
 }
 
 /**
@@ -97,8 +98,7 @@ export class SpaceManager implements SpaceLifecycle {
         const off = deps.runtime?.agent(e.spaceId).onEvent((event) => {
           if (event.event === "system.metrics") {
             const reading = event.data as GuestStatus;
-            // A container's /data is a folder on the host's disk, whose size says nothing about the space: its use
-            // is what the runtime measured, against its quota (space-runtime.md section 9.3).
+            // The agent measures free space on /data. Container folders have no enforced quota.
             const space = deps.store.get(e.spaceId);
             const container = space?.sandbox === "container";
             deps.hub.publish(`space:${e.spaceId}:runtime`, {
@@ -110,10 +110,9 @@ export class SpaceManager implements SpaceLifecycle {
                 cpuPercent: reading.cpu.percent,
                 memoryUsedMiB: reading.memory.used / 2 ** 20,
                 memoryTotalMiB: reading.memory.total / 2 ** 20,
-                diskUsedGiB: container
-                  ? (deps.runtime?.metrics(e.spaceId).diskBytes ?? 0) / 2 ** 30
-                  : reading.disk.used / 2 ** 30,
-                diskTotalGiB: container && space ? space.resources.diskGiB : reading.disk.total / 2 ** 30,
+                ...(container ? { containerDiskBytes: deps.runtime?.metrics(e.spaceId).diskBytes ?? 0 } : {}),
+                diskUsedGiB: reading.disk.used / 2 ** 30,
+                diskTotalGiB: reading.disk.total / 2 ** 30,
                 ...(typeof reading.oomKills === "number" ? { oomKills: reading.oomKills } : {}),
               },
             });
@@ -210,6 +209,8 @@ export class SpaceManager implements SpaceLifecycle {
 
   private async bringUpQueued(space: SpaceRecord, opts: { waitForBaseImage?: boolean }): Promise<void> {
     if (space.homeNodeId !== this.deps.localNodeId || !this.deps.store.get(space.id)) return;
+    if (this.deps.movingFromHere?.(space.id))
+      throw new ApiError("conflict", "Wait for the space to finish moving before starting it.");
     if (opts.waitForBaseImage === false) return this.bringUpNow(space);
     try {
       await this.bringUpNow(space);
@@ -551,7 +552,13 @@ export class SpaceManager implements SpaceLifecycle {
     };
     const mine = this.deps.store
       .all({ includeArchived: false })
-      .filter((s) => s.kind === "regular" && s.homeNodeId === this.deps.localNodeId && idle(s.id));
+      .filter(
+        (s) =>
+          s.kind === "regular" &&
+          s.homeNodeId === this.deps.localNodeId &&
+          idle(s.id) &&
+          !this.deps.movingFromHere?.(s.id),
+      );
     const limit = this.deps.startConcurrency ?? 3;
     let next = 0;
     const worker = async () => {

@@ -10,13 +10,15 @@ import { ChevronUpIcon, CloudIcon, CpuChipIcon } from "@heroicons/react/24/outli
 import { useQueryClient } from "@tanstack/react-query";
 import { RadioGroup } from "radix-ui";
 import { useId, useState } from "react";
+import { Link } from "react-router";
+import { useCan } from "../api/capabilities";
 import { useStreamTopic, useTool } from "../api/hooks";
 import { COMPOSER_MODEL_CHIP } from "../composer/faces";
 import { floatLayer } from "../design/button";
 import { formatBytes } from "../design/format";
 import { Check, Chip, ErrorBlock, RowsSkeleton } from "../design/kit";
-import { availability, hostedReason, type ModelEntry } from "./availability";
-import { ModelPickerSurface, useModelPickerSheet } from "./ModelPickerSurface";
+import { availability, hostedReason, type ModelEntry, providerSettingsHref } from "./availability";
+import { ModelPickerSurface, modelRowTrigger, useModelPickerSheet } from "./ModelPickerSurface";
 
 const CAPABILITIES = ["vision", "tools", "reasoning"] as const;
 const DEFAULT = "__default__";
@@ -41,8 +43,10 @@ export function ModelPicker({
   spaceId,
   label = "Model",
   allowDefault = true,
+  spaceDefaultId,
   requireCapabilities = [],
   className = "",
+  compactRow = false,
   presentation = "field",
   defaultLabel = "The space's default",
 }: {
@@ -51,6 +55,8 @@ export function ModelPicker({
   spaceId?: string;
   label?: string;
   allowDefault?: boolean;
+  /** Identify the concrete default tile when jobs require an explicit model id. */
+  spaceDefaultId?: string | null;
   requireCapabilities?: ("vision" | "tools" | "reasoning")[];
   /** Extra classes for the control, for a ground other than the sheet. */
   className?: string;
@@ -58,6 +64,7 @@ export function ModelPicker({
    * `field` is the full-width input; `chip` is the composer's model control with a truncating label; `row` is the phone options sheet's full-width row;
    * `tiles` renders inline button-style choice rectangles directly on the page.
    */
+  compactRow?: boolean;
   presentation?: "field" | "chip" | "row" | "tiles";
   /** What the control says while no model is chosen. */
   defaultLabel?: string;
@@ -73,6 +80,14 @@ export function ModelPicker({
   // A filter can hide the chosen model from the list; its name is kept so the control still says what is chosen.
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
   const input = { ...(spaceId ? { spaceId } : {}), capabilities: capabilities as never[] };
+  const can = useCan();
+  const recovery = can("providers.set") ? (
+    <Link className="link" to={providerSettingsHref(spaceId)}>
+      Connect a model
+    </Link>
+  ) : (
+    "Ask an administrator to connect a provider."
+  );
   const models = useTool("models.list", input);
 
   // Load states and download progress arrive on the `models` topic; the list is the one place they're read.
@@ -141,7 +156,7 @@ export function ModelPicker({
             }}
             className="grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-1.5"
           >
-            {allowDefault && !q ? (
+            {allowDefault && online.length > 0 && !q ? (
               <RadioGroup.Item value={DEFAULT} className={TILE_FACE(value === null)}>
                 <span className="flex w-full items-center gap-2 text-ui font-semibold text-ink">
                   <span className="min-w-0 flex-1 truncate">The space's default</span>
@@ -176,6 +191,9 @@ export function ModelPicker({
                     <span className="min-w-0 truncate text-micro text-ink-subtle">{sub}</span>
                     <Capabilities model={m} />
                   </span>
+                  {a.selectable && m.id === spaceDefaultId ? (
+                    <span className="text-micro text-ink-muted">Space default</span>
+                  ) : null}
                   {a.why ? <span className="block text-micro text-ink-muted">{a.why}</span> : null}
                 </RadioGroup.Item>
               );
@@ -183,9 +201,7 @@ export function ModelPicker({
           </RadioGroup.Root>
         )}
         {online.length === 0 && !models.isPending && !models.isError ? (
-          <p className="text-micro text-ink-muted">
-            No online or custom providers yet. An organization admin can add one in Models.
-          </p>
+          <p className="text-micro text-ink-muted">No online or custom providers yet. {recovery}</p>
         ) : null}
         <p id={`${groupId}-note`} className="sr-only">
           Choose a provider model for this job.
@@ -222,15 +238,7 @@ export function ModelPicker({
               />
             </button>
           ) : presentation === "row" ? (
-            <button
-              type="button"
-              aria-label={`${label}: ${shown}`}
-              className="flex h-10 w-full min-w-0 items-center gap-2 rounded-sm bg-well px-3 text-ui text-ink transition-[background-color,transform] duration-[140ms] hover:bg-wash active:scale-[.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-splash/50 pointer-coarse:h-11"
-            >
-              <Indicator aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-muted" />
-              <span className="min-w-0 flex-1 truncate text-left">{shown}</span>
-              <ChevronUpIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
-            </button>
+            modelRowTrigger(`${label}: ${shown}`, Indicator, shown, compactRow)
           ) : (
             <button
               type="button"
@@ -311,11 +319,12 @@ export function ModelPicker({
                   title="Online"
                   models={[]}
                   value={value}
-                  empty="No online or custom providers yet. An organization admin can add one in Models."
+                  empty="No online or custom providers yet."
                 />
               ) : null}
             </RadioGroup.Root>
           )}
+          {models.isSuccess && online.length === 0 && <div className="px-3 text-ui">{recovery}</div>}
           <p id={`${groupId}-note`} className="sr-only">
             Choose a provider model for this job.
           </p>

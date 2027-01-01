@@ -20,6 +20,7 @@ describe("why sandboxes aren't available", () => {
   it("names the machine's reason in plain words, not a missing helper", () => {
     expect(vmView(caps("windows")).reason).toBe("Sandboxes don't run on Windows yet.");
     expect(vmView(caps("intel_mac")).reason).toMatch(/Intel Mac/);
+    expect(vmView(caps("no_kvm")).howToFix).not.toMatch(/or use containers/);
     expect(vmView(caps("no_kvm")).reason).toMatch(/virtualisation is turned off or missing/);
   });
 

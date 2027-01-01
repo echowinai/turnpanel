@@ -248,3 +248,27 @@ describe("a Director confirm request in the chat", () => {
     expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument();
   });
 });
+
+it("shows worker scope, keeps a blocker actionable and hides decisions from other people", async () => {
+  const need: Request = {
+    type: "request",
+    key: "r:apr_need",
+    requestId: "apr_need",
+    request: {
+      kind: "worker_need",
+      need: { kind: "package", name: "tree", reason: "List the project folder" },
+      key: "package/tree",
+      directorJobId: "job_d",
+      ownerId: "usr_sam",
+    },
+  };
+  const decideHelp = vi.fn(async () => ({ status: "blocked", next: "Start the space first." }));
+  const view = show(need, host({ decideHelp }));
+  await userEvent.click(screen.getByRole("button", { name: "Prepare tree" }));
+  expect(decideHelp).toHaveBeenCalledWith("apr_need", "prepare");
+  expect(await screen.findByText("Start the space first.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Decline" })).toBeEnabled();
+  view.unmount();
+  show(need, host({ decideHelp, personId: "usr_lee" }));
+  expect(screen.queryByRole("button", { name: "Prepare tree" })).not.toBeInTheDocument();
+});

@@ -197,7 +197,7 @@ function Body({ status }: { status: DirectorStatus }) {
         <SettingsList label="Waking and answering">
           <SettingRow
             label="Delegate job decisions"
-            hint="Let Director decide one-time commands that use an existing signed-in client on your jobs. Turn off to return those decisions to you."
+            hint="Let Director approve one-time commands using signed-in clients and desktop control for one turn. The job’s model can see screenshots and window text. Only you can allow future turns."
           >
             <Switch
               label="Delegate job decisions"

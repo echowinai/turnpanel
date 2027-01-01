@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/echowinai/turnpanel/apps/guest-agent/internal/browser"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/freeze"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/fs"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/proc"
@@ -31,8 +30,8 @@ func (a *Agent) capabilities() []string {
 	if a.cfg.Mode != ModeHost {
 		caps = append(caps, "env.apply")
 	}
-	if a.browser != nil && a.browser.Available() {
-		caps = append(caps, "browser")
+	if a.cfg.Mode == ModeContainer {
+		caps = append(caps, "env.packages", "desktop.importProfile")
 	}
 	if a.freezer != nil {
 		caps = append(caps, "fs.freeze")
@@ -436,6 +435,29 @@ func (a *Agent) dispatch(s *session, method string, raw json.RawMessage, idReq u
 		ps, err := a.ports.List()
 		return reply{result: ps}, err
 
+	case "desktop.importProfile":
+		if a.cfg.Mode != ModeContainer {
+			return reply{}, protocol.Errf(protocol.CodeNotImplemented, "profile import requires a container")
+		}
+		var p struct {
+			User string `json:"user"`
+		}
+		if err := decode(raw, &p); err != nil {
+			return reply{}, err
+		}
+		status, err := importProfile(p.User)
+		if err != nil {
+			return reply{}, protocol.Errf(protocol.CodeInternal, "could not import the browser profile: %v", err)
+		}
+		return reply{result: status}, nil
+	case "env.packages":
+		var p packageRequest
+		if err := decode(raw, &p); err != nil {
+			return reply{}, err
+		}
+		result, err := a.packages(p)
+		return reply{result: result}, err
+
 	case "env.apply":
 		var p struct {
 			Packages []string `json:"packages"`
@@ -472,39 +494,6 @@ func (a *Agent) dispatch(s *session, method string, raw json.RawMessage, idReq u
 			return reply{}, err
 		}
 		return a.startProc(s, proc.StartParams{Root: true, Argv: argv, Cwd: "/", Env: env, Label: "harness." + p.Kind + " " + p.ID})
-
-	case "browser.start":
-		if a.browser == nil {
-			return reply{}, protocol.Errf(protocol.CodeNotImplemented,
-				"the agent browser runs inside a space VM; this agent runs on the host, where the server drives Chromium itself.")
-		}
-		var p struct {
-			// Proxy is the egress proxy's host:port, passed to Chromium.
-			Proxy string `json:"proxy"`
-		}
-		if err := decode(raw, &p); err != nil {
-			return reply{}, err
-		}
-		started, err := a.browser.Start(s.conn, p.Proxy)
-		return reply{result: started}, err
-
-	case "browser.stop":
-		if a.browser == nil {
-			return reply{}, protocol.Errf(protocol.CodeNotImplemented, "there is no agent browser on this agent.")
-		}
-		a.browser.Stop()
-		return reply{}, nil
-
-	case "browser.video":
-		if a.browser == nil {
-			return reply{}, protocol.Errf(protocol.CodeNotImplemented, "there is no agent browser on this agent.")
-		}
-		var p browser.VideoParams
-		if err := decode(raw, &p); err != nil {
-			return reply{}, err
-		}
-		stream, err := a.browser.Video(p)
-		return reply{result: map[string]any{"videoStream": stream}}, err
 
 	case "fs.sync":
 		// Everywhere: in a container or on the host it flushes the host's own file systems, which is harmless.

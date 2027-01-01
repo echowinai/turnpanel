@@ -17,3 +17,4 @@ function walk(dir) {
   }
 }
 walk(src);
+cpSync(join(src, "services/desktop"), join(dist, "services/desktop"), { recursive: true });

@@ -4,6 +4,8 @@ Copying what a space holds into a **new** space, chosen fresh: another runtime (
 
 A migration is not a move (cluster.md §6). A move takes the whole space, history included, to another node and keeps its identity. A migration makes a different space with a new id and copies a chosen part of the old one into it, leaving behind what can't or shouldn't follow, and says so before it starts.
 
+For an identity-preserving VM conversion across nodes, use the explicit `convertToContainer` option on `spaces.move` (cluster.md §6). The new-space workflow below continues to copy only selected material.
+
 ## 1. What is migrated and what is not
 
 This table is the contract. The plan (§3) lists every row for the actual space, with sizes and counts, and the new space keeps the final report (§6).
@@ -85,12 +87,18 @@ The plan is what the admin confirms, and `space.migrate` takes the same input an
 
 ### 5.1 Switching to a container
 
+Before either switch, explain that Codex in a container requires Always allow because the nested sandbox is unavailable (harnesses.md). Never change job permissions during conversion.
+
+When the source cannot host containers, offer a move to an online container node through `spaces.move` with `convertToContainer` (cluster.md §6). This preserves the space ID, jobs, histories and disk contents. Explain the destination and downtime, keep the stopped VM disk for recovery, and show the move phase, elapsed time, copy progress in bytes when available, and any failure. Closing the dialog leaves the move running. Require explicit acknowledgement before leaving host folders behind. Never force running jobs to stop on the first attempt. A move back to a VM is not supported. Migrate to a new space remains a separate, same-node operation.
+
+#### Same-node switch
+
 A VM space on a node that can run containers (space-runtime.md §9.5) can be **switched to a container** from its Runtime settings (decided 2026-11-19, ticket #198). A switch is a migration with fixed choices, not a conversion: the space's sandbox still never changes (space-runtime.md §9.1), so the container is a new space that takes the old one's place.
 
 - **The choices:** the target is a container on the space's own node, with the same name and icon and the old space's resources (`target.runtime: "container"`, `nodeId` its home node), and the options bring everything: `work`, every member's home, every organization secret, `leaveOutRebuildable: false` (the container runs the same Linux on the same machine, so `node_modules` and virtual environments still work there), `handOver: true` and `archiveSource: true`.
 - **`archiveSource`** (off by default) archives the old space (`spaces.archive`) once everything else is done, at the end of `starting`. A migration that fails or is cancelled never gets there, so the VM space keeps running as it was, with its automations and integrations on. An archive that itself fails doesn't fail the migration: the new space is ready, and the report gets a `not_applied` warning saying the old space is still there to archive by hand. Computer can't be archived, so `archiveSource` for it is refused with `conflict`.
 - **Rolling back:** a failed switch leaves the half-made container with the error, Retry and Delete (§6); Delete (`space.migrations.cancel`) removes it, and the VM space is as it was before the switch started.
-- **Where containers can't run** (macOS, Windows, a Linux server missing a prerequisite, a Docker deployment) the row is shown off, with the reason and its fix from `machine.get` `containers` (or "Containers can't run on <node>" from the node list), so the option is never a surprise.
+- **Where neither the local node nor any connected destination can run containers** (macOS, Windows, a Linux server missing a prerequisite, a Docker deployment) the row is shown off, with the reason and its fix from `machine.get` `containers` (or "Containers can't run on <node>" from the node list), so the option is never a surprise.
 - **Back to a VM:** there is no "Switch to a VM" row. Migrate (§7) already makes a VM space from a container, and the admin archives the container when the VM is right.
 
 ## 6. Running and the record
@@ -104,7 +112,7 @@ A VM space on a node that can run containers (space-runtime.md §9.5) can be **s
 
 **Migrate to a new space** is in Space settings, section Migrate (Machine group, arrows icon; every space has it, Computer and local spaces included), for organization admins. It is a dialog in three steps:
 
-1. **The new space:** name, icon, where it runs, node and resources, as the New space dialog.
+1. **The new space:** name, icon, runtime and resources. The copy stays on the source node. Link to Runtime for a move to a Linux container node.
 2. **What to bring:** shared work (on), each member's home (on, one switch each with its size), "Leave out folders that can be rebuilt" (on, with what it saves), the organization secrets to make available (ticked), "Hand over automations and integrations when done" (off).
 3. **Review:** the plan as two lists, "Comes along" and "Stays behind", each row in plain words with counts and sizes, then the warnings (members who won't be in a local space, what won't install, integrations that need work outside TurnPanel, a target too small). Migrate is off while the plan doesn't fit; for a local target the no-sandbox warning and its checkbox come first, as in the New space dialog.
 

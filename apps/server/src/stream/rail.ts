@@ -75,8 +75,12 @@ export class RailMarkers {
     for (const spaceId of this.sources.spaces()) {
       if (!this.sources.people(spaceId).includes(personId)) continue;
       const m = this.marker(spaceId, personId);
-      if (m.attention !== IDLE.attention || m.running !== IDLE.running || m.offline !== IDLE.offline)
+      if (m.attention !== IDLE.attention || m.running !== IDLE.running || m.offline !== IDLE.offline) {
+        // Remember a busy snapshot even if the job started before this server.
+        const key = `${personId}:${spaceId}`;
+        if (!this.last.has(key)) this.last.set(key, JSON.stringify(m));
         out.push(m);
+      }
     }
     return out;
   }

@@ -8,6 +8,9 @@ import { readApkPackages, readEnvFile, withApkPackages, writeEnvFile } from "./s
 import type { SecretRow, SpaceSecrets } from "./store.js";
 
 export interface SecretToolsDeps {
+  packageRuntime: ReturnType<typeof import("../compose/packages.js").packageRuntime>;
+  onHost(id: string): boolean;
+  isContainer(id: string): boolean;
   stores: SpaceSecrets;
   /** People's secrets for every space (secrets.md §1). Without it, `person_workspace` is refused. */
   person?: PersonSecrets;
@@ -16,10 +19,6 @@ export interface SecretToolsDeps {
   spaceName?(spaceId: string): string | undefined;
   /** Host path of the space's `space.env.toml` (it lives in the space folder, base-image.md §3). */
   envFilePath(spaceId: string): string;
-  /** The packages the VM last applied, when known, so `pending` can say whether the file is ahead. */
-  appliedPackages?(spaceId: string): string[] | undefined;
-  /** Tells the runtime the file changed so it can apply it. */
-  envChanged?(spaceId: string): void;
   /**
    * What jobs get changed: in one space (every space when `spaceId` is absent), for one person's jobs when
    * `personId` is given, otherwise for every job there. Running jobs take it up in a new process (secrets.md §2).
@@ -332,33 +331,58 @@ export function registerSecretTools(registry: ToolRegistry, deps: SecretToolsDep
 
   // System packages in the environment file
 
-  const envInfo = (spaceId: string) => {
+  const envInfo = async (spaceId: string, sync = false) => {
+    let error: string | undefined;
+    const observed = await deps.packageRuntime(spaceId, sync ? "sync" : "inspect").catch((e: unknown) => {
+      error = e instanceof Error ? e.message : "Could not check installed packages.";
+      return undefined;
+    });
     const packages = readApkPackages(readEnvFile(deps.envFilePath(spaceId)));
-    const applied = deps.appliedPackages?.(spaceId);
-    const pending =
-      applied !== undefined && [...applied].sort().join("\n") !== [...packages].sort().join("\n");
-    return { packages, pending };
+    const pending = !observed
+      ? Boolean(error || sync || packages.length || deps.isContainer(spaceId))
+      : observed.applied.some((p) => !observed.installed[p.split(/[~=]/)[0] ?? p]) ||
+        [...observed.applied].sort().join("\n") !== [...packages].sort().join("\n");
+    return {
+      packages,
+      pending,
+      ...(observed ? { installed: observed.installed, applied: observed.applied } : {}),
+      ...(error ? { error } : {}),
+    };
   };
+
+  registry.implement(envTools.spaceEnvSearch, async (input, ctx) => {
+    const result = await deps.packageRuntime(space(ctx.spaceId), "search", input.query);
+    if (!result)
+      throw new ApiError(
+        "unavailable",
+        "Package search requires a running container with a current guest agent.",
+      );
+    return { matches: result.matches ?? [] };
+  });
 
   const changePackages = (
     spaceId: string,
     change: (current: string[]) => string[],
     audit: (details: Record<string, unknown>) => void,
   ) => {
+    if (deps.onHost(spaceId))
+      throw new ApiError("unavailable", "System package management requires an isolated space.");
     const path = deps.envFilePath(spaceId);
     const text = readEnvFile(path);
     const before = readApkPackages(text);
     const after = change(before);
     if (after.join("\n") !== before.join("\n")) {
-      writeEnvFile(path, withApkPackages(text, after));
+      const updated = withApkPackages(text, after);
+      if (readApkPackages(updated).join("\n") !== after.join("\n"))
+        throw new ApiError("invalid_input", "Cannot update the package list safely.");
+      writeEnvFile(path, updated);
       audit({
         kind: "packages",
         added: after.filter((p) => !before.includes(p)),
         removed: before.filter((p) => !after.includes(p)),
       });
-      deps.envChanged?.(spaceId);
     }
-    return envInfo(spaceId);
+    return envInfo(spaceId, true);
   };
 
   const auditPackages =
@@ -373,22 +397,32 @@ export function registerSecretTools(registry: ToolRegistry, deps: SecretToolsDep
 
   registry.implement(envTools.spaceEnvGet, (_input, ctx) => envInfo(space(ctx.spaceId)));
 
+  const expand = (input: {
+    packages?: string[] | undefined;
+    sets?: ("browser" | "desktop")[] | undefined;
+  }) => [
+    ...new Set([
+      ...(input.packages ?? []),
+      ...(input.sets ?? []).flatMap((set) => envTools.packageSets[set]),
+    ]),
+  ];
+
   registry.implement(envTools.spaceEnvAdd, (input, ctx) =>
     changePackages(
       space(ctx.spaceId),
-      (cur) => [
-        ...cur,
-        ...input.packages.filter((p, i) => !cur.includes(p) && input.packages.indexOf(p) === i),
-      ],
+      (cur) => [...new Set([...cur, ...expand(input)])],
       auditPackages(space(ctx.spaceId), ctx),
     ),
   );
-
-  registry.implement(envTools.spaceEnvRemove, (input, ctx) =>
-    changePackages(
+  registry.implement(envTools.spaceEnvRemove, (input, ctx) => {
+    const remove = expand(input);
+    return changePackages(
       space(ctx.spaceId),
-      (cur) => cur.filter((p) => !input.packages.includes(p)),
+      (cur) =>
+        cur.filter(
+          (p) => !remove.some((name) => p === name || p.startsWith(`${name}~`) || p.startsWith(`${name}=`)),
+        ),
       auditPackages(space(ctx.spaceId), ctx),
-    ),
-  );
+    );
+  });
 }

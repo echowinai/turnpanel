@@ -39,11 +39,25 @@ export function describeSpace(space: Space, marker: RailMarker, image?: string):
   return parts.join(", ");
 }
 
-/**
- * Signal hierarchy (docs/design.md): a state that needs the person is the loudest thing on the surface,
- * static and haloed; work that is running is a filled accent dot with a breathing glow. Idle spaces show nothing.
- */
-export function Marker({ marker, className = "" }: { marker: RailMarker; className?: string }) {
+/** Compact rail tiles reserve the corner inside the selection border. */
+export function Marker({ marker, compact = false }: { marker: RailMarker; compact?: boolean }) {
+  if (compact) {
+    const { attention, running } = marker;
+    if (!attention && !running) return null;
+    const signal =
+      attention > 1
+        ? "top-1 right-1.5 text-[10px] leading-none font-bold tabular-nums text-warning-ink"
+        : `top-1.5 right-1.5 size-1.5 rounded-full ${attention ? "bg-warning" : "border-[1.5px] border-accent motion-safe:animate-pulse"}`;
+    return (
+      <span
+        data-marker={attention ? "attention" : "running"}
+        aria-hidden="true"
+        className={`pointer-events-none absolute ${signal}`}
+      >
+        {attention > 1 ? (attention > 9 ? "9+" : attention) : null}
+      </span>
+    );
+  }
   if (marker.attention > 0) {
     return (
       <span
@@ -51,20 +65,14 @@ export function Marker({ marker, className = "" }: { marker: RailMarker; classNa
         aria-hidden="true"
         className={`flex min-w-3 items-center justify-center rounded-full bg-warning text-micro font-semibold leading-none text-[oklch(25%_0.04_62)] ring-4 ring-[color-mix(in_oklab,var(--color-warning)_25%,transparent)] ${
           marker.attention > 1 ? "h-[18px] min-w-[18px] px-1" : "size-3"
-        } ${className}`}
+        }`}
       >
         {marker.attention > 1 ? marker.attention : null}
       </span>
     );
   }
   if (marker.running) {
-    return (
-      <span
-        data-marker="running"
-        aria-hidden="true"
-        className={`working-glow size-3 rounded-full ${className}`}
-      />
-    );
+    return <span data-marker="running" aria-hidden="true" className="working-glow size-3 rounded-full" />;
   }
   return null;
 }

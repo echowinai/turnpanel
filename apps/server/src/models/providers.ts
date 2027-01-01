@@ -1,5 +1,5 @@
 import { ApiError, modelTools } from "@turnpanel/api";
-import { type EndpointName, endpoint, type ServerConfig } from "@turnpanel/config";
+import { ENDPOINTS, type EndpointName, endpoint, type ServerConfig } from "@turnpanel/config";
 import type { z } from "zod";
 import type { ModelStore, ProviderHeaderRow, ProviderKind, ProviderModel, ProviderRow } from "./store.js";
 
@@ -39,6 +39,40 @@ const headerSecretName = (provider: string, header: string) =>
 export function providerModelOf(m: ModelInput | ProviderModel): ProviderModel {
   return modelTools.providerModel.parse(typeof m === "string" ? { id: m } : m);
 }
+
+const PI_PRESETS = [
+  {
+    endpoint: "providerPollinations",
+    name: "pollinations",
+    label: "Pollinations Classic",
+    kind: "openai_compatible",
+    model: providerModelOf({ id: "openai-fast", contextLength: 4096, maxOutputTokens: 1500 }),
+  },
+  {
+    endpoint: "providerOpenRouter",
+    name: "openrouter-free",
+    label: "OpenRouter Free",
+    kind: "openrouter",
+    model: providerModelOf("openrouter/free"),
+    keyUrl: "https://openrouter.ai/keys",
+  },
+  {
+    endpoint: "providerNvidia",
+    name: "nvidia",
+    label: "NVIDIA NIM",
+    kind: "openai_compatible",
+    model: providerModelOf("nvidia/nemotron-3.5-lightning-30b-a3b"),
+    keyUrl: "https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b",
+  },
+  {
+    endpoint: "providerGroq",
+    name: "groq-oss",
+    label: "Groq",
+    kind: "openai_compatible",
+    model: providerModelOf({ id: "openai/gpt-oss-120b", contextLength: 131072 }),
+    keyUrl: "https://console.groq.com/keys",
+  },
+] as const;
 
 export interface Upstream {
   provider: ProviderRow;
@@ -139,6 +173,22 @@ export class ProviderService {
     return Promise.all(this.store.listProviders().map((r) => this.info(r)));
   }
 
+  /** Only advertise online presets while the node permits their destinations. */
+  presets() {
+    return PI_PRESETS.flatMap(({ endpoint: id, ...preset }) => {
+      const base = endpoint(id, this.config());
+      return "url" in base ? [{ ...preset, baseUrl: base.url }] : [];
+    });
+  }
+
+  private onlineAllowed(base: string) {
+    const host = new URL(base).hostname.replace(/\.$/, "");
+    return PI_PRESETS.every(
+      ({ endpoint: id }) =>
+        host !== new URL(ENDPOINTS[id].url).hostname || "url" in endpoint(id, this.config()),
+    );
+  }
+
   private checkBase(base: string | undefined, kind: ProviderKind): string {
     if (!base) {
       throw kind === "openai_compatible"
@@ -152,6 +202,8 @@ export class ProviderService {
           );
     }
     const url = new URL(base);
+    if (!this.onlineAllowed(base))
+      throw new ApiError("unavailable_in_air_gap", "This online model provider is disabled.");
     if (url.username || url.password) {
       throw new ApiError("invalid_input", "Put the key in the key field, not in the address.");
     }
@@ -168,6 +220,7 @@ export class ProviderService {
       kind: ProviderKind;
       baseUrl?: string;
       apiKey?: string;
+      createOnly?: boolean;
       clearKey?: boolean;
       models: (ModelInput | ProviderModel)[];
       headers?: HeaderInput[];
@@ -181,6 +234,9 @@ export class ProviderService {
     const scope = this.scopeOf(input);
     const secretName = secretNameFor(input.name);
     const existing = this.store.findProvider(input.name, input.spaceId ?? null);
+    if (existing && input.createOnly) {
+      throw new ApiError("conflict", "This provider already exists. Refresh to see its current settings.");
+    }
     let keyed: boolean;
     if (input.apiKey) {
       await this.secrets.set(secretName, scope, input.apiKey, by);
@@ -276,7 +332,7 @@ export class ProviderService {
         !names.has(p.name) &&
         (spaceId === undefined || p.allowedSpaces === "all" || p.allowedSpaces.includes(spaceId)),
     );
-    return [...own, ...shared].filter((p) => this.offered(p.kind));
+    return [...own, ...shared].filter((p) => this.offered(p.kind) && this.onlineAllowed(p.baseUrl));
   }
 
   /** Online providers aren't offered in air-gapped mode; an OpenAI-compatible address is the admin's own. */
@@ -350,6 +406,7 @@ export class ProviderService {
   private async target(input: z.input<typeof modelTools.providersDiscover.input>): Promise<Target> {
     const saved = input.name ? this.store.findProvider(input.name, input.spaceId ?? null) : undefined;
     if (!input.baseUrl && saved && !input.apiKey && !input.headers) {
+      this.checkBase(saved.baseUrl, saved.kind);
       const { headers, secrets } = await this.headersOf(saved);
       return { baseUrl: saved.baseUrl, headers, secrets };
     }

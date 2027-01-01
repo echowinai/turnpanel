@@ -48,8 +48,15 @@ func EnsureRootfs(image, rootfs string, logger *log.Logger) error {
 	if b, err := os.ReadFile(filepath.Join(rootfs, unpackedMarker)); err == nil && string(b) == stamp {
 		return nil
 	}
-	debugfs, err := findProgram("debugfs")
+	tool := "debugfs"
+	if strings.HasSuffix(image, ".tar.gz") {
+		tool = "tar"
+	}
+	extractor, err := findProgram(tool)
 	if err != nil {
+		if tool == "tar" {
+			return fmt.Errorf("rootfs archive needs GNU tar: %w", err)
+		}
 		return &Unavailable{"debugfs_missing", "debugfs isn't installed, so the base image can't be unpacked for containers. Install e2fsprogs."}
 	}
 	logger.Printf("unpacking %s for containers", filepath.Base(image))
@@ -57,7 +64,7 @@ func EnsureRootfs(image, rootfs string, logger *log.Logger) error {
 	if err := os.Mkdir(tmp, 0o755); err != nil {
 		return err
 	}
-	if code, err := runOp("unpack", debugfs, image, tmp); err != nil || code != 0 {
+	if code, err := runOp("unpack", extractor, image, tmp); err != nil || code != 0 {
 		_, _ = runOp("remove", tmp)
 		return fmt.Errorf("unpacking %s failed (exit %d): %v", image, code, err)
 	}
@@ -98,6 +105,9 @@ func op(args []string) int {
 	case "unpack":
 		// debugfs restores each file's owner, which only works here.
 		cmd := exec.Command(args[1], "-R", "rdump / "+args[3], args[2])
+		if strings.HasSuffix(args[2], ".tar.gz") {
+			cmd = exec.Command(args[1], "--numeric-owner", "--same-owner", "-xzpf", args[2], "-C", args[3])
+		}
 		cmd.Stdout = nil
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
@@ -113,18 +123,7 @@ func op(args []string) int {
 		}
 		return 0
 	case "usage":
-		var total int64
-		_ = filepath.WalkDir(args[1], func(_ string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if info, err := d.Info(); err == nil {
-				if st, ok := info.Sys().(*syscall.Stat_t); ok {
-					total += st.Blocks * 512
-				}
-			}
-			return nil
-		})
+		total := diskUsage(args[1])
 		fmt.Println(total)
 		return 0
 	case "userns":
@@ -293,4 +292,32 @@ func Main(args []string) int {
 	}
 	fmt.Fprintln(os.Stderr, "usage: turnpanel-sandbox <config.json> | --check <config.json> | --probe | vmm <turnpanel-vmm> <vm.json> | unpack <image> <folder> | remove <folder> | usage <folder> | userns [--bind <source>:<target>]... [--chdir <dir>] -- <program> [args...]")
 	return 2
+}
+
+// diskUsage counts allocated blocks, as du does, without following symlinks.
+func diskUsage(root string) int64 {
+	var total int64
+	type fileID struct{ device, inode uint64 }
+	seen := make(map[fileID]struct{})
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			if st, ok := info.Sys().(*syscall.Stat_t); ok {
+				// Linked dependency trees can name the same blocks millions of times.
+				if st.Nlink > 1 && !d.IsDir() {
+					key := fileID{uint64(st.Dev), st.Ino}
+					if _, ok := seen[key]; ok {
+						return nil
+					}
+					seen[key] = struct{}{}
+				}
+				total += st.Blocks * 512
+			}
+		}
+		return nil
+	})
+
+	return total
 }
