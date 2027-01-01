@@ -32,17 +32,6 @@ window#waybar {
 #window {
   color: #b6bfd3;
 }
-#workspaces button {
-  border: none;
-  padding: 0 10px;
-  min-width: 12px;
-  margin: 6px 2px;
-}
-#workspaces button.focused {
-  background: #282e47;
-  color: #c9c6ff;
-  border-radius: 8px;
-}
 
 window:not(#waybar),
 #outer-box,

@@ -28,22 +28,26 @@ def close_target(x, y):
             return None
     # Decorations are relative to the parent. Window rectangles are absolute.
     # Check floating windows first and never click through their content.
-    def hit(node, origin):
+    # A background tab shows its title and close mark but none of its content.
+    def hit(node, origin, tab=False):
         rect = node["rect"]
+        tabs = node["layout"] == "tabbed" and any(
+            c.get("visible") and not c["fullscreen_mode"] for c in node["nodes"])
         for child in reversed(node["nodes"] + node["floating_nodes"]):
-            result = hit(child, rect)
+            result = hit(child, rect, tabs)
             if result is not None:
                 return result
-        if not node.get("visible") or not node.get("app_id"):
+        if not node.get("app_id") or not (node.get("visible") or tab):
             return None
-        if (rect["x"] <= x < rect["x"] + rect["width"] and
+        if (node["visible"] and rect["x"] <= x < rect["x"] + rect["width"] and
                 rect["y"] <= y < rect["y"] + rect["height"]):
             return False
         deco = node["deco_rect"]
         dx = x - origin["x"] - deco["x"]
         dy = y - origin["y"] - deco["y"]
         if 0 <= dx < deco["width"] and 0 <= dy < deco["height"]:
-            if node["border"] == "normal" and not node["fullscreen_mode"] and dx >= deco["width"] - 34:
+            # Tabs draw the mark for every window, including those with their own header.
+            if (node["border"] == "normal" or tab) and not node["fullscreen_mode"] and dx >= deco["width"] - 34:
                 return node["id"]
             return False
         return None

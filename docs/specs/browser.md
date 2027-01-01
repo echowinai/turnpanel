@@ -1,6 +1,6 @@
 # Chromium on Desktop
 
-**Desktop transition.** The member desktop replaces the shared agent browser. Disable browser warm-up, CDP tools and shared live subscriptions. Chromium is an optional Wayland application. Both Desktop and desktop.step launch it with the same member profile. Keep host Chromium for app tests. Desktop Chromium relies on container isolation. Nested user namespaces and setuid helpers are blocked, so explain the absence of a Chromium sandbox in Runtime. Sway tiles regular windows across the available 1280 × 800 display above the bottom panel. This keeps application content visible to the job when it moves between Chromium and other windows. Dialogs may float.
+**Desktop transition.** The member desktop replaces the shared agent browser. Disable browser warm-up, CDP tools and shared live subscriptions. Chromium is an optional Wayland application. Both Desktop and desktop.step launch it with the same member profile. Keep host Chromium for app tests. Desktop Chromium relies on container isolation. Nested user namespaces and setuid helpers are blocked, so explain the absence of a Chromium sandbox in Runtime. Sway tiles regular windows across the available 1280 × 800 display above the bottom panel. This keeps application content visible to the job when it moves between Chromium and other windows. Tiles follow the golden ratio on a single desktop (services.md, "One desktop and golden ratio tiles"). Dialogs may float.
 
 ### Desktop streaming
 
