@@ -51,6 +51,39 @@ const choice: SurfaceDoc = {
 };
 
 describe("Surface: rich content", () => {
+  it("uses preset defaults, independent overrides and semantic headings", () => {
+    show(
+      {
+        version: 1,
+        data: { help: "Updated today" },
+        root: {
+          type: "pane",
+          title: "Reviews",
+          children: [
+            { type: "heading", level: 1, text: "Results", size: "ui", weight: "medium", align: "center" },
+            { type: "text", variant: "label", text: "Approved" },
+            { type: "text", variant: "value", text: "12", tone: "success", align: "end" },
+            { type: "text", variant: "lead", text: "Ready to send" },
+            { type: "text", variant: "hint", text: "$help" },
+            { type: "text", variant: "caption", weight: "medium", text: "Last week" },
+            { type: "text", tone: "muted", text: "Previous result" },
+          ],
+        },
+      },
+      host().h,
+    );
+    expect(screen.getByRole("heading", { level: 2, name: "Results" })).toHaveClass(
+      "text-ui",
+      "font-medium",
+      "text-center",
+    );
+    expect(screen.getByText("Approved")).toHaveClass("text-ui", "font-semibold");
+    expect(screen.getByText("12")).toHaveClass("text-h2", "text-end", "text-accent-deep", "tabular-nums");
+    expect(screen.getByText("Ready to send")).toHaveClass("text-h3", "font-medium");
+    expect(screen.getByText("Updated today")).toHaveClass("text-ui", "text-ink-muted");
+    expect(screen.getByText("Last week")).toHaveClass("text-micro", "font-medium", "text-ink-subtle");
+    expect(screen.getByText("Previous result")).toHaveClass("text-ink-muted");
+  });
   it("renders milestones in order, copyable code, and an attributed quote", async () => {
     const user = userEvent.setup();
     const { h } = host();

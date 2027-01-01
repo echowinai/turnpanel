@@ -42,7 +42,7 @@ export function AgentGrid({
             pi
             <span className="inline-flex items-center gap-1 rounded-full bg-accent/20 px-2 py-0.5 text-micro font-medium text-accent-deep">
               <CheckIcon aria-hidden="true" className="size-3.5" />
-              Built in, ready now
+              Built in, needs a model
             </span>
           </span>
           <span className="text-ui text-ink-muted">{AGENT_LINES.pi}</span>

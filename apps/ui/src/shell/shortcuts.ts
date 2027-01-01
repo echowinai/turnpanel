@@ -64,14 +64,14 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
     id: "palette",
     label: "Search conversations across spaces",
     group: "Search and navigation",
-    keys: ["Mod+K"],
+    keys: ["Mod+K", "Mod+P"],
     inInput: true,
   },
   {
     id: "quickNav",
     label: "Go to an item or action",
     group: "Search and navigation",
-    keys: ["Alt+P", "Mod+P"],
+    keys: ["Alt+P"],
     inInput: true,
   },
   {

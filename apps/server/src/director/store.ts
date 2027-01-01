@@ -16,6 +16,7 @@ export interface DirectorSettings {
   heartbeatMinutes: number | null;
   publicReadsRevision: number;
   publicReads: directorTools.PublicReads;
+  agentPreferences: directorTools.AgentPreferences;
   delegateJobDecisions: boolean;
   answerAfterMinutes: number | null;
   /** The month (`YYYY-MM`) the 80% budget warning was last sent for. */
@@ -42,6 +43,7 @@ interface Row {
   heartbeat_minutes: number | null;
   public_reads_revision: number;
   public_reads: string;
+  agent_preferences: string;
   delegate_job_decisions: number;
   answer_after_minutes: number | null;
   budget_warned_period: string | null;
@@ -64,6 +66,7 @@ const COLUMNS: Record<keyof Omit<DirectorSettings, "personId" | "createdAt" | "u
   heartbeatMinutes: "heartbeat_minutes",
   publicReadsRevision: "public_reads_revision",
   publicReads: "public_reads",
+  agentPreferences: "agent_preferences",
   delegateJobDecisions: "delegate_job_decisions",
   answerAfterMinutes: "answer_after_minutes",
   budgetWarnedPeriod: "budget_warned_period",
@@ -123,7 +126,7 @@ export class DirectorStore {
           ? value
             ? 1
             : 0
-          : key === "modelOptions"
+          : key === "modelOptions" || key === "agentPreferences"
             ? JSON.stringify(value ?? {})
             : (value as string | number | null),
       );
@@ -179,6 +182,7 @@ function toSettings(r: Row): DirectorSettings {
     heartbeatMinutes: r.heartbeat_minutes,
     publicReadsRevision: r.public_reads_revision,
     publicReads: readRules(r.public_reads),
+    agentPreferences: directorTools.agentPreferences.parse(JSON.parse(r.agent_preferences)),
     delegateJobDecisions: r.delegate_job_decisions === 1,
     answerAfterMinutes: r.answer_after_minutes,
     budgetWarnedPeriod: r.budget_warned_period,

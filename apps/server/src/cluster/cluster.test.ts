@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ApiError, defineTool, exposedTo, type Principal } from "@turnpanel/api";
 import { nodesApprove, nodesJoin, nodesList, nodesRemove, spacesMove } from "@turnpanel/api/tools/nodes";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Broker } from "../broker/broker.js";
 import { bootstrapNode } from "../nodes/bootstrap.js";
@@ -541,6 +541,9 @@ describe("moving a space between nodes", () => {
     const done = await a.service.moves.settled(id);
     expect(done?.state, done?.error ?? "").toBe("done");
 
+    expect(a.service.moves.list({ spaceId: id })[0]).toEqual(done);
+    expect(a.service.moves.list({ spaceId: "spc_unrelated" })).toEqual([]);
+    expect(a.service.moves.list().some((m) => m.spaceId === id)).toBe(false);
     const moved = join(b.dir, "spaces", id);
     expect(readFileSync(join(moved, "space", "hello.txt"), "utf8")).toBe("notes from Priya Shah\n");
     expect(readFileSync(join(moved, "apps", "app_notes.sqlite"), "utf8")).toBe(
@@ -578,6 +581,30 @@ describe("moving a space between nodes", () => {
       "done",
     );
     expect(existsSync(join(b.dir, "incoming", `${id}`))).toBe(false);
+  }, 60_000);
+
+  it("waits for a reconnect when the first readiness check finds the target offline", async () => {
+    const id = "spc_reconnect";
+    await seedSpace(a, b, id);
+    const links = a.service.nodeLinks;
+    const request = links.request.bind(links);
+    let missed = false;
+    const spy = vi.spyOn(links, "request").mockImplementation((node, method, params, timeout) => {
+      if (method === "space.move.ready" && !missed) {
+        missed = true;
+        return Promise.reject(new ApiError("unavailable", "Node is offline."));
+      }
+      return request(node, method, params, timeout);
+    });
+    try {
+      await a.service.moveSpace(id, b.service.self.id, { acknowledgeFolders: false, force: false }, sam);
+      const result = await a.service.moves.settled(id);
+      expect(missed).toBe(true);
+      expect(result?.state, result?.error ?? "").toBe("done");
+      expect(result?.transfer).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
   }, 60_000);
 
   it("lists shared folders that stay behind and moves only once the person agrees", async () => {

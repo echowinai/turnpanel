@@ -19,7 +19,6 @@ import {
   type Topic,
 } from "@turnpanel/api";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { forgetBrowserViews } from "../browser/warm-view";
 import { isLowSpecDevice } from "../design/device";
 import { refreshSettledThread } from "../jobs/thread-cache";
 import { checkForNewBuild } from "../shell/stale-build";
@@ -151,7 +150,6 @@ const RECONNECT_AFTER_HIDDEN_MS = 30_000;
 export function StreamProvider({ client, children }: { client: StreamClient; children: ReactNode }) {
   useEffect(
     () => () => {
-      forgetBrowserViews(client);
       client.close();
     },
     [client],
@@ -230,6 +228,15 @@ export function useWorkspaceStream() {
     void client.invalidateQueries({ queryKey: ["sign-in", "methods"] });
     void client.invalidateQueries({ queryKey: ["tool", "settings.get"] });
   });
+  const stream = useStream();
+  // The server replays only non-idle markers when the socket reconnects.
+  useEffect(
+    () =>
+      stream?.onStatusChange((status) => {
+        if (status === "open") client.setQueryData<RailMarkers>(RAIL_KEY, {});
+      }),
+    [client, stream],
+  );
   useStreamTopic("workspace:rail", undefined, (event) => {
     const parsed = railMarker.safeParse(event);
     if (!parsed.success) return;

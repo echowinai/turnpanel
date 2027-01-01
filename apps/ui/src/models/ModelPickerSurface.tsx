@@ -1,4 +1,5 @@
-import { XMarkIcon } from "@heroicons/react/24/outline";
+import { ChevronUpDownIcon } from "@heroicons/react/16/solid";
+import { ChevronUpIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { Dialog, Popover } from "radix-ui";
 import {
   type ReactElement,
@@ -12,6 +13,25 @@ import {
 import { PHONE_COMPOSER_QUERY } from "../composer/Region";
 import { floatLayer } from "../design/button";
 import "./model-picker.css";
+
+// Return the native button so the popover can attach its trigger ref directly.
+export function modelRowTrigger(label: string, Indicator: typeof XMarkIcon, shown: string, compact: boolean) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className={`flex w-full min-w-0 items-center rounded-sm bg-well text-ui text-ink transition-[background-color,transform] duration-[140ms] hover:bg-wash active:scale-[.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-splash/50 ${compact ? "h-8 gap-1.5 px-2 coarse:h-11" : "h-10 gap-2 px-3 pointer-coarse:h-11"}`}
+    >
+      <Indicator aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-muted" />
+      <span className="min-w-0 flex-1 truncate text-left">{shown}</span>
+      {compact ? (
+        <ChevronUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-ink-subtle" />
+      ) : (
+        <ChevronUpIcon aria-hidden="true" className="size-3.5 shrink-0 text-ink-subtle" />
+      )}
+    </button>
+  );
+}
 
 // A short touch viewport can show the composer chip when a phone rotates to landscape.
 const SHEET_QUERY = `${PHONE_COMPOSER_QUERY}, (pointer: coarse) and (max-height: 33.75rem)`;

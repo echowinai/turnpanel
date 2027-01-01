@@ -125,10 +125,13 @@ export function SidebarPages({
   return (
     <aside
       aria-label="Right sidebar"
-      className={`group/pages relative flex h-full min-h-0 shrink-0 flex-col bg-transparent max-md:bg-frame ${fillWidth ? "min-w-0 grow" : width ? "" : "w-full"}`}
+      className={`group/pages relative flex h-full min-h-0 shrink-0 flex-col bg-transparent max-md:bg-frame md:p-2 ${fillWidth ? "min-w-0 grow" : width ? "" : "w-full"}`}
       style={fillWidth || !width ? undefined : { width }}
     >
-      <div ref={viewport} className="relative min-h-0 flex-1 overflow-hidden overscroll-x-contain">
+      <div
+        ref={viewport}
+        className="relative min-h-0 flex-1 overflow-hidden overscroll-x-contain md:rounded-lg md:border md:border-line md:bg-frame/92 md:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+      >
         <div
           ref={(el) => {
             strip.current = el;
@@ -166,8 +169,8 @@ export function SidebarPages({
             <ChevronRightIcon className="size-4" aria-hidden="true" />
           </button>
         ) : null}
-        {/* Pinned inside the page's 8px inset, so it sits within the Recent jobs card; pages leave room for it. */}
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-center">
+        {/* Keep the page switcher inside the shared frame as pages slide beneath it. */}
+        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-center md:bottom-1">
           <PageTabs page={page} pager={pager} apps={apps} />
         </div>
       </div>

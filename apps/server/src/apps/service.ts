@@ -424,7 +424,7 @@ export class AppService {
   async install(
     spaceId: string,
     appId: string,
-    by: { principal: Principal; approvedHash?: string | undefined },
+    by: { principal: Principal; approvedHash?: string | undefined; confirmedDirectly?: boolean | undefined },
   ): Promise<InstallResult> {
     const read = this.projects.readManifest(spaceId, appId);
     if (!read.ok)
@@ -471,7 +471,10 @@ export class AppService {
     });
 
     // Only a signed-in person can approve, and only the manifest they were shown.
-    const approved = by.principal.caller === "session" && by.approvedHash === hash;
+    const reviewed = by.principal.caller === "director" && by.confirmedDirectly;
+    if (reviewed && by.approvedHash !== hash)
+      throw new ApiError("conflict", "The manifest changed. Review the new capabilities before installing.");
+    const approved = (by.principal.caller === "session" || reviewed) && by.approvedHash === hash;
     if (newlyAsked.length > 0 && !approved) return result("needs_approval");
 
     const db = this.appDatabase(spaceId, appId);

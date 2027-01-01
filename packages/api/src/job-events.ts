@@ -2,6 +2,7 @@ import { z } from "zod";
 import { harnessCommand } from "./commands.js";
 import { elicitationAction, mcpToolResult } from "./mcp.js";
 import { capabilityChange } from "./tools/apps.js";
+import { workerNeed } from "./tools/requests.js";
 
 // References (job-events.md §2, "References")
 export const personRef = z.object({ type: z.literal("person"), id: z.string() });
@@ -46,6 +47,24 @@ export const JOB_STATUSES = [
 ] as const;
 export const jobStatus = z.enum(JOB_STATUSES);
 export type JobStatus = z.infer<typeof jobStatus>;
+
+/** Provider responses are untrusted. Only fixed guidance may cross into events and notifications. */
+export function providerFailureMessage(detail: string): string {
+  const auth =
+    "The provider rejected access. Check the key and model permissions in Settings, Models, then try again.";
+  const limit = "The provider is rate limiting requests. Wait a moment, then try again.";
+  const outage = "The model service is temporarily unavailable. Try again later or choose another model.";
+  if ([auth, limit, outage].includes(detail)) return detail;
+  const status = detail.match(/^\s*(?:HTTP(?:\/[\d.]+)?\s+|status(?: code)?[: ]+)?(\d{3})\b/i)?.[1];
+  if (status === "429") return limit;
+  if (status === "401" || status === "403") return auth;
+  if (status?.startsWith("5")) return outage;
+  if (/rate[_ -]?limit|too many requests/i.test(detail)) return limit;
+  if (/api[_ -]?key|unauthorized|forbidden|authentication|\/login\b|provider and its key/i.test(detail))
+    return auth;
+  if (/temporarily unavailable|service unavailable|timed? out|ECONNREFUSED/i.test(detail)) return outage;
+  return "The model request failed. Check the provider address and model in Settings, Models, then try again.";
+}
 
 export const jobError = z.object({
   code: z.string(),
@@ -147,6 +166,13 @@ export const directorAnswer = z.object({ jobId: z.string(), reason: z.string().m
 export type DirectorAnswer = z.infer<typeof directorAnswer>;
 
 export const requestSubject = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("worker_need"),
+    need: workerNeed,
+    ownerId: z.string(),
+    directorJobId: z.string(),
+    key: z.string(),
+  }),
   z.object({
     kind: z.literal("app_install"),
     appId: z.string(),
@@ -333,7 +359,11 @@ export const JOB_EVENT_DATA = {
   "turn.started": z.object({ by: actorRef, messageId: z.string() }),
   "message.user": z.object({ messageId: z.string(), text: z.string(), attachments: z.array(attachment) }),
   "message.delta": z.object({ messageId: z.string(), text: z.string() }),
-  "message.assistant": z.object({ messageId: z.string(), text: z.string() }),
+  "message.assistant": z.object({
+    messageId: z.string(),
+    text: z.string(),
+    phase: z.enum(["commentary", "final"]).optional(),
+  }),
   "thinking.delta": z.object({ messageId: z.string(), text: z.string() }),
   thinking: z.object({ messageId: z.string(), text: z.string(), hidden: z.boolean().optional() }),
   "turn.ended": z.object({

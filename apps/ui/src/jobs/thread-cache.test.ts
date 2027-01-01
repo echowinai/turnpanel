@@ -124,6 +124,21 @@ describe("a thread loaded a page at a time", () => {
     expect(userTexts(thread)).toEqual(Array.from({ length: 401 }, (_, i) => `Question ${i + 1}`));
   });
 
+  it("keeps the last conversation through a long stretch of quiet Director wakes", async () => {
+    const s = server(1);
+    const thread = new Thread("spc_1", "job_1");
+    await thread.open(s.api);
+    for (let n = 2; n <= 500; n++) {
+      const events = s.add(n);
+      for (const e of events) if (e.kind === "message.assistant" && n > 100) e.data.text = "[quiet]";
+      thread.append(events.filter((e) => n <= 100 || e.kind !== "message.user"));
+    }
+    await thread.trimHistory(s.api, () => true);
+    expect(thread.from).toBe(397);
+    expect(userTexts(thread)).toEqual(["Question 100"]);
+    expect(thread.store.getText("a:m100")).toBe("Answer 100");
+  });
+
   it("keeps the history if the person scrolls away while the boundary is being read", async () => {
     const s = server(1);
     const thread = new Thread("spc_1", "job_1");

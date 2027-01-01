@@ -20,6 +20,8 @@ export function SpaceVmSection({ space }: { space: Space }) {
   const vm = useVmLive(space);
   if (space.kind !== "regular") return null;
   const m = vm.metrics;
+  const shared = space.sandbox === "container";
+  const disk = shared && m?.containerDiskBytes === undefined ? undefined : m;
   const pct = (used: number, total: number) => (total > 0 ? (used / total) * 100 : undefined);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls; this is a labelled group of meters
@@ -50,11 +52,13 @@ export function SpaceVmSection({ space }: { space: Space }) {
           />
           <ResourceRow
             icon="disk"
-            label="Disk"
-            percent={m ? pct(m.diskUsedGiB, m.diskTotalGiB) : undefined}
+            label={shared ? "Shared disk" : "Disk"}
+            percent={disk ? pct(disk.diskUsedGiB, disk.diskTotalGiB) : undefined}
             value={
-              m
-                ? `${formatBytes(m.diskUsedGiB * GiB)} / ${formatBytes(m.diskTotalGiB * GiB)}`
+              disk
+                ? shared
+                  ? `${formatBytes(Math.max(0, disk.diskTotalGiB - disk.diskUsedGiB) * GiB)} free`
+                  : `${formatBytes(disk.diskUsedGiB * GiB)} / ${formatBytes(disk.diskTotalGiB * GiB)}`
                 : "Not reported"
             }
           />
@@ -77,6 +81,8 @@ export function SpaceVmDetails({ space }: { space: Space }) {
   const can = useCan(space);
   const capacity = useTool("spaces.capacity", { nodeId: space.homeNodeId, spaceId: space.id });
   if (space.kind !== "regular") return null;
+  const storage =
+    space.sandbox === "container" ? "Shared disk" : `${formatBytes(space.resources.diskGiB * GiB)} disk`;
   const preset =
     capacity.data?.presets.find(
       (p) =>
@@ -89,8 +95,8 @@ export function SpaceVmDetails({ space }: { space: Space }) {
       <p className="font-semibold text-ink-muted">{vmName(space)}</p>
       <p>
         {space.resources.capped === false
-          ? `Uncapped CPU and memory · ${formatBytes(space.resources.diskGiB * GiB)} disk`
-          : `${space.resources.vcpus} vCPU · ${formatBytes(space.resources.memoryMiB * MiB)} · ${formatBytes(space.resources.diskGiB * GiB)} · ${preset}`}
+          ? `Uncapped CPU and memory · ${storage}`
+          : `${space.resources.vcpus} vCPU · ${formatBytes(space.resources.memoryMiB * MiB)} · ${storage} · ${preset}`}
       </p>
       <p>Base image {space.imageVersion ?? "not reported"}</p>
       {can("space.resources.set") ? (

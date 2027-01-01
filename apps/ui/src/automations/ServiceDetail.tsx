@@ -30,6 +30,7 @@ import { buttonLinkClass } from "../design/link-button";
 import { StatusDot } from "../design/status-dot";
 import { Time } from "../design/time";
 import { useSpace } from "../spaces/SpaceLayout";
+import { ServiceApproval } from "./ServiceApproval";
 import { serviceSubline } from "./ServicesList";
 import { actorWords, ReviewUpdate } from "./ServiceUpdateReview";
 import {
@@ -308,7 +309,6 @@ export function ServiceDetail() {
   );
   useServicesLive(space.id);
   const [confirm, setConfirm] = useState(false);
-  const [consentRevision, setConsentRevision] = useState<string>();
   const refresh = () => {
     void client.invalidateQueries({ queryKey: toolKey("services.get", space.id) });
     void client.invalidateQueries({ queryKey: toolKey("services.list", space.id) });
@@ -316,7 +316,6 @@ export function ServiceDetail() {
   const consent = useToolMutation("services.consent", {
     space: space.id,
     onSuccess: () => {
-      setConsentRevision(undefined);
       refresh();
     },
   });
@@ -462,7 +461,7 @@ export function ServiceDetail() {
       {canGrant || authorizedByMe ? (
         <Group title="Member authorization">
           {canGrant ? (
-            <Button onClick={() => setConsentRevision(s.authorization.revision)}>Allow to run as me</Button>
+            <ServiceApproval spaceId={space.id} service={s} refresh={refresh} />
           ) : (
             <Button disabled={consent.isPending} onClick={() => consent.mutate({ id: s.id, grant: false })}>
               Withdraw authorization and stop
@@ -470,26 +469,6 @@ export function ServiceDetail() {
           )}
         </Group>
       ) : null}
-      <ConfirmDialog
-        open={consentRevision !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setConsentRevision(undefined);
-        }}
-        title={`Allow "${s.name}" to run as you?`}
-        confirmLabel="Allow to run as me"
-        pending={consent.isPending}
-        error={consent.error}
-        onConfirm={() => consent.mutate({ id: s.id, grant: true, revision: consentRevision })}
-      >
-        <p>
-          This service will run under your space user and use your TurnPanel permissions after you sign out.
-          Jobs it starts can use your saved harness sign-ins.
-        </p>
-        <p>
-          Review the command and files it runs. You can withdraw this authorization from the service page.
-        </p>
-        <code className="block whitespace-pre-wrap break-words">{commandLine(s.definition.command)}</code>
-      </ConfirmDialog>
       <Group title="Logs">
         <LiveLogs s={s} spaceId={space.id} />
       </Group>

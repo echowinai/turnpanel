@@ -175,9 +175,9 @@ export type JobMessageInput = z.infer<typeof jobMessageInput>;
 
 export const jobsStart = defineTool({
   name: "jobs.start",
-  annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
   description:
-    'Start a job: a conversation with a harness in this space. Pass parentJobId to start a sub-job from inside a job. A sub-job reports back to its parent by itself (its result, failures, questions waiting on a person, usage pauses), waking the parent when it is idle, so there is no need to poll it; notifyParent and wakeParent change that. When the person asks for a particular model, pass it as model (an id or name from jobs.subAgentOptions; a sub-job started by a job takes a name such as "Fable 5.2" as its id): without one the job runs on the harness\'s default model. To attach a file from another space (such as an upload in Director chat), include it in message.attachments with fromSpace and path; TurnPanel stages one shared copy in the target space without duplicating identical files.',
+    'Start a job in this space. Director automatically prepares an explicitly requested agent in isolated spaces. Pass parentJobId to start a sub-job from inside a job. A sub-job reports back to its parent by itself (its result, failures, questions waiting on a person, usage pauses), waking the parent when it is idle, so there is no need to poll it; notifyParent and wakeParent change that. When the person asks for a particular model, pass it as model (an id or name from jobs.subAgentOptions; a sub-job started by a job takes a name such as "Fable 5.2" as its id): without one the job runs on the harness\'s default model. To attach a file from another space (such as an upload in Director chat), include it in message.attachments with fromSpace and path; TurnPanel stages one shared copy in the target space without duplicating identical files.',
   input: z.object({
     message: jobMessageInput,
     harness: z.string().optional(),
@@ -229,7 +229,7 @@ export type SubAgentOption = z.infer<typeof subAgentOption>;
 export const jobsSubAgentOptions = defineTool({
   name: "jobs.subAgentOptions",
   description:
-    "List the harnesses and models a job may start a sub-agent on with jobs.start in this space (the installed ones the space allows), the one used when jobs.start names none, and the harnesses TurnPanel offers that aren't installed here, for the person to install.",
+    "List the harnesses and models a job may start a sub-agent on with jobs.start in this space (the installed ones the space allows), the one used when jobs.start names none, and the harnesses TurnPanel offers that aren't installed here, with the next action for each. Director can use harnesses.ensure.",
   input: z.object({}),
   output: z.object({
     /** False when the space limits sub-agents to an allow list. */
@@ -238,7 +238,12 @@ export const jobsSubAgentOptions = defineTool({
     harnesses: z.array(subAgentOption),
     /** The catalogue's harnesses that aren't installed in this space: a person can install them on the Tools page. */
     notInstalled: z.array(
-      z.object({ harness: z.string(), label: z.string(), ownModels: z.string().optional() }),
+      z.object({
+        harness: z.string(),
+        label: z.string(),
+        ownModels: z.string().optional(),
+        next: z.enum(["blocked", "prepare", "ask_admin"]),
+      }),
     ),
   }),
   access: "read",

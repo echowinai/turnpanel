@@ -130,12 +130,18 @@ try {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         assert.equal(await channel.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
         assert.equal(await model.evaluate((node) => node.getBoundingClientRect().width >= 110), true);
-        assert.equal(
-          await toolbar.evaluate((node) =>
-            node.clientWidth >= 640 ? node.clientHeight === 47 : node.clientHeight > 47,
-          ),
-          true,
-        );
+        const controlHeight = touch ? 44 : 32;
+        const harness = toolbar.getByRole("combobox", { name: "Director harness" });
+        const harnessBox = await harness.boundingBox();
+        const modelBox = await model.boundingBox();
+        assert.equal(harnessBox.height, controlHeight);
+        assert.equal(modelBox.height, controlHeight);
+        assert.equal(harnessBox.y, modelBox.y);
+        const { clientHeight, clientWidth } = await toolbar.evaluate(({ clientHeight, clientWidth }) => ({
+          clientHeight,
+          clientWidth,
+        }));
+        assert.equal(clientHeight, clientWidth >= 640 ? controlHeight + 8 : controlHeight * 2 + 12);
 
         const actions = toolbar.getByRole("button", { name: "Director actions" });
         await activate(actions);
@@ -143,7 +149,6 @@ try {
         await page.keyboard.press("Escape");
         await page.getByRole("menu").waitFor({ state: "hidden" });
 
-        const harness = toolbar.getByRole("combobox", { name: "Director harness" });
         await activate(harness);
         await page.getByRole("option", { name: "Other harness" }).waitFor();
         await page.keyboard.press("Escape");
@@ -164,7 +169,18 @@ try {
           await activate(toolbar.getByRole("button", { name: "Show work panel" }));
           const panel = page.getByRole("complementary", { name: "Director operations panel" });
           const close = panel.getByRole("button", { name: "Close work panel" });
+          const views = panel.getByRole("navigation", { name: "Director views" });
+          for (const name of [/^Work/, /^Canvas/, /^Systems/]) {
+            const tab = views.getByRole("button", { name });
+            assert.ok(await tab.locator("svg").isVisible());
+            assert.equal((await tab.boundingBox()).height, touch ? 44 : 28);
+          }
+          assert.equal((await close.boundingBox()).y, (await views.boundingBox()).y + (touch ? 0 : -2));
           await activate(panel.getByRole("button", { name: "Systems", exact: true }));
+          await activate(close);
+          await panel.waitFor({ state: "hidden" });
+          await activate(toolbar.getByRole("button", { name: "Open Canvas" }));
+          await views.getByRole("button", { name: "Canvas", pressed: true }).waitFor();
           await activate(close);
           await panel.waitFor({ state: "hidden" });
         }
@@ -173,7 +189,17 @@ try {
           await activate(toolbar.getByRole("button", { name: "Talk to Director" }));
           const voice = page.getByRole("dialog", { name: "Use your microphone?" });
           await voice.getByRole("button", { name: "Cancel" }).click();
-          const activity = channel.getByRole("button", { name: /orchard irrigation review/ });
+          assert.equal(
+            await channel.getByText(/orchard irrigation review|conversation was compacted/).count(),
+            0,
+          );
+          await activate(toolbar.getByRole("button", { name: "Show work panel" }));
+          const panel = page.getByRole("complementary", { name: "Director operations panel" });
+          await activate(
+            panel.getByRole("navigation", { name: "Director views" }).getByRole("button", { name: /^Work/ }),
+          );
+          await activate(panel.getByRole("button", { name: "Recent activity" }));
+          const activity = panel.getByRole("button", { name: /orchard irrigation review/ });
           await activate(activity);
           assert.equal(await activity.getAttribute("aria-expanded"), "true");
           assert.equal(
@@ -184,6 +210,8 @@ try {
             true,
           );
           await activate(activity);
+          await activate(panel.getByRole("button", { name: "Close work panel" }));
+          await panel.waitFor({ state: "hidden" });
           const reply = channel.getByRole("button", { name: "Copy response markdown" });
           await reply.scrollIntoViewIfNeeded();
           assert.ok(await reply.evaluate((node) => node.getBoundingClientRect().right <= innerWidth));

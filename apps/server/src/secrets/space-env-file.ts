@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { ApiError, envTools } from "@turnpanel/api";
+import { parse } from "smol-toml";
 import { shareInSpace } from "../spaces/shared-files.js";
 
 // A deliberately small reader and writer for the one thing `space.env.add` changes: the `apk` list
@@ -23,13 +26,23 @@ function packagesRange(lines: string[]): { start: number; end: number } | undefi
 
 /** The `apk` entries, or an empty list when the file or the key is missing. */
 export function readApkPackages(text: string): string[] {
-  const lines = text.split(/\r?\n/);
-  const range = packagesRange(lines);
-  if (!range) return [];
-  const body = lines.slice(range.start + 1, range.end).join("\n");
-  const match = /^\s*apk\s*=\s*\[([\s\S]*?)\]/m.exec(body);
-  if (!match) return [];
-  return [...(match[1] ?? "").matchAll(/"([^"\n]*)"/g)].map((m) => m[1] ?? "");
+  if (!text.trim()) return [];
+  try {
+    const group = parse(text).packages;
+    if (group === undefined) return [];
+    if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error();
+    const packages = envTools.packageName
+      .array()
+      .max(500)
+      .parse("apk" in group ? group.apk : []);
+    if (new Set(packages.map((p) => p.split(/[~=]/)[0])).size !== packages.length) throw new Error();
+    return packages;
+  } catch {
+    throw new ApiError(
+      "invalid_input",
+      "Check the [packages] apk list in space.env.toml. Use one valid Alpine constraint per package.",
+    );
+  }
 }
 
 /** The file text with the `apk` list replaced. Starts a new file when `text` is empty. */
@@ -72,8 +85,8 @@ export function readEnvFile(path: string): string {
 /** Writes beside the file and renames, so tp-guest never reads half a file. */
 export function writeEnvFile(path: string, text: string): void {
   mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, text);
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  writeFileSync(tmp, text, { flag: "wx" });
   shareInSpace(tmp);
   renameSync(tmp, path);
 }

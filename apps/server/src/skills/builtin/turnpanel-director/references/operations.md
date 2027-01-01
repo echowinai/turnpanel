@@ -28,3 +28,17 @@ Resolve the source space and use `files.resolve` or `files.list`. Check the arti
 Use `actions.list` to discover valid destinations and parameters. Offer an action button for a choice. Use `actions.run` when asked to open the destination now. If no window receives it, offer the returned link. Opening a dialog never completes the underlying action.
 
 Check `notifications.list` for inbox questions and `inbox.tasks.list` for open items already waiting on the person's Inbox Kanban board. Use `inbox.tasks.create` to collect decisions, feedback requests, reviews or manual input items onto their Inbox board with `spaceId`, `jobId`, `outcomeId` or `linkRoute` so nothing gets buried in chat. Update or close superseded cards with `inbox.tasks.update`. Use `notify.send` for a requested alert or significant change. Omit recipients and space for a private update. Confirm the intended audience before addressing a team. A notification preference controls delivery. For an alert based on future work, identify the actual trigger and who will send the alert.
+
+## How do I install software in a container?
+
+Name the target space on every call. Check `space.env.get` for installed versions. Use `space.env.search` for Alpine package names. With Manage, request packages through `space.env.add`. Use apps.install for apps and harnesses.ensure for agents.
+
+Check `pending`, `error` and `installed` before reporting success. A stopped space applies changes at start. Restricted spaces need cached packages. Retry the same request after resolving a failure. Use `space.env.remove` to drop explicit requests and check which dependencies remain. Do not use host package commands.
+
+## How do I coordinate browser and desktop automation?
+
+Use `desktop.prepare` in a named running container for a private Wayland session. Link the returned service for the person's authorization. Use `services.get` to verify health and `services.stop` to stop it. The profile includes automation. Delegate desktop work to a regular job in that space. Its current harness calls desktop.step to observe, act and verify. Read director.work before answering a desktop form. If delegateJobDecisions is true and the requested task requires screen sharing with the job's model, use jobs.respond with the pending jobId and requestId, action `accept`, content `{"allow":true}` and a short reason. This covers one turn. Otherwise leave it to the owner. No separate model or API key is required. Use `sets: ["browser"]` for Chromium separately. Before first launch, direct the manager to Runtime to import a shared profile if needed. Open the member view with desktop.open.
+
+A working Desktop tab only confirms viewing. Re-run desktop.prepare to update an old desktop profile. If installation is blocked, relay the returned next step. Only the owner can authorize the service or allow future turns.
+
+For an interactive website, pass the target URL, intended result and stopping conditions to the member's job. Tell it to use the desktop-automation skill and reuse the member's Chromium window. Use web search or fetch for public information that needs no interaction. Schedule only one desktop job at a time per space and wait for the member to release control before resuming.
