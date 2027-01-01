@@ -156,7 +156,9 @@ pi's sessions live in `/space/.pi/sessions`. Its per-job `models.json` and setti
 
 ## 5. MCP for every harness
 
-Every managed harness gets TurnPanel's MCP endpoint (`http://turnpanel.internal/mcp/spaces/<spaceId>`, with the job token), configured at launch through the harness's own mechanism (a flag, an environment variable, or a per-job config file in the user's home). The server's MCP `instructions` and the `context.get` tool give orientation (api.md §6). Both carry the same short guidance (`apps/server/src/agent/guidance.ts`) for jobs with desktop.step. The member can take control from Desktop. Integrations reach harnesses through the same endpoint (integrations.md §4).
+Every managed harness gets TurnPanel's MCP endpoint (`http://turnpanel.internal/mcp/spaces/<spaceId>`, with the job token), configured at launch through the harness's own mechanism (a flag, an environment variable, or a per-job config file in the user's home). The server's MCP `instructions` and the `context.get` tool give orientation (api.md §6). Integrations reach harnesses through the same endpoint (integrations.md §4).
+
+Both orientation paths use shared guidance (`apps/server/src/agent/guidance.ts`) selected for the caller's available tools, with separate guidance for Director. An ordinary caller that may call `desktop.step` is told to operate the member desktop with it for interactive browser or desktop automation. The member can take control from Desktop. An ordinary caller that may call `terminal.start` also receives the cleanup rule for the terminals it opened (terminal.md, "When the job is done").
 
 Managed jobs get guidance to use Surfaces when they enhance a regular reply in their launch guidance. The same policy reaches tool-enabled harnesses in MCP instructions and `context.get` (surfaces.md §1).
 
