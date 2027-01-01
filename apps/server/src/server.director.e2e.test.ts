@@ -792,3 +792,60 @@ it("steers an approval immediately and reports interrupted work across a clean r
     await second.server.stop();
   }
 });
+
+it("wakes itself once when a person's job finishes, and keeps a delayed wake across a restart", async () => {
+  const secretKey = randomBytes(32);
+  const pi = new FakeHarness("pi", { ...FAKE_CAPABILITIES, steering: true });
+  const server = { adapters: () => new Map([["pi", pi]]) };
+  const first = await startOwnerServer({ secretKey, server });
+  let directorId = "";
+  const director = async (tool: string, input: unknown) => {
+    const mcp = pi.sessions.find((s) => s.launch.jobId === directorId)?.launch.mcp;
+    const res = await fetch(`${mcp?.url.replace(/\/mcp\?tools=core$/, "")}/api/v1/tools/${tool}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${mcp?.token}` },
+      body: JSON.stringify(input),
+    });
+    return { status: res.status, body: (await res.json()) as ToolBody };
+  };
+  const wakes = async (base: OwnerServer) =>
+    (await base.tool<{ items: { reason: string; status: string }[] }>("wakes.list", { includeEnded: true }))
+      .body.items;
+  try {
+    const space = first.server.superSpaceId;
+    directorId = (await first.tool<{ jobId: string }>("director.enable", {})).body.jobId;
+    await waitFor(() => pi.sessions.some((s) => s.launch.jobId === directorId));
+    const mine = await first.tool<{ id: string }>(
+      "jobs.start",
+      { message: { text: "Export the list" } },
+      space,
+    );
+    await waitFor(() => pi.sessions.some((s) => s.launch.jobId === mine.body.id));
+    const event = { type: "job.finished", spaceId: space, jobId: mine.body.id };
+    expect((await director("wakes.create", { reason: "Tell them it is done", event })).status).toBe(200);
+    const delay = { amount: 2, unit: "hours" };
+    expect((await director("wakes.create", { reason: "Look again later", delay })).status).toBe(200);
+    expect((await first.tool("wakes.create", { reason: "x", delay })).status).toBe(403);
+
+    pi.sessions.find((s) => s.launch.jobId === mine.body.id)?.reply("Exported.");
+    const told = () =>
+      pi.sessions
+        .filter((s) => s.launch.jobId === directorId)
+        .flatMap((s) => [...s.steered.map((m) => m.text), ...s.sent.map((m) => m.message.text)])
+        .filter((text) => text.includes("Tell them it is done"));
+    await waitFor(() => told().length > 0, 15_000, "self-wake");
+    expect(told()).toHaveLength(1);
+    expect(told()[0]).toContain(mine.body.id);
+  } finally {
+    await first.server.stop();
+  }
+  const second = await startOwnerServer({ secretKey, server, dataDir: first.dataDir });
+  try {
+    expect((await wakes(second)).map((w) => [w.reason, w.status])).toEqual([
+      ["Look again later", "pending"],
+      ["Tell them it is done", "fired"],
+    ]);
+  } finally {
+    await second.server.stop();
+  }
+});

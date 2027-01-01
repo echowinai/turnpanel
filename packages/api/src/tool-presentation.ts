@@ -179,6 +179,9 @@ export const TOOL_LABELS: Readonly<Record<string, Copy>> = {
     "Workspace review failed",
     "chat",
   ),
+  "wakes.create": copy("Setting a wake…", "Set a one-time wake", "Setting a wake failed", "calendar"),
+  "wakes.list": copy("Checking wakes…", "Checked one-time wakes", "Wake check failed", "calendar"),
+  "wakes.cancel": copy("Cancelling a wake…", "Cancelled a wake", "Cancelling a wake failed", "calendar"),
   "director.work": copy("Checking active work…", "Checked active work", "Work check failed", "chat"),
   "terminal.run": copy("Running a command…", "Ran a command", "Command failed", "terminal"),
   "terminal.start": copy(

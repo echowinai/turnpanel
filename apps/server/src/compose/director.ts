@@ -8,6 +8,7 @@ import {
   type WorkspaceRole,
 } from "@turnpanel/api";
 import { directorGuidance } from "../agent/guidance.js";
+import type { Broker } from "../broker/broker.js";
 import { type AnswerDecision, directorMayAnswer, startedByDirector } from "../director/answers.js";
 import { type BudgetSpace, directorSpentUsd } from "../director/budget.js";
 import { CanvasStore } from "../director/canvas.js";
@@ -17,6 +18,8 @@ import { OutcomeStore } from "../director/outcomes.js";
 import { outcomeCheckNote, registerOutcomeTools } from "../director/outcomes-tools.js";
 import { overview } from "../director/overview.js";
 import { readGrant } from "../director/public-reads.js";
+import { SelfWakes } from "../director/self-wakes.js";
+import { registerSelfWakeTools } from "../director/self-wakes-tools.js";
 import { DirectorService, type OpenConfirm } from "../director/service.js";
 import { DirectorStore } from "../director/store.js";
 import { registerDirectorTools } from "../director/tools.js";
@@ -64,6 +67,8 @@ export interface DirectorParts {
   };
   /** Wakes each Director (director.md section 6); started by the server, stopped at shutdown. */
   waker: DirectorWaker;
+  /** Its own one-time wakes (director.md section 6.1), told of space events by the automations. */
+  selfWakes: SelfWakes;
   /** For the job tools (director.md section 5). */
   answers: {
     mayAnswer(call: {
@@ -83,6 +88,7 @@ export interface DirectorParts {
 export function composeDirector(o: {
   cluster: Database;
   registry: ToolRegistry;
+  broker: Pick<Broker, "decide">;
   /** Routed call helper for multi-node spaces (director.overview and confirmed calls). */
   route?: (req: CallRequest) => Promise<unknown>;
   store: SpaceStore;
@@ -337,6 +343,27 @@ export function composeDirector(o: {
       }),
     );
   };
+  const selfWakes = new SelfWakes({
+    db: (spaceId) => o.space(spaceId).db,
+    active: (personId) => service.active(personId),
+    directors: () =>
+      service.enabledPeople().flatMap((personId) => {
+        const { spaceId, jobId } = service.settings(personId) ?? {};
+        return spaceId && jobId && o.store.get(spaceId)?.homeNodeId === o.nodeId
+          ? [{ personId, spaceId, jobId }]
+          : [];
+      }),
+    broker: o.broker,
+    space: (spaceId) => {
+      const space = o.store.get(spaceId);
+      if (!space || space.archivedAt) return undefined;
+      return space.homeNodeId === o.nodeId ? "here" : "elsewhere";
+    },
+    job: findJob,
+    audit: (personId, input) =>
+      o.audit.record({ actor: { type: "person", id: personId, via: "director" }, ...input }),
+  });
+  registerSelfWakeTools(o.registry, selfWakes);
   // A replicated Inbox change is a hint only. Check open requests on the authoritative
   // worker at startup and on changes, including while that worker runs an older release.
   const checked = new Map<string, string>();
@@ -453,6 +480,7 @@ export function composeDirector(o: {
       );
       return checks.some(Boolean);
     },
+    selfWakes,
     claimDueOutcomes: (personId, nowMs) => outcomeStoreFor(personId)?.claimDue(nowMs) ?? [],
     ...(o.spaceName ? { spaceName: o.spaceName } : {}),
   });
@@ -615,6 +643,7 @@ export function composeDirector(o: {
           ),
       ),
     waker,
+    selfWakes,
     answers: {
       mayAnswer: (call) =>
         directorMayAnswer(

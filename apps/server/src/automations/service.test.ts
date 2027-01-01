@@ -718,6 +718,25 @@ describe("space events", () => {
     await h.svc.idle();
   });
 
+  it("tells its observer of every event, and survives one that throws", async () => {
+    const heard: unknown[] = [];
+    h = setup({
+      observeEvent: (event) => {
+        heard.push(event);
+        throw new Error("broken");
+      },
+    });
+    h.write("a.toml", onEvent("file.created", 'path = "inbox/"'));
+    h.svc.sync();
+    h.svc.emit({ type: "file.created", path: "elsewhere/x.csv" });
+    h.svc.emit({ type: "file.created", path: "inbox/x.csv" });
+    await flush();
+    expect(heard).toHaveLength(2);
+    expect(h.launcher.processes).toHaveLength(1);
+    h.launcher.last.exit(0);
+    await h.svc.idle();
+  });
+
   it("matches app events by name and app", async () => {
     h = setup();
     h.write("a.toml", onEvent("app.event:crm-synced", 'app = "app_crm"'));

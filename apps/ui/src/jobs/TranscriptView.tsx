@@ -823,6 +823,7 @@ function directorNote(part: RunPart | Step | undefined): part is DirectorNote {
     (part.note.kind === "director.events" ||
       part.note.kind === "director.heartbeat" ||
       part.note.kind === "director.outcome_check" ||
+      part.note.kind === "director.self_wake" ||
       part.note.kind === "director.canvas_action")
   );
 }

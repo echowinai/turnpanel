@@ -96,6 +96,8 @@ export interface AutomationServiceDeps {
     outcome: "approved" | "declined" | "superseded",
     personId?: string,
   ): void;
+  /** Hears every space event, whether or not an automation waits for it (Director's self-wakes, director.md §6.1). */
+  observeEvent?(event: SpaceEvent): void;
   /** True while the space is archived or paused by an admin: its automations don't run (automations.md §5). */
   isPaused?(): boolean;
   /** Current sandbox boot and health; absent for host spaces. */
@@ -946,6 +948,11 @@ export class AutomationService {
 
   /** A space event happened. Called by the files watcher for `file.created` and by apps for `app.event`. */
   emit(event: SpaceEvent, opts: { exceptAutomation?: string } = {}): void {
+    try {
+      this.deps.observeEvent?.(event);
+    } catch (e) {
+      this.deps.log?.(`A listener to this space's events failed: ${(e as Error).message}`);
+    }
     const key = event.type === "app.event" ? `app.event:${event.name ?? ""}` : event.type;
     for (const row of this.store.all()) {
       const t = this.defs.get(row.id)?.parsed.definition.trigger;

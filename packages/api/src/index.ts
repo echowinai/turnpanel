@@ -66,6 +66,8 @@ export * as terminalTools from "./tools/terminal.js";
 export * as surfaceTools from "./tools/ui.js";
 export * as usageTools from "./tools/usage.js";
 export * as voiceTools from "./tools/voice.js";
+export * as wakeTools from "./tools/wakes.js";
+export * from "./tools/wakes.js";
 export * as webTools from "./tools/web.js";
 export * as workspaceTools from "./tools/workspace.js";
 export {
