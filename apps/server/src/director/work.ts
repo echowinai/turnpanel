@@ -66,6 +66,9 @@ export function describeRequest(
   };
 }
 
+export const OPEN_NEED = `e.kind='request.pending' and json_extract(e.data,'$.request.kind')='worker_need'
+    and not exists (select 1 from job_events r where r.job_id=e.job_id and r.kind='request.resolved' and json_extract(r.data,'$.requestId')=json_extract(e.data,'$.requestId'))`;
+
 const OPENED_BY = {
   approval: { event: "approval.requested", field: "approvalId" },
   question: { event: "question.asked", field: "questionId" },
@@ -83,7 +86,12 @@ export function waitingIn(db: Database, jobId: string): DirectorWaitingRequest[]
       order by p.created_at`,
     [jobId],
   );
-  return rows.map((r) => {
+  const needs = db.all<{ id: string; name: string }>(
+    `select json_extract(e.data,'$.requestId') id,json_extract(e.data,'$.request.need.name') name
+    from job_events e where e.job_id=? and ${OPEN_NEED} order by e.seq`,
+    [jobId],
+  );
+  const waiting = rows.map((r) => {
     const opened = OPENED_BY[r.kind];
     const event = db.get<{ data: string }>(
       `select data from job_events where job_id = ? and kind = ? and json_extract(data, '$.${opened.field}') = ?
@@ -97,6 +105,14 @@ export function waitingIn(db: Database, jobId: string): DirectorWaitingRequest[]
       event ? (JSON.parse(event.data) as Record<string, unknown>) : undefined,
     );
   });
+  for (const need of needs)
+    waiting.push({
+      kind: "worker_need",
+      jobId,
+      requestId: need.id,
+      text: `Inspect the prerequisite ${need.name} with requests_decideHelp.`,
+    });
+  return waiting;
 }
 
 /** The start of a job's latest assistant message, or null before it has said anything. */
@@ -160,6 +176,7 @@ export function directorWork(
           order by
             case
               when status = 'waiting' then 0
+              when exists (select 1 from job_events e where e.job_id=jobs.id and ${OPEN_NEED}) then 0
               when exists (select 1 from pending_requests pr where pr.job_id = jobs.id and pr.resolved_at is null) then 0
               when status in ('queued', 'starting', 'running', 'paused_usage_limit') then 1
               when background = 1 then 1
@@ -191,6 +208,18 @@ export function directorWork(
       });
     }
   }
+  return rankDirectorWork(items, limit);
+}
+
+/** Active jobs rank first, followed by the most recently updated completed job. */
+export function needsHeartbeat(
+  item: Pick<DirectorWorkItem, "background" | "status" | "updatedAt"> | undefined,
+  since: number,
+): boolean {
+  return !!item && (item.background || RANK[item.status] !== undefined || Date.parse(item.updatedAt) > since);
+}
+
+export function rankDirectorWork(items: DirectorWorkItem[], limit: number) {
   const rank = (item: DirectorWorkItem) => (item.background ? 1 : (RANK[item.status] ?? 2));
   return items.sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit);
 }

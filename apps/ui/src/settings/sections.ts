@@ -14,7 +14,6 @@ import {
   Square2StackIcon,
   SquaresPlusIcon,
   UsersIcon,
-  WindowIcon,
   WrenchIcon,
 } from "@heroicons/react/24/outline";
 import type { Space } from "@turnpanel/api";
@@ -22,7 +21,7 @@ import type { LayoutGroup, LayoutSection } from "../design/SettingsLayout";
 
 /**
  * Space settings sections (screens.md section 5), with the group each sits in. The Super Space has only General,
- * Harnesses, Models, Browser, Automations, Keys and Migrate; a local space has a regular space's, less Folders (it reaches
+ * Harnesses, Models, Automations, Keys and Migrate; a local space has a regular space's, less Folders (it reaches
  * the host's own) and Placement (it can't move). The `tools` id is what Harnesses was called, and keeps its address.
  */
 export const SETTINGS_SECTIONS = [
@@ -105,13 +104,6 @@ export const SETTINGS_SECTIONS = [
     description: "Servers running in this space, and TCP forwards on your selected host.",
   },
   {
-    id: "browser",
-    label: "Browser",
-    group: "Internet",
-    icon: WindowIcon,
-    description: "What sites have saved in this space's browser.",
-  },
-  {
     id: "web",
     label: "Web search",
     group: "Internet",
@@ -151,15 +143,7 @@ export const SETTINGS_SECTIONS = [
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
-const SUPER: readonly SettingsSectionId[] = [
-  "general",
-  "tools",
-  "models",
-  "migrate",
-  "browser",
-  "automations",
-  "keys",
-];
+const SUPER: readonly SettingsSectionId[] = ["general", "tools", "models", "migrate", "automations", "keys"];
 const REGULAR: readonly SettingsSectionId[] = SETTINGS_SECTIONS.map((s) => s.id).filter(
   (id) => id !== "automations",
 );

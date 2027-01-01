@@ -43,6 +43,13 @@ export interface TelemetryDeps {
    * `telemetryLink`). Undefined sends the batch without it.
    */
   accountToken?: () => Promise<string | undefined>;
+  /**
+   * The organization's choice as stored now (WorkspaceSettingsService.telemetryConsent). Checked besides the
+   * running configuration before anything is queued or sent; `marker` changes whenever the choice does.
+   */
+  consent?: () => { allowed: boolean; marker: string };
+  /** Whether batches would carry that token, for the preview, which never reads it. */
+  accountLinked?: () => boolean;
   fetch?: typeof fetch;
   clock?: () => Date;
   flushEveryMs?: number;
@@ -63,6 +70,9 @@ export class TelemetryService {
   private factsTimer: NodeJS.Timeout | undefined;
   private flushing: Promise<void> | undefined;
   private id: string | undefined;
+  private marker: string | undefined;
+  /** Counts the times the queue was thrown away, so a delivery under way knows its events are gone. */
+  private discarded = 0;
 
   constructor(private readonly d: TelemetryDeps) {}
 
@@ -107,6 +117,25 @@ export class TelemetryService {
     };
   }
 
+  /** What goes around the events in a batch, and where it would go once telemetry is on. */
+  envelope(): {
+    build: TelemetryDeps["build"];
+    destination: "turnpanel" | "collector" | "none";
+    accountLinked: boolean;
+  } {
+    const destination = this.d.config.values.telemetryCollector
+      ? "collector"
+      : this.d.addon.presence() === "absent"
+        ? "none"
+        : "turnpanel";
+    return {
+      build: this.d.build,
+      destination,
+      // A deployment's own collector never gets the token.
+      accountLinked: destination === "turnpanel" && (this.d.accountLinked?.() ?? false),
+    };
+  }
+
   /** Whether an event emitted now would ever be delivered. */
   private accepting(): boolean {
     const route = this.route();
@@ -115,14 +144,42 @@ export class TelemetryService {
     return route.via === "collector" || route.ready || this.d.addon.presence() === "down";
   }
 
+  // ---- consent --------------------------------------------------------------------------------------
+
+  private discard(): void {
+    this.queue = [];
+    this.discarded++;
+  }
+
+  /**
+   * Whether anything may be queued or sent now. What was waiting is thrown away when telemetry is off, or was
+   * turned off or on since it was last looked at, so turning it on again can't send what came before.
+   */
+  private permitted(): boolean {
+    let consent = { allowed: true, marker: "" };
+    try {
+      consent = this.d.consent?.() ?? consent;
+    } catch {
+      // Unknown is off.
+      consent = { allowed: false, marker: this.marker ?? "" };
+    }
+    if (this.marker !== undefined && consent.marker !== this.marker) this.discard();
+    this.marker = consent.marker;
+    if (consent.allowed && this.route().via !== "none") return true;
+    this.discard();
+    return false;
+  }
+
+  /** The setting was just changed here: drop what is waiting now, not at the next event or delivery. */
+  consentChanged(): void {
+    this.permitted();
+  }
+
   // ---- queue ----------------------------------------------------------------------------------------
 
   /** Queues one event. `props` are counts and short labels, never content. Dropped silently when telemetry is off. */
   emit(name: string, props: Record<string, unknown> = {}): void {
-    if (!this.accepting()) {
-      if (this.route().via === "none") this.queue = [];
-      return;
-    }
+    if (!this.permitted() || !this.accepting()) return;
     this.queue.push({ name, at: (this.d.clock ?? (() => new Date()))().toISOString(), props });
     const max = this.d.maxQueue ?? TELEMETRY_QUEUE_MAX;
     if (this.queue.length > max) this.queue.splice(0, this.queue.length - max);
@@ -167,7 +224,14 @@ export class TelemetryService {
   }
 
   private emitFacts(): void {
-    for (const event of this.d.facts?.() ?? []) this.emit(event.name, event.props);
+    // Off means nothing is even counted, not counted and then thrown away.
+    if (!this.permitted()) return;
+    try {
+      for (const event of this.d.facts?.() ?? []) this.emit(event.name, event.props);
+    } catch (err) {
+      // This runs on a timer: a failure costs one report, never the server.
+      this.d.log?.(`Telemetry couldn't read the organization's details: ${(err as Error).message}`);
+    }
   }
 
   /** Stops the timer and makes one last attempt to deliver what is queued. */
@@ -186,18 +250,23 @@ export class TelemetryService {
   }
 
   private async deliver(): Promise<void> {
+    if (!this.permitted()) return;
     const route = this.route();
-    if (route.via === "none") {
-      this.queue = [];
-      return;
-    }
     if (route.via === "addon" && !route.ready) return;
     while (this.queue.length > 0) {
       const events = this.queue.slice(0, TELEMETRY_BATCH_MAX);
       const batch: TelemetryBatch = { installId: this.installId(), build: this.d.build, events };
+      const before = this.discarded;
+      /** Whether these events are still wanted: nothing was thrown away since they were taken. */
+      const wanted = () => this.permitted() && this.discarded === before;
       try {
         if (route.via === "collector") await this.post(route.url, batch);
-        else await this.d.addon.telemetryEvents(batch, await this.account());
+        else {
+          const account = await this.account();
+          // Reading the token takes a moment, in which telemetry may have been turned off.
+          if (!wanted()) return;
+          await this.d.addon.telemetryEvents(batch, account);
+        }
       } catch (err) {
         if (err instanceof ApiError && err.code === "unavailable") {
           this.d.log?.(
@@ -210,6 +279,8 @@ export class TelemetryService {
           `Telemetry was refused and ${events.length} events were dropped: ${(err as Error).message}`,
         );
       }
+      // Turned off while this was on its way: the queue was thrown away, and what is in it now is newer.
+      if (!wanted()) return;
       // What was sent (or dropped) leaves the queue; events queued meanwhile are after it.
       this.queue.splice(0, events.length);
     }

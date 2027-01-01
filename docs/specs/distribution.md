@@ -1,5 +1,9 @@
 # Distribution and updates
 
+The source launcher supports a paired Mac front end and a standalone Linux test server. The paired launcher keeps a separate Mac development data directory and key. The Linux service needs fuse2fs, fusermount, e2fsck, debugfs and GNU tar for VM conversion. The manual all-platform CI run builds and exercises container archives on Linux amd64 and arm64. It publishes no release.
+
+**Source builds.** The container archive and Lima development service are opt-in artifacts. Check the SHA-256 against the trusted build manifest before staging. They do not replace the signed release channel or upgrade a VM installation in place.
+
 The server is the product. Server Edition runs on Linux x86-64/arm64 and Apple-silicon macOS. Personal adds a Tauri shell on macOS Apple silicon, Windows x64 and Linux x86-64/ARM64, built only on demand.
 
 ## 1. Artifacts

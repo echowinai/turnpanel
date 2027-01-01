@@ -10,6 +10,36 @@ import { HOST_UNDERSTOOD, NewSpaceDialog } from "./NewSpaceDialog";
 const made = makeSpace({ id: "spc_made", name: "Bench", kind: "local" });
 
 describe("the New space dialog", () => {
+  it.each([true, false])("uses the paired container on Mac with legacy VM support %s", async (available) => {
+    const user = userEvent.setup();
+    const { callTool } = renderPage(<NewSpaceDialog open onOpenChange={() => {}} />, {
+      tools: {
+        "machine.get": () => ({
+          platform: "darwin",
+          arch: "arm64",
+          containerNode: "node_compute",
+          vms: { available },
+          containers: { available: false, reason: "Containers need Linux." },
+        }),
+        "spaces.create": () => ({ ...made, kind: "regular" }),
+        "spaces.list": () => ({ items: [] }),
+      },
+    });
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "Bench");
+    expect(await screen.findByText(/paired Linux node/)).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /^VM/ })).toBeNull();
+    expect(screen.queryByText(/Containers need Linux/)).toBeNull();
+    expect(screen.getByRole("radio", { name: /^Container/ })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Create space" }));
+    await waitFor(() =>
+      expect(callTool).toHaveBeenCalledWith(
+        "spaces.create",
+        expect.objectContaining({ name: "Bench", runtime: "container" }),
+        {},
+      ),
+    );
+  });
+
   it("leaves the runtime to the server while the machine is unknown, showing Container chosen", async () => {
     const user = userEvent.setup();
     const { callTool } = renderPage(<NewSpaceDialog open onOpenChange={() => {}} />, {
@@ -83,7 +113,7 @@ describe("the New space dialog", () => {
     expect(within(main).getAllByRole("radio")).toHaveLength(2);
     expect(within(main).getByRole("radio", { name: /^Computer/ })).not.toBeChecked();
     expect(screen.getByRole("radio", { name: /^Container/ })).toBeChecked();
-    expect(screen.getByText(/shares this computer's Linux kernel/)).toBeInTheDocument();
+    expect(screen.getByText(/shares the Linux kernel/)).toBeInTheDocument();
     const more = screen.getByText("More options").closest("details");
     expect(more).not.toHaveAttribute("open");
     expect(screen.getByRole("radio", { name: /^VM/ })).not.toBeVisible();

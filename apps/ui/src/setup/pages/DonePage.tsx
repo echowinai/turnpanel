@@ -1,14 +1,17 @@
 import { CheckCircleIcon, MinusCircleIcon } from "@heroicons/react/20/solid";
 import { useState } from "react";
 import { useTool, useToolMutation } from "../../api/hooks";
+import { hasComposerDraft, newJobDraftKey } from "../../composer/drafts";
 import { Button } from "../../design/button";
 import { pluralise } from "../../design/format";
 import { Rise, StepFooter, StepHeading } from "../../design/onboarding";
 import { needsSignIn } from "../../harnesses/harness";
+import { usableModel } from "../../models/availability";
 import { ChecklistItems, useChecklist } from "../../onboarding/checklist";
 import { DoneArt } from "../art";
 import { useSetup } from "../context";
 import { readStart, suggestedPrompt } from "../starting-point";
+import { TelemetryChoice } from "../TelemetryChoice";
 import { WALKTHROUGH_VERSION } from "../tour";
 
 /** The desktop layout, where the tour runs (screens.md section 6, ticket #172); a phone never offers it. */
@@ -23,20 +26,23 @@ const desktopLayout = (): boolean =>
  * prompt. On the desktop layout it offers the short tour of the app.
  */
 export function DonePage() {
-  const { variant, firstSpace, me, steps, advance, back } = useSetup();
+  const { variant, firstSpace: project, computer, me, steps, advance, back } = useSetup();
+  const firstSpace = project ?? computer;
   const personal = variant === "personal";
   const { items } = useChecklist(firstSpace, variant);
   const harnesses = useTool("harnesses.list", {}, { space: firstSpace?.id, enabled: Boolean(firstSpace) });
   const invites = useTool("people.invites", {}, { enabled: !personal });
   const people = useTool("people.list", {}, { enabled: !personal });
-  const models = useTool("models.list", {});
+  const models = useTool("models.list", { spaceId: firstSpace?.id });
   const setPreferences = useToolMutation("preferences.set");
   const desktop = desktopLayout();
   const [tour, setTour] = useState(true);
 
   const personId = me?.id ?? "";
   const connected = (harnesses.data?.items ?? []).filter((h) =>
-    h.id === "pi" ? (models.data?.items.length ?? 0) > 0 : h.installed && !needsSignIn(h, personId),
+    h.id === "pi"
+      ? h.installed && !!models.data?.items.some(usableModel)
+      : h.installed && !needsSignIn(h, personId),
   );
   const waiting = (invites.data?.items ?? []).filter((i) => !i.expired).length;
   const others = Math.max(0, (people.data?.items.length ?? 1) - 1);
@@ -61,7 +67,7 @@ export function DonePage() {
       detail:
         connected.length > 0
           ? connected.map((h) => h.label).join(", ")
-          : "None connected yet. Jobs need one: connect it from the space's Harnesses page.",
+          : "Connect a model in Settings, Models or sign in to an agent in Tools.",
     },
     ...(personal
       ? []
@@ -92,15 +98,33 @@ export function DonePage() {
     advance(
       "done",
       "done",
-      firstSpace ? `/spaces/${firstSpace.id}/jobs/new?prompt=${encodeURIComponent(prompt)}` : "/",
+      firstSpace && hasComposerDraft(newJobDraftKey(firstSpace.id))
+        ? `/spaces/${firstSpace.id}/jobs/new`
+        : firstSpace
+          ? `/spaces/${firstSpace.id}/jobs/new?prompt=${encodeURIComponent(prompt)}`
+          : "/",
     );
   };
 
   return (
     <>
       <StepHeading
-        title={personal ? "You're all set" : "Your organization is ready"}
-        intro="Here is what is set up. The rest waits on a short list in the app."
+        title={
+          agentsLoading
+            ? "Checking your setup"
+            : !firstSpace
+              ? "Add a space to start"
+              : !connected.length
+                ? "Connect an agent to start"
+                : personal
+                  ? "You're all set"
+                  : "Your organization is ready"
+        }
+        intro={
+          connected.length
+            ? "Your agents are configured. The first job will check the connection."
+            : "You can explore TurnPanel and connect an agent later."
+        }
       />
       <Rise>
         <DoneArt />
@@ -137,7 +161,26 @@ export function DonePage() {
       <Rise>
         <section aria-label="Getting started" className="rounded-lg border border-line bg-sheet p-4">
           <ChecklistItems items={items} />
+          <div className="mt-3 grid gap-2 border-t border-line pt-3 text-ui text-ink-muted">
+            <p>
+              <strong className="text-ink">Director</strong> can coordinate jobs across spaces. Review
+              requests to run automations as you in the conversation. On your phone, tap Canvas in the chat
+              header to see shared results.
+            </p>
+            {firstSpace ? (
+              <p>
+                <strong className="text-ink">Apps</strong> brings your tools and shortcuts together. Use Edit
+                apps to rearrange or hide them.
+                {firstSpace.kind === "regular"
+                  ? " In a container, open Desktop to set up a graphical workspace. Chromium is optional."
+                  : ""}
+              </p>
+            ) : null}
+          </div>
         </section>
+      </Rise>
+      <Rise>
+        <TelemetryChoice />
       </Rise>
       {desktop ? (
         <Rise>
@@ -149,9 +192,18 @@ export function DonePage() {
       ) : null}
       <StepFooter
         onBack={() => back("done")}
+        secondary={
+          firstSpace && !agentsLoading && !connected.length ? (
+            <Button
+              onClick={() => back(personal || !steps.some((s) => s.id === "invite") ? "done" : "invite")}
+            >
+              Connect an agent
+            </Button>
+          ) : null
+        }
         primary={
           <Button variant="primary" onClick={finish}>
-            {firstSpace ? "Start your first job" : "Open TurnPanel"}
+            {firstSpace && connected.length ? "Start your first job" : "Open TurnPanel"}
           </Button>
         }
       />

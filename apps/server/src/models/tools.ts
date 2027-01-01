@@ -80,7 +80,10 @@ export function registerModelTools(registry: ToolRegistry, deps: ModelToolsDeps)
     }),
   );
 
-  registry.implement(modelTools.providersList, async () => ({ items: await deps.providers.list() }));
+  registry.implement(modelTools.providersList, async () => ({
+    items: await deps.providers.list(),
+    presets: deps.providers.presets(),
+  }));
 
   registry.implement(modelTools.providersSet, (input, ctx) =>
     deps.providers.set(input, personOf(ctx.principal)),

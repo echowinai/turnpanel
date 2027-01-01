@@ -42,7 +42,7 @@ const labelOf = (id: string): string => HARNESS_CATALOGUE.find((h) => h.id === i
 export function FirstSpacePage() {
   const api = useApi();
   const client = useQueryClient();
-  const { variant, firstSpace, picked, setPicked, advance, back, skipCost } = useSetup();
+  const { variant, firstSpace, computer, picked, setPicked, advance, back, skipCost } = useSetup();
   const personal = variant === "personal";
   const machine = useTool("machine.get", {});
   const sandbox = useSandboxDownload();
@@ -209,9 +209,12 @@ export function FirstSpacePage() {
       <StepHeading
         title={personal ? "Your first space" : "Agents and the first space"}
         intro={
-          personal
-            ? "Good defaults are filled in. Change anything you like."
-            : "Choose the agents your team uses, then name the first space. Each person signs in to the agents with their own account, later."
+          computer && !space
+            ? computer.name +
+              " is already a space. Create a separate project here or continue with the computer. Jobs there run with the computer account’s access."
+            : personal
+              ? "Good defaults are filled in. Change anything you like."
+              : "Choose the agents your team uses, then name the first space. Each person signs in to the agents with their own account, later."
         }
       />
       {personal ? (
@@ -324,10 +327,6 @@ export function FirstSpacePage() {
                 <OutcomeBlock tone="danger" title="No sandbox on this computer">
                   {noSpace}
                 </OutcomeBlock>
-              ) : unavailable ? (
-                <OutcomeBlock tone="warning" title="No sandbox on this computer">
-                  {unavailable} Your space runs on this computer instead.
-                </OutcomeBlock>
               ) : null}
               <SpaceRuntimeChoice
                 runtime={runtime}
@@ -430,7 +429,7 @@ export function FirstSpacePage() {
                 {space ? "Agents" : "Will be installed in it"}
               </p>
               <ul aria-label="Install progress" className="flex flex-col gap-1.5">
-                <AgentRow id="pi" state={{ state: "done" }} note="Built in, ready now" />
+                <AgentRow id="pi" state={{ state: "done" }} note="Built in, needs a model" />
                 {picked.map((id) => (
                   <AgentRow key={id} id={id} state={stateOf(id)} />
                 ))}
@@ -474,7 +473,8 @@ export function FirstSpacePage() {
       <StepFooter
         onBack={busy ? undefined : () => back("first-space")}
         onSkip={space || busy ? undefined : () => advance("first-space", "skipped")}
-        skipNote={skipCost("first-space")}
+        skipLabel={computer ? "Use this computer" : "Skip for now"}
+        skipNote={computer ? "You can add a separate space later." : skipCost("first-space")}
         secondary={
           space && !finished && !busy ? (
             <Button variant="ghost" onClick={() => void next()}>

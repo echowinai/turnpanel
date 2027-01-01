@@ -5,6 +5,7 @@ import { fileTools, type Principal, TOOLS } from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import { Broker } from "../broker/broker.js";
 import { composeHarnesses } from "../compose/harnesses.js";
+import { directorMayAnswer } from "../director/answers.js";
 import { SpaceFiles } from "../files/space-files.js";
 import { registerFileTools } from "../files/tools.js";
 import { FakeLauncher } from "../harnesses/fake-process.js";
@@ -903,7 +904,12 @@ describe("sub-agents and the space's allow list", () => {
       "grok",
       "antigravity",
     ]);
-    expect(all.notInstalled).toContainEqual({ harness: "grok", label: "Grok Build", ownModels: "Grok" });
+    expect(all.notInstalled).toContainEqual({
+      harness: "grok",
+      label: "Grok Build",
+      ownModels: "Grok",
+      next: "ask_admin",
+    });
   });
 });
 
@@ -1389,6 +1395,93 @@ describe("a Director answering its person's job", () => {
       });
     return { ...built, job, respond };
   }
+
+  it("checks live delegation for desktop sharing and only grants the active turn", async () => {
+    let enabled = false;
+    const built = build({
+      directorMayAnswer: (call) =>
+        directorMayAnswer(
+          {
+            pending: (_, id, request) => built.jobs.pendingRequest(id, request),
+            job: (_, id) => built.jobs.get(id),
+            delegateJobDecisions: () => enabled,
+            answerAfterMinutes: () => 0,
+            viewing: () => false,
+          },
+          call,
+        ),
+    });
+    const { jobs, db, registry } = built;
+    const job = await jobs.start({
+      owner: "usr_admin",
+      createdBy: { type: "person", id: "usr_admin" },
+      message: { text: "Inspect the desktop", attachments: [] },
+    });
+    await settle();
+    const result = jobs.ask(job.id, {
+      server: "desktop",
+      mode: "form",
+      title: "Allow desktop control?",
+      message: "Share this turn?",
+      requestedSchema: {
+        type: "object",
+        properties: { allow: { type: "boolean" }, rememberForJob: { type: "boolean" } },
+        required: ["allow"],
+      },
+    });
+    await settle();
+    const requestId = db.get<{ id: string }>("select id from pending_requests where job_id = ?", [
+      job.id,
+    ])?.id;
+    const reply = (content: Record<string, boolean>) =>
+      registry.call({
+        principal: director,
+        tool: "jobs.respond",
+        space: SPACE,
+        input: {
+          jobId: job.id,
+          requestId,
+          action: "accept",
+          content,
+          reason: "The requested inspection needs the desktop.",
+        },
+      });
+    await expect(reply({ allow: true })).rejects.toMatchObject({ code: "forbidden" });
+    enabled = true;
+    await expect(reply({ allow: true, rememberForJob: true })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(reply({ allow: true })).resolves.toEqual({ ok: true });
+    await expect(result).resolves.toMatchObject({ action: "accept", content: { allow: true } });
+  });
+
+  it("answers an open job question as Director and records the reason", async () => {
+    const { jobs, registry, db, harness } = build();
+    const job = await jobs.start({
+      owner: "usr_admin",
+      createdBy: { type: "person", id: "usr_admin" },
+      message: { text: "Export a PDF", attachments: [] },
+    });
+    await settle();
+    harness.last.emit({
+      kind: "question.asked",
+      data: { questionId: "apr_format", text: "Which format?", allowFreeText: true },
+    });
+    await settle();
+    const reason = "The user specified PDF.";
+    await registry.call({
+      principal: director,
+      tool: "jobs.respond",
+      space: SPACE,
+      input: { jobId: job.id, requestId: "apr_format", answer: "PDF", reason },
+    });
+    const row = db.get<{ data: string }>(
+      "select data from job_events where job_id = ? and kind = 'question.answered'",
+      [job.id],
+    );
+    expect(JSON.parse(row?.data ?? "{}")).toMatchObject({
+      answer: "PDF",
+      director: { jobId: director.jobId, reason },
+    });
+  });
 
   it("needs a reason, and records it with the answer as the person's", async () => {
     const { respond, db, job } = await waiting();

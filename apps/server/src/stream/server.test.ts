@@ -176,3 +176,152 @@ describe("the stream", () => {
     expect(sent[0]).toMatchObject({ op: "error", code: "invalid_input" });
   });
 });
+
+it("relays a private desktop through the home node and closes the viewer on disconnect", async () => {
+  const deps = { broker: new Broker(facts), hub: new Hub(), locateJob: () => undefined, replayJob: () => [] };
+  const inputs: unknown[] = [];
+  let closed = false;
+  let watching = false;
+  const home = new StreamServer({
+    desktopJob(space, person, send) {
+      expect(space).toBe("spc_alpha");
+      expect(person).toBe("usr_sam");
+      watching = true;
+      send("job_demo");
+      return () => {
+        watching = false;
+      };
+    },
+    ...deps,
+    desktop: (space, person, viewer) => {
+      expect(person).toBe("usr_sam");
+      expect(space).toBe("spc_alpha");
+      viewer.frame(Uint8Array.of(255, 216, 1));
+      return {
+        input: (value) => inputs.push(value),
+        close: () => {
+          closed = true;
+        },
+      };
+    },
+  });
+  const origin = new StreamServer({
+    ...deps,
+    remote: {
+      otherHome: () => "node_two",
+      open: async ({ onFrame, principal, frame }) => {
+        const peer = home.connect({ send: onFrame, close: () => {} }, principal);
+        peer.handle(frame);
+        return { send: (raw) => peer.handle(raw), close: () => home.disconnect(peer) };
+      },
+    },
+  });
+  const frames: Uint8Array[] = [];
+  const notices: unknown[] = [];
+  const conn = origin.connect(
+    { send: (raw) => notices.push(JSON.parse(raw)), sendBinary: (f) => frames.push(f), close: () => {} },
+    session("usr_sam"),
+  );
+  conn.handle(JSON.stringify({ op: "sub", id: "controller", topic: "desktop-job:spc_alpha" }));
+  await Promise.resolve();
+  expect(notices).toEqual([{ op: "event", sub: "controller", event: { jobId: "job_demo" } }]);
+  expect(watching).toBe(true);
+  conn.handle(JSON.stringify({ op: "sub", id: "desk", topic: "desktop:spc_alpha" }));
+  await Promise.resolve();
+  expect(Array.from(frames[0]?.slice(-3) ?? [])).toEqual([255, 216, 1]);
+  conn.handle(JSON.stringify({ op: "input", sub: "desk", input: { action: "take" } }));
+  expect(inputs).toEqual([{ action: "take" }]);
+  origin.disconnect(conn);
+  expect(closed).toBe(true);
+  expect(watching).toBe(false);
+});
+
+it("redirects retired browser subscriptions to Desktop without attaching a viewer", () => {
+  const server = new StreamServer({
+    broker: new Broker(facts),
+    hub: new Hub(),
+    locateJob: () => undefined,
+    replayJob: () => [],
+  });
+  const sent: unknown[] = [];
+  const conn = server.connect({ send: (d) => sent.push(JSON.parse(d)), close: () => {} }, session("usr_sam"));
+  conn.handle(JSON.stringify({ op: "sub", id: "old", topic: "browser:spc_alpha" }));
+  expect(sent).toContainEqual({
+    op: "error",
+    sub: "old",
+    code: "unavailable",
+    message: "Open Desktop instead.",
+  });
+  server.disconnect(conn);
+});
+
+it("combines rail snapshots and live changes from remote homes without forwarding a second time", async () => {
+  const hub = new Hub();
+  const deps = { broker: new Broker(facts), hub: new Hub(), locateJob: () => undefined, replayJob: () => [] };
+  const busy = { spaceId: "spc_alpha", running: true, attention: 0, offline: false };
+  let join: (nodeId: string) => void = () => {};
+  let drop = () => {};
+  let open = 0;
+  let detached = false;
+  const home = new StreamServer({
+    ...deps,
+    hub,
+    railSnapshot: () => [busy],
+    remote: {
+      otherHome: () => undefined,
+      railPeers: () => {
+        throw Error("rail loop");
+      },
+      open: async () => {
+        throw Error("unexpected hop");
+      },
+    },
+  });
+  const origin = new StreamServer({
+    ...deps,
+    remote: {
+      otherHome: (space) => (space === "spc_alpha" ? "worker" : undefined),
+      railPeers: (listen) => {
+        join = listen;
+        join("worker");
+        return () => {
+          detached = true;
+        };
+      },
+      open: async ({ principal, frame, onFrame, onEnd }) => {
+        open++;
+        const peer = home.connect({ send: onFrame, close: () => {} }, principal, { forwarded: true });
+        peer.handle(frame);
+        drop = () => {
+          home.disconnect(peer);
+          onEnd();
+        };
+        return { send: () => {}, close: () => home.disconnect(peer) };
+      },
+    },
+  });
+  const seen: unknown[] = [];
+  const conn = origin.connect(
+    { send: (raw) => seen.push(JSON.parse(raw).event), close: () => {} },
+    session("usr_sam"),
+  );
+  conn.handle(JSON.stringify({ op: "sub", id: "r", topic: "workspace:rail" }));
+  await Promise.resolve();
+  expect(seen).toEqual([busy]);
+  hub.publish("workspace:rail", { ...busy, personId: "usr_priya", attention: 3 });
+  hub.publish("workspace:rail", { ...busy, personId: "usr_sam", spaceId: "spc_elsewhere" });
+  expect(seen).toHaveLength(1);
+  hub.publish("workspace:rail", { ...busy, personId: "usr_sam", attention: 1 });
+  expect(seen.at(-1)).toEqual({ ...busy, attention: 1 });
+  drop();
+  expect(seen.at(-1)).toEqual({ ...busy, running: false });
+  join("worker");
+  join("worker");
+  await Promise.resolve();
+  expect(open).toBe(2);
+  expect(seen.at(-1)).toEqual(busy);
+  origin.disconnect(conn);
+  expect(detached).toBe(true);
+  hub.publish("workspace:rail", { ...busy, personId: "usr_sam", attention: 2 });
+  expect(seen).toHaveLength(4);
+});

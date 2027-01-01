@@ -140,7 +140,6 @@ describe("the app", () => {
   it("opens navigation with Ctrl+P and opens a space by typing its name", async () => {
     const { router } = setup(`/spaces/${marketing.id}/jobs`);
     await screen.findByRole("navigation", { name: "Marketing panel" });
-    // Ctrl+P goes to spaces, apps and pages; Ctrl+K searches conversations only (screens.md section 1).
     await userEvent.keyboard("{Control>}p{/Control}");
     await userEvent.type(await screen.findByRole("combobox"), "field{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe(`/spaces/${fieldNotes.id}/jobs`));

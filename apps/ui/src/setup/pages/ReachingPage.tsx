@@ -1,3 +1,4 @@
+import { accountTools } from "@turnpanel/api";
 import { useState } from "react";
 import { useTool } from "../../api/hooks";
 import { Button } from "../../design/button";
@@ -39,7 +40,7 @@ export function ReachingPage() {
   const { advance, back, isLast, skipCost } = useSetup();
   const [choice, setChoice] = useState<Choice>("local");
   const settings = useTool("settings.get", {});
-  const tunnel = useTool("tunnel.status", {}, { enabled: choice === "tunnel" });
+  const tunnel = useTool("tunnel.status", {});
   const mode = settings.data?.https.mode ?? "off";
   const reachedBy =
     tunnel.data?.enabled && tunnel.data.state === "connected"
@@ -65,7 +66,9 @@ export function ReachingPage() {
       <Rise>
         <fieldset className="flex flex-col gap-1">
           <legend className="sr-only">How people reach the organization</legend>
-          {REACH.map((r) => (
+          {REACH.filter(
+            (r) => r.id !== "tunnel" || (tunnel.data && tunnel.data.reason !== accountTools.ADDON_MISSING),
+          ).map((r) => (
             <label
               key={r.id}
               className={`flex cursor-pointer items-start gap-3 rounded-md px-4 py-3 hover:bg-wash ${

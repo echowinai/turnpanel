@@ -25,12 +25,12 @@ const DEFINITIONS = {
     personal: {
       label: "Welcome",
       headline: "All your agents, in one place.",
-      blurb: "Each project in its own sandbox, and room to build your own tools.",
+      blurb: "Separate spaces for projects, and room to build your own tools.",
     },
     server: {
       label: "Welcome",
       headline: "An organization for your whole team.",
-      blurb: "Sign-in and SSO, every space isolated in a sandbox, and everyone's agents together.",
+      blurb: "Sign-in and SSO, optional isolated spaces, and everyone's agents together.",
     },
   },
   owner: {
@@ -86,7 +86,7 @@ const DEFINITIONS = {
     server: {
       label: "Address and HTTPS",
       headline: "Decide how your team reaches it.",
-      blurb: "Your own domain with a certificate, the tunnel, or this network only.",
+      blurb: "Use your own domain with HTTPS or stay on this network.",
       skipCost: "Skipping keeps it on this network over plain HTTP, so passkeys will not work yet.",
     },
   },
@@ -123,13 +123,13 @@ const DEFINITIONS = {
     personal: {
       label: "Your first space",
       headline: "A safe place to work.",
-      blurb: "A space holds the files, tools and jobs for one body of work, in its own sandbox.",
+      blurb: "A space holds the files, tools and jobs for one body of work.",
       skipCost: "Jobs run in a space. You can make one later with the + in the rail.",
     },
     server: {
       label: "First space",
       headline: "Make the team's first space.",
-      blurb: "A space holds the files, tools and jobs for one body of work, isolated in a sandbox.",
+      blurb: "A space holds the files, tools and jobs for one body of work.",
       skipCost: "Jobs run in a space. You can make one later with the + in the rail.",
     },
   },
@@ -140,7 +140,7 @@ const DEFINITIONS = {
       headline: "Connect your agents.",
       blurb: "Sign in with the subscriptions you already pay for, or use an API key.",
       skipCost:
-        "Jobs need at least one connected agent. You can connect one later from the space's Harnesses page.",
+        "Jobs need at least one connected agent. You can connect one later from the space's Tools page.",
     },
     server: {
       label: "Agents",
@@ -148,7 +148,7 @@ const DEFINITIONS = {
       blurb:
         "Sign in with the subscriptions you already pay for, or use an API key. Everyone signs in with their own.",
       skipCost:
-        "Jobs need at least one connected agent. You can connect one later from the space's Harnesses page.",
+        "Jobs need at least one connected agent. You can connect one later from the space's Tools page.",
     },
   },
   "sign-in": {
@@ -199,13 +199,13 @@ const DEFINITIONS = {
   done: {
     skippable: false,
     personal: {
-      label: "Ready",
-      headline: "You are all set.",
-      blurb: "Your organization is ready. The rest is on a short checklist in the app.",
+      label: "Review",
+      headline: "Review your setup.",
+      blurb: "Review your setup. The rest is on a short checklist in the app.",
     },
     server: {
-      label: "Ready",
-      headline: "Your organization is ready.",
+      label: "Review",
+      headline: "Review your setup.",
       blurb: "A short checklist in the app covers what is left for you as the admin.",
     },
   },

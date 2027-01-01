@@ -3,22 +3,70 @@ import { defineTool, exposedTo } from "../tool.js";
 import { envOwner } from "./secrets.js";
 
 /** An Alpine package name, optionally pinned (`ffmpeg`, `postgresql16-client`, `nodejs~22`). */
-const packageName = z
+export const packageName = z
   .string()
-  .regex(/^[a-z0-9][a-z0-9+_.-]*(~[a-z0-9.+_-]+)?$/, "Use an Alpine package name such as ffmpeg.");
+  .max(128)
+  .regex(/^[a-z0-9][a-z0-9+_.-]*([~=][a-z0-9.+_-]+)?$/, "Use an Alpine package name such as ffmpeg.");
 
-const packagesInput = z.object({ packages: z.array(packageName).min(1).max(50) });
+/** Shortcuts expand into ordinary explicit requests. No second install database. */
+export const packageSets = {
+  browser: ["chromium", "nss-tools"],
+  desktop: [
+    "sway",
+    "swaybg",
+    "waybar",
+    "foot",
+    "wofi",
+    "thunar",
+    "adwaita-icon-theme",
+    "grim",
+    "wf-recorder",
+    "dbus",
+    "wtype",
+    "wl-clipboard",
+    "at-spi2-core",
+    "py3-gobject3",
+    "gdk-pixbuf",
+    "font-dejavu",
+    "font-liberation",
+  ],
+} as const;
+const packagesInput = z
+  .object({
+    packages: z.array(packageName).max(50).optional(),
+    sets: z
+      .array(z.enum(["browser", "desktop"]))
+      .max(2)
+      .optional(),
+  })
+  .refine((v) => Boolean(v.packages?.length || v.sets?.length), "Choose at least one package or set.");
 
 /** What the space's environment file adds to the base image (base-image.md §4). */
 export const spaceEnvInfo = z.object({
   packages: z.array(z.string()),
   /** True when the file holds changes the VM hasn't applied yet. */
   pending: z.boolean(),
+  /** Only present when the guest confirmed the current installed inventory. */
+  installed: z.record(z.string(), z.string()).optional(),
+  applied: z.array(z.string()).optional(),
+  error: z.string().optional(),
+});
+
+export const spaceEnvSearch = defineTool({
+  name: "space.env.search",
+  description:
+    "Search Alpine package names in a running container. Offline spaces search cached indexes only.",
+  input: z.object({ query: z.string().regex(/^[a-z0-9][a-z0-9+_.-]{0,79}$/) }),
+  output: z.object({ matches: z.array(z.string()) }),
+  access: "read",
+  exposure: exposedTo("session", "key", "job"),
+  scope: "space",
 });
 
 export const spaceEnvGet = defineTool({
   name: "space.env.get",
-  description: "Read the system packages this space adds to the base image (its environment file).",
+  description:
+    "Inspect requested system packages and, on supported running containers, installed versions and applied constraints. A pending change is not verified.",
   input: z.object({}),
   output: spaceEnvInfo,
   access: "read",
@@ -29,24 +77,25 @@ export const spaceEnvGet = defineTool({
 export const spaceEnvAdd = defineTool({
   name: "space.env.add",
   description:
-    "Add system packages (Alpine apk names) to the space's environment file. They are installed the next time the space applies its environment.",
+    "Install Alpine packages in this space and keep them across restarts. Use sets [browser, desktop] for an interactive browser or install either independently. Retry the same request safely. Check pending and error before reporting success.",
   input: packagesInput,
   output: spaceEnvInfo,
   access: "manage",
   exposure: exposedTo("session", "key", "job"),
   scope: "space",
-  auditInput: ["packages"],
+  auditInput: ["packages", "sets"],
 });
 
 export const spaceEnvRemove = defineTool({
   name: "space.env.remove",
-  description: "Remove system packages from the space's environment file.",
+  description:
+    "Remove explicit package requests. Containers uninstall unused packages. Check installed for dependencies retained by the base or other packages.",
   input: packagesInput,
   output: spaceEnvInfo,
   access: "manage",
   exposure: exposedTo("session", "key", "job"),
   scope: "space",
-  auditInput: ["packages"],
+  auditInput: ["packages", "sets"],
 });
 
 const varName = z

@@ -6,12 +6,14 @@ How people and clients reach an organization: listeners, HTTPS, the front door, 
 
 | Listener | Where | Treated as |
 |---|---|---|
-| **Direct** | TCP, default port 7337, on the addresses the admin chooses (loopback only by default on desktops and in the Linux user service; all interfaces by default in the Linux system service and Docker) | Loopback is local; private addresses are the local network, as are Tailscale's (`100.64.0.0/10`, and `fd7a:115c:a1e0::/48` inside `fc00::/7`), so a tailnet works like a home network; anything else is outside |
+| **Direct** | TCP, default port 7337, on the addresses the admin chooses (loopback only by default on desktops and in the Linux user service; all interfaces by default in the Linux system service and inside the Docker container) | Loopback is local; private addresses are the local network, as are Tailscale's (`100.64.0.0/10`, and `fd7a:115c:a1e0::/48` inside `fc00::/7`), so a tailnet works like a home network; anything else is outside |
 | **Proxy** | A Unix socket on macOS and Linux, a loopback port on Windows, or a port published only to the Docker network | **Always outside.** The only listener where `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` are read |
 | **Internal** | One per space, reached through its gvproxy | Job and run tokens only (vm-networking.md §2) |
 | **Node link** | TCP with mutual TLS (cluster.md §4) | Other nodes only |
 
 "From outside" decides sign-in strength (identity.md §3). A request is never treated as local because of a header.
+
+The [Docker Compose example](../../packaging/docker/compose.yaml) publishes the direct listener on the host's loopback address, `127.0.0.1:7337`.
 
 **No direct listener** (`direct_listener = false`, default on; decided 2026-11-11 for TurnPanel Cloud, cloud.md §11): nothing listens on `listen` at all, so the server is reached only through the proxy listener (the tunnel, a web server in front) and the host commands through the admin socket (cli.md §3), which `turnpanel status --json` and `turnpanel doctor --json` use. The public address (§3.1) then never falls back to the machine's own address: it is your domain or the tunnel's, or loopback that answers nothing, which isn't an origin sign-in accepts. The server prints no setup link while that is all it has, and says to run `turnpanel setup` instead. The node link and a space's internal listener are not affected; set `cluster_listen` to a loopback address on a machine that is never part of a cluster.
 

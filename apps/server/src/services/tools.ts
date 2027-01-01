@@ -1,10 +1,14 @@
-import { ApiError, type Principal, serviceTools } from "@turnpanel/api";
+import { ApiError, envTools, isPersonalCaller, type Principal, serviceTools } from "@turnpanel/api";
 import type { CallContext, ToolRegistry } from "../registry/registry.js";
 import type { ServiceSupervisor } from "./supervisor.js";
 
 type ServiceActor = serviceTools.ServiceActor;
 
 export interface ServiceToolsDeps {
+  isContainer?(id: string): boolean;
+
+  importProfile?(id: string, user: string): Promise<"missing" | "existing" | "claimed" | "imported">;
+  installDesktop?(id: string, member: string): Promise<string>;
   reviewed?(personId: string, spaceId: string, serviceId: string, approved: boolean): void;
   requestReview?(spaceId: string, personId: string, service: serviceTools.ServiceView): void;
   /** The services of a space on this node. */
@@ -67,6 +71,76 @@ export function registerServiceTools(registry: ToolRegistry, deps: ServiceToolsD
       details,
     });
 
+  registry.implement(serviceTools.desktopPrepare, async (input, ctx) => {
+    if (!ctx.spaceId || !deps.installDesktop || !deps.isContainer?.(ctx.spaceId))
+      throw new ApiError("invalid_input", "Choose a running container space.");
+    const member = ctx.principal.personId && deps.shortIdOf(ctx.principal.personId);
+    if (!member || !ctx.principal.personId || !isPersonalCaller(ctx.principal))
+      throw new ApiError("forbidden", "Use a member session.");
+    if (input.importProfile && (!deps.importProfile || ctx.principal.caller !== "session"))
+      throw new ApiError("forbidden", "Sign in to import the old browser profile.");
+    const name = `desktop-${member}`;
+
+    const existing = () =>
+      svc(ctx)
+        .list()
+        .find((s) => s.name === name);
+    const state = envTools.spaceEnvInfo.parse(await ctx.call("space.env.add", { sets: ["desktop"] }));
+    if (state.pending || state.error || !envTools.packageSets.desktop.every((p) => state.installed?.[p]))
+      return {
+        status: "blocked" as const,
+        next: state.error || "Wait for desktop packages to install in a running container, then retry.",
+      };
+    const program = await deps.installDesktop(ctx.spaceId, member);
+    const command = [program, "run"];
+    const check = `${program} check`;
+    const service =
+      existing() ??
+      serviceTools.servicesCreate.output.parse(
+        await ctx.call("services.create", {
+          definition: {
+            name,
+            command,
+            description: "TurnPanel desktop · Sway · 1280 × 800",
+            runAs: member,
+            startOnBoot: false,
+            restart: { policy: "never" },
+            healthCheck: { type: "command", command: check, intervalSeconds: 10, startSeconds: 3 },
+          },
+          start: true,
+        }),
+      ).service;
+    if (
+      service.runAs !== member ||
+      service.createdBy.personId !== ctx.principal.personId ||
+      JSON.stringify(service.definition.command) !== JSON.stringify(command) ||
+      service.definition.healthCheck?.command !== check
+    )
+      throw new ApiError("conflict", "Another service uses the desktop name. Review it in Services.");
+    const result = {
+      ...(input.importProfile && deps.importProfile
+        ? { profile: await deps.importProfile(ctx.spaceId, `m-${member}`) }
+        : {}),
+      serviceId: service.id,
+    };
+    if (service.authorization.state !== "member")
+      return {
+        ...result,
+        status: "approval_required" as const,
+        next: "Review and authorize your desktop in Services.",
+      };
+    if (service.status === "running" && service.health === "healthy")
+      return { ...result, status: "ready" as const, next: "The desktop is running." };
+    if (service.status === "failed")
+      return {
+        ...result,
+        status: "blocked" as const,
+        next: "Inspect the desktop service log before restarting.",
+      };
+    if (service.status === "stopped")
+      return { ...result, status: "stopped" as const, next: "Start the desktop with services.start." };
+    return { ...result, status: "starting" as const, next: "Check services.get for a healthy desktop." };
+  });
   registry.implement(serviceTools.servicesList, (_input, ctx) => ({ items: svc(ctx).list() }));
 
   registry.implement(serviceTools.servicesGet, (input, ctx) => {

@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../api/client";
 import { ApiProvider, StreamProvider } from "../api/hooks";
 import { type SocketLike, StreamClient } from "../api/stream";
-import { browserView } from "../browser/warm-view";
 import { clearSessionViews, useSession } from "./session";
 
 function setup() {
@@ -42,18 +41,10 @@ function setup() {
     </ApiProvider>
   );
   const hook = renderHook(() => useSession(), { wrapper });
-  const warm = () => {
-    const view = browserView(stream, "spc_alpha", "usr_sam", null);
-    const off = view.attach({ canvas: document.createElement("canvas"), changed: vi.fn() });
-    view.canvas.width = 390;
-    off();
-    return view;
-  };
   return {
     ...hook,
     stream,
     sockets,
-    warm,
     setIdentity: (id: string | null) => {
       identity = id;
     },
@@ -64,15 +55,12 @@ function setup() {
   };
 }
 
-describe("session boundaries with warm browser views", () => {
-  it("clears the hidden browser and old socket at sign-out, before another person logs in without opening a browser", async () => {
+describe("session boundaries with desktop subscriptions", () => {
+  it("closes the authenticated socket at sign-out before another person logs in", async () => {
     const t = setup();
     await waitFor(() => expect(t.result.current.data?.id).toBe("usr_sam"));
-    const view = t.warm();
-    expect(view.warm).toBe(true);
+    t.stream.subscribe("desktop:spc_alpha", undefined, () => undefined);
     act(() => clearSessionViews(t.stream));
-    expect(view.canvas.width).toBe(0);
-    expect(view.warm).toBe(false);
     expect(t.sockets[0]?.close).toHaveBeenCalledOnce();
     t.setIdentity("usr_priya");
     await t.refresh();
@@ -82,27 +70,25 @@ describe("session boundaries with warm browser views", () => {
     expect(t.sockets[0]?.onmessage).toBeNull();
   });
 
-  it("reconnects mounted subscriptions and clears retained pixels when the session response changes identity", async () => {
+  it("reconnects mounted subscriptions when the session response changes identity", async () => {
     const t = setup();
     await waitFor(() => expect(t.result.current.data?.id).toBe("usr_sam"));
-    const view = t.warm();
+    t.stream.subscribe("desktop:spc_alpha", undefined, () => undefined);
     t.stream.subscribe("workspace:rail", undefined, () => undefined);
     t.setIdentity("usr_priya");
     await t.refresh();
-    expect(view.canvas.width).toBe(0);
     expect(t.sockets[0]?.close).toHaveBeenCalledOnce();
     expect(t.sockets).toHaveLength(2);
     await waitFor(() => expect(t.result.current.data?.id).toBe("usr_priya"));
   });
 
-  it("clears a warm browser immediately when the session expires", async () => {
+  it("closes the desktop connection when the session expires", async () => {
     const t = setup();
     await waitFor(() => expect(t.result.current.data?.id).toBe("usr_sam"));
-    const view = t.warm();
+    t.stream.subscribe("desktop:spc_alpha", undefined, () => undefined);
     t.setIdentity(null);
     await t.refresh();
     await waitFor(() => expect(t.result.current.data).toBeNull());
-    expect(view.canvas.width).toBe(0);
     expect(t.sockets[0]?.close).toHaveBeenCalledOnce();
   });
 });
