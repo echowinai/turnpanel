@@ -3,17 +3,44 @@
  * summarised instead of read out. Keep speech cursors on visible text.
  */
 
-import { hasReasoningMarkup, partialTagLength, splitReasoning } from "@turnpanel/api";
+import { partialTagLength, splitReasoning, withoutQuietMarker } from "@turnpanel/api";
 
-/** Filter the full draft before slicing it. A flush can land halfway through a tag.
- * Preserve trailing whitespace so a complete word or sentence can stream immediately. */
+const CLOSE = /<\/think(?::opensource)?>/;
+/** A close the shared rules left in place, with everything before it. */
+const UNMATCHED_CLOSE = /^[\s\S]*<\/(?:think(?::opensource)?|hidden)>/;
+
+/**
+ * What may be said of a finalized reply. Speech is stricter than the chat and drops what it can't place, since
+ * audio cannot be recalled.
+ */
 export function speechDraft(raw: string): string {
   const text = raw.slice(0, raw.length - partialTagLength(raw));
-  if (hasReasoningMarkup(text)) return splitReasoning(text).visible.trimStart();
-  // A first bare closing tag can mark everything before it as prompt-opened reasoning.
-  const partial = raw.slice(text.length);
-  if (partial.startsWith("</") && !partial.startsWith("</h")) return "";
-  return text.trimStart();
+  // Cut off inside a closing tag: what came before it may be reasoning.
+  if (raw.startsWith("</", text.length)) return "";
+  const visible = splitReasoning(text).visible.replace(UNMATCHED_CLOSE, "");
+  // A marker cut off halfway is still a marker.
+  return withoutQuietMarker(visible, false).trim();
+}
+
+/**
+ * What may be said of a reply still being written: nothing until the reasoning that opens it has closed. Before
+ * that, a bare closing tag can still turn all of it into reasoning (`splitReasoning`). Afterwards no tag can reach
+ * back. Keeps trailing whitespace, so a complete word can leave at once.
+ */
+export function streamingDraft(raw: string): string {
+  const text = raw.slice(0, raw.length - partialTagLength(raw));
+  const close = CLOSE.exec(text);
+  if (!close || raw.startsWith("</", text.length) || /<\/?hidden>/.test(text)) return "";
+  // Text ahead of the first opener is unproven too. Leave that message for its final event.
+  if (
+    text
+      .slice(0, close.index)
+      .trimStart()
+      .search(/<think(?::opensource)?>/) > 0
+  )
+    return "";
+  const { visible } = splitReasoning(text);
+  return UNMATCHED_CLOSE.test(visible) ? "" : withoutQuietMarker(visible, false).trimStart();
 }
 
 const ON_SCREEN_CODE = " I've put the code on screen. ";

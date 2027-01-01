@@ -227,6 +227,16 @@ export class VoiceServiceImpl implements VoiceService {
         () => live.turnEnded(),
         () => live.supersede?.(),
       );
+    // Policy, access or Director's state can change while history loads or the worker opens, and an engine can give
+    // up before its caller has a session to end. Check again now that changes are watched, just before registration.
+    await validate().catch(async (err) => {
+      await finish("stopped");
+      throw err;
+    });
+    if (request.startup?.aborted) {
+      await finish("stopped");
+      throw request.startup.reason;
+    }
     return {
       id,
       debug: !!trace,

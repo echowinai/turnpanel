@@ -1,14 +1,12 @@
 import {
-  hasReasoningMarkup,
   type JobEvent,
   type Principal,
   partialTagLength,
-  splitReasoning,
   withoutQuietMarker,
   withoutReasoning,
 } from "@turnpanel/api";
 import type { JobPort } from "./job-port.js";
-import { SentenceStream, SpokenWords, speechDraft, toSpeakable } from "./speech-text.js";
+import { SentenceStream, SpokenWords, speechDraft, streamingDraft, toSpeakable } from "./speech-text.js";
 
 /** Progress notes are spoken at most this often, and never the same one twice. */
 const NOTE_EVERY_MS = 8_000;
@@ -77,7 +75,8 @@ export class JobBridge {
   }
 
   /**
-   * Director streams complete words into Soprano. Other sessions use sentence boundaries.
+   * Speaks each reply once it is final, or while it is written when its opening reasoning has closed. Any other
+   * delta could still turn out to be reasoning (voice.md, "Speech privacy").
    */
   readReplies(
     speaker: () => {
@@ -99,26 +98,18 @@ export class JobBridge {
     let first: { id: string; text: string } | undefined;
     let working = false;
     let queued: string | undefined;
-    const fresh = (id: string, draft: string, final: boolean) => {
-      const text = speechDraft(draft);
+    const fresh = (id: string, text: string, final: boolean) => {
       if (!this.ctx.director || !text) return text;
       if (!first || first.id === id) {
         first = { id, text: text.trim() };
         return text;
       }
       if (!/^[^.!?]{1,140}[.!?]$/.test(first.text)) return text;
-      const raw = text.trimStart();
-      if (!final && first.text.startsWith(raw)) return "";
-      return raw.startsWith(first.text) ? raw.slice(first.text.length).trimStart() : text;
+      if (!final && first.text.startsWith(text)) return "";
+      return text.startsWith(first.text) ? text.slice(first.text.length).trimStart() : text;
     };
-    // Keep the same playback state for the entire message.
-    const create = () => ({
-      ...speaker(),
-      words: new SpokenWords(),
-      stream: new SentenceStream(),
-      text: "",
-      drained: false,
-    });
+    // Keep the same playback state for the entire message, so one that began muted stays silent when it is final.
+    const create = () => ({ ...speaker(), words: new SpokenWords(), stream: new SentenceStream(), text: "" });
     const open = new Map<string, ReturnType<typeof create>>();
     const slot = (id: string) => {
       let s = open.get(id);
@@ -127,14 +118,6 @@ export class JobBridge {
         open.set(id, s);
       }
       return s;
-    };
-    const drain = (id: string, raw: string) => {
-      const s = slot(id);
-      const text = fresh(id, raw, true);
-      if (s.part) {
-        const tail = s.words.feed(text, true);
-        s.part(id, tail, true);
-      } else for (const sentence of s.stream.flush(text)) s.sentence(sentence);
     };
     this.suppress = (reason) => {
       if (!this.ctx.director) return;
@@ -241,53 +224,34 @@ export class JobBridge {
           return;
         }
         const tool = event.kind === "tool.started" && event.data.category !== "think";
-        const next =
-          event.kind === "message.delta" || event.kind === "message.assistant"
-            ? event.data.messageId
-            : undefined;
-        for (const [id, s] of open) {
-          if ((tool && !working) || event.kind === "turn.ended" || (next && next !== id && !s.drained)) {
-            drain(id, s.text);
-            s.drained = true;
-          }
-        }
         if (tool && !working) {
           working = true;
           trace?.write("ack.decision", { reason: "tool", hasText: !!first?.text });
         }
       }
       if (event.kind === "message.delta") {
-        const s = slot(event.data.messageId);
-        s.drained = false;
-        const previous = s.text;
+        const { messageId } = event.data;
+        const s = slot(messageId);
         s.text += event.data.text;
-        // A first bare close can reclassify the entire prefix. Its offsets no longer
-        // describe the answer. Keep this message's speaker and mute generation.
-        if (
-          previous &&
-          !hasReasoningMarkup(previous) &&
-          hasReasoningMarkup(s.text) &&
-          splitReasoning(s.text).closed[0]?.at === 0
-        ) {
-          s.words = new SpokenWords();
-          s.stream.reset();
-          if (first?.id === event.data.messageId) first = undefined;
-        }
-        // Drain a complete spoken line immediately, even without trailing whitespace.
-        // Tool work may start before the harness finalizes this message.
-        const raw = fresh(event.data.messageId, s.text, false);
+        const raw = fresh(messageId, streamingDraft(s.text), false);
+        if (!raw) return;
+        // Send a complete spoken line immediately, even without trailing whitespace.
         const boundary = !!this.ctx.director && /[a-zA-Z][.!?]\s*$/.test(raw);
-        const text = boundary && !/\s$/.test(raw) ? `${raw} ` : raw;
         if (s.part) {
-          const piece = s.words.feed(boundary ? raw : text, boundary);
-          if (piece) s.part(event.data.messageId, piece, boundary);
-        } else for (const sentence of s.stream.feed(text)) s.sentence(sentence);
+          const piece = s.words.feed(raw, boundary);
+          if (piece) s.part(messageId, piece, boundary);
+        } else for (const sentence of s.stream.feed(raw)) s.sentence(sentence);
       } else if (event.kind === "message.assistant") {
         // The whole message: what was not spoken from the deltas is spoken now, so nothing is read twice.
-        drain(event.data.messageId, event.data.text);
-        open.delete(event.data.messageId);
-        finished.add(event.data.messageId);
+        const { messageId } = event.data;
+        const s = slot(messageId);
+        const text = fresh(messageId, speechDraft(event.data.text), true);
+        if (s.part) s.part(messageId, s.words.feed(text, true), true);
+        else for (const sentence of s.stream.flush(text)) s.sentence(sentence);
+        open.delete(messageId);
+        finished.add(messageId);
       } else if (event.kind === "turn.ended") {
+        // A message the turn left unfinished is never spoken. It may have stopped inside its reasoning.
         first = undefined;
         working = false;
         open.clear();

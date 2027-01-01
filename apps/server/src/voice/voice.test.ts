@@ -352,9 +352,9 @@ done
       }),
     );
 
-    // The first sentence plays before the final message and isn't repeated when it arrives.
+    // Once its reasoning has closed, the first sentence plays before the final message and isn't repeated.
     const before = events.length;
-    t.jobSays("message.delta", { messageId: "status", text: "The build passed. Two" });
+    t.jobSays("message.delta", { messageId: "status", text: "<think>Private.</think>The build passed. Two" });
     const spoken = () => events.filter((e) => (e as { role?: string }).role === "assistant");
     expect(spoken().at(-1)).toMatchObject({ text: "The build passed." });
     await vi.waitFor(() =>

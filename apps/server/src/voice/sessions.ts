@@ -93,6 +93,13 @@ export class VoiceSessions {
       }
       report(code, message);
     };
+    // Registering a session that already ended would leave a client listening to nothing.
+    let over = false;
+    const ended = sink.ended;
+    sink.ended = (reason) => {
+      over = true;
+      ended(reason);
+    };
     const session = await this.o.service.start(
       {
         startup: signal,
@@ -112,6 +119,7 @@ export class VoiceSessions {
       await session.stop("stopped").catch(() => undefined);
       throw signal.reason;
     }
+    if (over) throw new ApiError("unavailable", "Voice ended while it was starting. Try again.");
     const now = this.now();
     current = {
       id: session.id,

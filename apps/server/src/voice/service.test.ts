@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,6 +160,7 @@ function build(
     events,
     listen,
     director,
+    registry,
     advance: (ms: number) => (now += ms),
   };
 }
@@ -358,6 +359,89 @@ describe("organization voice policy", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each(["history", "open"])("rejects a start when Director is paused during %s", async (phase) => {
+    const t = build();
+    if (phase === "history")
+      vi.spyOn(t.jobs, "history").mockImplementationOnce(async () => {
+        t.director.state = "paused";
+        return [];
+      });
+    else {
+      const open = t.gemini.open.bind(t.gemini);
+      vi.spyOn(t.gemini, "open").mockImplementationOnce(async (init, host) => {
+        const worker = await open(init, host);
+        t.director.state = "paused";
+        return worker;
+      });
+    }
+    await expect(t.sessions.start(sam, "spc_alpha", request)).rejects.toMatchObject({ code: "forbidden" });
+    expect(t.gemini.closed).toBe(true);
+    expect(t.audit.actions()).toEqual([]);
+    expect(t.sessions.activeCount()).toBe(0);
+    expect(t.hub.subscriberCount("director:usr_sam")).toBe(0);
+    expect(t.hub.subscriberCount("job:job_1")).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not register a session whose engine gave up while opening", async () => {
+    const t = build();
+    const open = t.gemini.open.bind(t.gemini);
+    vi.spyOn(t.gemini, "open").mockImplementationOnce(async (init, host) => {
+      const worker = await open(init, host);
+      host.sink.ended("error");
+      return worker;
+    });
+    await expect(t.sessions.start(sam, "spc_alpha", request)).rejects.toMatchObject({ code: "unavailable" });
+    expect(t.sessions.activeCount()).toBe(0);
+    expect(t.audit.actions()).toEqual([]);
+  });
+
+  // Revoke at every step between the last access check and the session's registration, and just past it.
+  it.each(
+    (["organization", "director"] as const).flatMap((by) =>
+      Array.from({ length: 16 }, (_, step) => [by, step] as const),
+    ),
+  )("leaves nothing live when the %s revokes voice %i steps after the final check", async (by, step) => {
+    const t = build();
+    const revoke = async () => {
+      if (by === "organization") {
+        t.settings.setModes({ agent: false });
+        await t.sessions.stopActive();
+      } else {
+        t.director.state = "paused";
+        t.hub.publish("director:usr_sam", {});
+      }
+    };
+    let checks = 0;
+    let revoked: Promise<void> | undefined;
+    t.registry.call = vi.fn(async () => {
+      // The second check is the last one before registration. It still sees an allowed Director.
+      if (++checks === 2)
+        revoked = (async () => {
+          for (let i = 0; i < step; i++) await Promise.resolve();
+          await revoke();
+        })();
+      return { ...t.director };
+    }) as never;
+    const outcome = await t.sessions.start(sam, "spc_alpha", request).then(
+      (started) => started.sessionId,
+      (error) => error,
+    );
+    await revoked;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(checks).toBeGreaterThanOrEqual(2);
+    if (typeof outcome === "string") expect(t.sessions.owns(outcome, "usr_sam")).toBe(false);
+    else expect(outcome).toMatchObject({ code: expect.stringMatching(/^(forbidden|unavailable)$/) });
+    expect(t.sessions.activeCount()).toBe(0);
+    expect(t.gemini.closed).toBe(true);
+    // Either it never started, or its start and end are both on record.
+    expect([[], ["voice.session_started", "voice.session_ended"]]).toContainEqual(t.audit.actions());
+    expect(t.hub.subscriberCount("director:usr_sam")).toBe(0);
+    expect(t.hub.subscriberCount("workspace:notifications")).toBe(0);
+    expect(t.hub.subscriberCount("job:job_1")).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("honours the admin switch", async () => {
     const t = build();
     t.settings.setModes({ agent: false });
@@ -444,6 +528,43 @@ describe("sessions", () => {
     ]);
     await t.sessions.stopAll();
   });
+
+  it.each(["exit 0", "exit 1", "kill -9 $$"])(
+    "reports a real worker that ends before it is ready once: %s",
+    async (how) => {
+      vi.useRealTimers();
+      const dir = await mkdtemp(join(tmpdir(), "voice-worker-"));
+      const worker = join(dir, "worker");
+      await writeFile(worker, `#!/bin/sh\necho private-detail >&2\n${how}\n`, { mode: 0o700 });
+      const engine = new LocalEngine(worker);
+      const t = build({ real: engine });
+      try {
+        const started = await t.sessions.start(sam, "spc_alpha", {
+          mode: "agent",
+          engine: "local",
+          director: true,
+          jobId: "job_1",
+        });
+        const live = (t.sessions as unknown as { live: Map<string, { lastState?: VoiceEvent }> }).live;
+        await vi.waitFor(() => expect(live.get(started.sessionId)?.lastState?.type).toBe("error"));
+        t.listen(started.topic);
+        t.sessions.subscribed(started.sessionId);
+        t.sessions.subscribed(started.sessionId);
+        // One sanitized error, and never the "listening" a ready session begins with.
+        expect(t.events[started.topic]).toEqual([
+          {
+            type: "error",
+            code: "worker_failed",
+            message: "Local speech stopped. Check the worker installation.",
+          },
+        ]);
+      } finally {
+        await t.sessions.stopAll();
+        engine.shutdown();
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("tells a client that just subscribed where the session is", async () => {
     const t = build();
@@ -573,13 +694,15 @@ it("speaks one Soprano acknowledgement before tools and skips it for a quick ans
   emit("system.note", { kind: "voice.spoken" });
   const ack = { messageId: "progress", text: "I'll check the build." };
   emit("message.delta", ack);
+  expect(t.part).not.toHaveBeenCalled();
+  // The ACP and Pi mappers finish a message before they announce its tool call.
+  emit("message.assistant", ack);
   const lines = () => [
     ...t.say.mock.calls,
     ...t.part.mock.calls.filter(([, text]) => text).map(([, text, , spoke]) => [text, spoke]),
   ];
   expect(lines()).toEqual([[ack.text, model]]);
   emit("tool.started", { callId: "lookup" });
-  emit("message.assistant", ack);
   emit("message.delta", { messageId: "answer", text: "I'll check " });
   emit("message.assistant", { messageId: "answer", text: `${ack.text} The build passed.` });
   expect(lines()).toEqual([
@@ -592,7 +715,7 @@ it("speaks one Soprano acknowledgement before tools and skips it for a quick ans
   expect(lines().slice(2)).toEqual([["Yes.", model]]);
 });
 
-it("feeds Soprano a Director reply word by word while it is still being written", async () => {
+it("feeds Soprano a Director reply word by word once its opening reasoning has closed", async () => {
   const t = build({ streaming: true });
   t.settings.setPerson("usr_sam", { localSpeech: "soprano" });
   await t.sessions.start(sam, "spc_alpha", {
@@ -603,7 +726,9 @@ it("feeds Soprano a Director reply word by word while it is still being written"
   });
   const emit = (kind: string, data: Record<string, unknown>) => t.jobs.emit("job_1", kind, data);
   emit("system.note", { kind: "voice.spoken" });
-  emit("message.delta", { messageId: "status", text: "I checked the staging " });
+  emit("message.delta", { messageId: "status", text: "<think>Private plan." });
+  expect(t.part).not.toHaveBeenCalled();
+  emit("message.delta", { messageId: "status", text: "</think>I checked the staging " });
   emit("message.delta", { messageId: "status", text: "deploy, and everything " });
   emit("message.delta", { messageId: "status", text: "looks healthy. Two " });
   // Words leave before their sentence ends. The line stays open, so the worker cuts it into sentences.
@@ -626,7 +751,10 @@ it("speaks an ordinary session's Soprano reply a sentence at a time", async () =
   const t = build({ streaming: true });
   t.settings.setPerson("usr_sam", { localSpeech: "soprano" });
   await t.sessions.start(sam, "spc_alpha", { mode: "agent", engine: "local", jobId: "job_1" });
-  t.jobs.emit("job_1", "message.delta", { messageId: "status", text: "The build passed. Two" });
+  t.jobs.emit("job_1", "message.delta", {
+    messageId: "status",
+    text: "<think>Private.</think>The build passed. Two",
+  });
   expect(t.say.mock.calls).toEqual([["The build passed.", "soprano"]]);
   expect(t.part).not.toHaveBeenCalled();
 });
@@ -690,10 +818,10 @@ it.skipIf(!existsSync(`${voiceRoot}weights/onnx/soprano_decoder.onnx`))(
       emit("system.note", { kind: "voice.spoken" });
       delta("ack", "I will ch");
       delta("ack", "eck the build");
+      emit("message.assistant", { messageId: "ack", text: "I will check the build" });
       emit("tool.started", { callId: "check" });
       await wait(() => first > 0);
-      console.info("silent timings ms", { gateAndAsr: sent - end, toolToAudio: first - sent });
-      emit("message.assistant", { messageId: "ack", text: "I will check the build" });
+      console.info("silent timings ms", { gateAndAsr: sent - end, finalToAudio: first - sent });
       for (const piece of ["The bu", "ild pass", "ed. Two jo", "bs are ", "still running."])
         delta("answer", piece);
       emit("message.assistant", {
@@ -710,7 +838,10 @@ it.skipIf(!existsSync(`${voiceRoot}weights/onnx/soprano_decoder.onnx`))(
           .replace(/[^a-z ]/g, ""),
       ).toBe("i will check the build the build passed two jobs are still running");
       emit("system.note", { kind: "voice.spoken" });
-      delta("last", "I checked the staging deploy and everything looks healthy. Another ");
+      delta(
+        "last",
+        "<think>Done.</think>I checked the staging deploy and everything looks healthy. Another ",
+      );
       await wait(() => frames.length > 0);
       t.sessions.control(sessionId, "usr_sam", { type: "barge_in" });
       const n = frames.length;
@@ -785,24 +916,73 @@ it("sends only visible final text to speakPart, including prompt-opened reasonin
   expect(words()).toBe("First answer. Next.");
 });
 
-it("resumes the visible answer once when ACP reveals an implicit block after a plain sentence", async () => {
+it("never speaks a prefix that a later closing tag turns into reasoning", async () => {
   const { emit, words } = await directorStream();
   const mapper = new AcpEventMapper({ newId: () => "a" });
   mapper.beginTurn("turn_1");
   const chunk = (text: string) => {
     const drafts = mapper.map({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
-    for (const draft of drafts) {
-      if (draft.kind === "message.delta") emit(draft.kind, draft.data);
-    }
+    for (const draft of drafts) if (draft.kind === "message.delta") emit(draft.kind, draft.data);
   };
   // Until the first tag arrives this is indistinguishable from a direct reply.
   chunk("Checking now.");
-  expect(words()).toBe("Checking now.");
   chunk(" Unfinished</thi");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(words()).toBe("");
+  // The tag proves what was hidden. Only the answer after it can stream.
   chunk("nk>All clear.");
-  expect(words()).toBe("Checking now. All clear.");
+  expect(words()).toBe("All clear.");
   emit("message.assistant", { messageId: "a", text: "All clear." });
-  expect(words()).toBe("Checking now. All clear.");
+  expect(words()).toBe("All clear.");
+});
+
+it.each([
+  ["a plain sentence", ["Private plan. "], "</think>Done."],
+  ["a lone angle bracket", ["Private plan.<"], "/think>Done."],
+  ["a split closing tag", ["Private plan.</thi"], "nk>Done."],
+  ["a hidden span", ["Private <hidden>x</hidden>plan. "], "</think>Done."],
+  ["an opener after plain text", ["Private plan. <think>More. "], "</think>Done."],
+  ["an unfinished opener", ["Private plan. <thi"], "nk>More.</think></think>Done."],
+])("keeps %s silent across tool, message and turn boundaries", async (_name, pieces, rest) => {
+  for (const edge of ["tool", "message", "turn"]) {
+    const { emit, words, part, say, sessions } = await directorStream();
+    for (const text of pieces) emit("message.delta", { messageId: "a", text });
+    if (edge === "tool") emit("tool.started", { category: "read" });
+    if (edge === "message") emit("message.delta", { messageId: "b", text: "Next" });
+    if (edge === "turn") emit("turn.ended", {});
+    await vi.advanceTimersByTimeAsync(5000);
+    // Nothing reaches either synthesis call, not even an empty or open line.
+    expect(part).not.toHaveBeenCalled();
+    expect(say).not.toHaveBeenCalled();
+    emit("message.delta", { messageId: "a", text: rest });
+    if (edge !== "turn") emit("message.assistant", { messageId: "a", text: "Done." });
+    expect(words()).toBe(edge === "turn" ? "" : "Done.");
+    await sessions.stopAll();
+  }
+});
+
+it("stays silent when a reply stops inside its reasoning or a stray close has no opener", async () => {
+  const { emit, words } = await directorStream();
+  emit("message.delta", { messageId: "a", text: "Private plan, cut" });
+  emit("turn.ended", {});
+  emit("system.note", { kind: "voice.spoken", messageId: "person2" });
+  emit("message.assistant", { messageId: "b", text: "Private plan.</thi" });
+  emit("message.assistant", { messageId: "c", text: "<think>One.</think>Private two.</think>Answer." });
+  expect(words()).toBe("Answer.");
+});
+
+it.each(["tool.started", "turn.ended"])("withholds a quiet marker split by %s", async (edge) => {
+  const { emit, words } = await directorStream();
+  emit("message.delta", { messageId: "a", text: "<think>Private.</think>Two beds are ready. [qu" });
+  emit(edge, { category: "read" });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(words()).toBe("Two beds are ready.");
+  if (edge === "turn.ended") return;
+  emit("message.delta", { messageId: "a", text: "iet]" });
+  emit("message.assistant", { messageId: "a", text: "Two beds are ready. [quiet]" });
+  emit("message.assistant", { messageId: "b", text: "[qui" });
+  emit("message.assistant", { messageId: "c", text: "[quiet]" });
+  expect(words()).toBe("Two beds are ready.");
 });
 
 it("holds a prompt-opened prefix when its closing tag is split across a flush", async () => {
@@ -815,28 +995,32 @@ it("holds a prompt-opened prefix when its closing tag is split across a flush", 
   expect(words()).toBe("Use 2 < 3.");
 });
 
-it("filters split reasoning before streaming, draining and comparing repeated openings", async () => {
+it("filters split reasoning before streaming and comparing repeated openings", async () => {
   const { emit, words } = await directorStream();
   const delta = (messageId: string, text: string) => emit("message.delta", { messageId, text });
-  delta("a", "Checking now.<thi");
+  emit("message.assistant", { messageId: "a", text: "Checking now." });
   emit("tool.started", { category: "read" });
   expect(words()).toBe("Checking now.");
-  delta("a", "nk:opensource>Private sentence.");
-  delta("a", "</think:open");
-  delta("a", "source>");
-  emit("message.assistant", { messageId: "a", text: "Checking now." });
-  delta("b", "<hidden>Private.<hidden>Nested.</hidden></hidden>Checking now. All ");
+  delta("b", "<thi");
+  delta("b", "nk:opensource>Private sentence.");
+  delta("b", "</think:open");
+  delta("b", "source>Checking now. All ");
   expect(words()).toBe("Checking now. All");
   delta("b", "done.<think>Secret.");
-  delta("c", "Next step<hi");
+  emit("message.assistant", { messageId: "b", text: "Checking now. All done." });
   emit("turn.ended", {});
-  expect(words()).toBe("Checking now. All done. Next step");
+  expect(words()).toBe("Checking now. All done.");
 });
 
 it("keeps reasoning out of speak across sentence boundaries and a cleaned final", async () => {
   const t = build({ streaming: true });
   await t.sessions.start(sam, "spc_alpha", { mode: "agent", engine: "local", jobId: "job_1" });
-  for (const text of ["Start. <thi", "nk>Private. More ", "thoughts.</th", "ink>End. "]) {
+  for (const text of [
+    "<thi",
+    "nk>Private. More ",
+    "thoughts.</th",
+    "ink>Start. <think>Again.</think>End. ",
+  ]) {
     t.jobs.emit("job_1", "message.delta", { messageId: "a", text });
   }
   const words = () => t.say.mock.calls.map(([text]) => text).join(" ");
@@ -846,12 +1030,13 @@ it("keeps reasoning out of speak across sentence boundaries and a cleaned final"
   expect(words()).toBe("Start. End. Tail. Visible");
 });
 
-it("flushes short acknowledgement tails at tool start once, even when the final arrives late", async () => {
+it("speaks an acknowledgement once it is final, even when its tool starts first", async () => {
   const { emit, words } = await directorStream();
   const ack = { messageId: "a", text: "I will check the build" };
   emit("message.delta", ack);
   emit("tool.started", { callId: "c" });
-  expect(words()).toBe(ack.text);
+  expect(words()).toBe("");
+  emit("message.assistant", ack);
   emit("tool.started", { callId: "d" });
   emit("message.assistant", ack);
   expect(words()).toBe(ack.text);
@@ -866,10 +1051,15 @@ it("stays silent through thinking, repeated tools and a turn with no model text"
   emit("turn.ended", {});
   expect(words()).toBe("");
 });
-it("drains unfinished and formatted tails in order before the next message or turn end", async () => {
+it("speaks formatted and plain replies in the order they are finished", async () => {
   const { emit, words } = await directorStream();
-  emit("message.delta", { messageId: "a", text: "The **build** passed." });
-  emit("message.delta", { messageId: "b", text: "Two jobs remain" });
+  for (const [messageId, text] of [
+    ["a", "The **build** passed."],
+    ["b", "Two jobs remain"],
+  ]) {
+    emit("message.delta", { messageId, text });
+    emit("message.assistant", { messageId, text });
+  }
   emit("turn.ended", {});
   expect(words()).toBe("The build passed. Two jobs remain");
 });
@@ -951,7 +1141,7 @@ it("speaks only the latest steer's delayed stream and removes its repeated openi
   t.emit("message.assistant", { messageId: "old", text: "Checking the report." });
   expect(t.words()).toBe("");
   expect(t.jobs.sent).toHaveLength(2);
-  t.emit("message.delta", { messageId: "late", text: "I'll check " });
+  t.emit("message.delta", { messageId: "late", text: "<think>Private.</think>I'll check " });
   expect(t.words()).toBe("I'll check");
   t.emit("message.delta", { messageId: "late", text: "the build." });
   expect(t.words()).toBe("I'll check the build.");
@@ -960,19 +1150,17 @@ it("speaks only the latest steer's delayed stream and removes its repeated openi
   expect(t.words()).toBe("I'll check the build. The build passed.");
 });
 
-it.each(["Hello!", "Four."])(
-  "speaks a direct response once on its first complete delta: %s",
-  async (text) => {
-    const t = await directorStream();
-    const reply = { messageId: "quick", text };
-    t.emit("message.delta", reply);
-    expect(t.words()).toBe(text);
-    await vi.advanceTimersByTimeAsync(1500);
-    t.emit("message.assistant", reply);
-    t.emit("turn.ended", {});
-    expect(t.words()).toBe(text);
-  },
-);
+it.each(["Hello!", "Four."])("speaks a direct response once, as soon as it is final: %s", async (text) => {
+  const t = await directorStream();
+  const reply = { messageId: "quick", text };
+  t.emit("message.delta", reply);
+  expect(t.words()).toBe("");
+  t.emit("message.assistant", reply);
+  expect(t.words()).toBe(text);
+  await vi.advanceTimersByTimeAsync(1500);
+  t.emit("turn.ended", {});
+  expect(t.words()).toBe(text);
+});
 
 it("waits silently for a queued request and preserves a delayed direct answer", async () => {
   const t = await directorStream();
@@ -1030,7 +1218,7 @@ it("cuts audio on provisional detection but retains the pending reply and its wo
   if (!host) throw new Error("Missing voice host");
   host.speechStarted?.();
   expect(t.supersede).toHaveBeenCalledOnce();
-  t.emit("message.delta", { messageId: "a", text: "The garden " });
+  t.emit("message.delta", { messageId: "a", text: "<think>Private.</think>The garden " });
   expect(t.words()).toBe("The garden");
   t.sessions.control(t.session.sessionId, "usr_sam", { type: "barge_in", provisional: true });
   expect(t.supersede).toHaveBeenCalledTimes(2);
