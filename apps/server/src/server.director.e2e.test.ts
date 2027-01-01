@@ -642,6 +642,13 @@ describe("Director", () => {
       if ((JSON.parse(String(raw)) as { event?: { scope?: string } }).event?.scope === undefined) changes++;
     });
     ws.send(JSON.stringify({ op: "sub", id: "d", topic: `director:${me.body.person.id}` }));
+    // Let what came before go quiet, so the next change is the start's own.
+    let before = -1;
+    await waitFor(async () => {
+      before = changes;
+      await new Promise((r) => setTimeout(r, 400));
+      return changes === before;
+    });
     const started = await director(
       "jobs.start",
       { message: { text: "pick a release branch" }, title: "Release prep" },
@@ -649,7 +656,7 @@ describe("Director", () => {
     );
     const child = started.body.id as string;
     // Its person's chat is told at once, and the job is already listed.
-    await waitFor(() => changes > 0);
+    await waitFor(() => changes > before);
     ws.close();
     const first = (await owner.tool<{ items: { jobId: string }[] }>("director.work", {})).body.items;
     expect(first.map((i) => i.jobId)).toContain(child);
