@@ -130,6 +130,16 @@ try {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         assert.equal(await channel.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
         assert.equal(await model.evaluate((node) => node.getBoundingClientRect().width >= 110), true);
+        const jobs = page.getByRole("region", { name: "Jobs Director is working on" });
+        const live = jobs.getByRole("link", { name: /orchard irrigation plan, Garden Studio, Running$/ });
+        const liveBox = await live.boundingBox();
+        const channelBox = await channel.boundingBox();
+        assert.ok(liveBox.height >= (touch ? 44 : 36));
+        assert.ok(liveBox.x >= channelBox.x && liveBox.x + liveBox.width <= channelBox.x + channelBox.width);
+        // Above the transcript, never over it.
+        assert.ok(liveBox.y + liveBox.height <= channelBox.y);
+        for (const text of ["Review the orchard irrigation plan", "Garden Studio", "Running"])
+          assert.ok((await live.getByText(text, { exact: true }).boundingBox()).width >= 40, text);
         const controlHeight = touch ? 44 : 32;
         const harness = toolbar.getByRole("combobox", { name: "Director harness" });
         const harnessBox = await harness.boundingBox();

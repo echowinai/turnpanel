@@ -24,6 +24,7 @@ import { buttonLinkClass } from "../design/link-button";
 import { JobOrbit } from "../jobs/JobOrbit";
 import { Sheet } from "../shell/Sheet";
 import { useVoiceSession } from "../voice/VoicePanel";
+import { DirectorActiveJobs } from "./DirectorActiveJobs";
 import { DirectorAutomationReviews } from "./DirectorAutomationReviews";
 import { DirectorCanvas } from "./DirectorCanvas";
 import { DirectorCanvasApp } from "./DirectorCanvasApp";
@@ -617,6 +618,9 @@ function DirectorStudio({ status }: { status: Located }) {
                     wide: true,
                     agentName: status.name,
                     workTarget,
+                    pinned: (
+                      <DirectorActiveJobs items={work.data?.items} spaces={spaces} name={status.name} />
+                    ),
                     aboveComposer: !panelFullWidth ? (
                       <>
                         <DirectorAutomationReviews spaces={overviewSpaces} />

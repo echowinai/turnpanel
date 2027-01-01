@@ -108,6 +108,8 @@ export function useTranscriptScroll(
           })
         : null;
     if (page) observer?.observe(page);
+    // In a box of its own the page keeps its size while the transcript gives way to what is pinned around it.
+    if (el.matches("[data-transcript-scroller]")) observer?.observe(el);
     return () => {
       if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
       observer?.disconnect();

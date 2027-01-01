@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { newId } from "@turnpanel/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import WebSocket from "ws";
 import { FAKE_CAPABILITIES, FakeHarness } from "./testing/fake-harness.js";
 import { type OwnerServer, startOwnerServer, waitFor } from "./testing/owner-server.js";
 import { FakeSocket } from "./voice/fakes.js";
@@ -625,12 +626,38 @@ describe("Director", () => {
   it("keeps track of the jobs it started, with what they ask, until it archives them", async () => {
     const director = await asDirector();
     const work = owner.server.superSpaceId;
+    // A job the person starts themselves is theirs, not Director's work.
+    const own = await owner.tool<{ id: string }>(
+      "jobs.start",
+      { message: { text: "draft the payroll note" }, title: "Payroll note" },
+      work,
+    );
+    const me = await owner.tool<{ person: { id: string } }>("people.me", {});
+    const ws = new WebSocket(`${owner.server.url.replace("http", "ws")}/api/v1/stream`, {
+      headers: { cookie: owner.cookie(), origin: owner.server.url },
+    });
+    await new Promise((resolve, reject) => ws.once("open", resolve).once("error", reject));
+    let changes = 0;
+    ws.on("message", (raw) => {
+      if ((JSON.parse(String(raw)) as { event?: { scope?: string } }).event?.scope === undefined) changes++;
+    });
+    ws.send(JSON.stringify({ op: "sub", id: "d", topic: `director:${me.body.person.id}` }));
     const started = await director(
       "jobs.start",
       { message: { text: "pick a release branch" }, title: "Release prep" },
       work,
     );
     const child = started.body.id as string;
+    // Its person's chat is told at once, and the job is already listed.
+    await waitFor(() => changes > 0);
+    ws.close();
+    const first = (await owner.tool<{ items: { jobId: string }[] }>("director.work", {})).body.items;
+    expect(first.map((i) => i.jobId)).toContain(child);
+    expect(first.map((i) => i.jobId)).not.toContain(own.body.id);
+    // Another admin's Director, and so their chat, has none of it.
+    expect((await as(noor.cookie)("director.work")).body.items).not.toContainEqual(
+      expect.objectContaining({ jobId: child }),
+    );
     await waitFor(() => harness.sessions.some((s) => s.launch.jobId === child));
     harness.sessions
       .find((s) => s.launch.jobId === child)
