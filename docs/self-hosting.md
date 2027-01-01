@@ -104,7 +104,15 @@ sudo -u turnpanel env TURNPANEL_DATA_DIR=/var/lib/turnpanel \
 
 Setup prints a one-time sign-in link. To get back in later if you are locked out, use the same command with `signin-link <email>` in place of `setup`, substituting your account email.
 
-For one person on one machine, `./install.sh --user` installs a user service and turns on lingering so spaces keep running after you log out. You need to be in the `kvm` group for regular spaces.
+For one person on one machine, run `./install.sh --user` as your own account.
+The user service listens on `127.0.0.1:7337`. Open `http://localhost:7337` on
+that machine, or use SSH port forwarding as described above. Check its logs
+with `journalctl --user -u turnpanel`.
+
+The installer enables lingering so spaces can keep running after you log out.
+If it reports that enabling lingering failed, run
+`sudo loginctl enable-linger "$USER"` from the installing account. You need to
+be in the `kvm` group for regular spaces.
 
 Remove with `install.sh --uninstall --system` (or `--user`). Your data stays.
 
