@@ -242,6 +242,46 @@ describe("a Director confirm request in the chat", () => {
     });
   });
 
+  it("asks for one job's permission mode in words, with the job, the change and Director's reason", async () => {
+    const h = host();
+    const mode: Request = {
+      ...confirm,
+      request: {
+        kind: "director_confirm",
+        tool: "jobs.setPermissionMode",
+        spaceId: "spc_garden",
+        summary: 'Use Always allow for "Check every link"',
+        input: {},
+        inputHash: "h2",
+        permission: {
+          jobId: "job_links",
+          title: "Check every link",
+          harnessLabel: "Codex",
+          fromLabel: "Ask first",
+          toLabel: "Always allow",
+          description: "Runs everything without asking.",
+          unrestricted: true,
+          reason: "It runs the same check on 40 pages.",
+        },
+      },
+    };
+    const { unmount } = show(mode, h);
+    expect(screen.getByRole("heading", { name: "Let this job act without asking?" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Check every link" })).toHaveAttribute(
+      "href",
+      "/spaces/spc_garden/jobs/job_links",
+    );
+    for (const text of ["Codex", "Ask first", "Always allow", "It runs the same check on 40 pages."])
+      expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getByText(/will run commands and edit files without asking.*only this job/)).toBeVisible();
+    expect(screen.queryByText("jobs.setPermissionMode")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Allow for this job" }));
+    expect(h.directorConfirm).toHaveBeenCalledWith({ requestId: "apr_9", allow: true });
+    unmount();
+    show({ ...mode, resolved: { outcome: "declined", by: { type: "person", id: "usr_sam" } } }, h);
+    expect(screen.getByText(/Denied: Use Always allow for "Check every link"/)).toBeInTheDocument();
+  });
+
   it("is a quiet line once decided", () => {
     show({ ...confirm, resolved: { outcome: "approved", by: { type: "person", id: "usr_sam" } } }, host());
     expect(screen.getByText(/Allowed: Invite lee@example.test as a member/)).toBeInTheDocument();

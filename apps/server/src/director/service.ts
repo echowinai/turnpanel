@@ -19,6 +19,7 @@ import {
 import type { SurfaceOutcome } from "@turnpanel/ui-schema";
 import { inputHash } from "../registry/director-rule.js";
 import type { SpaceRecord } from "../spaces/space-store.js";
+import { MODE_TOOL } from "./modes.js";
 import { onboardingStartNote, resetStartNote } from "./onboarding.js";
 import type { DirectorSettings, DirectorStore } from "./store.js";
 
@@ -89,6 +90,11 @@ export interface DirectorDeps {
     outcome: "approved" | "declined" | "superseded",
     by: PersonRef | "system",
   ): void;
+  /**
+   * Why a recorded call no longer fits what the person was shown, if it doesn't (director.md section 5.2). Throws
+   * when it can't tell right now, such as a node that is offline; the card then stays.
+   */
+  confirmProblem?(principal: Principal, open: OpenConfirm): Promise<string | undefined>;
   /** Runs a call the person allowed, exactly as recorded, as their Director (the registry's `runConfirmed`). */
   runConfirmed(input: {
     principal: Principal;
@@ -430,6 +436,11 @@ export class DirectorService {
         await this.checkBudget(personId);
       }
     }
+    // Without the delegation, a card that would widen a job's mode has nothing to stand on.
+    if (input.delegateJobDecisions === false && s.spaceId && s.jobId)
+      for (const open of this.d.openConfirms(s.spaceId, s.jobId))
+        if (open.tool === MODE_TOOL)
+          this.d.closeConfirm(s.spaceId, s.jobId, open.requestId, "superseded", "system");
     this.d.audit?.(personId, "director.settings_changed", {
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
     });
@@ -474,8 +485,6 @@ export class DirectorService {
     }
     const reason = this.unavailable(personId);
     if (reason) throw new ApiError("unavailable", unavailableWords(reason));
-    this.d.closeConfirm(spaceId, jobId, open.requestId, "approved", by);
-    this.d.audit?.(personId, "director.confirm_resolved", { requestId: open.requestId, allow: true });
     const role = this.d.workspaceRole(personId);
     const principal: Principal = {
       caller: "director",
@@ -486,6 +495,24 @@ export class DirectorService {
       directorSpaceId: spaceId,
       origin: "internal",
     };
+    const problem = await this.d.confirmProblem?.(principal, open);
+    // The check may take a moment: a second click or a reset meanwhile must not run the call again.
+    const now = this.d.store.get(personId);
+    if (
+      now?.jobId !== jobId ||
+      !now.enabled ||
+      now.pausedReason ||
+      !this.d.openConfirms(spaceId, jobId).some((c) => c.requestId === open.requestId)
+    )
+      throw new ApiError("conflict", "That request isn't open any more. It may already be decided.");
+    if (problem) {
+      this.d.closeConfirm(spaceId, jobId, open.requestId, "superseded", "system");
+      this.tell(spaceId, jobId, open, `${open.summary}. It wasn't run: ${problem}`, undefined);
+      this.d.changed?.(personId);
+      throw new ApiError("conflict", `${problem} Nothing was changed.`);
+    }
+    this.d.closeConfirm(spaceId, jobId, open.requestId, "approved", by);
+    this.d.audit?.(personId, "director.confirm_resolved", { requestId: open.requestId, allow: true });
     let result: unknown;
     let error: { code: string; message: string } | undefined;
     try {

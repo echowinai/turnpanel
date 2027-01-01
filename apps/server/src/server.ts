@@ -788,9 +788,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   });
   // A Director's call to a `confirm` tool waits as a card on its Director job (director.md §4.1).
   registry.onDirectorConfirm({
-    confirm: ({ principal, tool, spaceId, input, inputHash, summary }) => {
+    prepare: async (call) => directorParts?.modes.prepare(call),
+    confirm: ({ principal, tool, spaceId, input, inputHash, summary, permission }) => {
       if (!principal.directorSpaceId || !principal.jobId)
         throw new ApiError("unavailable", "This Director has no conversation to ask its person in.");
+      // The same call again is the same card: the person isn't told twice.
+      const waiting = requests
+        .pending(principal.directorSpaceId, "director_confirm", inputHash)
+        .some((p) => p.jobId === principal.jobId);
       const requestId = requests.open(principal.directorSpaceId, principal.jobId, {
         kind: "director_confirm",
         tool: tool.name,
@@ -798,8 +803,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         summary,
         input,
         inputHash,
+        ...(permission ? { permission } : {}),
       });
-      if (principal.personId) directorParts?.confirmOpened(principal.personId, summary);
+      if (principal.personId && !waiting) directorParts?.confirmOpened(principal.personId, summary);
       return requestId;
     },
   });
@@ -2775,6 +2781,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       // A Director answers its person's jobs' requests by the rules of director.md section 5.
       directorMayAnswer: (call) => director.answers.mayAnswer(call),
       directorAnswered: (call) => director.answers.answered(call),
+      directorMode: (call) => director.modes.decide(call),
       personName,
       // Only the taker's own accounts are looked at (jobs.md section 9, "Taking over a job").
       takeOverAccounts: (personId, _spaceId, job) => {

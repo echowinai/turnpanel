@@ -50,6 +50,14 @@ export interface JobsToolsDeps {
   }):
     | { allowed: true; startedByDirector?: boolean }
     | { allowed: false; code: "forbidden" | "conflict"; message: string };
+  /**
+   * What a person's Director may do about one permission mode of a job (director.md section 5.2). Absent: nothing,
+   * so a server without the Director module never lets one change a mode.
+   */
+  directorMode?(call: { principal: Principal; spaceId: string; job: Job; mode: string }): {
+    rule: jobTools.DirectorModeRule;
+    why?: string;
+  };
   /** A Director answered a request on a job it didn't start: its person is told (director.md section 5). */
   directorAnswered?(call: {
     personId: string;
@@ -407,6 +415,15 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
     p.caller !== "run" &&
     !p.service &&
     Boolean(p.personId && deps.mayChangePermissionMode(p.personId, spaceId as string));
+
+  /** What a Director may do about one mode of a job; the space's own rule on who may choose modes comes first. */
+  const directorMode = (principal: Principal, spaceId: string, job: Job, mode: string) =>
+    mayChooseMode(principal, spaceId)
+      ? (deps.directorMode?.({ principal, spaceId, job, mode }) ?? {
+          rule: "person" as const,
+          why: "Director can't change permission modes here.",
+        })
+      : { rule: "person" as const, why: "The person can't choose the permission mode in this space." };
 
   const dispatch = (req: CallRequest): Promise<unknown> =>
     deps.route ? deps.route(req) : registry.call(req);
@@ -992,6 +1009,32 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
           : `${job.harness} has no permission modes TurnPanel can change.`,
       );
     }
+    // The choice was made for the job as it was then: a harness or mode that changed since needs a new choice.
+    if (input.from && (input.from.harness !== job.harness || input.from.mode !== job.permissionMode))
+      throw new ApiError(
+        "conflict",
+        "This job's harness or permission mode changed since this was decided, so nothing was changed.",
+      );
+    let director: { jobId: string; reason: string } | undefined;
+    if (ctx.principal.caller === "director") {
+      if (!input.reason)
+        throw new ApiError(
+          "invalid_input",
+          "Say why in one sentence (reason): your person sees it with the change.",
+        );
+      const may = directorMode(ctx.principal, ctx.spaceId as string, job, input.mode);
+      // The registry already held an unrestricted mode for a card; only that card's own call may go on.
+      if (may.rule === "person" || (may.rule === "ask_once" && !ctx.confirmedDirectly))
+        throw new ApiError(
+          "forbidden",
+          `${may.why ?? "This mode needs your person's approval on its card."} Don't ask again: leave it to your person, who can change it in the job.`,
+          {
+            reason: "director_never",
+            action: { id: "jobs.open", params: { spaceId: ctx.spaceId, jobId: job.id } },
+          },
+        );
+      director = { jobId: ctx.principal.jobId ?? "", reason: input.reason };
+    }
     const by = personRefOf(ctx.principal);
     const byName = deps.personName?.(by.id);
     const fromLabel = entry.permissionModes.find((m) => m.id === job.permissionMode)?.label;
@@ -999,6 +1042,8 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
       label: mode.label,
       ...(fromLabel ? { fromLabel } : {}),
       ...(byName ? { byName } : {}),
+      ...(director ? { director } : {}),
+      ...(director && ctx.confirmRequestId ? { confirmRequestId: ctx.confirmRequestId } : {}),
     });
     if (changed) {
       ctx.audit({
@@ -1006,10 +1051,47 @@ export function registerJobTools(registry: ToolRegistry, deps: JobsToolsDeps): v
         outcome: "success",
         target: { type: "job", id: job.id, name: job.title, space: job.spaceId },
         context: { job: job.id },
-        details: { harness: job.harness, from: job.permissionMode, to: input.mode, applies },
+        details: {
+          harness: job.harness,
+          from: job.permissionMode,
+          to: input.mode,
+          applies,
+          ...(director ? { reason: director.reason } : {}),
+          ...(director && ctx.confirmRequestId ? { confirmRequestId: ctx.confirmRequestId } : {}),
+        },
       });
     }
     return { ok: true as const, permissionMode: input.mode, applies };
+  });
+
+  registry.implement(jobTools.jobsPermissionOptions, (input, ctx) => {
+    const jobs = space(ctx.spaceId).jobs;
+    const job = jobs.get(input.jobId);
+    const entry = findHarness(job.harness);
+    const switches = entry?.capabilities.permissionSwitch;
+    return {
+      jobId: job.id,
+      title: job.title,
+      harness: job.harness,
+      harnessLabel: entry?.label ?? job.harness,
+      mode: job.permissionMode,
+      applies: switches ?? (entry?.capabilities.resume ? ("next_turn" as const) : ("new_job_only" as const)),
+      modes: (entry?.permissionModes ?? [])
+        .filter((m) => m.risk !== "high" || jobs.alwaysAllowed() || m.id === job.permissionMode)
+        .map((m) => {
+          const may =
+            ctx.principal.caller === "director"
+              ? directorMode(ctx.principal, ctx.spaceId as string, job, m.id)
+              : undefined;
+          return {
+            id: m.id,
+            label: m.label,
+            description: m.description,
+            unrestricted: m.risk === "high",
+            ...(may ? { director: may.rule, ...(may.why ? { why: may.why } : {}) } : {}),
+          };
+        }),
+    };
   });
 
   registry.implement(jobTools.jobsEdit, async (input, ctx) => {

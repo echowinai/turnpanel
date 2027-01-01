@@ -40,6 +40,8 @@ import {
   cleanupTitle,
   DirectorAsks,
   type DirectorRequest,
+  directorAllow,
+  directorQuestion,
   type RequestHost,
 } from "./RequestCard";
 import { ToolLabel } from "./ToolLabel";
@@ -198,7 +200,7 @@ export function PendingLine({ item }: { item: Pending }) {
             : item.request.kind === "job_cleanup"
               ? `This job left ${cleanupCount(item.request.items)} open: close or keep ${item.request.items.length === 1 ? "it" : "them"} below.`
               : item.request.kind === "director_confirm"
-                ? `${item.request.summary} Waiting for your decision below.`
+                ? `${item.request.summary.replace(/[.]$/, "")}. Waiting for your decision below.`
                 : item.request.kind === "app_install"
                   ? `"${item.request.name}" ${item.request.updated ? "update" : "install"}: waiting for your decision below.`
                   : `"${item.request.name}" to run as you: waiting for your decision below.`;
@@ -1191,7 +1193,7 @@ function DirectorPrompt({
   return (
     <PromptFrame
       {...frame}
-      title="Allow Director to do this?"
+      title={directorQuestion(confirm)}
       error={error}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
@@ -1205,7 +1207,7 @@ function DirectorPrompt({
             Deny
           </Button>
           <Button variant="primary" disabled={pending !== null} onClick={() => void run("yes")}>
-            Allow
+            {directorAllow(confirm)}
           </Button>
         </div>
       }

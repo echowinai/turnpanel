@@ -11,7 +11,13 @@ import {
 } from "@turnpanel/api";
 import type { z } from "zod";
 import type { Broker } from "../broker/broker.js";
-import { confirmSummary, type DirectorConfirmHook, directorHandoff, inputHash } from "./director-rule.js";
+import {
+  confirmSummary,
+  type DirectorConfirmHook,
+  directorHandoff,
+  inputHash,
+  type PermissionAsk,
+} from "./director-rule.js";
 
 /** The only writer of the audit log, as the broker sees it (audit.md §4). */
 export interface AuditRecorder {
@@ -21,6 +27,8 @@ export interface AuditRecorder {
 export interface CallContext {
   /** Only on the exact confirmed root call. */
   confirmedDirectly?: boolean;
+  /** That confirmation's request id. */
+  confirmRequestId?: string;
   onSpaceCreated?: (id: string) => void;
   principal: Principal;
   /** The space a space tool acts on; undefined for workspace tools. */
@@ -326,6 +334,9 @@ export class ToolRegistry {
     const details = Object.keys(merged).length ? merged : undefined;
     const ctx: CallContext = {
       confirmedDirectly: Boolean(req.confirmedBy && !req.nested && req.principal.caller === "director"),
+      ...(req.confirmedBy && !req.nested && req.principal.caller === "director"
+        ? { confirmRequestId: req.confirmedBy }
+        : {}),
       ...(req.onSpaceCreated ? { onSpaceCreated: req.onSpaceCreated } : {}),
       principal: req.principal,
       spaceId,
@@ -416,7 +427,17 @@ export class ToolRegistry {
         { reason: "director_never", ...(action ? { action } : {}) },
       );
     }
-    return this.requestConfirmation(principal, tool, spaceId, input, confirmSummary(tool, input), context);
+    // Some calls are checked where they would run, and pinned to what they found, before the person is asked.
+    const ready = await this.directorConfirm?.prepare?.({ principal, tool, spaceId, input });
+    return this.requestConfirmation(
+      principal,
+      tool,
+      spaceId,
+      ready?.input ?? input,
+      ready?.summary ?? confirmSummary(tool, input),
+      context,
+      ready?.permission,
+    );
   }
 
   /** A server-verified capability diff may require review after the initial brokered call. */
@@ -427,6 +448,7 @@ export class ToolRegistry {
     input: unknown,
     summary: string,
     context: AuditRecordInput["context"],
+    permission?: PermissionAsk,
   ): Promise<never> {
     const actor = actorFor(principal);
     if (!this.directorConfirm) {
@@ -443,6 +465,7 @@ export class ToolRegistry {
       input,
       inputHash: hash,
       summary,
+      ...(permission ? { permission } : {}),
     });
     this.audit.record({
       actor,

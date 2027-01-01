@@ -229,6 +229,12 @@ export const TOOL_LABELS: Readonly<Record<string, Copy>> = {
       ["jobs.setModel", "Changing the model", "Changed the model", "Model change"],
       ["jobs.switchHarness", "Switching the harness", "Switched the harness", "Harness switch"],
       ["jobs.setPermissionMode", "Changing job permissions", "Changed job permissions", "Permission change"],
+      [
+        "jobs.permissionOptions",
+        "Checking job permissions",
+        "Checked job permissions",
+        "Job permission options",
+      ],
       ["jobs.edit", "Editing the message", "Edited the message", "Message edit"],
       ["jobs.retry", "Retrying the message", "Retried the message", "Message retry"],
       ["jobs.deleteMessage", "Deleting the message", "Deleted the message", "Message deletion"],

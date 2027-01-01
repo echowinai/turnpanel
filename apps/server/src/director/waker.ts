@@ -137,6 +137,8 @@ export interface WakerDeps {
   claimDueOutcomes?(personId: string, nowMs: number): OutcomeSummary[];
   /** The start of a job's latest assistant message, told with a turn's end. */
   lastMessage?(spaceId: string, jobId: string): string | null;
+  /** How a job that keeps asking could ask less, for the note about its latest approval (director.md section 5.2). */
+  quieterModes?(job: Job): string | undefined;
   spaceName?(spaceId: string): string | undefined;
   onError?(error: unknown): void;
   clock?: () => number;
@@ -438,7 +440,9 @@ export class DirectorWaker {
       const request = describeRequest(opened.kind, job.id, requestId, event.data);
       const forPerson =
         Boolean(event.data?.forPerson) || event.data?.mode === "url" || event.data?.delegatedRead === true;
-      this.add(job.ownerId, requestLine(title, this.where(spaceId, job.id), spaceId, request, forPerson), {
+      const line = requestLine(title, this.where(spaceId, job.id), spaceId, request, forPerson);
+      const quieter = request.kind === "approval" && !forPerson ? this.d.quieterModes?.(job) : undefined;
+      this.add(job.ownerId, quieter ? `${line} ${quieter}` : line, {
         headline: this.headline(
           spaceId,
           title,

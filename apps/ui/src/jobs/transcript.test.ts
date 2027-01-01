@@ -715,6 +715,30 @@ describe("folding finished steps", () => {
 });
 
 describe("a permission mode change", () => {
+  it("says when Director changed it, why, and that the person allowed it", () => {
+    const store = new TranscriptStore();
+    store.apply([
+      ev("job.permission_mode", {
+        from: "ask",
+        to: "always",
+        label: "Always allow",
+        by: { type: "person", id: "usr_sam" },
+        byName: "Sam Rivera",
+        applies: "now",
+        director: { jobId: "job_director", reason: "It runs the same check on 40 pages." },
+        confirmRequestId: "apr_1",
+      }),
+    ]);
+    const item = store.getSnapshot().items.at(-1);
+    expect(item).toMatchObject({
+      note: { summary: "Permission mode changed to Always allow by Sam Rivera, via Director." },
+    });
+    const details = item?.type === "systemNote" ? item.note.details : "";
+    expect(details).toContain("Reason: It runs the same check on 40 pages.");
+    expect(details).toContain("Allowed on a card in Director chat");
+    expect(details).not.toContain("apr_1");
+  });
+
   it("says who changed it to what, and keeps the job's current mode", () => {
     const store = new TranscriptStore();
     store.apply([
