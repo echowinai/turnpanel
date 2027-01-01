@@ -114,6 +114,14 @@ export const SETTINGS = {
     default: () => true,
     fromEnvironment: true,
   }),
+  containerNode: define({
+    key: "container_node",
+    description:
+      "Paired Linux node for new container spaces. Keep Computer and Director local. No VM fallback when the node is offline.",
+    schema: z.string().regex(/^node_[a-z0-9]{26}$/),
+    default: () => undefined,
+    fromEnvironment: true,
+  }),
   clusterListen: define({
     key: "cluster_listen",
     description:
@@ -333,6 +341,14 @@ export const SETTINGS = {
     key: "host_access",
     description:
       "Let people work on the host itself: Computer (the Super Space) and local spaces, which run with no sandbox (space-runtime.md section 8). Off, nobody reaches them, nothing runs in them, and new spaces run only in a sandbox. Configuration only; TurnPanel Cloud turns it off.",
+    schema: onOff,
+    default: () => true,
+    fromEnvironment: true,
+  }),
+  director: define({
+    key: "director",
+    description:
+      "Let organization admins have a Director, a personal agent that uses TurnPanel for them (director.md). Off, every Director stops and keeps its data. It has no effect while host_access is off.",
     schema: onOff,
     default: () => true,
     fromEnvironment: true,
@@ -573,7 +589,7 @@ export const SETTINGS = {
   baseImage: define({
     key: "base_image",
     description:
-      "A base image file to boot every space from, instead of <data>/images/<version>.img. Its file name, without .img, is the image version.",
+      "A base image file to boot every space from, instead of <data>/images/<version>.img. A .tar.gz rootfs selects containers only. The file name without .img or .tar.gz is the image version.",
     schema: z.string(),
     default: () => undefined,
     fromEnvironment: true,

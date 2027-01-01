@@ -53,6 +53,14 @@ export const spaceMove = z.object({
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
   error: z.string().nullable(),
+  convertToContainer: z.boolean().optional(),
+  transfer: z
+    .object({
+      hashing: z.boolean().optional(),
+      processed: z.number().nonnegative(),
+      total: z.number().nonnegative(),
+    })
+    .optional(),
   /** Shared host folders that don't move with the space. */
   droppedFolders: z.array(z.string()),
 });
@@ -71,7 +79,7 @@ export const nodesList = defineTool({
   annotations: { readOnlyHint: true },
   description:
     "List the machines in this organization with their role, whether they are online, and which one is the primary. Also lists nodes waiting for approval to join, moves in progress, and nodes announced on the local network that could be invited.",
-  input: z.object({}),
+  input: z.object({ moveSpaceId: z.string().min(1).optional() }),
   output: z.object({
     items: z.array(nodeView),
     pending: z.array(pendingJoin),
@@ -79,6 +87,7 @@ export const nodesList = defineTool({
     discovered: z.array(discoveredNode),
   }),
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -90,6 +99,7 @@ export const nodesJoin = defineTool({
   input: z.object({ role: z.enum(["voter", "witness"]).default("voter") }),
   output: z.object({ invite: z.string(), expiresAt: z.string() }),
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["role"],
@@ -102,6 +112,7 @@ export const nodesApprove = defineTool({
   input: z.object({ node: z.string().min(1), code: z.string().optional() }),
   output: pendingJoin,
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["node"],
@@ -114,6 +125,7 @@ export const nodesRemove = defineTool({
   input: z.object({ node: z.string().min(1) }),
   output: nodeView,
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["node"],
@@ -122,16 +134,18 @@ export const nodesRemove = defineTool({
 export const spacesMove = defineTool({
   name: "spaces.move",
   description:
-    "Move a space's VM, files and databases to another node. The space is paused and stopped, copied over an encrypted link, checked, then started on the target. Shared host folders don't move: the call lists them and needs `acknowledgeFolders`. Running jobs stop only when `force` is set.",
+    "Move a VM space with its files and databases. Explicitly set convertToContainer to import the disk on a Linux container node and keep the space identity. The space is paused and stopped, copied over an encrypted link, checked, then started on the target. Shared host folders don't move: the call lists them and needs `acknowledgeFolders`. Running jobs stop only when `force` is set.",
   input: z.object({
     space: z.string().min(1),
     to: z.string().min(1),
+    convertToContainer: z.boolean().default(false),
     acknowledgeFolders: z.boolean().default(false),
     force: z.boolean().default(false),
   }),
   output: spaceMove,
   access: "workspace_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "workspace",
-  auditInput: ["space", "to"],
+  auditInput: ["space", "to", "convertToContainer"],
 });

@@ -21,6 +21,7 @@ export interface SettingsToolsDeps {
   /** With `mail_transport = turnpanel`, the test email goes through TurnPanel's mail bridge instead. */
   mail?: Pick<Mail, "transport" | "unavailable" | "sendTest">;
   telemetryFacts(): TelemetryFacts;
+  telemetryEnvelope(): settingsTools.TelemetryEnvelope;
   tunnel: TunnelManager;
   hostedAccess: {
     get(): "all" | string[];
@@ -52,7 +53,10 @@ export function registerSettingsTools(registry: ToolRegistry, deps: SettingsTool
       );
     return sendTestEmail(smtp, input.to);
   });
-  registry.implement(settingsTools.settingsTelemetryPreview, () => previewTelemetry(deps.telemetryFacts()));
+  registry.implement(settingsTools.settingsTelemetryPreview, () => ({
+    ...previewTelemetry(deps.telemetryFacts()),
+    envelope: deps.telemetryEnvelope(),
+  }));
   registry.implement(settingsTools.tunnelStatus, async () => {
     await deps.tunnel.poll();
     return deps.tunnel.status();

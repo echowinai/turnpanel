@@ -103,10 +103,24 @@ function SpaceBackgroundCard({
  * `?space=<spaceId>` so there is one place to inspect and change background agents.
  */
 export function Background() {
-  const { spaces } = useShellSpaces();
+  const { spaces: visible } = useShellSpaces();
   const [params, setParams] = useSearchParams();
   const focusedSpaceId = params.get("space");
 
+  // The private Director space is outside the space switcher.
+  const linked = useTool(
+    "spaces.get",
+    {},
+    {
+      space: focusedSpaceId ?? undefined,
+      enabled: !!focusedSpaceId && !visible.some((s) => s.id === focusedSpaceId),
+      retry: false,
+    },
+  );
+  const spaces =
+    linked.data?.kind === "director" && linked.data.id === focusedSpaceId
+      ? [...visible, linked.data]
+      : visible;
   // Put the linked space first when navigating from a specific space so it is immediately in focus.
   const ordered =
     focusedSpaceId && spaces.some((s) => s.id === focusedSpaceId)

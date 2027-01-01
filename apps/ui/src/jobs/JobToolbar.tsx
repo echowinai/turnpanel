@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ChevronDownIcon, ShieldCheckIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import type { Job } from "@turnpanel/api";
 import { DropdownMenu } from "radix-ui";
 import {
@@ -114,6 +114,7 @@ export function JobToolbar({
         compact={small}
       />
     ) : null;
+  const byDirector = job?.origin?.kind === "director";
   const switchAccount = account && !account.signedOut && owner?.you && accounts && accounts.items.length > 1;
 
   if (compact) {
@@ -136,6 +137,15 @@ export function JobToolbar({
               <span className="truncate">{model ?? label}</span>
             </span>
           </HarnessMenu>
+        ) : null}
+        {byDirector ? (
+          <span
+            title="Started by Director"
+            className="inline-flex shrink-0 items-center gap-1 text-ink-muted"
+          >
+            <SparklesIcon aria-hidden="true" className="size-3.5" />
+            Started by Director
+          </span>
         ) : null}
         {account?.signedOut && onSignIn ? (
           <button
@@ -226,6 +236,11 @@ export function JobToolbar({
               Sign in
             </button>
           ) : null}
+        </Pill>
+      ) : null}
+      {byDirector ? (
+        <Pill icon={SparklesIcon} title="Started by Director" fixed>
+          <span>Started by Director</span>
         </Pill>
       ) : null}
       {modePill(false) ??

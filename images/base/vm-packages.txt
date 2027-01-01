@@ -1,0 +1,9 @@
+# Additional dependencies of the legacy VM image.
+e2fsprogs
+e2fsprogs-extra
+
+# The GPU a workspace admin can give a space (space-runtime.md section 4): Mesa's virtio Vulkan driver (Venus),
+# which talks to the host's GPU through libkrun's virtio-gpu device, and the Vulkan loader programs link.
+mesa-vulkan-virtio
+vulkan-loader
+vulkan-tools

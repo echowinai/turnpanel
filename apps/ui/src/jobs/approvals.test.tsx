@@ -114,3 +114,37 @@ describe("approvals in the transcript", () => {
     expect(screen.getByText("Which folder? A teammate replied in the chat instead.")).toBeInTheDocument();
   });
 });
+
+describe("answers from the person's Director", () => {
+  const director = { jobId: "job_director", reason: "It only reads the build folder." };
+
+  it("names Director and its reason on an approval", () => {
+    render(
+      <ApprovalCard
+        item={{
+          ...approval,
+          resolved: { optionId: "o_allow", by: { type: "person", id: "usr_sam" }, director },
+        }}
+        responder={responder()}
+      />,
+    );
+    expect(
+      screen.getByText("Run a command: Allow once by Director. It only reads the build folder."),
+    ).toBeInTheDocument();
+  });
+
+  it("names Director and its reason on a question", () => {
+    const q: Extract<Item, { type: "question" }> = {
+      type: "question",
+      key: "q:q1",
+      questionId: "q1",
+      text: "Which folder?",
+      allowFreeText: true,
+      resolved: { answer: "drafts", by: { type: "person", id: "usr_sam" }, director },
+    };
+    render(<QuestionCard item={q} responder={responder()} />);
+    expect(
+      screen.getByText("Which folder? Answered by Director: drafts. It only reads the build folder."),
+    ).toBeInTheDocument();
+  });
+});

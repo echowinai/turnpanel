@@ -125,8 +125,12 @@ export class JobBridge {
           failure = event.data.message;
           break;
         case "turn.ended":
-          if (skipEnds > 0) skipEnds--;
-          else ended?.(event.data.outcome);
+          if (skipEnds > 0) {
+            skipEnds--;
+            answers.length = 0;
+            needs = "";
+            failure = "";
+          } else ended?.(event.data.outcome);
           break;
       }
     };

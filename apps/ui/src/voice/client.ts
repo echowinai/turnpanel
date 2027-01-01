@@ -2,7 +2,6 @@ import { ApiError } from "@turnpanel/api";
 import type { VoiceMode, VoiceState } from "@turnpanel/api/voice-live";
 import { voiceEvent } from "@turnpanel/api/voice-live";
 import type { Channel } from "../api/stream";
-import { BargeInDetector } from "./barge-in";
 import { MicEncoder, speechFor } from "./frames";
 import type { Mic, MicOpener } from "./mic";
 import { micErrorMessage } from "./mic";
@@ -22,6 +21,7 @@ export interface VoiceSnapshot {
   partial: { role: "user" | "assistant"; text: string } | null;
   lines: TranscriptLine[];
   muted: boolean;
+  playing: boolean;
   /** The microphone is open: the recording indicator shows exactly when this is true. */
   recording: boolean;
   error: string | null;
@@ -53,6 +53,7 @@ const INITIAL: VoiceSnapshot = {
   partial: null,
   lines: [],
   muted: false,
+  playing: false,
   recording: false,
   error: null,
   endedReason: null,
@@ -70,7 +71,8 @@ export class VoiceClient {
   private mic: Mic | undefined;
   private playback: Playback | undefined;
   private encoder: MicEncoder | undefined;
-  private readonly barge = new BargeInDetector();
+  private echoTailMs = 0;
+  private drainTimer: ReturnType<typeof setTimeout> | undefined;
   private sessionId: string | undefined;
   private mode: VoiceMode = "agent";
   /** Bumped by every start and stop, so a start that finishes late sees it is no longer wanted. */
@@ -124,15 +126,20 @@ export class VoiceClient {
       }
       this.mic = mic;
       this.encoder = new MicEncoder(channel.id, mic.sampleRate);
-      this.playback = new Playback(
-        this.deps.playbackFor?.(mic) ?? (mic.context as unknown as PlaybackContext),
-      );
+      this.playback = new Playback(this.deps.playbackFor?.(mic) ?? mic.context, (playing) => {
+        // Speaker sound can reach the microphone after the last scheduled sample finishes.
+        this.echoTailMs = playing ? 0 : 300;
+        this.set({ playing });
+        if (!playing && this.drainTimer) this.finishSession("idle");
+      });
       this.set({ phase: "live", recording: true });
     } catch (err) {
       if (generation !== this.generation) return;
       const message = err instanceof ApiError ? err.message : micErrorMessage(err);
+      const id = this.sessionId;
       await this.teardown();
       this.set({ phase: "ended", recording: false, error: message, endedReason: "error" });
+      if (id) await this.deps.stopSession(id).catch(() => undefined);
     }
   }
 
@@ -151,7 +158,20 @@ export class VoiceClient {
     if (id) await this.deps.stopSession(id).catch(() => undefined);
   }
 
+  private finishSession(reason: string): void {
+    void this.teardown().then(() =>
+      this.set({
+        phase: "ended",
+        recording: false,
+        endedReason: reason,
+        state: "ended",
+      }),
+    );
+  }
+
   private async teardown(): Promise<void> {
+    clearTimeout(this.drainTimer);
+    this.drainTimer = undefined;
     this.mic?.stop();
     this.mic = undefined;
     this.playback?.flush();
@@ -159,23 +179,28 @@ export class VoiceClient {
     this.channel?.close();
     this.channel = undefined;
     this.encoder = undefined;
+    this.echoTailMs = 0;
     this.sessionId = undefined;
-    this.barge.reset();
   }
 
   private onBlock(block: Float32Array): void {
     if (this.snap.muted || !this.encoder || !this.channel) return;
-    if (this.levelListeners.size > 0) {
+    if (this.levelListeners.size) {
       const rms = level(block);
-      for (const l of [...this.levelListeners]) l(rms);
+      for (const l of this.levelListeners) l(rms);
     }
-    for (const frame of this.encoder.encode(block)) this.channel.sendBinary(frame);
+    // The playback queue is the authority. Server speech can finish well before the last sample plays.
+    const guarded = this.playback?.playing || this.echoTailMs > 0;
     const ms = (block.length / (this.mic?.sampleRate ?? 16_000)) * 1000;
-    if (this.playback && this.barge.hear(level(block), ms, this.playback.playing)) {
-      // Stop the reply on this device at once; the server drops what it still has queued.
-      this.playback.flush();
-      this.channel.input({ type: "barge_in" });
-    }
+    this.echoTailMs = Math.max(0, this.echoTailMs - ms);
+    const samples = guarded ? new Float32Array(block.length) : block;
+    for (const frame of this.encoder.encode(samples)) this.channel.sendBinary(frame);
+  }
+
+  interrupt(): void {
+    if (!this.playback?.playing) return;
+    this.playback.flush();
+    this.channel?.input({ type: "barge_in" });
   }
 
   private onBinary(data: Uint8Array): void {
@@ -206,14 +231,16 @@ export class VoiceClient {
         this.set({ error: e.message });
         break;
       case "ended":
-        void this.teardown().then(() =>
-          this.set({
-            phase: "ended",
-            recording: false,
-            endedReason: e.reason,
-            state: "ended",
-          }),
-        );
+        this.generation++;
+        // Closing the microphone also closes its AudioContext. Let the last scheduled samples play first.
+        if (e.reason === "idle" && this.playback?.playing) {
+          this.channel?.close();
+          this.channel = undefined;
+          this.sessionId = undefined;
+          this.drainTimer = setTimeout(() => this.finishSession("idle"), 10_000);
+          return;
+        }
+        this.finishSession(e.reason);
         break;
     }
   }

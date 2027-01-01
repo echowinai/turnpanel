@@ -31,6 +31,7 @@ export const actionsList = defineTool({
   }),
   output: z.object({ items: z.array(actionInfo) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "key", "job", "run", "app"),
   scope: "workspace",
 });
@@ -57,6 +58,7 @@ export const actionsRun = defineTool({
     message: z.string(),
   }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "key", "job", "run", "app"),
   scope: "workspace",
   auditInput: ["id"],

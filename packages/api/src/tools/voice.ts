@@ -25,7 +25,7 @@ export type VoiceModes = z.infer<typeof voiceModes>;
 
 const availability = z.union([
   z.object({ available: z.literal(true) }),
-  z.object({ available: z.literal(false), reason: z.string() }),
+  z.object({ available: z.literal(false), reason: z.string(), missingKey: z.literal(true).optional() }),
 ]);
 
 export const voiceSettingsView = z.object({
@@ -37,6 +37,17 @@ export const voiceSettingsView = z.object({
   voices: z.object({ gemini: z.array(z.string()) }),
 });
 export type VoiceSettingsView = z.infer<typeof voiceSettingsView>;
+
+export const voicePreview = defineTool({
+  name: "voice.preview",
+  description: "Hear a short Gemini Live sample without changing your voice or opening the microphone.",
+  input: voiceSettings.pick({ geminiVoice: true }),
+  output: z.object({ pcm: z.string().min(1) }),
+  access: "act",
+  exposure: exposedTo("session"),
+  scope: "space",
+  auditInput: ["geminiVoice"],
+});
 
 export const voiceStart = defineTool({
   name: "voice.start",
@@ -68,6 +79,7 @@ export const voiceStop = defineTool({
   input: z.object({ sessionId: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -80,6 +92,7 @@ export const voiceSettingsGet = defineTool({
   input: z.object({ spaceId: z.string().optional() }),
   output: voiceSettingsView,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -90,6 +103,7 @@ export const voiceSettingsSet = defineTool({
   input: z.object({ spaceId: z.string().optional(), settings: voiceSettings.partial() }),
   output: voiceSettingsView,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -100,6 +114,7 @@ export const voiceDefaultsSet = defineTool({
   input: z.object({ modes: voiceModes.partial() }),
   output: voiceModes,
   access: "workspace_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });

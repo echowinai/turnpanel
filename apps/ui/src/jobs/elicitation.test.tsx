@@ -230,6 +230,7 @@ describe("in the composer's place (the request panel, ticket #63)", () => {
     automationHref: (id) => `/spaces/spc_1/automations/${id}`,
     mayCleanup: true,
     cleanup: vi.fn(async () => ({})),
+    directorConfirm: vi.fn(async () => ({})),
   };
 
   function Panel({ items, r }: { items: Item[]; r: Responder }) {
@@ -245,6 +246,117 @@ describe("in the composer's place (the request panel, ticket #63)", () => {
       />
     );
   }
+
+  it.each([
+    ["Allow for this job", { allow: true, rememberForJob: true }],
+    ["Allow for this turn", { allow: true }],
+  ] as const)("sends only the selected desktop scope for %s", async (button, content) => {
+    const r = responder();
+    const desktop: Elicitation = {
+      ...form,
+      server: "desktop",
+      title: "Allow desktop control?",
+      message: "Job access includes future turns.",
+      requestedSchema: {
+        type: "object",
+        properties: { allow: { type: "boolean" }, rememberForJob: { type: "boolean" } },
+        required: ["allow"],
+      },
+    };
+    render(
+      <MemoryRouter>
+        <Panel items={[desktop]} r={r} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(r.respond).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: button }));
+    expect(r.respond).toHaveBeenCalledExactlyOnceWith({ requestId: "el1", action: "accept", content });
+  });
+
+  it("grants turn-scoped desktop access only on an explicit click", async () => {
+    const r = responder();
+    const desktop: Elicitation = {
+      ...form,
+      server: "desktop",
+      title: "Allow desktop control for this turn?",
+      message: "Screenshots go to the current model provider.",
+      requestedSchema: {
+        type: "object",
+        properties: { allow: { type: "boolean", title: "Share this desktop" } },
+        required: ["allow"],
+      },
+    };
+    render(
+      <MemoryRouter>
+        <Panel items={[desktop]} r={r} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.getByText(desktop.message)).toBeInTheDocument();
+    expect(r.respond).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Allow for this turn" }));
+    expect(r.respond).toHaveBeenCalledExactlyOnceWith({
+      requestId: "el1",
+      action: "accept",
+      content: { allow: true },
+    });
+  });
+
+  it("declines a terminal permission without sending an affirmative answer", async () => {
+    const r = responder();
+    render(
+      <ElicitationCard
+        item={{
+          ...form,
+          server: "terminal",
+          requestedSchema: {
+            type: "object",
+            properties: { allow: { type: "boolean", title: "Allow this terminal action" } },
+            required: ["allow"],
+          },
+        }}
+        responder={r}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(r.respond).toHaveBeenCalledExactlyOnceWith({ requestId: "el1", action: "decline" });
+  });
+
+  it.each([
+    ["Yes", true],
+    ["No", false],
+  ] as const)("sends %s as a boolean for a single question", async (name, value) => {
+    const r = responder();
+    render(
+      <ElicitationCard
+        item={{
+          ...form,
+          requestedSchema: {
+            type: "object",
+            properties: {
+              window: {
+                type: "boolean",
+                title: "Window seat?",
+                description: "Seats are limited.",
+                default: !value,
+              },
+            },
+          },
+        }}
+        responder={r}
+      />,
+    );
+    expect(screen.getByText("Seats are limited.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name }));
+    expect(r.respond).toHaveBeenCalledExactlyOnceWith({
+      requestId: "el1",
+      action: "accept",
+      content: { window: value },
+    });
+  });
 
   it("takes the composer's place like other requests, names the server, and answers from there", async () => {
     const r = responder();

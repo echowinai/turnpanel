@@ -2,9 +2,13 @@
 
 The read-only base layer every regular space boots (docs/specs/base-image.md). It is Alpine Linux with Node.js, Python, git and the tools the spec lists, TurnPanel's guest agent at `/usr/lib/turnpanel/tp-guest`, the `turnpanel` CLI (`apps/cli` bundled into one file at `/usr/lib/turnpanel/turnpanel.mjs`, run with the image's Node) and pi pinned under `/opt/pi`. Each space adds its own data disk on top (see "How a space boots").
 
-It also holds the agent browser (docs/specs/browser.md): Chromium, fonts, `Xvfb`, GStreamer with the x264 encoder, and the `tp-browser` user that owns the browser's profile. That made the image about three times bigger (520 MB to 1.6 to 2 GB; see docs/specs/base-image.md section 1 for the numbers and why).
+The optional desktop installs a prebuilt Wayland recorder with x264. Install pigz on the Linux build host for parallel gzip compression. On a Mac, TURNPANEL_LIMA_NAME selects the prepared Linux instance.
+
+Chromium is an optional application on the container desktop. Neither image bundles the retired shared browser or its encoder.
 
 ## Building
+
+`pnpm dev` skips unchanged images. Its first full build saves a template under `images/base/out/cache/dev-<arch>/`. Subsequent guest agent, CLI and pi extension edits refresh a verified copy of that template. The refresh still needs Alpine's filesystem tools. On filesystems without copy-on-write, allow space for one extra image plus a working copy. A recipe change or invalid template causes a full build. Running `images/base/build.sh` directly always makes a fresh image.
 
 ```sh
 brew install slp/krun/virglrenderer-krun slp/krun/libkrunfw slp/krun/libkrun slp/krun/gvproxy   # macOS, once
@@ -12,11 +16,11 @@ apps/vmm/build.sh                                                      # the VM 
 images/base/build.sh
 ```
 
-You need `curl`, `tar`, `shasum`, `node` and `go` on the host. The build downloads from Alpine's mirror and npm's registry: it is a developer build step, not something TurnPanel does while it runs. It takes about a minute on a fast connection and writes, under `images/base/out/` (not committed):
+You need `curl`, `tar`, `shasum`, `node` and `go` on the host. The build downloads from Alpine's mirror and npm's registry: it is a developer build step, not something TurnPanel does while it runs. A full build can take several minutes and writes, under `images/base/out/` (not committed):
 
 | File | What |
 |---|---|
-| `<version>-<arch>.img` | the image: one raw ext4 file system, no journal, about 2 GB with the browser |
+| `<version>-<arch>.img` | the image: one raw ext4 file system, no journal |
 | `<version>-<arch>.json` | manifest: SHA-256, size, Alpine, Node, Python, uv, git, pi and `tp-guest` versions |
 | `<version>-<arch>.packages` | every installed Alpine package with its version (the input to the sources bundle) |
 

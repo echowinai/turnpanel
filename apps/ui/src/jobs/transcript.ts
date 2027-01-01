@@ -23,9 +23,38 @@ import {
   type SystemNote,
   splitReasoning,
   type ToolDisplay,
+  withoutQuietMarker,
 } from "@turnpanel/api";
 import type { Surface } from "@turnpanel/ui-schema";
 import { applyPatch } from "@turnpanel/ui-schema";
+
+/** Older Director notes stored only a count. Recover the generated job header, never its request or reply. */
+function directorHistoryNote(note: SystemNote): SystemNote {
+  const count = /^(\d+) updates? for Director$/.exec(note.summary);
+  if (!count) return note;
+  const headlines = new Set<string>();
+  for (const line of note.agentText.split("\n")) {
+    const match =
+      /^- [\dTZ:.-]+ Your job "(.{1,200}?)" (asks for approval|asks for input|asks|finished its turn|completed|failed|was stopped|was interrupted|paused at a usage limit) \(job \S+ in (?:([^()]{1,90}) \(spc_[\w-]+\)|spc_[\w-]+), link \/spaces\//.exec(
+        line,
+      );
+    if (!match) continue;
+    const [, title, change, space] = match;
+    const event =
+      change === "asks"
+        ? "asked a question"
+        : change === "asks for approval"
+          ? "requested approval"
+          : change === "asks for input"
+            ? "requested input"
+            : change;
+    headlines.add(`${title} ${event}${space ? ` in ${space}` : ""}`);
+    if (headlines.size === 2) break;
+  }
+  if (!headlines.size) return note;
+  const more = Number(count[1]) - headlines.size;
+  return { ...note, summary: [...headlines].join(" · ") + (more > 0 ? ` · +${more} more` : "") };
+}
 
 /**
  * The transcript of one job, built from its events (job-events.md). Two ideas keep it cheap and correct:
@@ -103,6 +132,8 @@ export interface CallApproval {
         feedback?: string | undefined;
         /** TurnPanel allowed it itself under the job's Always allow or Allow edits (ticket #133). */
         auto?: boolean | undefined;
+        /** The person's Director answered it, with its reason (director.md section 5). */
+        director?: { jobId: string; reason: string } | undefined;
       }
     | undefined;
 }
@@ -138,6 +169,7 @@ export type Item =
       harness?: string | undefined;
       /** A short update written between tool calls, not the reply: drawn quietly in the run (v1's interim text). */
       interim?: boolean;
+      phase?: "commentary" | "final" | undefined;
     }
   | {
       type: "thinking";
@@ -176,6 +208,7 @@ export type Item =
             by: PersonRef | "timeout" | "cancelled";
             feedback?: string | undefined;
             auto?: boolean | undefined;
+            director?: { jobId: string; reason: string } | undefined;
           }
         | undefined;
     }
@@ -192,7 +225,14 @@ export type Item =
       /** Questions asked together share it and are answered together. */
       groupId?: string | undefined;
       /** `declined`: the person replied in the conversation instead of answering. */
-      resolved?: { answer: string; by: PersonRef | "cancelled"; declined?: boolean } | undefined;
+      resolved?:
+        | {
+            answer: string;
+            by: PersonRef | "cancelled";
+            declined?: boolean;
+            director?: { jobId: string; reason: string } | undefined;
+          }
+        | undefined;
     }
   | {
       /** An MCP server asking the person for input through the harness: a form, or a link to open. */
@@ -232,7 +272,16 @@ export type Item =
       surface: Surface;
       result?: { outcome: Record<string, unknown>; by: PersonRef } | undefined;
     }
-  | { type: "systemNote"; key: string; note: SystemNote; at: string; count: number; noteIds: string[] }
+  | {
+      type: "systemNote";
+      key: string;
+      note: SystemNote;
+      at: string;
+      count: number;
+      noteIds: string[];
+      /** The turn the note started or joined, so it shows with that turn (director.md section 11). */
+      turnId?: string | undefined;
+    }
   | {
       type: "notice";
       key: string;
@@ -402,7 +451,9 @@ export class TranscriptStore {
       this.textListeners.set(id, set);
     }
     set.add(listener);
-    return () => set?.delete(listener);
+    return () => {
+      if (set.delete(listener) && !set.size) this.textListeners.delete(id);
+    };
   };
   getText = (id: string): string => this.texts.get(id) ?? "";
 
@@ -469,7 +520,8 @@ export class TranscriptStore {
       structural = true;
       return true;
     };
-    const addNote = (note: SystemNote, at: string) => {
+    const addNote = (raw: SystemNote, at: string, turnId?: string) => {
+      const note = raw.kind === "director.events" ? directorHistoryNote(raw) : raw;
       if (
         note.kind === "github.changed" &&
         note.noteId !== "legacy" &&
@@ -486,7 +538,13 @@ export class TranscriptStore {
       }
       if (items.some((item) => item.type === "systemNote" && item.noteIds.includes(note.noteId))) return;
       const last = items.at(-1);
-      if (last?.type === "systemNote" && last.note.kind === note.kind) {
+      // Director chains fold at render time so expanding one can show every original update.
+      if (
+        note.kind !== "director.events" &&
+        last?.type === "systemNote" &&
+        last.note.kind === note.kind &&
+        last.turnId === turnId
+      ) {
         replace(last.key, () => ({
           ...last,
           note,
@@ -502,6 +560,7 @@ export class TranscriptStore {
           at,
           count: 1,
           noteIds: [note.noteId],
+          turnId,
         });
     };
     const set = (patch: Partial<Snapshot>) => {
@@ -543,11 +602,12 @@ export class TranscriptStore {
       const had = this.derived.get(messageId) ?? 0;
       dirtyText.add(id);
       if (had === 0 && !hasReasoningMarkup(raw)) {
-        this.texts.set(id, raw);
+        // Director's quiet marker (director.md section 6) isn't shown: a reply that is only the marker isn't shown at all.
+        this.texts.set(id, withoutQuietMarker(raw, complete));
         return;
       }
       const split = splitReasoning(raw);
-      this.texts.set(id, split.visible.replace(/^\s+/, ""));
+      this.texts.set(id, withoutQuietMarker(split.visible.replace(/^\s+/, ""), complete));
       const blocks = split.live ? [...split.closed, split.live] : split.closed;
       const started = (items[this.index.get(id) ?? -1] as { at?: string } | undefined)?.at ?? at;
       blocks.forEach((block, n) => {
@@ -680,7 +740,7 @@ export class TranscriptStore {
         case "system.note":
           if (event.data.kind === "helper.delivered") break;
           if (event.data.kind === "helper.reported" && items.at(-1)?.type === "helper") break;
-          addNote(event.data, event.at);
+          addNote(event.data, event.at, event.turnId);
           break;
         case "message.user":
           // The message that wakes a job for its helpers' reports is TurnPanel's, not a person's: each report shows
@@ -693,7 +753,7 @@ export class TranscriptStore {
                 (note.kind === "helper.reported" && items.at(-1)?.type === "helper")
               )
                 break;
-              addNote(note, event.at);
+              addNote(note, event.at, event.turnId);
               break;
             }
           }
@@ -720,7 +780,7 @@ export class TranscriptStore {
                 (note.kind === "helper.reported" && items.at(-1)?.type === "helper")
               )
                 break;
-              addNote(note, event.at);
+              addNote(note, event.at, event.turnId);
               break;
             }
           }
@@ -757,17 +817,25 @@ export class TranscriptStore {
           if (snap.suggestions) set({ suggestions: null });
           const id = `a:${event.data.messageId}`;
           this.raw.set(id, event.data.text);
-          if (!replace(id, (it) => ({ ...(it as Extract<Item, { type: "assistant" }>), complete: true })))
+          if (
+            !replace(id, (it) => ({
+              ...(it as Extract<Item, { type: "assistant" }>),
+              complete: true,
+              phase: event.data.phase,
+            }))
+          )
             push(id, {
               type: "assistant",
               key: id,
               messageId: event.data.messageId,
+              phase: event.data.phase,
               complete: true,
               at: event.at,
               turnId: event.turnId,
               harness: snap.harness ?? undefined,
             });
           syncAssistant(event.data.messageId, event.at, true);
+          this.raw.delete(id);
           break;
         }
         case "thinking.delta": {
@@ -848,6 +916,7 @@ export class TranscriptStore {
             });
           break;
         case "turn.ended": {
+          if (event.turnId) starters.delete(event.turnId);
           set({ turnActive: false });
           if (event.turnId && turns[event.turnId]) {
             turns[event.turnId] = {
@@ -882,7 +951,14 @@ export class TranscriptStore {
             activity &&
             replace(key, (it) =>
               it.type === "tool"
-                ? { ...it, ...event.data, status: "running", summary: undefined, endedAt: undefined }
+                ? {
+                    ...it,
+                    ...event.data,
+                    ...trimmedWith(it, event),
+                    status: "running",
+                    summary: undefined,
+                    endedAt: undefined,
+                  }
                 : it,
             )
           )
@@ -1010,6 +1086,7 @@ export class TranscriptStore {
                         by: event.data.by,
                         feedback: event.data.feedback,
                         ...(event.data.auto ? { auto: true } : {}),
+                        ...(event.data.director ? { director: event.data.director } : {}),
                       },
                     },
                   }
@@ -1025,6 +1102,7 @@ export class TranscriptStore {
                     by: event.data.by,
                     feedback: event.data.feedback,
                     ...(event.data.auto ? { auto: true } : {}),
+                    ...(event.data.director ? { director: event.data.director } : {}),
                   },
                 }
               : it,
@@ -1070,6 +1148,7 @@ export class TranscriptStore {
                     answer: event.data.answer,
                     by: event.data.by,
                     ...(event.data.declined ? { declined: true } : {}),
+                    ...(event.data.director ? { director: event.data.director } : {}),
                   },
                 }
               : it,
@@ -1406,6 +1485,7 @@ export function foldSteps(
   parts: readonly RunPart[],
   o: {
     ended: boolean;
+    director?: boolean | undefined;
     textOf: (messageId: string) => string;
     standsAlone?: ((part: RunPart) => boolean) | undefined;
   },
@@ -1441,7 +1521,7 @@ export function foldSteps(
         return;
       }
       const hasCalls = phase.some((p) => callsOf(p).length > 0);
-      if (i < lastCall && !isStructuredProse(text)) {
+      if (o.director && part.phase ? part.phase === "commentary" : i < lastCall && !isStructuredProse(text)) {
         // An update before more work joins the step, as in v1: a run of calls narrated one by one ("Now the
         // config", a call, "Next the tests", a call) folds into one line, with the updates inside it.
         phase.push({ ...part, interim: true });

@@ -185,6 +185,8 @@ export const runTrigger = z.enum(RUN_TRIGGERS);
 
 export const automationView = z.object({
   id: z.string(),
+  /** `director` when the person's Director made it: it may keep working on it on its own (director.md section 7). */
+  createdVia: z.enum(["director"]).nullable().optional(),
   /** The file's name under `/space/automations/`. */
   file: z.string(),
   name: z.string(),
@@ -201,6 +203,7 @@ export const automationView = z.object({
   runAs: z.string(),
   /** For a member-run automation: whether that member's consent matches the current definition. */
   consented: z.boolean().nullable(),
+  consentRevision: z.string().optional(),
   nextRunAt: z.string().nullable(),
   lastRunAt: z.string().nullable(),
   lastRunStatus: runStatus.nullable(),
@@ -311,9 +314,10 @@ export const automationsConsent = defineTool({
   name: "automations.consent",
   description:
     "Say whether this automation may run as you. Grant it to approve exactly what the file says now; withdraw it at any time. Only the member the automation names can do this, and only for themselves.",
-  input: z.object({ id: z.string(), grant: z.boolean() }),
+  input: z.object({ id: z.string(), grant: z.boolean(), revision: z.string().optional() }),
   output: automationView,
   access: "self",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["id", "grant"],
@@ -338,6 +342,7 @@ export const automationsSetWebhookSecret = defineTool({
   input: z.object({ id: z.string(), secret: z.string().min(8).max(512) }),
   output: z.object({ ok: z.literal(true), path: z.string() }),
   access: "manage",
+  director: "never",
   // Not for jobs: a secret pasted by a person shouldn't pass through a model's context.
   exposure: exposedTo("session", "key"),
   scope: "space",

@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
+import { findTool, reachableByDirector, serviceTools } from "@turnpanel/api";
 import { afterEach, describe, expect, it } from "vitest";
 import { ZipFile } from "yazl";
 import { Database } from "../storage/database.js";
@@ -398,6 +399,43 @@ describe("what the skills screen shows", () => {
 });
 
 describe("built-in skills", () => {
+  it("finds desktop automation by browser intent and validates the skill examples", () => {
+    const { store } = setup();
+    expect(store.find("browser automation")[0]?.name).toBe("desktop-automation");
+    const { instructions } = store.use("desktop-automation");
+    const actions = [...instructions.matchAll(/`(\{"action":.*?\})`/g)].map(
+      ([, example = ""]) =>
+        serviceTools.desktopStep.input.parse(
+          JSON.parse(example.replace("<latest>", "12345678-1234-4234-8234-123456789012")),
+        ).action,
+    );
+    expect(actions).toEqual(["observe", "focus", "click", "release", "launch", "key", "type", "key"]);
+  });
+
+  it("ships a discoverable Director guide whose tool references match the registry", () => {
+    const { store, folder } = setup();
+    expect(store.find("director").map((s) => s.name)).toContain("turnpanel-director");
+    const guide = store.use("turnpanel-director");
+    expect(guide.files).toEqual([
+      "SKILL.md",
+      "references/canvas.md",
+      "references/delegation.md",
+      "references/operations.md",
+      "references/outcomes.md",
+      "references/projects.md",
+      "references/systems.md",
+    ]);
+    for (const file of guide.files) {
+      const body = readFileSync(join(folder, "skills", guide.name, file), "utf8");
+      for (const [, name] of body.matchAll(/`([a-z]+\.[a-zA-Z.]+)`/g)) {
+        if (!name || name.endsWith(".md")) continue;
+        const tool = findTool(name);
+        expect(tool && reachableByDirector(tool), name).toBe(true);
+        expect(tool?.director, name).not.toBe("never");
+      }
+    }
+  });
+
   it("puts build-apps in every space where the other skills are, found and readable like them", () => {
     const { folder, store } = setup();
     expect(existsSync(join(folder, "skills", "build-apps", "SKILL.md"))).toBe(true);

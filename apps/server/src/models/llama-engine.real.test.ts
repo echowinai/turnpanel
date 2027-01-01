@@ -32,7 +32,7 @@ describe.skipIf(!BINARY)("the real llama-server", () => {
       binary: BINARY as string,
       modelsDir: join(dir, "models"),
       presetPath: join(dir, "models", "router.ini"),
-      env: {},
+      env: { HOME: dir, LLAMA_CACHE: join(dir, "cache") },
       readyTimeoutMs: 30_000,
     });
     await engine.start();

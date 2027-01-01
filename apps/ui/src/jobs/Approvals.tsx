@@ -82,7 +82,12 @@ export function ApprovalCard({ item, responder }: { item: Approval; responder: R
               : "failed"
         }
       >
-        {item.resolved.auto ? (
+        {item.resolved.director ? (
+          <>
+            {cleanApprovalTitle(item.title)}: {option?.label ?? "answered"} by Director.{" "}
+            {item.resolved.director.reason}
+          </>
+        ) : item.resolved.auto ? (
           <>{cleanApprovalTitle(item.title)}: auto-allowed by the job's permission mode.</>
         ) : (
           <>
@@ -200,6 +205,13 @@ export function QuestionCard({ item, responder }: { item: Question; responder: R
     return (
       <QuietLine icon={ChatBubbleLeftEllipsisIcon}>
         {item.text} {who} replied in the chat instead.
+      </QuietLine>
+    );
+  }
+  if (item.resolved?.director) {
+    return (
+      <QuietLine icon={ChatBubbleLeftEllipsisIcon}>
+        {item.text} Answered by Director: {item.resolved.answer}. {item.resolved.director.reason}
       </QuietLine>
     );
   }

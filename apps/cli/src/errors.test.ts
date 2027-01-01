@@ -16,6 +16,7 @@ describe("exit codes", () => {
       invalid_input: EXIT.toolError,
       conflict: EXIT.toolError,
       quota_exceeded: EXIT.toolError,
+      confirmation_pending: EXIT.toolError,
       internal: EXIT.toolError,
     };
     for (const code of ERROR_CODES) expect(exitCodeFor(code), code).toBe(expected[code]);

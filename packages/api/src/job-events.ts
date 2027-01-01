@@ -2,6 +2,7 @@ import { z } from "zod";
 import { harnessCommand } from "./commands.js";
 import { elicitationAction, mcpToolResult } from "./mcp.js";
 import { capabilityChange } from "./tools/apps.js";
+import { workerNeed } from "./tools/requests.js";
 
 // References (job-events.md §2, "References")
 export const personRef = z.object({ type: z.literal("person"), id: z.string() });
@@ -46,6 +47,24 @@ export const JOB_STATUSES = [
 ] as const;
 export const jobStatus = z.enum(JOB_STATUSES);
 export type JobStatus = z.infer<typeof jobStatus>;
+
+/** Provider responses are untrusted. Only fixed guidance may cross into events and notifications. */
+export function providerFailureMessage(detail: string): string {
+  const auth =
+    "The provider rejected access. Check the key and model permissions in Settings, Models, then try again.";
+  const limit = "The provider is rate limiting requests. Wait a moment, then try again.";
+  const outage = "The model service is temporarily unavailable. Try again later or choose another model.";
+  if ([auth, limit, outage].includes(detail)) return detail;
+  const status = detail.match(/^\s*(?:HTTP(?:\/[\d.]+)?\s+|status(?: code)?[: ]+)?(\d{3})\b/i)?.[1];
+  if (status === "429") return limit;
+  if (status === "401" || status === "403") return auth;
+  if (status?.startsWith("5")) return outage;
+  if (/rate[_ -]?limit|too many requests/i.test(detail)) return limit;
+  if (/api[_ -]?key|unauthorized|forbidden|authentication|\/login\b|provider and its key/i.test(detail))
+    return auth;
+  if (/temporarily unavailable|service unavailable|timed? out|ECONNREFUSED/i.test(detail)) return outage;
+  return "The model request failed. Check the provider address and model in Settings, Models, then try again.";
+}
 
 export const jobError = z.object({
   code: z.string(),
@@ -109,6 +128,8 @@ export const jobOrigin = z.discriminatedUnion("kind", [
     supersededBy: z.string().optional(),
   }),
   z.object({ kind: z.literal("app"), appId: z.string() }),
+  /** Started by its person's Director (director.md §7), from the Director job `directorJobId`. */
+  z.object({ kind: z.literal("director"), directorJobId: z.string() }),
 ]);
 export type JobOrigin = z.infer<typeof jobOrigin>;
 
@@ -140,7 +161,18 @@ export type JobCleanupItem = z.infer<typeof jobCleanupItem>;
  * asked, so the transcript reads the same later.
  */
 export const REQUEST_KINDS = ["app_install", "automation_consent", "job_cleanup"] as const;
+/** How a Director answer is marked on `approval.resolved` and `question.answered` (director.md §5). */
+export const directorAnswer = z.object({ jobId: z.string(), reason: z.string().max(500) });
+export type DirectorAnswer = z.infer<typeof directorAnswer>;
+
 export const requestSubject = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("worker_need"),
+    need: workerNeed,
+    ownerId: z.string(),
+    directorJobId: z.string(),
+    key: z.string(),
+  }),
   z.object({
     kind: z.literal("app_install"),
     appId: z.string(),
@@ -171,6 +203,19 @@ export const requestSubject = z.discriminatedUnion("kind", [
     /** The job that left them open; one open cleanup request per job. */
     jobId: z.string(),
     items: z.array(jobCleanupItem).min(1).max(64),
+  }),
+  /**
+   * A Director call to a `confirm` tool, waiting for its person (director.md §4.1). The call runs exactly as
+   * recorded (`inputHash` of `input`) once they allow it with `director.confirm`.
+   */
+  z.object({
+    kind: z.literal("director_confirm"),
+    tool: z.string(),
+    spaceId: z.string().optional(),
+    /** What the call does, in plain words. */
+    summary: z.string(),
+    input: z.unknown(),
+    inputHash: z.string(),
   }),
 ]);
 export type RequestSubject = z.infer<typeof requestSubject>;
@@ -314,7 +359,11 @@ export const JOB_EVENT_DATA = {
   "turn.started": z.object({ by: actorRef, messageId: z.string() }),
   "message.user": z.object({ messageId: z.string(), text: z.string(), attachments: z.array(attachment) }),
   "message.delta": z.object({ messageId: z.string(), text: z.string() }),
-  "message.assistant": z.object({ messageId: z.string(), text: z.string() }),
+  "message.assistant": z.object({
+    messageId: z.string(),
+    text: z.string(),
+    phase: z.enum(["commentary", "final"]).optional(),
+  }),
   "thinking.delta": z.object({ messageId: z.string(), text: z.string() }),
   thinking: z.object({ messageId: z.string(), text: z.string(), hidden: z.boolean().optional() }),
   "turn.ended": z.object({
@@ -393,6 +442,8 @@ export const JOB_EVENT_DATA = {
     detail: z.string(),
     options: z.array(approvalOption),
     forPerson: personRef.optional(),
+    /** An explicit delegated read still pending needs a person. Never authorizes a call. */
+    delegatedRead: z.literal(true).optional(),
     expiresAt: z.string().optional(),
     /** The harness asks to leave planning and carry out a plan; `detail` is the plan in markdown. */
     plan: z.boolean().optional(),
@@ -423,6 +474,8 @@ export const JOB_EVENT_DATA = {
      * with no native flag for it (harnesses.md §7, ticket #133). `by` is the person whose mode it is.
      */
     auto: z.literal(true).optional(),
+    /** The person's Director answered, with its reason (director.md §5). */
+    director: directorAnswer.optional(),
   }),
   /** A call in this job led to a decision someone must make elsewhere in the app; see `requestSubject`. */
   "request.pending": z.object({
@@ -455,6 +508,8 @@ export const JOB_EVENT_DATA = {
     by: z.union([personRef, z.literal("cancelled")]),
     /** The person replied in the conversation instead of answering; `answer` is empty (jobs.md §4). */
     declined: z.boolean().optional(),
+    /** The person's Director answered, with its reason (director.md §5). */
+    director: directorAnswer.optional(),
   }),
 
   /**
@@ -586,7 +641,7 @@ export type JobEvent = JobEventDraft & {
   seq: number;
   at: string;
   /**
-   * Set only on an event in a light page of `jobs.get` whose large strings (tool output, file contents, diffs, MCP
+   * Set on a light page or live view event whose large strings (tool output, file contents, diffs, MCP
    * data) were shortened for the first load (job-events.md section 4, "Reading a thread"). Read the event by its
    * seq without `light` for all of it. Stored events never carry it.
    */

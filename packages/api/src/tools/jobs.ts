@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { harnessCommand } from "../commands.js";
 import { job, modelOptions, page, pageInput, userMessage } from "../entities.js";
+import { HARNESS_CATALOGUE } from "../harnesses.js";
 import { jobEvent, notifyParent } from "../job-events.js";
 import { elicitationAction } from "../mcp.js";
 import { defineTool, exposedTo } from "../tool.js";
@@ -156,13 +157,29 @@ export const jobsGet = defineTool({
   auditInput: ["jobId"],
 });
 
+export const jobAttachmentInput = z.object({
+  path: z.string().min(1),
+  name: z.string().min(1).optional(),
+  mime: z.string().min(1).optional(),
+  bytes: z.number().int().nonnegative().optional(),
+  /** Space that currently holds this file when attaching a file from another space (such as Director's space). */
+  fromSpace: z.string().min(1).optional(),
+});
+export type JobAttachmentInput = z.infer<typeof jobAttachmentInput>;
+
+export const jobMessageInput = z.object({
+  text: z.string().min(1),
+  attachments: z.array(jobAttachmentInput).default([]),
+});
+export type JobMessageInput = z.infer<typeof jobMessageInput>;
+
 export const jobsStart = defineTool({
   name: "jobs.start",
-  annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
   description:
-    'Start a job: a conversation with a harness in this space. Pass parentJobId to start a sub-job from inside a job. A sub-job reports back to its parent by itself (its result, failures, questions waiting on a person, usage pauses), waking the parent when it is idle, so there is no need to poll it; notifyParent and wakeParent change that. When the person asks for a particular model, pass it as model (an id or name from jobs.subAgentOptions; a sub-job started by a job takes a name such as "Fable 5.2" as its id): without one the job runs on the harness\'s default model.',
+    'Start a job in this space. Director automatically prepares an explicitly requested agent in isolated spaces. Pass parentJobId to start a sub-job from inside a job. A sub-job reports back to its parent by itself (its result, failures, questions waiting on a person, usage pauses), waking the parent when it is idle, so there is no need to poll it; notifyParent and wakeParent change that. When the person asks for a particular model, pass it as model (an id or name from jobs.subAgentOptions; a sub-job started by a job takes a name such as "Fable 5.2" as its id): without one the job runs on the harness\'s default model. To attach a file from another space (such as an upload in Director chat), include it in message.attachments with fromSpace and path; TurnPanel stages one shared copy in the target space without duplicating identical files.',
   input: z.object({
-    message: userMessage,
+    message: jobMessageInput,
     harness: z.string().optional(),
     model: z.string().optional(),
     /** Options for a harness's own model, such as effort, from `harnesses.models`. */
@@ -183,6 +200,8 @@ export const jobsStart = defineTool({
   }),
   output: job,
   access: "act",
+  director: (input) =>
+    input.permissionMode && isHighRiskModeAnywhere(input.permissionMode) ? "confirm" : "allow",
   exposure: exposedTo("session", "key", "job", "run", "app"),
   scope: "space",
   auditInput: [
@@ -210,7 +229,7 @@ export type SubAgentOption = z.infer<typeof subAgentOption>;
 export const jobsSubAgentOptions = defineTool({
   name: "jobs.subAgentOptions",
   description:
-    "List the harnesses and models a job may start a sub-agent on with jobs.start in this space (the installed ones the space allows), the one used when jobs.start names none, and the harnesses TurnPanel offers that aren't installed here, for the person to install.",
+    "List the harnesses and models a job may start a sub-agent on with jobs.start in this space (the installed ones the space allows), the one used when jobs.start names none, and the harnesses TurnPanel offers that aren't installed here, with the next action for each. Director can use harnesses.ensure.",
   input: z.object({}),
   output: z.object({
     /** False when the space limits sub-agents to an allow list. */
@@ -219,7 +238,12 @@ export const jobsSubAgentOptions = defineTool({
     harnesses: z.array(subAgentOption),
     /** The catalogue's harnesses that aren't installed in this space: a person can install them on the Tools page. */
     notInstalled: z.array(
-      z.object({ harness: z.string(), label: z.string(), ownModels: z.string().optional() }),
+      z.object({
+        harness: z.string(),
+        label: z.string(),
+        ownModels: z.string().optional(),
+        next: z.enum(["blocked", "prepare", "ask_admin"]),
+      }),
     ),
   }),
   access: "read",
@@ -230,8 +254,8 @@ export const jobsSubAgentOptions = defineTool({
 export const jobsSend = defineTool({
   name: "jobs.send",
   description:
-    "Send a message to a job. While a turn runs it steers the turn where the harness supports it; otherwise it is queued as the next turn.",
-  input: z.object({ jobId: z.string(), message: userMessage }),
+    "Send a message to a job. While a turn runs it steers the turn where the harness supports it; otherwise it is queued as the next turn. Attachments may set fromSpace to stage a file from another space without duplicating identical files.",
+  input: z.object({ jobId: z.string(), message: jobMessageInput }),
   output: z.object({ delivered: z.enum(["turn", "steer", "queued"]) }),
   access: "act",
   exposure: exposedTo("session", "key", "job", "run", "app"),
@@ -308,6 +332,8 @@ export const jobsRespond = defineTool({
     /** An elicitation's answer: accept (with `content` for a form), decline, or cancel. */
     action: elicitationAction.optional(),
     content: z.record(z.string(), z.unknown()).optional(),
+    /** Required from a Director: one sentence on why, shown with the answer (director.md §5). */
+    reason: z.string().min(1).max(500).optional(),
   }),
   output: z.object({ ok: z.literal(true) }),
   access: "act",
@@ -354,6 +380,7 @@ export const jobsDelete = defineTool({
   input: z.object({ jobId: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "space_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["jobId"],
@@ -415,6 +442,11 @@ export const jobsSwitchHarness = defineTool({
   auditInput: ["jobId", "harness"],
 });
 
+/** The job's input names no harness, so a mode counts as risky when any harness marks its mode of that id `high`. */
+export function isHighRiskModeAnywhere(mode: string): boolean {
+  return HARNESS_CATALOGUE.some((h) => h.permissionModes.some((m) => m.id === mode && m.risk === "high"));
+}
+
 export const jobsSetPermissionMode = defineTool({
   name: "jobs.setPermissionMode",
   description:
@@ -426,6 +458,7 @@ export const jobsSetPermissionMode = defineTool({
     applies: z.enum(["now", "next_turn"]),
   }),
   access: "act",
+  director: (input) => (isHighRiskModeAnywhere(input.mode) ? "confirm" : "allow"),
   // A job or run can't widen its own permissions: only people, in the UI or with their key.
   exposure: exposedTo("session", "key"),
   scope: "space",
@@ -522,6 +555,7 @@ export const jobsTakeOver = defineTool({
   input: z.object({ jobId: z.string() }),
   output: job,
   access: "act",
+  director: "confirm",
   exposure: exposedTo("session", "key"),
   scope: "space",
   auditInput: ["jobId"],

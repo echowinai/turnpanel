@@ -1,4 +1,3 @@
-import { ComputerDesktopIcon as ComputerGlyph } from "@heroicons/react/24/solid";
 import type { Space } from "@turnpanel/api";
 import { Link } from "react-router";
 import type { RailMarker } from "../api/stream-events";
@@ -7,6 +6,7 @@ import type { ContextMenuNodes } from "../context-menu/ContextMenu";
 import { useRowMenu } from "../design/row-menu";
 import { splashStyle, swatchFor, TILE_TINT } from "../design/splash";
 import { Tip } from "../design/tip";
+import { ComputerGlyph } from "./ComputerGlyph";
 import { DragIndicatorIcon } from "./DragIndicatorIcon";
 import { describeSpace, ImageUpdateDot, Marker, MigratingChip, migrationOf, useImageMarker } from "./markers";
 import { useSpaceClick } from "./useSpaceClick";
@@ -39,7 +39,7 @@ export function SpaceIconContent({ space, imageClass }: { space: Space; imageCla
     case "emoji":
       return <>{icon}</>;
     case "computer":
-      return <ComputerGlyph aria-hidden="true" className="size-[0.95em]" />;
+      return <ComputerGlyph />;
     default:
       return <>{space.name.trim().charAt(0).toUpperCase() || "?"}</>;
   }
@@ -78,19 +78,15 @@ export function SpaceGlyph({
   );
 }
 
-/**
- * A space on the rail: its icon, large, in a circle of its own splash colour, with no name under it
- * (the tooltip and the drawer carry the name). Emoji, image or first letter.
- */
+/** Keep the full hit area around the bare glyph. The tooltip carries the name. */
 export function RailGlyph({ space }: { space: Space }) {
   return (
     <span
       aria-hidden="true"
       data-glyph={glyphKind(space)}
-      style={{ background: TILE_TINT }}
-      className="rail-space-icon flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[color-mix(in_oklab,var(--color-splash)_28%,var(--color-line))] font-display text-[19px] font-semibold leading-none text-splash-ink sm:size-12 sm:text-[20px]"
+      className="rail-space-icon flex size-11 shrink-0 items-center justify-center overflow-hidden font-display text-[26px] font-semibold leading-none text-splash-ink sm:size-12 sm:text-[28px] [&>svg]:size-8"
     >
-      <SpaceIconContent space={space} imageClass="size-6 object-contain sm:size-7" />
+      <SpaceIconContent space={space} imageClass="size-7 object-contain sm:size-8" />
     </span>
   );
 }
@@ -234,7 +230,7 @@ export function SpaceTile({
       }`}
     >
       <RailGlyph space={space} />
-      <Marker marker={marker} className="absolute right-0.5 top-0.5 sm:right-1" />
+      <Marker marker={marker} compact />
       {image ? (
         <ImageUpdateDot security={image.security} className="absolute bottom-1 right-1 sm:right-1.5" />
       ) : null}

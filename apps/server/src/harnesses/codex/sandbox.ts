@@ -5,7 +5,8 @@ import type { HarnessProcess, JobLaunch } from "../types.js";
 
 // Run as the job's user, in its space, rather than testing the server's kernel or root's privileges.
 // The sysctls alone cannot account for seccomp, AppArmor, or nested namespace limits, so they are only
-// diagnostics: `unshare` decides. Exit 42: not Linux (Codex's own sandbox is another kind there). Exit 43: no
+// diagnostics. On hosts the actual Codex sandbox can succeed even if policy blocks unshare.
+// Exit 42: not Linux (Codex uses a different sandbox). Exit 43: no
 // `unshare` to ask, so nothing is known. Exit 1: `unshare` failed, with its message last.
 export const NAMESPACE_PROBE = `
 [ "$(uname -s)" = Linux ] || exit 42
@@ -17,9 +18,19 @@ printf 'uptime=%s\\n' "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" >&2
 printf 'user_namespaces_seen=%s\\n' "$(readlink /proc/[0-9]*/ns/user 2>/dev/null | sort -u | wc -l)" >&2
 sed -n 's/^\\(Seccomp[^:]*\\):[[:space:]]*/\\1=/p' /proc/self/status >&2
 if command -v bwrap >/dev/null 2>&1; then printf 'bwrap=%s\\n' "$(ls -l "$(command -v bwrap)")" >&2; fi
-command -v unshare >/dev/null 2>&1 || exit 43
-out=$(unshare -Ur true 2>&1) && exit 0
-printf 'unshare=%s\\n' "$out" >&2
+missing=0
+if command -v unshare >/dev/null 2>&1; then
+  out=$(unshare -Ur true 2>&1) && exit 0
+  printf 'unshare=%s\\n' "$out" >&2
+else
+  missing=1
+fi
+# A host can grant bubblewrap a different AppArmor profile from unshare.
+# Keep Codex output out of diagnostics (it can contain local configuration).
+if [ "$#" = 2 ]; then
+  "$1" sandbox -c "sandbox_mode=$2" -- /bin/true >/dev/null 2>&1 && exit 0
+fi
+[ "$missing" = 1 ] && exit 43
 exit 1
 `;
 
@@ -71,17 +82,24 @@ export function errnoOf(message: string | undefined): string | undefined {
   return ERRNOS.find(([pattern]) => pattern.test(message))?.[1];
 }
 
-async function probeOnce(job: JobLaunch): Promise<ProbeResult> {
+async function probeOnce(job: JobLaunch, executable?: string): Promise<ProbeResult> {
   let probe: HarnessProcess | undefined;
   try {
     // Not started as one of the job's processes (no `jobId`): when the job's last process ends, the guest agent
     // deletes the job's file-mode secrets and the egress proxy drops its bindings, and a probe that ends before
     // the harness starts would be that last process.
+    const argv = ["/bin/sh", "-c", NAMESPACE_PROBE];
+    const host = job.spaceRuntime === "host" && executable;
+    if (host) {
+      const mode =
+        job.permissionMode === "on-request" && !job.backgroundCompletion ? "workspace-write" : "read-only";
+      argv.push("codex-probe", executable, mode);
+    }
     probe = await job.launcher.start({
       user: job.user,
-      argv: ["/bin/sh", "-c", NAMESPACE_PROBE],
+      argv,
       cwd: job.workdir,
-      env: {},
+      env: host ? { HOME: job.home } : {},
       label: "Codex user namespace probe",
     });
     const started = probe;
@@ -133,15 +151,16 @@ async function probeOnce(job: JobLaunch): Promise<ProbeResult> {
 export async function probeUserNamespaces(
   job: JobLaunch,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  executable?: string,
 ): Promise<ProbeResult & { attempts: number }> {
-  let result = await probeOnce(job);
+  let result = await probeOnce(job, executable);
   let attempts = 1;
   for (const delay of PROBE_RETRY_DELAYS_MS) {
     const again =
       result.outcome === "unknown" || (result.outcome === "refused" && TRANSIENT.has(result.errno ?? ""));
     if (!again) break;
     await wait(delay);
-    result = await probeOnce(job);
+    result = await probeOnce(job, executable);
     attempts++;
   }
   return { ...result, attempts };
@@ -154,10 +173,14 @@ export async function probeUserNamespaces(
  */
 export async function requireCodexSandbox(
   job: JobLaunch,
-  opts: { wait?: (ms: number) => Promise<void>; log?: (line: string, fields: object) => void } = {},
+  opts: {
+    executable?: string;
+    wait?: (ms: number) => Promise<void>;
+    log?: (line: string, fields: object) => void;
+  } = {},
 ): Promise<void> {
   if (!job.spaceRuntime || (job.spaceRuntime === "host" && process.platform === "win32")) return;
-  const result = await probeUserNamespaces(job, opts.wait);
+  const result = await probeUserNamespaces(job, opts.wait, opts.executable);
   if (result.outcome === "ok" || result.outcome === "not_linux") return;
   const log = opts.log ?? ((line: string, fields: object) => console.warn(line, fields));
   log("Codex sandbox unavailable", {

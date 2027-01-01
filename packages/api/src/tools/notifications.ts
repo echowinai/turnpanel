@@ -60,10 +60,23 @@ export const NOTIFICATION_KINDS = {
     group: "needs_you",
     priority: "urgent",
   },
+  "director.needs_you": {
+    label: "Your Director needs you",
+    group: "needs_you",
+    priority: "urgent",
+  },
+  "director.answered": { label: "Your Director answered for you", group: "agent", priority: "info" },
+  "director.budget": { label: "Your Director's budget", group: "system", priority: "important" },
+  "director.paused": { label: "Your Director paused", group: "system", priority: "important" },
   "automation.failed": { label: "An automation failed", group: "automation_failed", priority: "important" },
   "automation.finished": { label: "An automation finished", group: "job_finished", priority: "info" },
   "automation.consent": { label: "An automation needs your consent", group: "access", priority: "important" },
   "automation.blocked": { label: "An automation didn't run", group: "access", priority: "important" },
+  "service.update_requested": {
+    label: "A service update needs review",
+    group: "access",
+    priority: "important",
+  },
   "service.failed": {
     label: "A service stopped restarting",
     group: "automation_failed",
@@ -195,6 +208,7 @@ export const notificationsList = defineTool({
   input: z.object({ ...listFilters, ...pageInput }),
   output: page(notification).extend({ unread: z.number().int().nonnegative() }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "job"),
   scope: "workspace",
 });
@@ -212,6 +226,7 @@ export const notificationsCounts = defineTool({
   input: z.object({}),
   output: unreadCount.extend({ spaces: z.record(z.string(), unreadCount) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -228,6 +243,7 @@ export const notificationsMarkRead = defineTool({
   }),
   output: z.object({ updated: z.number().int().nonnegative() }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -240,6 +256,7 @@ export const notificationsKinds = defineTool({
   input: z.object({}),
   output: z.object({ items: z.array(notificationKind) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "job"),
   scope: "workspace",
 });
@@ -252,6 +269,7 @@ export const notificationsPreferencesGet = defineTool({
   input: z.object({}),
   output: notificationPreferences,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "job"),
   scope: "workspace",
 });
@@ -289,6 +307,7 @@ export const notificationsPreferencesSet = defineTool({
     ),
   output: notificationPreferences,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session", "job"),
   scope: "workspace",
   auditInput: ["rule", "clear", "popups"],
@@ -300,6 +319,7 @@ export const pushPublicKey = defineTool({
   input: z.object({}),
   output: z.object({ key: z.string() }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -318,6 +338,7 @@ export const pushList = defineTool({
   input: z.object({}),
   output: z.object({ items: z.array(pushSubscription) }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -332,6 +353,7 @@ export const pushSubscribe = defineTool({
   }),
   output: pushSubscription,
   access: "self",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["deviceLabel"],
@@ -343,6 +365,7 @@ export const pushUnsubscribe = defineTool({
   input: z.object({ id: z.string() }),
   output: z.object({ ok: z.literal(true) }),
   access: "self",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "workspace",
   auditInput: ["id"],
@@ -374,4 +397,5 @@ export const notificationStreamEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("notification.created"), personId: z.string(), notification }),
   z.object({ type: z.literal("notification.read"), personId: z.string(), ids: z.array(z.string()) }),
   z.object({ type: z.literal("notification.removed"), personId: z.string(), spaceId: z.string() }),
+  z.object({ type: z.literal("inbox.tasks.changed"), personId: z.string() }),
 ]);

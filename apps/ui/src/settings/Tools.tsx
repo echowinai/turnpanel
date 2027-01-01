@@ -1,6 +1,6 @@
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, HARNESS_CATALOGUE, installsPinnedVersion } from "@turnpanel/api";
+import { ApiError, HARNESS_CATALOGUE, installsPinnedVersion, type Space } from "@turnpanel/api";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useCan } from "../api/capabilities";
@@ -8,6 +8,7 @@ import { toolKey, useTool, useToolMutation } from "../api/hooks";
 import { useSession } from "../auth/session";
 import { Button } from "../design/button";
 import { copyText } from "../design/clipboard";
+import { Select } from "../design/controls";
 import { relativeTime } from "../design/format";
 import { Callout, ConfirmDialog, Group, Loaded, SettingsSkeleton, type Tone } from "../design/kit";
 import { StatusDot } from "../design/status-dot";
@@ -82,25 +83,38 @@ export function ToolCard({
   h,
   spaceId,
   onSignedIn,
+  space: given,
 }: {
   h: HarnessInfo;
   spaceId: string;
   onSignedIn?: () => void;
+  /** The space, where the card is shown outside a space's pages (Director's setup); else the route's space. */
+  space?: Space;
 }) {
   const client = useQueryClient();
-  const space = useSpace();
+  const routed = useSpace() as Space | undefined;
+  const space = (given ?? routed) as Space;
   const can = useCan(space);
   const me = useSession().data;
   const navigate = useNavigate();
   const refresh = () => client.invalidateQueries({ queryKey: toolKey("harnesses.list", spaceId) });
-  const install = useToolMutation("harnesses.install", { space: spaceId, onSuccess: () => void refresh() });
-  const update = useToolMutation("harnesses.update", { space: spaceId, onSuccess: () => void refresh() });
-  const remove = useToolMutation("harnesses.remove", { space: spaceId, onSuccess: () => void refresh() });
+  // Another version may list other models: the picker asks again rather than keep the list from before.
+  const refreshInstall = () => {
+    void refresh();
+    void client.invalidateQueries({ queryKey: toolKey("harnesses.models", spaceId, { harness: h.id }) });
+  };
+  const install = useToolMutation("harnesses.install", { space: spaceId, onSuccess: refreshInstall });
+  const update = useToolMutation("harnesses.update", { space: spaceId, onSuccess: refreshInstall });
+  const remove = useToolMutation("harnesses.remove", { space: spaceId, onSuccess: refreshInstall });
   const reinstall = useToolMutation("harnesses.reinstall", {
     space: spaceId,
-    onSettled: () => void refresh(),
+    onSettled: refreshInstall,
   });
   const check = useToolMutation("harnesses.check", { space: spaceId, onSuccess: () => void refresh() });
+  const setChannel = useToolMutation("harnesses.setChannel", {
+    space: spaceId,
+    onSuccess: () => void refresh(),
+  });
   const [asking, setAsking] = useState<Step | "remove" | null>(null);
   const [last, setLast] = useState<Step | null>(null);
   const working: Step | null = install.isPending
@@ -132,10 +146,11 @@ export function ToolCard({
   };
 
   // A quiet line under the name: what is installed, or what an install would bring. Nothing says "unknown".
+  const availableVersion = h.channel === "latest" ? h.latestVersion : h.pinnedVersion;
   const facts = [
     h.builtIn ? "Built in" : null,
     h.installed && h.version ? `Version ${h.version}` : null,
-    h.installed && h.updateAvailable && h.pinnedVersion ? `${h.pinnedVersion} available` : null,
+    h.installed && h.updateAvailable && availableVersion ? `${availableVersion} available` : null,
     !h.installed && h.pinnedVersion ? installsWords(h.id, h.pinnedVersion) : null,
     h.installed && h.installedAt && !h.builtIn ? `Installed ${relativeTime(h.installedAt)}` : null,
   ].filter((f): f is string => Boolean(f));
@@ -153,6 +168,21 @@ export function ToolCard({
         mode ? { term: "New jobs", value: `Start in ${mode.label}` } : null,
       ].filter((d): d is { term: string; value: string } => d !== null)
     : [];
+  // Which release stream an npm-installed harness follows. Only recording the choice; the Update button installs.
+  const showChannel = h.installed && h.offersLatest;
+  const mayChoose = showChannel && can("harnesses.setChannel");
+  const chooseChannel = (channel: "pinned" | "latest") => {
+    if (channel === h.channel) return;
+    setChannel.mutate(
+      { harness: h.id, channel },
+      {
+        // Back to the tested version also installs it, so it is one step.
+        onSuccess: (info) => {
+          if (channel === "pinned" && info.updateAvailable) step("update");
+        },
+      },
+    );
+  };
   const mayInstall = !h.installed && can("harnesses.install");
   const mayUpdate = h.installed && h.updateAvailable && can("harnesses.update");
   const mayRemove = h.installed && !h.builtIn && can("harnesses.remove");
@@ -192,6 +222,42 @@ export function ToolCard({
               </div>
             ))}
           </dl>
+        ) : null}
+        {showChannel ? (
+          <div className="flex flex-col gap-1 border-t border-line pt-3 text-micro">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-ink-subtle">Release</span>
+              {mayChoose ? (
+                <Select
+                  size="sm"
+                  width="w-44"
+                  label={`Release channel for ${h.label}`}
+                  value={h.channel}
+                  options={[
+                    { value: "pinned", label: "Tested version" },
+                    { value: "latest", label: "Latest release" },
+                  ]}
+                  disabled={setChannel.isPending || working !== null}
+                  onValueChange={chooseChannel}
+                />
+              ) : (
+                <span className="text-ink-muted">
+                  {h.channel === "latest" ? "Latest release" : "Tested version"}
+                </span>
+              )}
+            </div>
+            {h.channel === "latest" ? (
+              <p className="m-0 text-ink-subtle">
+                Latest release, not tested with TurnPanel.{" "}
+                {h.latestVersion ? `Newest: ${h.latestVersion}` : "Couldn't look up the newest release."}
+              </p>
+            ) : null}
+            {setChannel.error ? (
+              <Callout tone="danger" role="alert">
+                {setChannel.error.message}
+              </Callout>
+            ) : null}
+          </div>
         ) : null}
         {working ? (
           <div role="status" className="flex flex-col gap-2">

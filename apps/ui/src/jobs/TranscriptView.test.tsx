@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JobEvent } from "@turnpanel/api";
 import { describe, expect, it, vi } from "vitest";
@@ -57,6 +57,10 @@ function setup(
     /** The job runs as the page reads it (its status), whatever its turn events say. */
     jobActive?: boolean;
     sender?: TranscriptContext["sender"];
+    modelSettings?: string | null;
+    navigate?: (route: string) => void;
+    signIn?: () => void;
+    mergeRuns?: boolean;
   } = {},
 ) {
   n = 0;
@@ -82,11 +86,14 @@ function setup(
   };
   const ctx: TranscriptContext = {
     store,
-    harnessLabel: "pi",
+    signIn: options.signIn,
+    harnessLabel: options.signIn ? "Claude Code" : "pi",
     labelOf: (id) => ({ "claude-code": "Claude Code", codex: "Codex" })[id] ?? id,
     archived: false,
     actions,
-    host: { onOutcome: async () => {}, navigate: () => {} } as never,
+    modelSettings:
+      options.modelSettings === undefined ? "/settings/models?tab=providers" : options.modelSettings,
+    host: { onOutcome: async () => {}, navigate: options.navigate ?? (() => {}) } as never,
     surfaceHost: () => ({ onOutcome: async () => {}, navigate: () => {} }) as never,
     responder: {
       respond: async () => ({}),
@@ -103,20 +110,23 @@ function setup(
       automationHref: (id) => `/spaces/spc_1/automations/${id}`,
       mayCleanup: true,
       cleanup: async () => ({}),
+      directorConfirm: async () => ({}),
     },
     expandEdits: options.expandEdits,
     answersPinned: options.answersPinned,
     background: options.background,
     turnActive: options.jobActive,
     sender: options.sender,
+    mergeRuns: options.mergeRuns,
   };
   const client = { callTool: vi.fn(), getJson: vi.fn(), postJson: vi.fn() } as unknown as ApiClient;
   const queries = createQueryClient(() => {});
+  const workTarget = options.mergeRuns ? render(<div />).container.querySelector("div") : null;
   const draw = (c: TranscriptContext) => (
     <QueryClientProvider client={queries}>
       <ApiProvider client={client}>
         <MotionProvider>
-          <TranscriptView snapshot={store.getSnapshot()} ctx={c} />
+          <TranscriptView snapshot={store.getSnapshot()} ctx={c} workTarget={workTarget} />
         </MotionProvider>
       </ApiProvider>
     </QueryClientProvider>
@@ -133,6 +143,77 @@ function setup(
 let later: (events?: JobEvent[], expandEdits?: boolean) => void = () => {};
 
 describe("the transcript view", () => {
+  it("keeps the agent sign-in action when a login command is mentioned", async () => {
+    const signIn = vi.fn();
+    setup(
+      {},
+      {
+        turnActive: true,
+        signIn,
+        events: () => [
+          ev(
+            "turn.ended",
+            { outcome: "failed", error: { code: "auth_required", message: "Run /login", retryable: false } },
+            "t1",
+          ),
+        ],
+      },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Sign in to Claude Code" }));
+    expect(signIn).toHaveBeenCalledOnce();
+  });
+  it.each([
+    [401, "rejected access"],
+    [429, "rate limiting"],
+    [503, "temporarily unavailable"],
+  ] as const)("protects provider details for restricted viewers (%i)", (status, guidance) => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        modelSettings: null,
+        events: () => [
+          ev(
+            "error",
+            { code: "provider_error", message: `${String(status)}: private-example`, retryable: true },
+            "t1",
+          ),
+        ],
+      },
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(guidance);
+    expect(screen.getByRole("alert")).toHaveTextContent("administrator");
+    expect(screen.queryByText(/private-example|Check models/)).toBeNull();
+  });
+  it("offers model recovery without rendering raw provider errors", async () => {
+    const navigate = vi.fn();
+    const modelSettings = "/settings/models?tab=providers&space=spc_1&provider=office";
+    setup(
+      {},
+      {
+        turnActive: true,
+        navigate,
+        modelSettings,
+        events: () => [
+          ev(
+            "turn.ended",
+            {
+              outcome: "failed",
+              error: {
+                code: "provider_error",
+                message: "No API key. Use /login. See /work/vendor/docs",
+                retryable: true,
+              },
+            },
+            "t1",
+          ),
+        ],
+      },
+    );
+    expect(screen.queryByText(/vendor|login/)).toBeNull();
+    await userEvent.click(screen.getByRole("link", { name: "Check models" }));
+    expect(navigate).toHaveBeenCalledWith(modelSettings);
+  });
   it("draws markdown tables, headings, blockquotes and code with a language label and copy", async () => {
     setup();
     expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
@@ -1238,6 +1319,422 @@ it("renders an accessible system status with time, built-in icon and folded agen
   expect(screen.getByText("Check github_status; continue pending work.")).not.toBeVisible();
   await userEvent.click(screen.getByText("Details"));
   expect(screen.getByText("Check github_status; continue pending work.")).toBeVisible();
+});
+
+describe("quiet turns (director.md section 6)", () => {
+  const system = { type: "system" } as const;
+  // `extra` is made after the note, so its events come after it in the job.
+  const woken = (t: string, note: string, reply: string, extra: () => JobEvent[] = () => []) => [
+    ev("turn.started", { by: system as never, messageId: `m_${t}` }, t),
+    ev(
+      "system.note",
+      {
+        noteId: note,
+        kind: "director.events",
+        summary: "1 update for Director",
+        agentText: `Events ${note}`,
+      },
+      t,
+    ),
+    ...extra(),
+    ev("message.assistant", { messageId: `a_${t}`, text: reply }, t),
+    ev("turn.ended", { outcome: "done" }, t),
+  ];
+
+  it("shows each note with its own turn, and quiet turns as one line without a header", async () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        events: () => [
+          ev("message.assistant", { messageId: "a1", text: "On it." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+          ...woken("t2", "n2", "[quiet]"),
+          ...woken("t3", "n3", "[quiet]"),
+          ...woken("t4", "n4", "Your README job finished."),
+        ],
+      },
+    );
+    // The person's turn and the turn that replied have the agent's header; the two quiet turns don't.
+    expect(screen.getAllByRole("article", { name: "pi says" })).toHaveLength(2);
+    const line = screen.getByText("2 updates, handled without a reply");
+    expect(line).toBeVisible();
+    // The quiet notes open to each one.
+    expect(screen.queryByText("Events n2")).not.toBeVisible();
+    await userEvent.click(line);
+    expect(screen.getAllByText("1 update for Director").length).toBeGreaterThanOrEqual(2);
+    // The note that woke the replying turn sits in that turn, above its reply.
+    const replying = screen.getAllByRole("article", { name: "pi says" })[1];
+    expect(replying).toHaveTextContent("1 update for Director");
+    expect(replying).toHaveTextContent("Your README job finished.");
+  });
+
+  it("merges replies with nothing from the person between them into one, with the time each part began", () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        mergeRuns: true,
+        events: () => [
+          ev("message.assistant", { messageId: "a1", text: "Started the README job." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+          ...woken("t2", "n2", "[quiet]"),
+          ...woken("t3", "n3", "The README job is done."),
+        ],
+      },
+    );
+    const parts = screen.getAllByRole("article", { name: "pi says" });
+    expect(parts).toHaveLength(2);
+    // One header (the name), the later part marked with its time instead, and one footer at the end.
+    expect(screen.getAllByText("pi")).toHaveLength(1);
+    expect(parts[1]?.querySelector("[data-continued-at] time")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Good response" })).toHaveLength(1);
+    expect(parts[1]).toHaveTextContent("The README job is done.");
+  });
+
+  it("shows the job and action on a folded Director turn, including older count-only events", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.started", { by: system as never, messageId: "m_activity" }, "t1"),
+          ev(
+            "system.note",
+            {
+              noteId: "n_activity",
+              kind: "director.events",
+              summary: "1 update for Director",
+              agentText:
+                '- 2026-12-12T10:00:00.000Z Your job "Release notes" asks for approval (job job_2 in Website (spc_web), link /spaces/spc_web/jobs/job_2). Request details stay folded.',
+            },
+            "t1",
+          ),
+          ...["director_work", "jobs_get", "jobs_respond"].flatMap((name, i) => [
+            ev(
+              "tool.started",
+              { callId: `call_${i}`, name, title: name, category: "turnpanel", input: {} },
+              "t1",
+            ),
+            ev("tool.ended", { callId: `call_${i}`, status: "ok" }, "t1"),
+          ]),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    const activity = screen.getByRole("button", {
+      name: /Release notes requested approval in Website · Answered the request/,
+    });
+    expect(activity).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByText(/Request details stay folded|Checked active work|Used 3 TurnPanel tools/),
+    ).not.toBeInTheDocument();
+    await userEvent.click(activity);
+    expect(activity).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/Checked active work/)).toBeVisible();
+  });
+
+  it("keeps background narration out of chat even when a tool ran before the quiet marker", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () =>
+          woken("t1", "n1", "[quiet]", () => [
+            ev(
+              "message.assistant",
+              { messageId: "update", phase: "commentary", text: "Checking schedules." },
+              "t1",
+            ),
+            ...check("lookup", "t1"),
+          ]),
+      },
+    );
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.getByRole("button", { name: "Recent activity" })).toBeVisible();
+    expect(screen.queryByText("Checking schedules.")).toBeNull();
+    expect(document.querySelector("[data-row-key]:empty")).toBeNull();
+  });
+
+  it("separates progress, final answers and maintenance even on historical playback", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("message.delta", { messageId: "a", text: "Checking schedules." }, "t1"),
+          ev("message.assistant", { messageId: "a", text: "Checking schedules.", phase: "commentary" }, "t1"),
+          ev("notice", { level: "info", code: "compacted", text: "The conversation was compacted." }, "t1"),
+          ev("message.assistant", { messageId: "b", text: "Your schedule is ready.", phase: "final" }, "t1"),
+          { ...ev("turn.ended", { outcome: "done" }, "t1"), at: "2026-10-20T09:00:32.000Z" },
+        ],
+        turnActive: true,
+        jobActive: false,
+      },
+    );
+    const chat = within(screen.getByRole("log"));
+    expect(chat.getByText("Your schedule is ready.")).toBeVisible();
+    expect(screen.queryByText("Checking schedules.")).toBeNull();
+    fireEvent.click(chat.getByRole("button", { name: /Worked for 32s/ }));
+    expect(chat.getByText("Checking schedules.")).toBeVisible();
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    await userEvent.click(chat.getByRole("button", { name: "Copy response markdown" }));
+    expect(writeText).toHaveBeenCalledWith("Your schedule is ready.");
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    expect(screen.getByText("The conversation was compacted.")).toBeVisible();
+    expect(chat.queryByText("The conversation was compacted.")).toBeNull();
+  });
+
+  it.each([true, false])("keeps Director replies without tool rows while live=%s", (live) => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        turnActive: live,
+        events: () => [
+          ev("message.assistant", { messageId: "a", text: "Checking now." }, "t1"),
+          ...["a", "b", "c"].flatMap((id) => [
+            ev(
+              "tool.started",
+              { callId: id, name: "director_work", category: "turnpanel", title: "Work", input: {} },
+              "t1",
+            ),
+            ...(live && id === "c" ? [] : [ev("tool.ended", { callId: id, status: "ok" }, "t1")]),
+          ]),
+          ev("message.assistant", { messageId: "b", text: "The report is ready." }, "t1"),
+          ...(live ? [] : [ev("turn.ended", { outcome: "done" }, "t1")]),
+        ],
+      },
+    );
+    expect(screen.getByText("The report is ready.")).toBeVisible();
+    expect(screen.queryByText("Checking now.")).toBeNull();
+    expect(screen.queryByText(/Workspace activity|Check(ed|ing) active work|director_work/)).toBeNull();
+  });
+
+  it("leaves completed standalone tool calls out of Director chat", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev(
+            "tool.started",
+            {
+              callId: "read",
+              name: "files_read",
+              category: "turnpanel",
+              title: "Read",
+              input: { path: "/work/notes.md" },
+            },
+            "t1",
+          ),
+          ev("tool.ended", { callId: "read", status: "ok" }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    expect(screen.queryByText(/Read notes.md/)).toBeNull();
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  const update = (id: string, summary: string, turn?: string) =>
+    ev("system.note", { noteId: id, kind: "director.events", summary, agentText: `Details for ${id}` }, turn);
+  const check = (id: string, turn?: string) => [
+    ev(
+      "tool.started",
+      { callId: id, name: "director_work", category: "turnpanel", title: "Work", input: {} },
+      turn,
+    ),
+    ev("tool.ended", { callId: id, status: "ok" }, turn),
+  ];
+
+  it("folds the activity after a stop and starts a new chain after the reply", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.ended", { outcome: "stopped" }, "t1"),
+          update("audit", "Audit log chain"),
+          ...check("a"),
+          update("bench", "Benchmark requested approval in Computer"),
+          ...check("b"),
+          ev("message.assistant", { messageId: "a1", text: "The benchmark resumed." }, "t1"),
+          update("release", "Release notes finished in Website"),
+          update("build", "Build failed in Development"),
+          ...check("c"),
+        ],
+      },
+    );
+    expect(screen.getByText("Stopped. Send a message to continue.")).toBeVisible();
+    expect(screen.getByText("The benchmark resumed.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    const first = screen.getByRole("button", {
+      name: /Benchmark requested approval in Computer · Audit log chain/,
+    });
+    const second = screen.getByRole("button", {
+      name: /Build failed in Development · Release notes finished in Website/,
+    });
+    expect(screen.queryByText(/Checked active work/)).not.toBeInTheDocument();
+    await userEvent.click(first);
+    expect(screen.getAllByText(/Checked active work/)).toHaveLength(2);
+    expect(screen.getByText("Audit log chain")).toBeVisible();
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(first);
+    expect(screen.queryByText("Audit log chain")).not.toBeInTheDocument();
+  });
+
+  it("summarizes consecutive background turns once and preserves all notes and pending decisions", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ...["Report ready", "Report ready", "Deploy failed", "Review requested approval"].flatMap(
+            (headline, index) => {
+              const id = `turn${index}`;
+              return [
+                ev("turn.started", { by: system as never, messageId: id }, id),
+                update(id, headline, id),
+                ...check(id, id),
+                ev("turn.ended", { outcome: "done" }, id),
+              ];
+            },
+          ),
+          ev("turn.started", { by: system as never, messageId: "next" }, "next"),
+          update("next", "Check the launch", "next"),
+          ev("question.asked", { questionId: "q1", text: "Which version?", allowFreeText: true }, "next"),
+        ],
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    const summary = screen.getByRole("button", {
+      name: /Deploy failed · Review requested approval · \+2 more/,
+    });
+    expect(screen.getByRole("region", { name: /Which version/ })).toBeVisible();
+    await userEvent.click(summary);
+    expect(screen.getAllByText("Report ready")).toHaveLength(2);
+    expect(screen.getByText("Check the launch")).toBeVisible();
+  });
+
+  it("keeps a failure visible when another job checks in without a reply", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () =>
+          ["Release checks failed in Website", "Draft completed in Docs"].flatMap((summary, index) => {
+            const turn = `t${index}`;
+            return [
+              ev("turn.started", { by: system as never, messageId: `m_${turn}` }, turn),
+              ev(
+                "system.note",
+                { noteId: turn, kind: "director.events", summary, agentText: "private context" },
+                turn,
+              ),
+              ev("turn.ended", { outcome: "done" }, turn),
+            ];
+          }),
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    expect(
+      screen.getByRole("button", { name: /Release checks failed in Website · Draft completed in Docs/ }),
+    ).toBeVisible();
+  });
+
+  it("keeps failures visible even when the original note only gave a count", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () =>
+          woken("t1", "n1", "[quiet]", () => [
+            ev(
+              "tool.started",
+              {
+                callId: "c1",
+                name: "terminal_run",
+                title: "Run",
+                category: "turnpanel",
+                input: { command: "private command" },
+              },
+              "t1",
+            ),
+            ev("tool.ended", { callId: "c1", status: "error" }, "t1"),
+          ]),
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    expect(screen.getByRole("button", { name: /Command failed/ })).toBeVisible();
+    expect(screen.queryByText(/private command|update for Director/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a written reply visible and hides routine checks behind the job headline", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("turn.started", { by: system as never, messageId: "m1" }, "t1"),
+          ev(
+            "system.note",
+            {
+              noteId: "note",
+              kind: "director.events",
+              summary: "Launch checklist completed in Website",
+              agentText: "private context",
+            },
+            "t1",
+          ),
+          ev(
+            "tool.started",
+            { callId: "c1", name: "director_work", title: "Work", category: "turnpanel", input: {} },
+            "t1",
+          ),
+          ev("tool.ended", { callId: "c1", status: "ok" }, "t1"),
+          ev("message.assistant", { messageId: "a1", text: "The launch is ready." }, "t1"),
+          ev("turn.ended", { outcome: "done" }, "t1"),
+        ],
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    expect(screen.getByRole("button", { name: /Launch checklist completed in Website/ })).toBeVisible();
+    expect(screen.getByText("The launch is ready.")).toBeVisible();
+    expect(screen.queryByText(/Checked active work|private context/)).not.toBeInTheDocument();
+  });
+
+  it("keeps what a quiet turn did under its line", () => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        events: () => [
+          ev("turn.ended", { outcome: "done" }, "t1"),
+          ...woken("t2", "n2", "[quiet]", () => [
+            ev(
+              "tool.started",
+              {
+                callId: "c1",
+                name: "jobs_archive",
+                title: "Archive the README job",
+                category: "turnpanel",
+                input: {},
+              },
+              "t2",
+            ),
+            ev("tool.ended", { callId: "c1", status: "ok" }, "t2"),
+          ]),
+        ],
+      },
+    );
+    expect(screen.getByText("1 update for Director, handled without a reply")).toBeVisible();
+    expect(document.querySelector("[data-quiet-run]")?.textContent).toContain("Archived the job");
+    // The quiet turn has no agent header of its own.
+    expect(screen.queryAllByRole("article", { name: "pi says" })).toHaveLength(0);
+  });
 });
 
 it.each([

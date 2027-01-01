@@ -7,6 +7,7 @@ export interface ServiceRow {
   name: string;
   definition: string;
   authorization: string | null;
+  pending_update: string | null;
   desired: "running" | "stopped";
   status: serviceTools.ServiceStatus;
   status_reason: string | null;
@@ -42,6 +43,15 @@ export class ServiceStore {
     return this.db.all<ServiceRow>("select * from services order by name");
   }
 
+  pendingReviews(personId: string) {
+    return this.db.all<{ serviceId: string; proposalId: string }>(
+      `select id as serviceId, json_extract(pending_update, '$.id') as proposalId
+       from services where pending_update is not null and (authorization is null or authorization = ?)
+       and json_extract(pending_update, '$.by.personId') = ? order by json_extract(pending_update, '$.proposedAt')`,
+      [personId, personId],
+    );
+  }
+
   insert(row: ServiceRow): void {
     const keys = Object.keys(row) as (keyof ServiceRow)[];
     this.db.run(
@@ -51,6 +61,8 @@ export class ServiceStore {
   }
 
   update(id: string, patch: Patch): void {
+    // A decision only covers the settings and consent under which it was requested.
+    if ("definition" in patch || "authorization" in patch) patch = { ...patch, pending_update: null };
     const keys = Object.keys(patch) as (keyof Patch)[];
     if (keys.length === 0) return;
     this.db.run(`update services set ${keys.map((k) => `${k} = ?`).join(", ")} where id = ?`, [

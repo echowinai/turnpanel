@@ -12,7 +12,15 @@ import {
   PlusIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ContextMenu, type ContextMenuAnchor } from "../context-menu/ContextMenu";
 import { Button } from "../design/button";
 import { writeClipboard } from "../design/clipboard";
@@ -335,6 +343,11 @@ function Stage({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<ContextMenuAnchor | null>(null);
+  const [privateTarget, setPrivateTarget] = useState<TerminalSession | null>(null);
+  const canPaste = session?.privatePasteAvailable;
+  useLayoutEffect(() => {
+    if (!canPaste || session !== privateTarget) setPrivateTarget(null);
+  }, [canPaste, session, privateTarget]);
   const [flash, setFlash] = useState(false);
 
   useLayoutEffect(() => {
@@ -357,7 +370,9 @@ function Stage({
     if (await session.paste()) return;
     toast({
       title: "Couldn't paste",
-      body: `The browser didn't allow reading the clipboard. Press ${isMac() ? "Cmd" : "Ctrl"}+V in the terminal instead.`,
+      body: session.privatePasteAvailable
+        ? "Choose Paste privately in the terminal menu."
+        : `The browser didn't allow reading the clipboard. Press ${isMac() ? "Cmd" : "Ctrl"}+V in the terminal instead.`,
       tone: "error",
     });
   };
@@ -381,6 +396,9 @@ function Stage({
           Reconnecting to your terminals.
         </p>
       ) : null}
+      {session && canPaste && privateTarget === session ? (
+        <PrivatePaste session={session} close={() => setPrivateTarget(null)} />
+      ) : null}
       {menu && session ? (
         <ContextMenu
           anchor={menu}
@@ -403,6 +421,20 @@ function Stage({
               icon: ClipboardIcon,
               onSelect: () => void paste(),
             },
+            ...(canPaste
+              ? [
+                  {
+                    kind: "action" as const,
+                    id: "private-paste",
+                    label: "Paste privately",
+                    icon: ClipboardDocumentIcon,
+                    onSelect: () => {
+                      session.cancelPendingPaste();
+                      setPrivateTarget(session);
+                    },
+                  },
+                ]
+              : []),
             {
               kind: "action",
               id: "select-all",
@@ -426,6 +458,69 @@ function Stage({
         />
       ) : null}
     </div>
+  );
+}
+
+/** The draft lives only in the masked DOM field, never in session or React state. */
+function PrivatePaste({ session, close }: { session: TerminalSession; close: () => void }) {
+  const field = useRef<HTMLInputElement>(null);
+  // The realtime limit includes both six-character xterm bracketed paste markers.
+  const limit = 16384 - (session.term.modes.bracketedPasteMode ? 12 : 0);
+  const [ready, setReady] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+  const bindField = useCallback((input: HTMLInputElement | null) => {
+    if (field.current) field.current.value = "";
+    field.current = input;
+  }, []);
+  const dismiss = () => {
+    if (field.current) field.current.value = "";
+    close();
+  };
+  return (
+    <ConfirmDialog
+      open
+      title="Paste privately"
+      confirmLabel="Send"
+      confirmDisabled={!ready || invalid}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        if (session.privatePasteAvailable) session.focus();
+      }}
+      onOpenChange={(open) => {
+        if (!open) dismiss();
+      }}
+      onConfirm={() => {
+        const input = field.current;
+        if (!input?.value || !session.privatePasteAvailable || invalid) return;
+        const text = input.value;
+        dismiss();
+        if (session.ctrlLatched) session.latchCtrl(false);
+        session.term.paste(text);
+      }}
+    >
+      <p>Paste one line and choose Send. Press Enter separately in the terminal.</p>
+      <input
+        ref={bindField}
+        type="password"
+        autoComplete="off"
+        aria-label="Private text"
+        className="h-10 rounded-sm bg-well px-3 text-ink focus:outline-primary"
+        onContextMenu={(e) => e.stopPropagation()}
+        onPaste={(e) => {
+          if (/\p{Cc}/u.test(e.clipboardData.getData("text/plain"))) {
+            e.preventDefault();
+            e.currentTarget.value = "";
+            setInvalid(true);
+          }
+        }}
+        onInput={(e) => {
+          const value = e.currentTarget.value;
+          setReady(Boolean(value));
+          setInvalid(value.length > limit || /\p{Cc}/u.test(value));
+        }}
+      />
+      {invalid ? <p role="alert">Use one line of up to {limit.toLocaleString()} characters.</p> : null}
+    </ConfirmDialog>
   );
 }
 

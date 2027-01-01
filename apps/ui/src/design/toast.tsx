@@ -60,19 +60,22 @@ const emit = () => {
   for (const l of listeners) l();
 };
 
-const MAX_VISIBLE = 4;
+export const MAX_VISIBLE_TOASTS = 4;
 
 export function toast(input: string | ToastOptions): number {
   const options = typeof input === "string" ? { title: input } : input;
   const item: ToastItem = { ...options, id: nextId++, tone: options.tone ?? "info" };
-  items = [...items, item].slice(-MAX_VISIBLE);
+  items = [...items, item].slice(-MAX_VISIBLE_TOASTS);
   emit();
   return item.id;
 }
 
-export const dismissToast = (id: number): void => {
+/** Returns false if the toast was dismissed, timed out or displaced already. */
+export const dismissToast = (id: number): boolean => {
+  if (!items.some((item) => item.id === id)) return false;
   items = items.filter((t) => t.id !== id);
   emit();
+  return true;
 };
 
 /** For tests: forget every toast. */

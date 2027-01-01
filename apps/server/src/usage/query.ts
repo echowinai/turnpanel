@@ -51,6 +51,26 @@ const sums = [...tokenColumns, "cost", "savings", "calls", "unpriced", "gaps"]
   .map((c) => `coalesce(sum(${c}),0) as ${c}`)
   .join(",");
 
+function backfillPending(db: Database): boolean {
+  return db.get<{ complete: number }>("select complete from usage_backfill where id=1")?.complete !== 1;
+}
+
+/** Include the current hour and earlier chats, even when the active job has changed. */
+export function spaceTokenTotals(db: Database, monthStart: Date) {
+  const rows = db.all<UsageMetrics & { currentMonth: number }>(
+    `select hour >= ? as currentMonth, ${sums} from usage_rollups group by currentMonth`,
+    [monthStart.toISOString()],
+  );
+  let totalTokens = 0;
+  let monthTokens = 0;
+  for (const row of rows) {
+    const { tokens } = finish(row);
+    totalTokens += tokens;
+    if (row.currentMonth) monthTokens += tokens;
+  }
+  return { totalTokens, monthTokens, partial: rows.some((row) => row.gaps > 0) || backfillPending(db) };
+}
+
 /** All reads use hourly projections, never scan the event log or recalculate historical prices. */
 export function queryUsage(db: Database, input: UsageQuery, person?: string): UsageResult {
   const args: (string | number)[] = [input.from, input.to];
@@ -173,8 +193,7 @@ export function queryUsage(db: Database, input: UsageQuery, person?: string): Us
     speeds: select("speed"),
     truncated: false,
     incompleteSpaces: [],
-    backfillPending:
-      db.get<{ complete: number }>("select complete from usage_backfill where id=1")?.complete !== 1,
+    backfillPending: backfillPending(db),
   };
 }
 

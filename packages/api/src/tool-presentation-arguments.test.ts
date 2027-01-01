@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  directorToolSummary,
   normalizeToolName,
   toolGroupSummary,
   toolPermissionPresentation,
@@ -22,6 +23,34 @@ const fixtures = [
   { harness: "OpenCode", name: "other", title: "turnpanel_files_read", input: { path: "/work/readme.md" } },
   { harness: "Pi", name: "tools_call", input: { name: "files.read", input: { path: "/work/readme.md" } } },
 ];
+
+it("ranks failures and actions ahead of routine checks, grouping repeated calls safely", () => {
+  const check = { name: "mcp.turnpanel.director_work", status: "ok" };
+  expect(directorToolSummary([check, { name: "jobs_respond", status: "running" }])).toMatch(
+    /^Answering the request/,
+  );
+  const answer = {
+    name: "tools_call",
+    status: "ok",
+    input: { name: "jobs.respond", input: { answer: "private answer" } },
+  };
+  expect(directorToolSummary([check, answer, answer])).toBe("Answered 2 requests · Checked active work");
+  expect(
+    directorToolSummary([
+      check,
+      check,
+      answer,
+      answer,
+      { name: "terminal_run", status: "error", input: { command: "private command" } },
+    ]),
+  ).toBe("Command failed · Answered 2 requests · +2 more");
+  expect(
+    directorToolSummary([
+      check,
+      { name: "jobs_start", input: { title: "Review release notes" }, status: "ok" },
+    ]),
+  ).toBe("Started Review release notes · Checked active work");
+});
 
 describe("harness replay labels", () => {
   it.each(fixtures)("labels $harness calls without raw IDs", (fixture) => {

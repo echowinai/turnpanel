@@ -170,6 +170,7 @@ export const backupsTargetsList = defineTool({
   input: z.object({}),
   output: z.object({ items: z.array(backupTarget) }),
   ...admin,
+  director: "allow",
 });
 
 export const backupsTargetsAdd = defineTool({
@@ -204,6 +205,7 @@ export const backupsTargetsAdd = defineTool({
   }),
   ...admin,
   auditInput: ["name", "endpoint", "bucket", "prefix"],
+  director: "never",
 });
 
 export const backupsTargetsUpdate = defineTool({
@@ -222,6 +224,7 @@ export const backupsTargetsUpdate = defineTool({
   output: backupTarget,
   ...admin,
   auditInput: ["targetId", "name", "endpoint"],
+  director: (input) => (input.secretAccessKey !== undefined ? "never" : "allow"),
 });
 
 export const backupsTargetsRemove = defineTool({
@@ -232,6 +235,7 @@ export const backupsTargetsRemove = defineTool({
   output: z.object({ removed: z.literal(true) }),
   ...admin,
   auditInput: ["targetId"],
+  director: "confirm",
 });
 
 export const backupsTargetsTest = defineTool({
@@ -241,6 +245,7 @@ export const backupsTargetsTest = defineTool({
   output: z.object({ ok: z.boolean(), checks: z.array(targetCheck), target: backupTarget }),
   ...admin,
   auditInput: ["targetId"],
+  director: "allow",
 });
 
 export const backupsRecoveryKeyReplace = defineTool({
@@ -251,6 +256,7 @@ export const backupsRecoveryKeyReplace = defineTool({
   output: z.object({ recoveryKey: z.string() }),
   ...admin,
   auditInput: ["targetId"],
+  director: "confirm",
 });
 
 // ------------------------------------------------------------------------------------------ plans
@@ -262,6 +268,7 @@ export const backupsPlanGet = defineTool({
   input: z.object({ targetId: z.string() }),
   output: backupPlan,
   ...admin,
+  director: "allow",
 });
 
 export const backupsPlanSet = defineTool({
@@ -278,6 +285,7 @@ export const backupsPlanSet = defineTool({
   output: backupPlan,
   ...admin,
   auditInput: ["targetId", "enabled", "schedule", "retention", "scope"],
+  director: "confirm",
 });
 
 // ------------------------------------------------------------------------------------------ runs
@@ -338,6 +346,7 @@ export const backupsRun = defineTool({
   output: backupRun,
   ...admin,
   auditInput: ["targetId"],
+  director: "allow",
 });
 
 export const backupsRunsList = defineTool({
@@ -347,6 +356,7 @@ export const backupsRunsList = defineTool({
   input: z.object({ targetId: z.string().optional(), limit: z.number().int().min(1).max(200).default(50) }),
   output: z.object({ items: z.array(backupRun) }),
   ...admin,
+  director: "allow",
 });
 
 export const backupsRunsCancel = defineTool({
@@ -356,6 +366,7 @@ export const backupsRunsCancel = defineTool({
   output: backupRun,
   ...admin,
   auditInput: ["runId"],
+  director: "allow",
 });
 
 // ------------------------------------------------------------------------------------------ restore points
@@ -364,7 +375,7 @@ export const backupsRunsCancel = defineTool({
 export const manifestSpace = z.object({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(["regular", "super", "local"]),
+  kind: z.enum(["regular", "super", "local", "director"]),
   sandbox: z.enum(["vm", "container", "host"]),
   icon: z.string().nullable(),
   /**
@@ -419,7 +430,7 @@ export const RESTORE_POINT_STATUSES = ["ok", "partial", "failed"] as const;
 export const restorePointSpace = z.object({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(["regular", "super", "local"]),
+  kind: z.enum(["regular", "super", "local", "director"]),
   sandbox: z.enum(["vm", "container", "host"]),
   icon: z.string().nullable(),
   bytes: z.number(),
@@ -451,6 +462,7 @@ export const backupsSnapshotsList = defineTool({
   input: z.object({ targetId: z.string().optional(), spaceId: z.string().optional() }),
   output: z.object({ items: z.array(restorePoint) }),
   access: "workspace_admin",
+  director: "allow",
   accessFor: (input) => (input.spaceId ? "space_admin" : "workspace_admin"),
   spaceFrom: (input) => input.spaceId,
   exposure: session,
@@ -465,6 +477,7 @@ export const backupsSnapshotPin = defineTool({
   output: restorePoint,
   ...admin,
   auditInput: ["snapshotId", "pinned"],
+  director: "allow",
 });
 
 // ------------------------------------------------------------------------------------------ shared folders
@@ -480,6 +493,7 @@ export const shareBackup = z.object({
 
 const spaceAdmin = {
   access: "space_admin",
+  director: "allow",
   exposure: session,
   scope: "workspace",
   spaceFrom: (input: { spaceId: string }) => input.spaceId,
@@ -492,6 +506,7 @@ export const backupsSharesList = defineTool({
   input: z.object({ spaceId: z.string() }),
   output: z.object({ items: z.array(shareBackup) }),
   ...spaceAdmin,
+  director: "allow",
 });
 
 export const backupsSharesSet = defineTool({
@@ -502,6 +517,7 @@ export const backupsSharesSet = defineTool({
   output: shareBackup,
   ...spaceAdmin,
   auditInput: ["spaceId", "shareId", "backup"],
+  director: "allow",
 });
 
 // ------------------------------------------------------------------------------------------ paths
@@ -515,7 +531,7 @@ export const backupPaths = z.object({
     z.object({
       id: z.string(),
       name: z.string(),
-      kind: z.enum(["regular", "super", "local"]),
+      kind: z.enum(["regular", "super", "local", "director"]),
       sandbox: z.enum(["vm", "container", "host"]),
       /** The space's own paths to host paths. */
       paths: z.record(z.string(), z.string()),

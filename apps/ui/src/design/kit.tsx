@@ -503,6 +503,7 @@ export function Meter({
 export function ConfirmDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   title,
   children,
   confirmLabel,
@@ -515,6 +516,7 @@ export function ConfirmDialog({
   secondary,
 }: {
   open: boolean;
+  onCloseAutoFocus?: (event: Event) => void;
   onOpenChange: (open: boolean) => void;
   title: string;
   children: ReactNode;
@@ -534,6 +536,7 @@ export function ConfirmDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fade-in fixed inset-0 z-40 bg-scrim" />
         <Dialog.Content
+          onCloseAutoFocus={onCloseAutoFocus}
           aria-describedby={undefined}
           className={`${floatLayer} pop-in fixed left-1/2 top-[10dvh] z-50 flex max-h-[80dvh] overflow-y-auto overscroll-contain w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-4 rounded-lg p-6 max-sm:bottom-[var(--keyboard-inset,0px)] max-sm:max-h-[calc(100dvh-var(--keyboard-inset,0px)-var(--safe-top)-1rem)] max-sm:pb-[calc(1.5rem+var(--safe-bottom))] max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:translate-x-0 max-sm:rounded-b-none`}
         >
@@ -573,6 +576,7 @@ export function FormDialog({
   title,
   children,
   wide = false,
+  aboveDrawer = false,
   onEscapeKeyDown,
 }: {
   open: boolean;
@@ -581,17 +585,18 @@ export function FormDialog({
   children: ReactNode;
   /** For a dialog with a toolbar (the folder browser). */
   wide?: boolean;
+  aboveDrawer?: boolean;
   /** Called before Escape closes the dialog; `preventDefault` keeps it open (a text field using Escape itself). */
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fade-in fixed inset-0 z-40 bg-scrim" />
+        <Dialog.Overlay className={`fade-in fixed inset-0 ${aboveDrawer ? "z-[80]" : "z-40"} bg-scrim`} />
         <Dialog.Content
           aria-describedby={undefined}
           onEscapeKeyDown={onEscapeKeyDown}
-          className={`${floatLayer} pop-in fixed left-1/2 top-[10vh] z-50 flex max-h-[80vh] ${wide ? "w-[min(44rem,calc(100vw-2rem))]" : "w-[min(32rem,calc(100vw-2rem))]"} -translate-x-1/2 flex-col gap-4 overflow-y-auto rounded-lg p-6 max-sm:bottom-[var(--keyboard-inset,0px)] max-sm:left-0 max-sm:top-auto max-sm:max-h-[calc(100dvh-var(--keyboard-inset,0px)-var(--safe-top)-1rem)] max-sm:w-full max-sm:translate-x-0 max-sm:rounded-b-none max-sm:pb-[calc(1.5rem+var(--safe-bottom))]`}
+          className={`${floatLayer} pop-in fixed left-1/2 top-[10vh] ${aboveDrawer ? "z-[90]" : "z-50"} flex max-h-[80vh] ${wide ? "w-[min(44rem,calc(100vw-2rem))]" : "w-[min(32rem,calc(100vw-2rem))]"} -translate-x-1/2 flex-col gap-4 overflow-y-auto rounded-lg p-6 max-sm:bottom-[var(--keyboard-inset,0px)] max-sm:left-0 max-sm:top-auto max-sm:max-h-[calc(100dvh-var(--keyboard-inset,0px)-var(--safe-top)-1rem)] max-sm:w-full max-sm:translate-x-0 max-sm:rounded-b-none max-sm:pb-[calc(1.5rem+var(--safe-bottom))]`}
         >
           <Dialog.Title className="font-display text-h3 font-semibold">{title}</Dialog.Title>
           {children}

@@ -32,7 +32,7 @@ export function StaticModelChip({ label, presentation }: { label: string; presen
       aria-label={`Model: ${label}`}
     >
       <CpuChipIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className="hidden truncate @min-[640px]/composer:inline">{label}</span>
+      <span className="truncate">{label}</span>
     </span>
   );
 }

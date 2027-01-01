@@ -137,6 +137,7 @@ export const skillsEdit = defineTool({
   access: "manage",
   exposure: exposedTo("session", "key", "job", "run"),
   scope: "space",
+  director: (input) => (input.nativeId || input.deleteFolder ? "confirm" : "allow"),
   auditInput: ["skill", "path"],
 });
 
@@ -151,6 +152,7 @@ export const skillsReview = defineTool({
   }),
   output: z.object({ items: z.array(revisionSummary) }),
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["revisionId", "skill", "decision"],
@@ -170,6 +172,7 @@ export const skillsInstall = defineTool({
   }),
   output: z.object({ installed: z.array(z.string()) }),
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
 });
@@ -180,6 +183,7 @@ export const skillsRemove = defineTool({
   input: z.object({ skill: skillName, nativeId: nativeId.optional() }),
   output: z.object({ ok: z.literal(true) }),
   access: "manage",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["skill"],
@@ -192,6 +196,7 @@ export const skillsConfigure = defineTool({
   input: z.object({ skill: skillName, selfEvolving: z.boolean() }),
   output: z.object({ skill: z.string(), selfEvolving: z.boolean() }),
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["skill", "selfEvolving"],

@@ -45,6 +45,7 @@ export function registerMemoryTools(registry: ToolRegistry, deps: MemoryToolsDep
     const spaceId = ctx.spaceId as string;
     const result = await deps.memory(spaceId).save({
       name: input.name,
+      automatic: ctx.principal.caller === "director" && ctx.principal.directorSpaceId === spaceId,
       description: input.description,
       kind: input.kind,
       pinned: input.pinned,

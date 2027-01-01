@@ -3,6 +3,7 @@ import { idOf } from "./ids.js";
 import type { AnyTool } from "./tool.js";
 import { appsList } from "./tools/apps.js";
 import { automationsCreate, automationsList } from "./tools/automations.js";
+import { directorGet } from "./tools/director.js";
 import { filesList } from "./tools/files.js";
 import { integrationsCatalogue, integrationsList } from "./tools/integrations.js";
 import { jobsGet, jobsList, jobsMove, jobsStart } from "./tools/jobs.js";
@@ -46,6 +47,7 @@ export const SETTINGS_PAGES = [
   "health",
   "developer",
   "audit",
+  "director",
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
@@ -62,7 +64,6 @@ export const SPACE_SETTINGS_PAGES = [
   "migrate",
   "network",
   "ports",
-  "browser",
   "web",
   "integrations",
   "extensions",
@@ -83,7 +84,7 @@ export const ACTION_ICONS = [
   "job",
   "apps",
   "files",
-  "browser",
+  "desktop",
   "terminal",
   "memory",
   "skills",
@@ -96,6 +97,7 @@ export const ACTION_ICONS = [
   "keyboard",
   "ports",
   "inbox",
+  "director",
 ] as const;
 export type ActionIcon = (typeof ACTION_ICONS)[number];
 
@@ -176,6 +178,18 @@ const list = [
     space: false,
     remote: true,
     path: () => "/",
+  }),
+  defineAction({
+    id: "director.open",
+    label: "Director",
+    description: "Open the person's Director: their personal agent's conversation (director.md section 11).",
+    icon: "director",
+    params: z.object({}),
+    kind: "navigate",
+    space: false,
+    needs: directorGet,
+    remote: true,
+    path: () => "/director",
   }),
   defineAction({
     id: "spaces.new",
@@ -394,18 +408,6 @@ const list = [
     path: (p, s) => `${sp(s)}/jobs/${p.jobId}?move=1`,
   }),
   defineAction({
-    id: "jobs.browser",
-    label: "Job's browser",
-    description: "Open a job's browser full in the main area, on one tab if given.",
-    icon: "browser",
-    params: z.object({ ...inSpace, jobId: idOf("job"), tab: z.string().max(100).optional() }),
-    kind: "navigate",
-    space: true,
-    needs: jobsGet,
-    remote: true,
-    path: (p, s) => `${sp(s)}/jobs/${p.jobId}/browser${query({ tab: p.tab })}`,
-  }),
-  defineAction({
     id: "apps.open",
     label: "Apps",
     description: "Open the space's apps, or one app's page when `appId` is given.",
@@ -435,16 +437,16 @@ const list = [
     path: (p, s) => filesPageLink(s, p),
   }),
   defineAction({
-    id: "browser.open",
-    label: "Browser",
-    description: "Open the space's browser page, where the person watches and takes over its tabs.",
-    icon: "browser",
+    id: "desktop.open",
+    label: "Desktop",
+    description: "View and control your desktop in this space.",
+    icon: "desktop",
     params: z.object(inSpace),
     kind: "navigate",
     space: true,
     needs: spacesGet,
     remote: true,
-    path: (_p, s) => `${sp(s)}/browser`,
+    path: (_p, s) => `${sp(s)}/desktop`,
   }),
   defineAction({
     id: "terminal.open",

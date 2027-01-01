@@ -4,7 +4,9 @@ import {
   harnessCapabilities,
   harnessModel,
   harnessPermissionMode,
+  isAlwaysAllow,
 } from "../harnesses.js";
+import { idOf } from "../ids.js";
 import { defineTool, exposedTo } from "../tool.js";
 
 /**
@@ -35,6 +37,15 @@ export const harnessHealth = z.object({
 });
 export type HarnessHealth = z.infer<typeof harnessHealth>;
 
+/**
+ * Which releases a space installs of a harness (harnesses.md §6, "Release channel"). `pinned`: the version this
+ * TurnPanel pins and tests (the default). `latest`: the newest release, with the newest release of its ACP package,
+ * which TurnPanel hasn't tested. Only harnesses installed with npm offer `latest`.
+ */
+export const HARNESS_CHANNELS = ["pinned", "latest"] as const;
+export const harnessChannel = z.enum(HARNESS_CHANNELS);
+export type HarnessChannel = z.infer<typeof harnessChannel>;
+
 /** One row of the Tools page. */
 export const harnessInfo = z.object({
   id: z.string(),
@@ -44,8 +55,19 @@ export const harnessInfo = z.object({
   installed: z.boolean(),
   /** The version the harness reports, when installed. */
   version: z.string().nullable(),
-  /** The version the catalogue pins; installing or updating moves to it. */
+  /** The version the catalogue pins; installing or updating moves to it on the pinned channel. */
   pinnedVersion: z.string().nullable(),
+  /** The release channel this space installs the harness from. */
+  channel: harnessChannel,
+  /** Whether the harness offers the latest channel (installed with npm). */
+  offersLatest: z.boolean(),
+  /**
+   * On the latest channel, the newest release found and, where it has one, its ACP package's; null when it can't be
+   * looked up (air-gapped, the registry switched off or not answering), or on the pinned channel.
+   */
+  latestVersion: z.string().nullable(),
+  latestAcpVersion: z.string().nullable(),
+  /** Installing or updating would change the installed version: the harness's or its ACP package's. */
   updateAvailable: z.boolean(),
   health: harnessHealth,
   installedAt: z.string().nullable(),
@@ -82,6 +104,7 @@ export const harnessesInstall = defineTool({
   input: z.object({ harness: harnessId }),
   output: harnessInfo,
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   needsOutside: true,
@@ -91,14 +114,28 @@ export const harnessesInstall = defineTool({
 export const harnessesUpdate = defineTool({
   name: "harnesses.update",
   description:
-    "Move an installed harness to the version the catalogue now pins. Running jobs keep the old one until they restart.",
+    "Move an installed harness to the version its release channel names: the version the catalogue now pins, or on the latest channel its newest release. Running jobs keep the old one until they restart.",
   input: z.object({ harness: harnessId }),
   output: harnessInfo,
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   needsOutside: true,
   auditInput: ["harness"],
+});
+
+export const harnessesSetChannel = defineTool({
+  name: "harnesses.setChannel",
+  description:
+    "Choose whether this space installs a harness at the version TurnPanel pins and tests (pinned) or at its newest release, with the newest release of its ACP package (latest, untested). Only harnesses installed with npm offer latest. Takes effect at the next update; switching back to pinned offers the pinned version as an update.",
+  input: z.object({ harness: harnessId, channel: harnessChannel }),
+  output: harnessInfo,
+  access: "space_admin",
+  director: "allow",
+  exposure: exposedTo("session"),
+  scope: "space",
+  auditInput: ["harness", "channel"],
 });
 
 export const harnessesCheck = defineTool({
@@ -120,6 +157,7 @@ export const harnessesReinstall = defineTool({
   input: z.object({ harness: harnessId }),
   output: harnessInfo,
   access: "space_admin",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   needsOutside: true,
@@ -133,6 +171,7 @@ export const harnessesRemove = defineTool({
   input: z.object({ harness: harnessId }),
   output: z.object({ removed: z.literal(true) }),
   access: "space_admin",
+  director: "confirm",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["harness"],
@@ -170,6 +209,7 @@ export const harnessesLogin = defineTool({
   }),
   output: harnessLoginStart,
   access: "self",
+  director: "never",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["harness"],
@@ -188,6 +228,7 @@ export const harnessesLoginStatus = defineTool({
     message: z.string().nullable(),
   }),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["harness"],
@@ -206,6 +247,7 @@ export const harnessesLogout = defineTool({
   }),
   output: z.object({ signedOut: z.literal(true) }),
   access: "self",
+  director: "confirm",
   accessFor: (input) => (input.personId ? "workspace_admin" : "self"),
   exposure: exposedTo("session"),
   scope: "workspace",
@@ -238,6 +280,7 @@ export const harnessesAccounts = defineTool({
   input: z.object({ personId: z.string().optional() }),
   output: z.object({ items: z.array(harnessAccount) }),
   access: "self",
+  director: "allow",
   accessFor: (input) => (input.personId ? "workspace_admin" : "self"),
   exposure: exposedTo("session"),
   scope: "workspace",
@@ -251,6 +294,7 @@ export const harnessesSetPermissionMode = defineTool({
   input: z.object({ harness: harnessId, mode: z.string().min(1).max(40) }),
   output: z.object({ harness: z.string(), mode: z.string(), previous: z.string() }),
   access: "space_admin",
+  director: (input) => (isAlwaysAllow(input.harness, input.mode) ? "confirm" : "allow"),
   exposure: exposedTo("session"),
   scope: "space",
   auditInput: ["harness", "mode"],
@@ -387,4 +431,56 @@ export const harnessesUsage = defineTool({
   exposure: exposedTo("session", "job", "app"),
   scope: "space",
   needsOutside: true,
+});
+
+const preparation = z.object({
+  harness: harnessId.regex(/^[a-z0-9-]+$/),
+  model: z.string().min(1).max(256).optional(),
+});
+const prepared = z.object({
+  space: z.string(),
+  status: z.enum([
+    "ready",
+    "denied",
+    "unsupported",
+    "offline",
+    "host_install_required",
+    "sign_in_required",
+    "repair_required",
+    "update_required",
+    "model_unavailable",
+    "model_unverified",
+    "failed",
+  ]),
+  installed: z.boolean().nullable(),
+  changed: z.boolean(),
+  model: z.string().nullable(),
+  next: z.string(),
+});
+export type PreparedHarness = z.infer<typeof prepared>;
+
+export const harnessesPrepare = defineTool({
+  name: "harnesses.prepare",
+  description:
+    "Prepare a requested agent in this space. Install only if missing in an isolated space with admin rights. Check executable, account and optional model id.",
+  input: preparation.extend({ forWorker: z.boolean().optional() }),
+  output: prepared,
+  access: "act",
+  director: "allow",
+  exposure: exposedTo("session"),
+  scope: "space",
+  auditInput: ["harness", "model"],
+});
+
+export const harnessesEnsure = defineTool({
+  name: "harnesses.ensure",
+  description:
+    "Install and verify an agent across explicit space IDs. Keep healthy installs. Report each blocker separately. Retry only affected IDs.",
+  input: preparation.extend({ spaces: z.array(idOf("space")).min(1).max(32) }),
+  output: z.object({ items: z.array(prepared) }),
+  access: "self",
+  director: (input) => (new Set(input.spaces).size > 1 ? "confirm" : "allow"),
+  exposure: exposedTo("session"),
+  scope: "workspace",
+  auditInput: ["harness", "spaces", "model"],
 });

@@ -45,6 +45,7 @@ export interface SpacesToolsDeps {
   store: SpaceStore;
   broker: Broker;
   lifecycle: SpaceLifecycle;
+  remoteStatuses?(nodeId: string, ids: string[]): Promise<Map<string, SpaceVmStatus>>;
   localNodeId: string;
   nodeName(nodeId: string): string;
   /** Whether the node can run a regular space in this sandbox (space-runtime.md §9). */
@@ -91,7 +92,7 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
   const { store, broker, lifecycle } = deps;
 
   const view = (space: SpaceRecord, principal: Principal): Space | undefined => {
-    const role = principal.personId ? broker.effectiveSpaceRole(principal.personId, space.id) : undefined;
+    const role = broker.spaceViewRole(principal, space.id);
     if (!role) return undefined;
     if (principal.spaces !== "all" && !principal.spaces.includes(space.id)) return undefined;
     return {
@@ -119,12 +120,35 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
     return { record, space };
   };
 
-  registry.implement(spaceTools.spacesList, (input, ctx) => ({
-    items: store
+  registry.implement(spaceTools.spacesList, async (input, ctx) => {
+    const items = store
       .all({ includeArchived: input.includeArchived })
+      // A Director space is reached as Director (/director), never as a space in lists (director.md §2).
+      .filter((s) => s.kind !== "director")
       .map((s) => view(s, ctx.principal))
-      .filter((s): s is Space => Boolean(s)),
-  }));
+      .filter((s): s is Space => Boolean(s));
+    const remote = deps.remoteStatuses;
+    if (remote) {
+      const groups = new Map<string, Space[]>();
+      for (const item of items) {
+        if (item.homeNodeId === deps.localNodeId || item.archivedAt) continue;
+        const group = groups.get(item.homeNodeId) ?? [];
+        group.push(item);
+        groups.set(item.homeNodeId, group);
+      }
+      // A missing peer must not prevent access to the rest of the directory.
+      await Promise.all(
+        [...groups].map(async ([nodeId, group]) => {
+          const statuses = await remote(
+            nodeId,
+            group.map((s) => s.id),
+          ).catch(() => undefined);
+          for (const item of group) item.status = statuses?.get(item.id) ?? "unavailable";
+        }),
+      );
+    }
+    return { items };
+  });
 
   registry.implement(spaceTools.spacesGet, (_input, ctx) => mustView(ctx.spaceId, ctx.principal).space);
 
@@ -264,6 +288,7 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
     };
     if (host && choosesResources(choice)) checkResources(resources, host, deps.nodeName(homeNodeId), sandbox);
     const record = store.create({
+      ...(ctx.onSpaceCreated ? { onSpaceCreated: ctx.onSpaceCreated } : {}),
       name: input.name,
       icon: input.icon,
       homeNodeId,
@@ -307,6 +332,11 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
   registry.implement(spaceTools.spacesArchive, async (input, ctx) => {
     const { record } = mustView(ctx.spaceId, ctx.principal);
     if (record.kind === "super") throw new ApiError("conflict", "Computer can't be archived.");
+    if (record.kind === "director")
+      throw new ApiError(
+        "conflict",
+        "A Director space can't be archived. Turn Director off in Settings, Director instead.",
+      );
     if (input.restore) {
       const restored = store.setArchived(record.id, false);
       await lifecycle.bringUp(restored);
@@ -332,6 +362,8 @@ export function registerSpaceTools(registry: ToolRegistry, deps: SpacesToolsDeps
     const { record } = mustView(ctx.spaceId, ctx.principal);
     if (record.kind === "super")
       throw new ApiError("conflict", "Computer spaces have no members: organization admins reach them.");
+    if (record.kind === "director")
+      throw new ApiError("conflict", "A Director space has no members: it is its person's alone.");
     const wsRole = deps.workspaceRole(input.personId);
     // A local space's jobs run as the computer's user account, so only workspace admins may be in one.
     if (record.kind === "local" && input.role !== null && !(wsRole && isWorkspaceAdmin(wsRole))) {

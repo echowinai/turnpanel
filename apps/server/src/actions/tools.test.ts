@@ -22,12 +22,12 @@ const facts = new FakeFacts()
   .member("usr_priya", SPACE, "member")
   .member("usr_vera", SPACE, "viewer");
 
-function setup(publicUrl?: string) {
+function setup(publicUrl?: string, desktop = true) {
   const hub = new Hub();
   const broker = new Broker(facts);
   const audit = new MemoryAudit();
   const registry = new ToolRegistry(broker, audit);
-  registerActionTools(registry, { broker, hub, publicUrl: () => publicUrl });
+  registerActionTools(registry, { broker, hub, hasDesktop: () => desktop, publicUrl: () => publicUrl });
   const stream = new StreamServer({
     hub,
     broker,
@@ -162,6 +162,16 @@ describe("actions.list", () => {
       items: { id: string }[];
     };
     expect(viewer.items.map((i) => i.id)).not.toContain("jobs.new");
+  });
+
+  it("omits Desktop and refuses to launch it on Computer", async () => {
+    const { call } = setup(undefined, false);
+    const job = jobToken("usr_sam", SPACE, JOB);
+    const list = await call(job, "actions.list", { search: "desktop" });
+    expect(list.items).not.toContainEqual(expect.objectContaining({ id: "desktop.open" }));
+    await expect(call(job, "actions.run", { id: "desktop.open" })).rejects.toMatchObject({
+      code: "forbidden",
+    });
   });
 
   it("narrows by search words", async () => {

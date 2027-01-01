@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
-import type { serviceTools } from "@turnpanel/api";
+import { ApiError, type serviceTools } from "@turnpanel/api";
 import type { HarnessProcess, ProcessLauncher } from "../harnesses/types.js";
 import type { TokenIssuer } from "../identity/tokens.js";
 import { SPACE_RUNNER_USER } from "../jobs/space-owner.js";
@@ -9,6 +10,7 @@ import type { ToolRegistry } from "../registry/registry.js";
 import { GuestLauncher } from "../runtime/guest-launcher.js";
 import type { AsGuestUser } from "../runtime/guest-users.js";
 import type { SpaceRuntime } from "../runtime/types.js";
+import { desktopFonts } from "../services/desktop-fonts.js";
 import { type HealthProbe, SERVICE_LABEL, ServiceSupervisor } from "../services/supervisor.js";
 import { registerServiceTools } from "../services/tools.js";
 import type { Database } from "../storage/database.js";
@@ -71,6 +73,9 @@ function shellCheck(check: HealthCheck, seconds: number): string {
 
 /** Services (services.md): supervisors per space, the space starting and stopping, and the `services.*` tools. */
 export function composeServices(o: {
+  isContainer?(id: string): boolean;
+
+  director?: Pick<import("../director/service.js").DirectorService, "active" | "serviceReviewed">;
   registry: ToolRegistry;
   hub: Hub;
   layout: Layout;
@@ -234,7 +239,70 @@ export function composeServices(o: {
     } else if (sup && e.previous === "running") sup.spaceStopped();
   });
 
-  registerServiceTools(o.registry, { space: (id) => forSpace(id), shortIdOf: o.shortIdOf });
+  registerServiceTools(o.registry, {
+    isContainer: (id) => o.isContainer?.(id) === true,
+
+    async importProfile(id, user) {
+      const agent = o.runtime?.agent(id);
+      if (!agent?.importProfile || !(await agent.hello()).capabilities.includes("desktop.importProfile"))
+        throw new ApiError("unavailable", "Update the container image before importing a profile.");
+      return agent.importProfile(user);
+    },
+    async installDesktop(id, member) {
+      if (!o.isContainer?.(id) || o.onHost(id) || !online(id))
+        throw new ApiError("unavailable", "A running container is required.");
+      const user = `m-${member}`;
+      const home = o.layout.home(id, user);
+      const root = join(home, ".local/share/turnpanel/desktop");
+      const launcher = o.launcher(id);
+      for (const [path, bytes] of desktopFonts()) {
+        await launcher.writeFile({ user, path: join(home, path), bytes, mode: 0o600 });
+      }
+      for (const name of [
+        "bar.css",
+        "bar.json",
+        "obsidian.png",
+        "sway.conf",
+        "step.py",
+        "pointer.py",
+        "view.py",
+        "record.py",
+        "turnpanel-desktop",
+      ]) {
+        const bytes = readFileSync(new URL(`../services/desktop/${name}`, import.meta.url));
+        await launcher.writeFile({
+          user,
+          path: join(root, name),
+          bytes,
+          mode: name === "turnpanel-desktop" ? 0o700 : 0o600,
+        });
+      }
+      return join(root, "turnpanel-desktop");
+    },
+    space: (id) => forSpace(id),
+    shortIdOf: o.shortIdOf,
+    reviewed(personId, spaceId, id, approved) {
+      // The decision is committed. A missing chat must never interrupt the restart.
+      try {
+        o.director?.serviceReviewed(personId, spaceId, id, approved);
+      } catch (error) {
+        o.log?.(`Could not deliver service decision to Director: ${String(error)}`);
+      }
+    },
+    requestReview(spaceId, personId, service) {
+      const inline = o.director?.active(personId);
+      if (inline) o.hub.publish(`director:${personId}`, { type: "director.changed" });
+      o.notifications.send({
+        to: [personId],
+        kind: "service.update_requested",
+        spaceId,
+        title: "Review a service update",
+        body: `${service.name} has proposed settings. Review the changes before they take effect.`,
+        link: { route: inline ? "/director" : `/spaces/${spaceId}/automations/services/${service.id}` },
+        source: { kind: "system", id: service.id },
+      });
+    },
+  });
 
   const close = async (spaceId: string) => {
     const sup = supervisors.get(spaceId);

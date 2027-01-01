@@ -622,7 +622,7 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
   });
 
   describe("the agent browser", () => {
-    it("is wired to the space's guest agent: a host-mode agent says it has no browser, in words", async () => {
+    it("does not expose the retired shared browser to jobs", async () => {
       const jobs = await owner.tool<{ items: { id: string }[] }>("jobs.list", {}, spaceId);
       const jobId = jobs.body.items[0]?.id as string;
       const owned = (await owner.tool<{ person: { id: string } }>("people.me")).body.person.id;
@@ -633,7 +633,7 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
           space: spaceId,
           input: { url: "https://example.org" },
         }),
-      ).rejects.toMatchObject({ message: expect.stringMatching(/browser/i) });
+      ).rejects.toMatchObject({ code: "unavailable" });
     });
   });
 
@@ -658,6 +658,50 @@ describe.skipIf(!go)("space tools on a host-process space", () => {
       );
       expect(removed.status).toBe(200);
     });
+  });
+
+  it("runs a Director check through the guest after approval in the Director conversation", async () => {
+    const command = "printf 'checked-%s' 42";
+    expect((await asPriya("terminal.run", { command }, spaceId)).status).toBe(403);
+    const enabled = await owner.tool<{ jobId: string; spaceId: string }>("director.enable", {});
+    const { jobId, spaceId: home } = enabled.body;
+    const session = () => harness.sessions.find((s) => s.launch.jobId === jobId);
+    await waitFor(() => Boolean(session()));
+    const launch = session()?.launch;
+    const base = launch?.mcp.url.replace(/\/mcp\?tools=core$/, "");
+    const run = fetch(`${base}/api/v1/spaces/${spaceId}/tools/terminal.run`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${launch?.mcp.token}` },
+      body: JSON.stringify({ command }),
+    });
+    let requestId: string | undefined;
+    await waitFor(
+      async () => {
+        const job = await owner.tool<{
+          events: { kind: string; data: { server?: string; elicitationId?: string } }[];
+        }>("jobs.get", { jobId }, home);
+        requestId = job.body.events.find(
+          (e) => e.kind === "elicitation.requested" && e.data.server === "terminal",
+        )?.data.elicitationId;
+        return Boolean(requestId);
+      },
+      5000,
+      "Director terminal approval",
+    );
+    const approved = await owner.tool(
+      "jobs.respond",
+      { jobId, requestId, action: "accept", content: { allow: true } },
+      home,
+    );
+    expect(approved.status).toBe(200);
+    const result = await run;
+    expect(await result.json()).toMatchObject({
+      output: expect.stringContaining("checked-42"),
+      exitCode: 0,
+      timedOut: false,
+    });
+    session()?.reply("Checked.");
+    await owner.tool("director.disable", {});
   });
 
   describe("deleting a space", () => {

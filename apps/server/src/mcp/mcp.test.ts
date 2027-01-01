@@ -1,6 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { agentTools, jobTools, type Principal, spaceTools } from "@turnpanel/api";
+import {
+  agentTools,
+  jobTools,
+  type Principal,
+  serviceTools,
+  spaceTools,
+  terminalTools,
+} from "@turnpanel/api";
 import { describe, expect, it } from "vitest";
 import { Broker } from "../broker/broker.js";
 import { type Authenticator, createApp } from "../http/app.js";
@@ -11,21 +18,56 @@ import { mountMcp } from "./mcp.js";
 const facts = new FakeFacts()
   .person("usr_sam", "member")
   .space("spc_alpha")
-  .member("usr_sam", "spc_alpha", "member");
+  .member("usr_sam", "spc_alpha", "member")
+  .person("usr_dana", "owner")
+  .director("spc_dana_director", "usr_dana");
 
 let slowMs = 0;
 
-function client(path: string) {
+function client(path: string, token = "tp_key_test") {
   const audit = new MemoryAudit();
   const registry = new ToolRegistry(new Broker(facts), audit);
   registry.implement(jobTools.jobsStop, async () => {
     await new Promise((resolve) => setTimeout(resolve, slowMs));
     return { ok: true as const };
   });
+  registry.implement(terminalTools.terminalRun, (_input, ctx) => ({
+    output: ctx.spaceId ?? "",
+    exitCode: 0,
+    timedOut: false,
+    truncated: false,
+  }));
   registry.implement(spaceTools.spacesList, () => ({ items: [] }));
   registry.implement(agentTools.toolsSearch, () => ({ items: [] }));
+  if (token === "tp_job_desktop") {
+    registry.implement(serviceTools.desktopStep, () => ({
+      status: "observed" as const,
+      jpeg: "YWJj",
+      windows: [],
+      controls: [],
+    }));
+    registry.implement(agentTools.toolsCall, (input, ctx) => ctx.call(input.name, input.input));
+  }
   const auth: Authenticator = {
     async authenticate(headers, origin) {
+      if (headers.get("authorization") === "Bearer tp_job_desktop")
+        return {
+          caller: "job",
+          personId: "usr_sam",
+          jobId: "job_display",
+          spaces: ["spc_alpha"],
+          ...origin,
+        } as Principal;
+      if (headers.get("authorization") === "Bearer tp_job_director")
+        return {
+          caller: "director",
+          personId: "usr_dana",
+          workspaceRole: "owner",
+          spaces: "all",
+          jobId: "job_director",
+          directorSpaceId: "spc_dana_director",
+          ...origin,
+        } as Principal;
       return headers.get("authorization") === "Bearer tp_key_test"
         ? ({
             caller: "key",
@@ -45,7 +87,7 @@ function client(path: string) {
     mount: (a) => mountMcp(a, { registry, serverVersion: "0.0.0", instructions: () => "Test space." }),
   });
   const transport = new StreamableHTTPClientTransport(new URL(`http://test${path}`), {
-    requestInit: { headers: { authorization: "Bearer tp_key_test" } },
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
     fetch: async (input, init) =>
       app.request(new Request(input, init), undefined, { listener: "direct", remoteAddress: "10.0.0.8" }),
   });
@@ -58,6 +100,27 @@ function client(path: string) {
 }
 
 describe("MCP", () => {
+  it("returns desktop images directly to the calling harness through core MCP and the tool proxy", async () => {
+    const { mcp, transport } = client("/mcp/spaces/spc_alpha?tools=core", "tp_job_desktop");
+    await mcp.connect(transport);
+    try {
+      expect((await mcp.listTools()).tools.map((t) => t.name)).toContain("desktop_step");
+      for (const name of ["desktop_step", "tools_call"]) {
+        const input = { action: "observe" };
+        const result = await mcp.callTool({
+          name,
+          arguments: name === "tools_call" ? { name: "desktop.step", input } : input,
+        });
+        expect(result.content).toEqual([
+          { type: "text", text: JSON.stringify({ status: "observed", windows: [], controls: [] }) },
+          { type: "image", mimeType: "image/jpeg", data: "YWJj" },
+        ]);
+        expect(result.structuredContent).not.toHaveProperty("jpeg");
+      }
+    } finally {
+      await mcp.close();
+    }
+  });
   it("lists space tools with underscore names on a space endpoint", async () => {
     const { mcp, transport } = client("/mcp/spaces/spc_alpha");
     await mcp.connect(transport);
@@ -156,5 +219,27 @@ describe("MCP", () => {
     const ok = await mcp.callTool({ name: "jobs_stop", arguments: { jobId: "job_1" } });
     expect(ok.isError).toBeFalsy();
     await mcp.close();
+  });
+});
+
+describe("MCP for a Director", () => {
+  it("lists its core tools, takes a space or works in its own Director space", async () => {
+    const { mcp, transport, audit } = client("/mcp?tools=core", "tp_job_director");
+    await mcp.connect(transport);
+    const { tools } = await mcp.listTools();
+    // spaces.list is a Director core tool; jobs.stop isn't listed but still answers by its name.
+    expect(tools.map((t) => t.name).sort()).toEqual(["spaces_list", "terminal_run", "tools_search"]);
+    await mcp.callTool({ name: "terminal_run", arguments: { space: "spc_alpha", command: "pwd" } });
+    expect(audit.events.at(-1)).toMatchObject({
+      outcome: "success",
+      actor: { type: "person", id: "usr_dana", via: "director" },
+      context: { space: "spc_alpha" },
+    });
+    expect(tools.find((t) => t.name === "tools_search")?.inputSchema.required ?? []).not.toContain("space");
+    await mcp.callTool({ name: "jobs_stop", arguments: { jobId: "job_x" } });
+    expect(audit.events.at(-1)).toMatchObject({
+      actor: { type: "person", id: "usr_dana", via: "director" },
+      context: { space: "spc_dana_director" },
+    });
   });
 });

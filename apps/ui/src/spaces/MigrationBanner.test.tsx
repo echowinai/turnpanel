@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { useTool } from "../api/hooks";
 import { makeSpace } from "../testing/fixtures";
 import { renderPage } from "../testing/harness";
 import { MigrationBanner } from "./MigrationBanner";
@@ -47,11 +48,43 @@ describe("the migration banner", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/spaces/spc_alpha/jobs"));
   });
 
+  it.each(["done", "cancelled"])("refreshes the space after polling %s without a stream", async (end) => {
+    let state = "copying";
+    function Page() {
+      const list = useTool("spaces.list", {});
+      const current = list.data?.items[0];
+      if (!current) return null;
+      return current.migration ? <MigrationBanner space={current} /> : <div>Ready to use</div>;
+    }
+    const { router } = renderPage(<Page />, {
+      routes: [
+        { path: "/", element: <Page /> },
+        { path: "/spaces/spc_alpha/jobs", element: <div>Original space</div> },
+      ],
+      tools: {
+        "spaces.list": () => ({
+          items: state === "done" ? [makeSpace({ id: "spc_beta", name: "Beta" })] : [beta("copying")],
+        }),
+        "space.migrations.get": () => view(state),
+      },
+    });
+    expect(await screen.findByText("Copying files, 2.1 of 5.3 GB")).toBeInTheDocument();
+    state = end;
+    expect(
+      await screen.findByText(end === "done" ? "Ready to use" : "Original space", {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    if (end === "cancelled") expect(router.state.location.pathname).toBe("/spaces/spc_alpha/jobs");
+  });
+
   it("shows a failure's error with Retry and Delete", async () => {
     const user = userEvent.setup();
     const { callTool } = renderPage(<MigrationBanner space={beta("failed")} />, {
       tools: {
-        "space.migrations.get": () => view("failed", { error: "studio-mac ran out of disk space." }),
+        "space.migrations.get": () =>
+          view("failed", {
+            error: "studio-mac ran out of disk space.",
+            step: "Retry starts the copy over in this space.",
+          }),
         "space.migrations.retry": () => view("copying"),
         "spaces.list": () => ({ items: [] }),
       },

@@ -21,6 +21,7 @@ const EXIT_BY_CODE: Record<ErrorCode, number> = {
   vm_restarting: EXIT.unavailable,
   quota_exceeded: EXIT.toolError,
   unavailable_in_air_gap: EXIT.unavailable,
+  confirmation_pending: EXIT.toolError,
   unavailable: EXIT.unavailable,
   internal: EXIT.toolError,
 };

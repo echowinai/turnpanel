@@ -10,9 +10,9 @@ import (
 	osuser "os/user"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
-	"github.com/echowinai/turnpanel/apps/guest-agent/internal/browser"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/freeze"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/fs"
 	"github.com/echowinai/turnpanel/apps/guest-agent/internal/ports"
@@ -24,12 +24,13 @@ import (
 )
 
 type Agent struct {
-	cfg     Config
-	log     *log.Logger
-	users   users.Backend
-	paths   fs.PathMapper
-	files   *fs.Service
-	secrets *fs.Secrets
+	packageLock sync.Mutex
+	cfg         Config
+	log         *log.Logger
+	users       users.Backend
+	paths       fs.PathMapper
+	files       *fs.Service
+	secrets     *fs.Secrets
 	// transfers are the fs.pack and fs.unpack sessions of a space migration.
 	transfers *fs.Transfers
 	// rootFiles are fs.exists, fs.move and fs.remove, root's file operations for a restore.
@@ -38,8 +39,6 @@ type Agent struct {
 	sampler   *system.Sampler
 	ports     ports.Lister
 	mounter   system.Mounter
-	// browser is nil where the agent offers no browser (host mode).
-	browser *browser.Manager
 	// freezer holds /data still for a backup (fs.freeze); nil outside a VM, where the file system is the host's.
 	freezer *freeze.Freezer
 
@@ -77,7 +76,9 @@ func New(cfg Config, logger *log.Logger) (*Agent, error) {
 		a.users = users.NewVM()
 		a.paths = fs.Direct{}
 		vm := vmsetup.NewMounter(cfg.VM, logger)
-		vm.ReapplyEnv = func() { go a.reapplyEnvironment() }
+		if cfg.Mode == ModeVM {
+			vm.ReapplyEnv = func() { go a.reapplyEnvironment() }
+		}
 		a.mounter = vm
 		a.sampler = &system.Sampler{DiskPath: "/data"}
 		if cfg.Mode == ModeContainer {
@@ -92,16 +93,6 @@ func New(cfg Config, logger *log.Logger) (*Agent, error) {
 			}
 		}
 		// In a container the agent is PID 1: when it returns, the container ends with it.
-	}
-	switch {
-	case cfg.Browser != nil:
-		bc := *cfg.Browser
-		bc.Log = logger.Printf
-		a.browser = browser.NewManager(bc)
-	case cfg.Mode == ModeVM || cfg.Mode == ModeContainer:
-		bc := browser.DefaultConfig()
-		bc.Log = logger.Printf
-		a.browser = browser.NewManager(bc)
 	}
 	a.ports = ports.Default()
 	a.files = &fs.Service{Paths: a.paths, Users: a.users}
@@ -154,11 +145,11 @@ func lookupLinuxUser(name string) (int, int, bool) {
 
 // shareUnpacked gives an unpacked tree the shared group and modes, as the agent does at boot. The
 // files are in place either way, so a failure is logged rather than failing the copy.
-func (a *Agent) shareUnpacked(real string) error {
+func (a *Agent) shareUnpacked(real string, step func() error) error {
 	g, err := osuser.LookupGroup(users.SharedGroup)
 	if err == nil {
 		gid, _ := strconv.Atoi(g.Gid)
-		_, err = vmsetup.ShareFolder(real, gid, vmsetup.SharedSkip)
+		_, err = vmsetup.ShareFolderProgress(real, gid, vmsetup.SharedSkip, step)
 	}
 	if err != nil {
 		a.log.Printf("fs.unpack: sharing %s: %v", real, err)
@@ -175,9 +166,6 @@ func (a *Agent) Run(ctx context.Context) error {
 	// Whatever ends the agent, do not leave members' processes or secret files
 	// behind.
 	defer func() {
-		if a.browser != nil {
-			a.browser.Stop()
-		}
 		a.procs.Terminate(2 * time.Second)
 		a.secrets.RemoveAll()
 	}()

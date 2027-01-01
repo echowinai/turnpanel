@@ -8,9 +8,15 @@ import type { AntigravityUsageReading } from "../harnesses/antigravity-usage.js"
 import type { ClaudeUsageApi } from "../harnesses/claude-usage-api.js";
 import { HarnessHealthStore } from "../harnesses/health.js";
 import { adapterForInstalled } from "../harnesses/installed-adapters.js";
+import type { LatestReleases } from "../harnesses/latest-releases.js";
 import { HarnessModelReports } from "../harnesses/models.js";
 import { PiAdapter } from "../harnesses/pi/pi-adapter.js";
-import { type HarnessUpdates, installedHarnesses, registerHarnessTools } from "../harnesses/tools.js";
+import {
+  type HarnessToolsDeps,
+  type HarnessUpdates,
+  installedHarnesses,
+  registerHarnessTools,
+} from "../harnesses/tools.js";
 import type { HarnessAdapter, ProcessLauncher } from "../harnesses/types.js";
 import { HarnessUsageReports } from "../harnesses/usage.js";
 import { UsageBurn } from "../harnesses/usage-burn.js";
@@ -52,6 +58,8 @@ export interface HarnessParts {
 /** pi, the installed harnesses and their tools (harnesses.md). */
 export function composeHarnesses(o: {
   registry: ToolRegistry;
+  route: NonNullable<HarnessToolsDeps["route"]>;
+  installPolicy: NonNullable<HarnessToolsDeps["installPolicy"]>;
   layout: Layout;
   models: Models;
   /** No VM (Computer, a local space): harnesses run and install on the host. */
@@ -69,6 +77,8 @@ export function composeHarnesses(o: {
   broker: CredentialBroker;
   /** Reads Claude Code limits from Claude's usage endpoint for the Usage widget (harnesses.md §9). */
   claudeUsage?: ClaudeUsageApi;
+  /** The newest npm releases, for harnesses a space installs from the latest channel (harnesses.md §6). */
+  latestReleases?: LatestReleases;
   /** Reads Antigravity limits from Google's quota service with a person's kept sign-in file (harnesses.md §9). */
   antigravityUsage?(file: string | undefined): Promise<AntigravityUsageReading>;
   /** Each account's last usage reading, kept across restarts, and who to tell when a newer one lands. */
@@ -179,6 +189,8 @@ export function composeHarnesses(o: {
   };
 
   const updates = registerHarnessTools(o.registry, {
+    route: o.route,
+    installPolicy: o.installPolicy,
     db: (spaceId) => o.space(spaceId).db,
     accounts: o.accounts,
     broker: o.broker,
@@ -209,6 +221,7 @@ export function composeHarnesses(o: {
     ...(o.keyEnv ? { keyEnv: o.keyEnv } : {}),
     ...(o.versionUser ? { versionUser: o.versionUser } : {}),
     ...(o.claudeUsage ? { claudeUsage: o.claudeUsage } : {}),
+    ...(o.latestReleases ? { latestReleases: o.latestReleases } : {}),
     ...(o.antigravityUsage ? { antigravityUsage: o.antigravityUsage } : {}),
     ...(o.usageSnapshots ? { usageSnapshots: o.usageSnapshots } : {}),
     ...(o.usageFetched ? { usageFetched: o.usageFetched } : {}),

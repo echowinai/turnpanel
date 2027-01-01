@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   type AnyMessage,
   type ClientConnection,
@@ -27,6 +28,7 @@ import {
   PROJECT_INSTRUCTIONS_HEADING,
   pathFlavour,
 } from "../../agent/guidance.js";
+import { cursorTarget, permissionTarget, readTarget } from "../../director/public-reads.js";
 import { claudeModelArg } from "../claude-code/models.js";
 import { expandProjectCommand, projectCommandPath } from "../claude-code/project-commands.js";
 import { recordedCodexModel } from "../codex/models.js";
@@ -67,6 +69,7 @@ import {
   rejectedResetsAt,
   STOP_TASK_SCRIPT,
 } from "./claude-sdk.js";
+import { CodexPublicReads } from "./codex-public-reads.js";
 import { acpCommands } from "./commands.js";
 import { type FormQuestion, formAnswer, questionsOfForm } from "./form-questions.js";
 import {
@@ -206,7 +209,8 @@ export class AcpAdapter implements HarnessAdapter {
         .replaceAll("{mcpUrl}", job.mcp.url);
     // A harness whose own sandbox the mode needs is checked for it first (Codex's, harnesses.md section 7).
     const level = entry.permissionModes.find((m) => m.id === job.permissionMode);
-    if (this.profile.innerSandbox && level?.risk !== "high") await requireCodexSandbox(job);
+    if (this.profile.innerSandbox && level?.risk !== "high")
+      await requireCodexSandbox(job, { executable: this.options.harnessExecutable });
     for (const file of mode.files ?? []) {
       await job.launcher.writeFile({
         user: job.user,
@@ -610,6 +614,19 @@ class AcpSession implements HarnessSession {
   private readonly forms = new Map<string, PendingForm>();
   /** Cursor's questions waiting for a person, by each question's id (several share one request). */
   private readonly questions = new Map<string, PendingQuestions>();
+  private readonly codexReads = new CodexPublicReads();
+  private readGeneration(params: Json) {
+    return this.sessionId &&
+      params.sessionId === this.sessionId &&
+      this.current &&
+      this.promptInFlight &&
+      this.mapper.turnActive &&
+      !this.quiet &&
+      !this.closing &&
+      !this.cancelAfterPrompt
+      ? this.promptGen
+      : undefined;
+  }
   private sessionId = "";
   private closing = false;
   /**
@@ -1020,6 +1037,14 @@ class AcpSession implements HarnessSession {
       if (!(err instanceof RequestError) || err.code !== -32000) throw err;
       const wanted = this.profile.authMethodId;
       if (!wanted || !methodsOffered.some((m) => str(m, "id") === wanted)) throw this.authError();
+      // Codex already checked its account. Its advertised API-key method still needs a delivered key.
+      if (
+        this.options.entry.id === "codex" &&
+        wanted === "api-key" &&
+        !this.job.env.CODEX_API_KEY?.trim() &&
+        !this.job.env.OPENAI_API_KEY?.trim()
+      )
+        throw this.authError();
       await this.request("authenticate", { methodId: wanted });
       return run();
     }
@@ -1220,6 +1245,7 @@ class AcpSession implements HarnessSession {
   private update(params: Json): void {
     const update = obj(params, "update");
     if (!update) return;
+    if (this.options.entry.id === "codex") this.codexReads.observe(update, this.readGeneration(params));
     // The job service already records a deliberate switch. Retain all other Codex notices.
     if (
       this.options.entry.id === "codex" &&
@@ -1661,6 +1687,25 @@ class AcpSession implements HarnessSession {
     const view: PermissionView = planned
       ? planView(toolCall, known)
       : describePermission(toolCall, known, this.job.workdir);
+    const consistent =
+      !planned &&
+      callId &&
+      !view.command &&
+      !view.path &&
+      !view.diff &&
+      [known?.kind, toolCall?.kind].every((k) => k === undefined || k === "other" || k === "fetch") &&
+      (!known?.name || toolCall?.name === undefined || known.name === toolCall.name) &&
+      (known?.rawInput === undefined ||
+        toolCall?.rawInput === undefined ||
+        isDeepStrictEqual(known.rawInput, toolCall.rawInput));
+    const target =
+      this.options.entry.id === "codex"
+        ? this.codexReads.consume(callId, params, this.readGeneration(params))
+        : !consistent
+          ? undefined
+          : this.options.entry.id === "cursor" && name === undefined && view.action === "tool"
+            ? cursorTarget(toolCall?.rawInput ?? known?.rawInput, toolCall?.content)
+            : permissionTarget(name, toolCall?.rawInput);
     const always = ALWAYS_LABEL[view.action];
     const offered = approvalOptions(
       params.options,
@@ -1735,6 +1780,12 @@ class AcpSession implements HarnessSession {
               approvalId,
               ...(callId ? { callId } : {}),
               ...view,
+              ...(target ? { [readTarget]: target } : {}),
+              ...(target ||
+              permissionTarget(name, known?.rawInput) ||
+              permissionTarget(name, toolCall?.rawInput)
+                ? { delegatedRead: true as const }
+                : {}),
               options,
               ...(planned ? { plan: true } : {}),
             },
@@ -1901,11 +1952,10 @@ class AcpSession implements HarnessSession {
     const blocks: unknown[] = [];
     const named: string[] = [];
     for (const a of message.attachments) {
+      named.push(`- ${a.path} (${a.name}, ${a.mime})`);
       if (a.mime.startsWith("image/") && a.bytes <= fileTools.FILE_READ_MAX_BYTES && this.options.readFile) {
         const bytes = await this.options.readFile(a.path);
         blocks.push({ type: "image", mimeType: a.mime, data: Buffer.from(bytes).toString("base64") });
-      } else {
-        named.push(`- ${a.path} (${a.name}, ${a.mime})`);
       }
     }
     let text = named.length ? `${message.text}\n\nAttached files:\n${named.join("\n")}` : message.text;
@@ -2094,6 +2144,7 @@ class AcpSession implements HarnessSession {
   }
 
   private promptEnded(result: Parameters<AcpEventMapper["finish"]>[0]): void {
+    this.codexReads.endPrompt();
     this.promptInFlight = false;
     this.current = undefined;
     this.retryAfterReconnect = undefined;
@@ -2501,6 +2552,7 @@ class AcpSession implements HarnessSession {
   }
 
   async stop(): Promise<void> {
+    this.codexReads.endPrompt();
     this.mapper.noteStopRequested();
     this.steered = [];
     this.retryAfterReconnect = undefined;

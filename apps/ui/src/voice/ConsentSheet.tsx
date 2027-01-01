@@ -20,7 +20,10 @@ export function ConsentSheet({
       confirmLabel="Allow the microphone"
       onConfirm={onAccept}
     >
-      <p>Your voice and spoken replies go to Google through Gemini Live. Audio is not stored.</p>
+      <p>
+        Gemini Live sends your voice, progress updates and replies to Google. TurnPanel keeps requests and
+        replies in the chat. It does not store audio.
+      </p>
       <p>A recording light shows whenever the microphone is on.</p>
     </ConfirmDialog>
   );

@@ -13,6 +13,14 @@ describe("toSpeakable", () => {
     expect(spoken).not.toContain("const a");
   });
 
+  it("keeps Director links and file paths out of spoken answers", () => {
+    expect(
+      toSpeakable(
+        'Ready. <action id="jobs.open" jobId="job_a" /> <button path="/work/report.pdf">Open report</button>',
+      ),
+    ).toBe("Ready. Open report");
+  });
+
   it("drops markdown marks and citation chips but keeps the words", () => {
     expect(toSpeakable("## Title\n- **bold** and _soft_ `code` [1] [source: x]")).toBe(
       "Title bold and soft code",

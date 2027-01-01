@@ -8,6 +8,7 @@ import {
   harnessInstallDir,
   inheritedPermissionMode,
   isAlwaysAllow,
+  offersLatest,
   pinnedVersion,
 } from "./harnesses.js";
 import * as harnessTools from "./tools/harnesses.js";
@@ -255,6 +256,7 @@ describe("the harness tools", () => {
     expect(harnessTools.harnessesUpdate.access).toBe("space_admin");
     expect(harnessTools.harnessesRemove.access).toBe("space_admin");
     expect(harnessTools.harnessesSetPermissionMode.access).toBe("space_admin");
+    expect(harnessTools.harnessesSetChannel.access).toBe("space_admin");
     expect(harnessTools.harnessesLogin.access).toBe("self");
     expect(harnessTools.harnessesLoginStatus.access).toBe("self");
     // Signing out and listing accounts are the person's own; another person's needs a workspace admin.
@@ -270,6 +272,7 @@ describe("the harness tools", () => {
       harnessTools.harnessesLogin,
       harnessTools.harnessesLoginStatus,
       harnessTools.harnessesSetPermissionMode,
+      harnessTools.harnessesSetChannel,
       harnessTools.harnessesLogout,
       harnessTools.harnessesAccounts,
     ]) {
@@ -277,6 +280,13 @@ describe("the harness tools", () => {
     }
     expect(harnessTools.harnessesList.exposure.session).toBe(true);
     expect(harnessTools.harnessesInstall.needsOutside).toBe(true);
+  });
+});
+
+describe("offersLatest", () => {
+  it("offers the latest channel only to harnesses installed with npm", () => {
+    const offered = HARNESS_CATALOGUE.filter(offersLatest).map((h) => h.id);
+    expect(offered).toEqual(["claude-code", "codex", "opencode"]);
   });
 });
 

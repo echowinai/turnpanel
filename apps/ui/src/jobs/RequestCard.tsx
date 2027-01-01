@@ -8,7 +8,7 @@ import {
 import { useState } from "react";
 import { Link } from "react-router";
 import { AppIcon } from "../apps/AppIcon";
-import { Button } from "../design/button";
+import { Button, field } from "../design/button";
 import { Check } from "../design/controls";
 import { Chip, Outcome } from "../design/kit";
 import { CARD, whoWords } from "./Approvals";
@@ -18,6 +18,7 @@ import type { Item } from "./transcript";
 type Request = Extract<Item, { type: "request" }>;
 export type AppRequest = Extract<Request["request"], { kind: "app_install" }>;
 export type AutomationRequest = Extract<Request["request"], { kind: "automation_consent" }>;
+export type DirectorRequest = Extract<Request["request"], { kind: "director_confirm" }>;
 export type CleanupRequest = Extract<Request["request"], { kind: "job_cleanup" }>;
 type CleanupItem = CleanupRequest["items"][number];
 
@@ -38,9 +39,14 @@ export interface RequestHost {
   appHref: string;
   automationHref(automationId: string): string;
   /** Whether this person may close what the job left open (its owner or a space admin, `requests.cleanup`). */
+  decideHelp?:
+    | ((requestId: string, decision: "prepare" | "decline") => Promise<{ status: string; next: string }>)
+    | undefined;
   mayCleanup: boolean;
   /** `requests.cleanup`: closes the items in `close` and keeps the rest of the prompt's items open. */
   cleanup(input: { requestId: string; close: string[] }): Promise<unknown>;
+  /** `director.confirm`: allows or denies the call Director recorded, with a note Director is told. */
+  directorConfirm(input: { requestId: string; allow: boolean; note?: string }): Promise<unknown>;
 }
 
 const errorOf = (e: unknown) => (e instanceof Error ? e : new Error("That didn't go through. Try again."));
@@ -51,8 +57,10 @@ const errorOf = (e: unknown) => (e instanceof Error ? e : new Error("That didn't
  */
 export function RequestCard({ item, host }: { item: Request; host: RequestHost }) {
   const r = item.request;
+  if (r.kind === "worker_need") return <WorkerCard item={item} host={host} />;
   if (r.kind === "job_cleanup") return <CleanupLine item={item} cleanup={r} host={host} />;
   if (item.resolved) return <Settled item={item} host={host} />;
+  if (r.kind === "director_confirm") return <DirectorCard id={item.requestId} confirm={r} host={host} />;
   return r.kind === "app_install" ? (
     <AppCard id={item.requestId} app={r} host={host} />
   ) : (
@@ -204,9 +212,21 @@ function Settled({ item, host }: { item: Request; host: RequestHost }) {
   const done = item.resolved;
   if (!done) return null;
   const r = item.request;
-  if (r.kind === "job_cleanup") return null;
-  const subject = `"${r.name}"`;
+  if (r.kind === "worker_need" || r.kind === "job_cleanup") return null;
   const by = done.by === "system" ? "" : ` ${whoWords(done.by, host.personId)}`;
+  if (r.kind === "director_confirm") {
+    const word =
+      done.outcome === "approved" ? "Allowed" : done.outcome === "superseded" ? "No longer needed" : "Denied";
+    return (
+      <QuietLine
+        icon={done.outcome === "approved" ? CheckCircleIcon : NoSymbolIcon}
+        tone={done.outcome === "approved" ? "done" : done.outcome === "declined" ? "failed" : "neutral"}
+      >
+        {`${word}: ${r.summary}${by}.`}
+      </QuietLine>
+    );
+  }
+  const subject = `"${r.name}"`;
   if (done.outcome === "approved") {
     return (
       <QuietLine icon={CheckCircleIcon} tone="done">
@@ -342,6 +362,114 @@ function AutomationCard({ automation, host }: { automation: AutomationRequest; h
         </p>
       )}
       {error ? <Outcome error={error} /> : null}
+    </section>
+  );
+}
+
+/** What Director asks to do: its summary, and the tool it would call. */
+export function DirectorAsks({ confirm }: { confirm: DirectorRequest }) {
+  return (
+    <>
+      <p className="text-body [overflow-wrap:anywhere]">{confirm.summary}</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-sm bg-well p-3 text-ui">
+        <dt className="text-ink-muted">Tool</dt>
+        <dd className="font-mono [overflow-wrap:anywhere]">{confirm.tool}</dd>
+      </dl>
+    </>
+  );
+}
+
+/** Director's call waits for its person: Allow runs exactly what was recorded, Deny tells Director, each with a note. */
+function DirectorCard({ id, confirm, host }: { id: string; confirm: DirectorRequest; host: RequestHost }) {
+  const [pending, setPending] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<Error | null>(null);
+  const decide = async (allow: boolean) => {
+    setPending(true);
+    setError(null);
+    try {
+      const text = note.trim();
+      await host.directorConfirm({ requestId: id, allow, ...(text ? { note: text } : {}) });
+    } catch (e) {
+      setError(errorOf(e));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <section aria-label="Director needs your approval" data-needs-answer className={CARD}>
+      <h4 className="flex items-center gap-2 text-ui font-semibold text-warning-ink">
+        <ShieldExclamationIcon aria-hidden="true" className="size-4 shrink-0" />
+        <span className="min-w-0">Allow Director to do this?</span>
+      </h4>
+      <DirectorAsks confirm={confirm} />
+      <input
+        aria-label="Note for Director"
+        placeholder="Add a note (optional)"
+        className={field}
+        value={note}
+        disabled={pending}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <Button variant="ghost" disabled={pending} onClick={() => void decide(false)}>
+          Deny
+        </Button>
+        <Button variant="primary" disabled={pending} onClick={() => void decide(true)}>
+          Allow
+        </Button>
+      </div>
+      {error ? <Outcome error={error} /> : null}
+    </section>
+  );
+}
+
+function WorkerCard({ item, host }: { item: Request; host: RequestHost }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const r = item.request;
+  if (r.kind !== "worker_need") return null;
+  const { name, kind, reason } = r.need;
+  if (item.resolved)
+    return (
+      <QuietLine icon={item.resolved.outcome === "approved" ? CheckCircleIcon : NoSymbolIcon}>
+        {name}{" "}
+        {item.resolved.outcome === "approved"
+          ? "is ready."
+          : item.resolved.outcome === "declined"
+            ? "was declined."
+            : "is no longer requested."}
+      </QuietLine>
+    );
+  const decide = async (choice: "prepare" | "decline") => {
+    if (!host.decideHelp || busy) return;
+    setBusy(true);
+    try {
+      const result = await host.decideHelp(item.requestId, choice);
+      setNotice(result.next);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Could not resolve this request.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="rounded-sm border border-line bg-sheet p-3 text-ui">
+      <strong>
+        Requested {kind === "harness" ? "agent" : "package"} · {name}
+      </strong>
+      <p className="mt-1 text-ink-muted [overflow-wrap:anywhere]">{reason}</p>
+      {host.decideHelp && host.personId === r.ownerId ? (
+        <div className="mt-3 flex gap-2">
+          <Button disabled={busy} onClick={() => void decide("prepare")}>
+            Prepare {name}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => void decide("decline")}>
+            Decline
+          </Button>
+        </div>
+      ) : null}
+      {notice ? <p role="status">{notice}</p> : null}
     </section>
   );
 }

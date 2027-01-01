@@ -91,6 +91,7 @@ export function registerAppTools(registry: ToolRegistry, deps: AppToolsDeps): vo
     const result = await apps.install(spaceId, input.appId, {
       principal: ctx.principal,
       approvedHash: input.approvedHash,
+      confirmedDirectly: ctx.confirmedDirectly,
     });
     if (result.status === "needs_approval" && ctx.principal.caller === "job" && ctx.principal.jobId) {
       // The job's chat shows the approval where the call is, so nobody has to find the app's page.

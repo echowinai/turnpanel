@@ -260,3 +260,94 @@ it("keeps one maintenance run for a replayed turn and resumes queued work when t
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("uses the maintenance queue for private Director notes with no background model or harness sync", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tp-director-memory-"));
+  const spaceId = "spc_personal";
+  const db = Database.openMemory("space");
+  const audit = new MemoryAudit();
+  const broker = new Broker(new FakeFacts());
+  const layout = createLayout({
+    dataDir: root,
+    nodeId: "node_test",
+    isSuper: () => false,
+    onHost: () => true,
+  });
+  const errors: unknown[] = [];
+  const parts = composeKnowledge({
+    registry: new ToolRegistry(broker, audit),
+    hub: new Hub(),
+    broker,
+    layout,
+    audit,
+    spaceSecrets: { secrets: () => ({ list: () => [] }) },
+    models: { service: { embeddingModel: () => undefined } },
+    space: () => ({ db }),
+    onHost: () => true,
+    transcript: () => [],
+    job: () => undefined,
+    director: {
+      owner: () => "usr_sam",
+      active: () => spaceId,
+      archivedDelegation: (id: string, job: string) => id === "usr_sam" && job === "job_old",
+      isDirector: () => true,
+      request: () => "atlas",
+    },
+    onError: (_message: string, err: unknown) => errors.push(err),
+  } as unknown as Parameters<typeof composeKnowledge>[0]);
+  try {
+    db.run("insert into space_settings (key,value) values ('harness_sync', ?)", [
+      JSON.stringify({ skills: false, memory: false }),
+    ]);
+    const memory = parts.knowledge.memory(spaceId);
+    const save = (name: string, body: string, automatic = true, pinned = false) =>
+      memory.save({ name, description: "Release", body, automatic, pinned, kind: "project" });
+    await save("focus-job_old", "Release the project");
+    await save("focus-job_open", "Open question");
+    await save("focus-expired", "Expires 2020-01-01\nFollow up");
+    await save("focus-pinned", "Resolved", true, true);
+    await save("focus-checked", "Resolved\nDone");
+    await save("focus-manual", "Resolved", false);
+    await save("focus-edited", "Pending");
+    await save("focus-edited", "Resolved", false);
+    await save("atlas", "Atlas ships weekly");
+    await save("duplicate", "Atlas ships weekly");
+    db.run("update memory_index set updated_at = '2020-01-01T00:00:00Z'");
+    await parts.open(spaceId);
+    await expect
+      .poll(() => db.all("select schedule from memory_maintenance where status = 'done'"))
+      .toHaveLength(3);
+    expect(errors).toEqual([]);
+    expect(
+      memory
+        .entries(true)
+        .map((n) => n.name)
+        .sort(),
+    ).toEqual(["duplicate", "focus-checked", "focus-expired", "focus-job_old"]);
+    expect(memory.list().map((n) => n.name)).toContain("focus-job_open");
+    await expect(save("focus-checked", "Bring back")).rejects.toThrow(/archived/);
+    await memory.restore("focus-checked");
+    await memory.forget("duplicate", { archived: true });
+    await expect(save("duplicate", "Bring back")).rejects.toThrow(/forgotten/);
+    const job = { id: "job_director", spaceId, ownerId: "usr_sam", workdir: "/work" } as Job;
+    await memory.save({ name: "style", kind: "preference", description: "Tone", body: "Keep it brief" });
+    for (let i = 0; i < 12; i++) await save(`big-${i}`, `Atlas ${"z".repeat(2000)}`, false, true);
+    const brief = (await parts.syncBeforeLaunch(job)).join("\n");
+    expect(brief).toContain("Keep it brief");
+    expect(brief).toContain("Open question");
+    expect(brief).not.toContain("Follow up");
+    expect(brief.length).toBeLessThanOrEqual(12000);
+    db.run("insert into space_settings (key,value) values ('memory.inject','false')");
+    expect(await parts.syncBeforeLaunch(job)).toEqual([]);
+    await parts.forget(spaceId);
+    await parts.open(spaceId);
+    expect(
+      db.all("select schedule from memory_maintenance where schedule in ('daily','weekly')"),
+    ).toHaveLength(2);
+    expect(parts.knowledge.memory(spaceId).read("focus-checked").body).toContain("Resolved");
+  } finally {
+    await parts.forget(spaceId);
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

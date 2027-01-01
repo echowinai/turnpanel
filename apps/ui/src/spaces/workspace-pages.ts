@@ -17,6 +17,7 @@ import {
   LockClosedIcon,
   ServerStackIcon,
   ShieldCheckIcon,
+  SparklesIcon,
   TruckIcon,
   UserCircleIcon,
   UsersIcon,
@@ -54,6 +55,13 @@ const SECTIONS = {
     icon: ChatBubbleLeftRightIcon,
     description: "How a job's chat shows its work. Kept for you on every device you sign in on.",
     who: "all",
+  },
+  director: {
+    label: "Director",
+    icon: SparklesIcon,
+    description:
+      "Your own agent for running this organization: when it works, what it uses and what it may spend.",
+    who: "director",
   },
   device: {
     label: "This device",
@@ -167,13 +175,13 @@ const SECTIONS = {
   },
 } as const satisfies Record<
   string,
-  Omit<LayoutSection, "id"> & { who: "all" | "admin" | "auditors" | "developer" }
+  Omit<LayoutSection, "id"> & { who: "all" | "admin" | "auditors" | "developer" | "director" }
 >;
 
 export type SettingsSectionId = keyof typeof SECTIONS;
 
 const GROUPS: { label: string; ids: SettingsSectionId[] }[] = [
-  { label: "You", ids: ["profile", "notifications", "chat", "device", "shortcuts", "usage"] },
+  { label: "You", ids: ["profile", "notifications", "chat", "director", "device", "shortcuts", "usage"] },
   {
     label: "Shared",
     ids: [
@@ -204,12 +212,15 @@ export function settingsGroups(
   role: Parameters<typeof isAdminRole>[0],
   developer = false,
   personal = false,
+  /** Whether `director.get` says this person has a Director here (director.md section 1). */
+  director = false,
 ): LayoutGroup[] {
   const sees = (id: SettingsSectionId) => {
     // Personal has one person and no accounts to sign in with (screens.md section 2).
     // Nor invitations, which the organization's name is for.
     if (personal && id === "signing-in") return false;
     const who = SECTIONS[id].who;
+    if (who === "director") return director;
     if (who === "developer") return developer && isAdminRole(role);
     return who === "all" || (who === "admin" ? isAdminRole(role) : canSeeAudit(role));
   };
@@ -247,7 +258,8 @@ export const settingsSectionList = (
   role: Parameters<typeof isAdminRole>[0],
   developer = false,
   personal = false,
+  director = false,
 ) =>
-  settingsGroups(role, developer, personal).flatMap((g) =>
+  settingsGroups(role, developer, personal, director).flatMap((g) =>
     g.sections.map((s) => ({ ...s, group: g.label ?? "" })),
   );

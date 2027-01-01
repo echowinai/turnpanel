@@ -65,6 +65,7 @@ export interface EngineInit {
   /** Where Gemini's key and voice come from; unused by the local engine. */
   geminiKey?: string;
   geminiVoice?: string;
+  preview?: boolean;
 }
 
 export interface EngineSession {

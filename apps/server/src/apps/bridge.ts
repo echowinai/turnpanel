@@ -130,8 +130,14 @@ export class AppBridge {
     return this.open(principal, spaceId, appId);
   }
 
-  close(token: string): void {
+  close(token: string, session?: Principal | null): void {
     const claims = this.deps.sessions.verify(token);
+    if (
+      claims &&
+      session !== undefined &&
+      (session?.caller !== "session" || session.personId !== claims.personId)
+    )
+      throw new ApiError("forbidden", "This app belongs to another session.");
     if (claims) this.deps.sessions.close(claims.openId);
   }
 

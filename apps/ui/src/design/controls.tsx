@@ -118,12 +118,14 @@ export function CheckBox({
   label,
   checked,
   onCheckedChange,
+  disabled,
   className = "",
   tabIndex,
 }: {
   label: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean | undefined;
   className?: string;
   tabIndex?: number;
 }) {
@@ -131,6 +133,7 @@ export function CheckBox({
     <Checkbox.Root
       aria-label={label}
       checked={checked}
+      disabled={disabled}
       tabIndex={tabIndex}
       onCheckedChange={(c) => onCheckedChange(c === true)}
       className={`${box} ${className}`}

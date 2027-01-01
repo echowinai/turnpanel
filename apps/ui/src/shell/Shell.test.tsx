@@ -56,6 +56,7 @@ function setup(
   spaces: Space[] = [marketing, fieldNotes],
   methods?: Record<string, unknown>,
   role: Me["role"] = owner.role,
+  sessionCheck?: () => void,
 ) {
   const person = { ...owner, role, shortId: "sam", createdAt: "2026-10-01T09:00:00.000Z", removedAt: null };
   let history: object[] = [];
@@ -91,7 +92,10 @@ function setup(
             { name: "launch-notes.md", path: "/work/launch-notes.md", kind: "file", size: 5, modifiedAt: "" },
           ],
         };
-      if (name === "people.me") return { person, caller: "session" };
+      if (name === "people.me") {
+        sessionCheck?.();
+        return { person, caller: "session" };
+      }
       if (name === "spaces.list") return { items: spaces };
       if (name === "jobs.list") return { next: null, items: JOBS[ctx.space ?? ""] ?? [] };
       if (name === "jobs.recent")
@@ -197,6 +201,20 @@ describe("the frame", () => {
     drawerControl.reset();
   });
 
+  it("waits through a dev proxy failure and opens the original route without signing in again", async () => {
+    const path = `/spaces/${marketing.id}/jobs`;
+    const check = vi.fn().mockImplementationOnce(() => {
+      throw new ApiError("internal", "Proxy error");
+    });
+    const { router, client } = setup(path, undefined, undefined, owner.role, check);
+    expect(await screen.findByText("Reconnecting to TurnPanel")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(path);
+    await screen.findByRole("navigation", { name: "Marketing panel" }, { timeout: 5000 });
+    expect(router.state.location.pathname).toBe(path);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(client.postJson).not.toHaveBeenCalled();
+  });
+
   describe("the space panel", () => {
     it("lists the space's apps directly, and opening one goes to it", async () => {
       const { router } = setup();
@@ -235,9 +253,11 @@ describe("the frame", () => {
       );
       setup();
       const panel = await screen.findByRole("navigation", { name: "Marketing panel" });
-      expect(within(panel).getByRole("link", { name: "Skills" })).toBeInTheDocument();
+      expect(within(panel).queryByRole("link", { name: "Skills" })).not.toBeInTheDocument();
       expect(within(panel).getByTitle("Expand Jobs")).toBeInTheDocument();
       expect(within(panel).queryByRole("link", { name: "Budget tracker" })).not.toBeInTheDocument();
+      await userEvent.setup().click(within(panel).getByTitle("Expand Apps"));
+      expect(await within(panel).findByRole("link", { name: "Skills" })).toBeInTheDocument();
     });
 
     it("hides and shows the whole panel with Ctrl+B, remembered", async () => {
@@ -303,13 +323,17 @@ describe("the frame", () => {
       await router.navigate("/settings");
       await screen.findByRole("navigation", { name: "Settings sections" });
       await userEvent.click(screen.getByRole("button", { name: "Open navigation" }));
-      const panel = await within(
-        document.getElementById("mobile-nav-drawer-panel") as HTMLElement,
-      ).findByRole("navigation", { name: "Marketing panel" });
+      const activePanel = () =>
+        within(document.getElementById("mobile-nav-drawer-panel") as HTMLElement).findByRole("navigation", {
+          name: "Marketing panel",
+        });
+      await activePanel();
       expect(router.state.location.pathname).toBe("/settings");
       await userEvent.click(screen.getByRole("button", { name: "Close navigation" }));
       expect(router.state.location.pathname).toBe("/settings");
       await userEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+      // Closing can unmount the drawer. Find the panel again after opening it.
+      const panel = await activePanel();
       await userEvent.click(await within(panel).findByRole("link", { name: "Draft the post, running" }));
       expect(router.state.location.pathname).toBe(`/spaces/${marketing.id}/jobs/job_run`);
     });
@@ -507,7 +531,7 @@ describe("the frame", () => {
     });
   });
 
-  describe("search (Ctrl+K)", () => {
+  describe("search (Ctrl+K or Ctrl+P)", () => {
     it("opens on the shortcut with grouped suggestions", async () => {
       setup();
       await screen.findByRole("navigation", { name: "Marketing panel" });
@@ -520,10 +544,10 @@ describe("the frame", () => {
       expect(screen.getByRole("group", { name: "Actions" })).toBeInTheDocument();
     });
 
-    it("finds a job by what was said in it, through the server's search", async () => {
+    it.each(["k", "p"])("finds a job by message through Ctrl+%s", async (letter) => {
       const { router } = setup();
       await screen.findByRole("navigation", { name: "Marketing panel" });
-      await ctrl("k");
+      await ctrl(letter);
       await userEvent.type(await screen.findByRole("combobox"), "deadline");
       const hit = await screen.findByRole("option", { name: /Transcribe the interviews/ });
       expect(hit).toHaveTextContent("the deadline moved to Friday");
@@ -569,11 +593,11 @@ describe("the frame", () => {
     });
   });
 
-  describe("go to (Ctrl+P)", () => {
+  describe("go to (Alt+P)", () => {
     it("groups jobs, apps and destinations before typing", async () => {
       setup();
       await screen.findByRole("navigation", { name: "Marketing panel" });
-      await ctrl("p");
+      await userEvent.keyboard("{Alt>}p{/Alt}");
       const box = await screen.findByRole("combobox", { name: /Go to an item or action/ });
       expect((await screen.findAllByRole("option", { name: /Budget tracker/ }))[0]).toHaveTextContent(
         "Marketing",
@@ -585,7 +609,7 @@ describe("the frame", () => {
     it("finds jobs by title without searching messages", async () => {
       setup();
       await screen.findByRole("navigation", { name: "Marketing panel" });
-      await ctrl("p");
+      await userEvent.keyboard("{Alt>}p{/Alt}");
       await userEvent.type(await screen.findByRole("combobox"), "interviews");
       expect(screen.getByRole("option", { name: /Transcribe the interviews/ })).toBeInTheDocument();
       expect(screen.queryByRole("group", { name: "Jobs" })).not.toBeInTheDocument();
@@ -594,7 +618,7 @@ describe("the frame", () => {
     it("records opened files from search and allows clearing the private history", async () => {
       const { client, router } = setup();
       await screen.findByRole("navigation", { name: "Marketing panel" });
-      await ctrl("p");
+      await userEvent.keyboard("{Alt>}p{/Alt}");
       await userEvent.type(await screen.findByRole("combobox"), "launch-notes.md");
       const file = await screen.findByRole("option", { name: /launch-notes.md/ });
       expect(file).toHaveTextContent("Marketing");
@@ -617,7 +641,7 @@ describe("the frame", () => {
     it("goes to a space by name", async () => {
       const { router } = setup();
       await screen.findByRole("navigation", { name: "Marketing panel" });
-      await ctrl("p");
+      await userEvent.keyboard("{Alt>}p{/Alt}");
       await userEvent.type(await screen.findByRole("combobox"), "field notes{Enter}");
       await waitFor(() => expect(router.state.location.pathname).toBe(`/spaces/${fieldNotes.id}/jobs`));
     });
@@ -708,6 +732,16 @@ describe("the frame", () => {
 
     beforeEach(() => {
       document.title = "TurnPanel";
+    });
+
+    it("toggles the sidebar from the title bar after the organization name", async () => {
+      setup(undefined, undefined, { ...server, organization: "Acme Studio" });
+      const org = await screen.findByTitle("Acme Studio");
+      const hide = await screen.findByRole("button", { name: "Hide sidebar", expanded: true });
+      expect(org.nextElementSibling).toBe(hide);
+      await userEvent.click(hide);
+      await userEvent.click(await screen.findByRole("button", { name: "Show sidebar", expanded: false }));
+      expect(await screen.findByRole("navigation", { name: "Marketing panel" })).toBeInTheDocument();
     });
 
     it("starts the window title with the organization, not the computer", async () => {

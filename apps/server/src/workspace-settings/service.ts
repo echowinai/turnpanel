@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { ApiError, type AuditRecordInput, type Principal, type settingsTools } from "@turnpanel/api";
 import { endpoint, SETTINGS, type ServerConfig, type SettingName } from "@turnpanel/config";
@@ -37,6 +38,7 @@ type SetInput = {
   signInWithTurnpanel?: boolean | undefined;
   emailSecondFactor?: boolean | undefined;
   alwaysAllow?: boolean | undefined;
+  director?: boolean | undefined;
   lanSharing?: boolean | undefined;
   variant?: "personal" | "server" | undefined;
   variantOverride?: "personal" | "server" | null | undefined;
@@ -70,6 +72,7 @@ export const DB_SETTINGS: readonly SettingName[] = [
   "signInWithTurnpanel",
   "emailSecondFactor",
   "alwaysAllow",
+  "director",
   "lanSharing",
   "telemetry",
   "updateChecks",
@@ -98,6 +101,10 @@ export interface SettingsHooks {
   };
   /** Air-gapped mode changed: stop what reaches outside (the tunnel), drop open outside connections. */
   airGapChanged(enabled: boolean): void | Promise<void>;
+  /** Telemetry or air-gapped mode changed: whatever was waiting to be sent is dropped. */
+  telemetryChanged?(): void;
+  /** The organization setting `director` changed: Directors stop or may carry on (director.md section 1). */
+  directorChanged?(enabled: boolean): void | Promise<void>;
 }
 
 export interface WorkspaceSettingsDeps {
@@ -196,6 +203,25 @@ export class WorkspaceSettingsService {
 
   private isManaged(name: SettingName): boolean {
     return this.d.config.sources[name] !== "default";
+  }
+
+  /**
+   * Whether the organization allows telemetry now, read from the directory and not from the running configuration:
+   * a change made through another node reaches the directory here, but this node's configuration only at its next
+   * start. `marker` changes whenever the choice does, so off and on again in between is still noticed.
+   */
+  telemetryConsent(): { allowed: boolean; marker: string } {
+    const json = this.workspaceJson();
+    const stored = (json.config as Record<string, unknown> | undefined) ?? {};
+    const on = (name: "telemetry" | "airGap") => {
+      if (this.isManaged(name)) return this.values[name] === true;
+      const parsed = SETTINGS[name].schema.safeParse(stored[SETTINGS[name].key]);
+      return parsed.success && parsed.data === true;
+    };
+    return {
+      allowed: on("telemetry") && !on("airGap"),
+      marker: typeof json.telemetryMarker === "string" ? json.telemetryMarker : "",
+    };
   }
 
   /**
@@ -336,6 +362,7 @@ export class WorkspaceSettingsService {
             ? undefined
             : "Email isn't set up, so sign-in codes can't be emailed.") ?? null,
       alwaysAllow: v.alwaysAllow !== false,
+      director: v.director !== false,
       lanSharing: v.lanSharing !== false,
       internalAllow: asList(v.internalAllow),
       allowedAddresses: asList(v.allowedAddresses),
@@ -456,7 +483,13 @@ export class WorkspaceSettingsService {
         },
       });
     }
-    this.saveWorkspaceJson({ ...json, config: stored });
+    const consentChanged = done.includes("telemetry") || done.includes("airGap");
+    this.saveWorkspaceJson({
+      ...json,
+      config: stored,
+      ...(consentChanged ? { telemetryMarker: randomUUID() } : {}),
+    });
+    if (consentChanged) this.d.hooks.telemetryChanged?.();
     return done;
   }
 
@@ -528,6 +561,7 @@ export class WorkspaceSettingsService {
     }
     if (input.emailSecondFactor !== undefined) changes.emailSecondFactor = input.emailSecondFactor;
     if (input.alwaysAllow !== undefined) changes.alwaysAllow = input.alwaysAllow;
+    if (input.director !== undefined) changes.director = input.director;
     if (input.lanSharing !== undefined) changes.lanSharing = input.lanSharing;
     if (input.variant) changes.variant = input.variant;
     if (input.variantOverride !== undefined) this.setVariantOverride(input.variantOverride, principal);
@@ -560,6 +594,8 @@ export class WorkspaceSettingsService {
       changes.allowedAddresses = input.allowedAddresses.map((s) => s.trim()).filter(Boolean);
 
     const touched = this.apply(changes, principal);
+    if (touched.includes("director"))
+      await this.d.hooks.directorChanged?.(this.d.config.values.director !== false);
     if (tlsTouched && touched.length > 0) {
       try {
         await this.d.hooks.restartTls();

@@ -15,6 +15,7 @@ export const railLayoutGet = defineTool({
   input: z.object({}),
   output: layout,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -29,6 +30,7 @@ export const railLayoutSet = defineTool({
   }),
   output: layout,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });

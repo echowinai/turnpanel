@@ -10,6 +10,7 @@ import { AppSkeleton, ChatSkeleton, PageSkeleton } from "../design/kit";
 import { splashStyle, swatchFor } from "../design/splash";
 import { PresenceReporter } from "../people/PresenceViews";
 import { PortWatcher } from "../ports/PortWatcher";
+import { migrationOf } from "../rail/markers";
 import { backgroundAgentSettingsPath } from "../settings/background-agent-link";
 import { useShellSpaces } from "../shell/context";
 import { Sheet } from "../shell/Sheet";
@@ -31,10 +32,26 @@ export const useSpace = () => useOutletContext<Space>();
 export function SpaceLayout() {
   const { spaces } = useShellSpaces();
   const { spaceId } = useParams();
-  const space = spaces.find((s) => s.id === spaceId);
+  const listed = spaces.find((s) => s.id === spaceId);
+  // Lists leave a Director space out (director.md section 2), yet its owner reaches its jobs and tools by link:
+  // a space missing from the list is asked for by id, and only then said to be unavailable.
+  const direct = useTool(
+    "spaces.get",
+    {},
+    { space: spaceId, enabled: Boolean(spaceId) && !listed, retry: false },
+  );
+  const space = listed ?? direct.data;
   const me = useSession().data;
-  useSpaceStream(space?.id);
+  const staging = space && migrationOf(space);
+  useSpaceStream(staging ? undefined : space?.id);
 
+  if (!space && direct.isPending && direct.fetchStatus !== "idle") {
+    return (
+      <Sheet label="Space">
+        <PageSkeleton label="Loading space" />
+      </Sheet>
+    );
+  }
   if (!space) {
     const first = spaces[0];
     return (
@@ -54,23 +71,62 @@ export function SpaceLayout() {
     );
   }
 
+  if (staging)
+    return (
+      <Sheet label={space.name}>
+        <MigrationBanner space={space} />
+      </Sheet>
+    );
   return (
     <div style={splashStyle(swatchFor(space.id))} className="relative flex min-h-0 min-w-0 flex-1">
       <Sheet label={space.name}>
         <PresenceReporter spaceId={space.id} />
         <PortWatcher space={space} />
         {me ? <PlaceKeeper personId={me.id} spaceId={space.id} /> : null}
-        <OfflineBanner space={space} />
-        <MigrationBanner space={space} />
-        <BackgroundAgentBanner space={space} />
-        <PreparingBanner space={space} />
-        <ResourceBanner space={space} />
-        {/* App pages opened in any space stay warm here, beside the routes, while the person is elsewhere. */}
-        <WarmAppPages>
+        {/* App pages stay warm beside the routes while the person is elsewhere. */}
+        <WarmAppPages
+          banners={
+            <>
+              <OfflineBanner space={space} />
+              {space.kind === "regular" && space.sandbox === "vm" ? (
+                <VmMigrationPrompt space={space} />
+              ) : null}
+              <BackgroundAgentBanner space={space} />
+              <PreparingBanner space={space} />
+              <ResourceBanner space={space} />
+            </>
+          }
+        >
           <Outlet context={space} />
         </WarmAppPages>
       </Sheet>
       <QuickTerminal space={space} />
+    </div>
+  );
+}
+
+export function VmMigrationPrompt({ space }: { space: Space }) {
+  const can = useCan(space);
+  const runtime = `/spaces/${space.id}/settings/runtime`;
+  const location = useLocation();
+  const enabled =
+    can("nodes.list") && can("spaces.move") && can("space.migrate") && location.pathname !== runtime;
+  const nodes = useTool("nodes.list", {}, { enabled, retry: false });
+  const home = nodes.data?.items.find((n) => n.id === space.homeNodeId);
+  if (!enabled || home?.platform !== "darwin") return null;
+  const moving = nodes.data?.moves.some(
+    (m) => m.spaceId === space.id && m.convertToContainer && !m.finishedAt,
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-line bg-well px-4 py-2 text-ui">
+      <span>
+        {moving
+          ? `Moving ${space.name} to a container.`
+          : `VM spaces are deprecated. Migrate ${space.name} to a container.`}
+      </span>
+      <Link className="font-medium link" to={runtime}>
+        {moving ? "View progress" : "Review migration"}
+      </Link>
     </div>
   );
 }

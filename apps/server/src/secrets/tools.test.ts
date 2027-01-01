@@ -57,7 +57,12 @@ beforeEach(() => {
     person,
     isSpaceAdmin: (p) => p === "usr_sam",
     envFilePath: () => join(dir, "space.env.toml"),
-    envChanged: (s) => changed.push(s),
+    onHost: () => false,
+    isContainer: () => true,
+    packageRuntime: async (s, action) => {
+      if (action === "sync") changed.push(s);
+      return undefined;
+    },
     deliveryChanged: (c) => delivered.push(c),
   });
 });
@@ -212,6 +217,18 @@ describe("what jobs get", () => {
 });
 
 describe("space environment packages", () => {
+  it("expands sets once and keeps a stopped space pending through its final removal", async () => {
+    const input = { sets: ["browser"], packages: ["chromium"] };
+    for (let i = 0; i < 2; i++)
+      expect(await call("usr_priya", "space.env.add", input)).toEqual({
+        packages: ["chromium", "nss-tools"],
+        pending: true,
+      });
+    expect(audit.actions().filter((a) => a === "space.env_changed")).toHaveLength(1);
+    await call("usr_priya", "space.env.remove", { sets: ["browser"] });
+    expect(await call("usr_lee", "space.env.get", {})).toEqual({ packages: [], pending: true });
+  });
+
   it("adds and removes packages in the environment file, keeping the rest of it", async () => {
     const file = join(dir, "space.env.toml");
     await call("usr_priya", "space.env.add", { packages: ["ffmpeg", "build-base", "ffmpeg"] });

@@ -32,6 +32,9 @@ func aclApplies(path string) bool {
 // and so are the folders in skip. It carries on past entries it can't change and returns how many it changed
 // and the first error. It is safe to run any number of times: what is already shared is left as it is.
 func ShareTree(root string, gid int, skip map[string]bool) (int, error) {
+	return shareTree(root, gid, skip, nil)
+}
+func shareTree(root string, gid int, skip map[string]bool, step func() error) (int, error) {
 	changed := 0
 	var first error
 	note := func(err error) {
@@ -40,6 +43,11 @@ func ShareTree(root string, gid int, skip map[string]bool) (int, error) {
 		}
 	}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if step != nil {
+			if e := step(); e != nil {
+				return e
+			}
+		}
 		if err != nil {
 			note(err)
 			if d != nil && d.IsDir() {
@@ -70,6 +78,11 @@ func ShareTree(root string, gid int, skip map[string]bool) (int, error) {
 // ShareFolder is ShareTree for a folder that was just filled (an unpacked migration, space-migration.md
 // section 4): the folder itself is shared too, since it may be new.
 func ShareFolder(root string, gid int, skip map[string]bool) (int, error) {
+	return ShareFolderProgress(root, gid, skip, nil)
+}
+
+// ShareFolderProgress checks for cancellation at every entry.
+func ShareFolderProgress(root string, gid int, skip map[string]bool, step func() error) (int, error) {
 	info, err := os.Lstat(root)
 	if err != nil {
 		return 0, err
@@ -81,7 +94,7 @@ func ShareFolder(root string, gid int, skip map[string]bool) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	n, err := ShareTree(root, gid, skip)
+	n, err := shareTree(root, gid, skip, step)
 	if did {
 		n++
 	}

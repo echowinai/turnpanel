@@ -1176,6 +1176,36 @@ html.page-hidden .typing-dot {
       grid-column: span 12 / span 12;
     }
   }
+  /* Director Canvas sidebar: edge-to-edge frameless pane host with crisp 2-up bento tiles from 24rem. */
+  .tp-surface-pane.tp-canvas-pane {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    min-height: 100%;
+  }
+  .tp-surface-pane.tp-canvas-pane[data-layout="tiled"] > .tp-surface-pane-body {
+    padding: 12px;
+    min-height: 100%;
+  }
+  .tp-surface-pane.tp-canvas-pane[data-layout="single"] > .tp-surface-pane-body {
+    padding: 14px;
+    min-height: 100%;
+  }
+  .tp-surface-pane.tp-canvas-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile {
+    padding: 12px 14px;
+    gap: 8px;
+  }
+  .tp-canvas-pane [data-surface] {
+    font-size: var(--text-ui);
+    line-height: 1.45;
+  }
+  @container surface-pane (min-width: 24rem) {
+    .tp-surface-pane.tp-canvas-pane[data-layout="tiled"]
+      .tp-surface-pane-group
+      > [data-pane][data-span-md="6"] {
+      grid-column: span 6 / span 6;
+    }
+  }
   @container surface-pane (min-width: 50rem) {
     .tp-surface-pane[data-layout="tiled"] .tp-surface-pane-group > .tp-surface-tile[data-span="3"] {
       grid-column: span 3 / span 3;

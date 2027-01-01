@@ -1,4 +1,4 @@
-import type { JobEventDraft } from "@turnpanel/api";
+import { type JobEventDraft, providerFailureMessage } from "@turnpanel/api";
 import { parseResetTime } from "../claude-code/reset-time.js";
 import { isObject, type Json, list, num, obj, str } from "../streams.js";
 
@@ -286,7 +286,11 @@ export function classifyFailure(
     };
   }
   if (kind === "server_error" || (status !== undefined && status >= 500)) {
-    return { code: "provider_error", message: `The model service failed: ${text}`, retryable: true };
+    return {
+      code: "provider_error",
+      message: providerFailureMessage("Service unavailable"),
+      retryable: true,
+    };
   }
   const subtype = str(result, "subtype");
   if (subtype === "error_max_turns") {

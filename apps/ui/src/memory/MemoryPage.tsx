@@ -498,7 +498,11 @@ function MemorySettings({ spaceId }: { spaceId: string }) {
             </SettingRow>
             <SettingRow
               label="Review completed turns"
-              hint="Batch corrections and verified fixes for shared memory and skill updates."
+              hint={
+                space.kind === "director"
+                  ? "Organize notes after 15 quiet minutes, check commitments daily and archive expired notes weekly. Learning from corrections also needs a background agent."
+                  : "Batch corrections and verified fixes for shared memory and skill updates."
+              }
             >
               <Switch
                 label="Review completed turns"
@@ -543,8 +547,16 @@ function MaintenanceHistory({ spaceId }: { spaceId: string }) {
                   <li key={`${run.jobId}:${run.seq}`}>
                     <details className="rounded-md bg-well p-3">
                       <summary className="cursor-pointer text-ui">
-                        {run.jobId ? "Job review" : "Scheduled review"} ·{" "}
-                        {new Date(run.createdAt).toLocaleString()} · {runLabel(run.status, run.reason)}
+                        {run.reason === "director_idle"
+                          ? "Memory consolidation"
+                          : run.reason === "director_daily"
+                            ? "Commitment review"
+                            : run.reason === "director_weekly"
+                              ? "Weekly cleanup"
+                              : run.jobId
+                                ? "Job review"
+                                : "Scheduled review"}{" "}
+                        · {new Date(run.createdAt).toLocaleString()} · {runLabel(run.status, run.reason)}
                       </summary>
                       {run.jobId ? (
                         <Link
@@ -676,14 +688,21 @@ export function MemoryPage() {
 
   return (
     <Page
-      title="Memory"
+      title={space.kind === "director" ? "Director memory" : "Memory"}
       description={
         tab === "archived"
           ? "Kept, but out of the index and search. Restore one to give it back to jobs."
-          : "Pinned memories go to every job at the start. The rest are found when a job needs them."
+          : space.kind === "director"
+            ? "Private preferences, commitments and project notes. Pin important notes to prioritize them in Director’s limited context. Archived notes can be restored."
+            : "Pinned memories go to every job at the start. The rest are found when a job needs them."
       }
       actions={
         <div className="flex items-center gap-2 text-ui text-ink-muted">
+          {space.kind === "director" ? (
+            <Link className="link" to="/director">
+              Back to Director
+            </Link>
+          ) : null}
           <span aria-hidden="true">{injecting ? "On" : "Off"}</span>
           <Switch
             label="Give memory to jobs"

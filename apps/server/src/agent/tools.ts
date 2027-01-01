@@ -1,15 +1,16 @@
 import { ApiError, agentTools } from "@turnpanel/api";
 import { z } from "zod";
-import type { DynamicTool, ToolRegistry } from "../registry/registry.js";
+import type { CallRequest, DynamicTool, ToolRegistry } from "../registry/registry.js";
 import { agentGuidance } from "./guidance.js";
 
 export interface AgentToolsDeps {
+  route?(req: CallRequest): Promise<unknown>;
   machine?(spaceId: string): Promise<z.infer<typeof agentTools.contextGet.output>["machine"]>;
   spaceName(spaceId: string): string;
   personName(personId: string): string;
   jobHarness(spaceId: string, jobId: string): string | undefined;
   /** Instruction files from /space (AGENTS.md and the others), in order. */
-  instructions(spaceId: string): { file: string; text: string }[];
+  instructions(spaceId: string, includeMemoryIndex?: boolean): { file: string; text: string }[];
   pinnedMemories(spaceId: string): { path: string; name: string; text: string }[];
 }
 
@@ -24,16 +25,18 @@ export function registerAgentTools(registry: ToolRegistry, deps: AgentToolsDeps)
   registry.implement(agentTools.contextGet, async (_input, ctx) => {
     const spaceId = ctx.spaceId as string;
     const p = ctx.principal;
+    // The private launch brief already includes selected notes. Keep explicit project lookups intact.
+    const hasBrief = p.caller === "director" && p.directorSpaceId === spaceId;
     const tools = registry.visibleTo(p, spaceId).map((t) => t.name);
     return {
       space: { id: spaceId, name: deps.spaceName(spaceId) },
       machine: await deps.machine?.(spaceId).catch(() => undefined),
       person: p.personId ? { id: p.personId, name: deps.personName(p.personId) } : null,
       job: p.jobId ? { id: p.jobId, harness: deps.jobHarness(spaceId, p.jobId) ?? "unknown" } : null,
-      instructions: deps.instructions(spaceId),
-      pinnedMemories: deps.pinnedMemories(spaceId),
+      instructions: deps.instructions(spaceId, !hasBrief),
+      pinnedMemories: hasBrief ? [] : deps.pinnedMemories(spaceId),
       tools: tools.filter((n) => !TOOL_PROXIES.has(n)),
-      guidance: agentGuidance(tools),
+      guidance: agentGuidance(tools, p.caller === "director"),
     };
   });
 
@@ -82,6 +85,14 @@ export function registerAgentTools(registry: ToolRegistry, deps: AgentToolsDeps)
     if (TOOL_PROXIES.has(input.name))
       throw new ApiError("invalid_input", "Call the tool you want directly, not another proxy tool.");
     // Through the registry again, so the target tool is brokered and audited as itself.
+    if (ctx.principal.caller === "director" && deps.route)
+      return deps.route({
+        principal: ctx.principal,
+        space: ctx.spaceId as string,
+        requestId: ctx.requestId,
+        tool: input.name,
+        input: input.input ?? {},
+      });
     return ctx.call(input.name, input.input ?? {});
   });
 }

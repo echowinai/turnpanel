@@ -245,7 +245,7 @@ export class RestoredSpaces implements SpaceImporter, SpaceArchiver {
     source: SnapshotSpace,
     by: string,
   ): { kind: "regular" | "local"; sandbox: "vm" | "container" } {
-    if (source.kind === "super" || source.kind === "local") {
+    if (source.kind === "super" || source.kind === "local" || source.kind === "director") {
       if (this.d.hostAccess?.() === false)
         throw new ApiError(
           "conflict",

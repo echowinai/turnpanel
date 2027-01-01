@@ -1,4 +1,4 @@
-import type { JobEvent } from "@turnpanel/api";
+import { type JobEvent, providerFailureMessage } from "@turnpanel/api";
 import { SPACE_OWNER } from "../jobs/space-owner.js";
 import type { Hub } from "../stream/hub.js";
 import type { NotificationService } from "./service.js";
@@ -18,6 +18,8 @@ export interface JobFacts {
    * settles to whether it allowed it. Nobody is asked unless it couldn't.
    */
   autoAllowing?(approvalId: string): Promise<boolean> | undefined;
+  /** The person's own Director job: what it asks them is `director.needs_you` (director.md section 9). */
+  director?: boolean;
 }
 
 export interface NotificationHookDeps {
@@ -88,19 +90,25 @@ export function attachNotificationHooks(deps: NotificationHookDeps): () => void 
         const ask = () =>
           service.send({
             to: forPerson ? [forPerson] : answerers(spaceId, job),
-            kind: approval
-              ? "job.needs_approval"
-              : event.kind === "question.asked"
-                ? "job.question"
-                : "job.input",
+            kind: job.director
+              ? "director.needs_you"
+              : approval
+                ? "job.needs_approval"
+                : event.kind === "question.asked"
+                  ? "job.question"
+                  : "job.input",
             spaceId,
-            title: approval
-              ? "A job needs your approval"
-              : event.kind === "elicitation.requested"
-                ? `${event.data.server} is asking you for input`
-                : "A job has a question for you",
+            title: job.director
+              ? approval
+                ? "Your Director needs your approval"
+                : "Your Director has a question for you"
+              : approval
+                ? "A job needs your approval"
+                : event.kind === "elicitation.requested"
+                  ? `${event.data.server} is asking you for input`
+                  : "A job has a question for you",
             body: job.title ?? undefined,
-            link: { route: jobRoute(spaceId, jobId, id) },
+            link: { route: job.director ? "/director" : jobRoute(spaceId, jobId, id) },
             source: { kind: "job", id: jobId },
             // What the inbox needs to answer it there (notifications.md §3a). A plan is read in the job, not approved blind.
             request: {
@@ -162,7 +170,14 @@ export function attachNotificationHooks(deps: NotificationHookDeps): () => void 
       case "turn.ended": {
         if (["rate_limited", "billing_error", "usage_limit"].includes(event.data.error?.code ?? "")) return;
         if (event.data.outcome === "failed") {
-          failed(spaceId, jobId, job, event.data.error?.message);
+          failed(
+            spaceId,
+            jobId,
+            job,
+            event.data.error?.code === "provider_error"
+              ? providerFailureMessage(event.data.error.message)
+              : event.data.error?.message,
+          );
         }
         return;
       }

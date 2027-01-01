@@ -1,6 +1,9 @@
 # Actions: places and dialogs anyone can point at
 
-An **action** is one thing a person can do in TurnPanel's window: go to a page (a space's files, Settings, a job's browser) or open a dialog (New space, Invite someone). Actions are registered once, and every surface reads the same registry: the command palette lists them, an agent shows one as a button in its reply, and jobs, programs, apps and the CLI ask the person's open window to do one. Decided 2026-11-01, so an agent can answer "let's create a space" with a button that opens the New space dialog, and so the palette's list of pages and actions stops being a second, hand-kept copy.
+**Desktop transition.** desktop.open opens the member desktop in sandboxed spaces. Omit it from actions for Computer and other host spaces and reject attempts to run it there. Retire jobs.browser and browser.open.
+
+
+An **action** is one thing a person can do in TurnPanel's window: go to a page (a space's files, Settings, the member's desktop) or open a dialog (New space, Invite someone). Actions are registered once, and every surface reads the same registry: the command palette lists them, an agent shows one as a button in its reply, and jobs, programs, apps and the CLI ask the person's open window to do one. Decided 2026-11-01, so an agent can answer "let's create a space" with a button that opens the New space dialog, and so the palette's list of pages and actions stops being a second, hand-kept copy.
 
 ## 1. The registry
 
@@ -26,7 +29,7 @@ An **action** is one thing a person can do in TurnPanel's window: go to a page (
 |---|---|---|
 | `home.open` | Home | |
 | `spaces.new` | The New space dialog (admins) | |
-| `settings.open` | Settings, on a page | `section?`: `profile`, `notifications`, `chat`, `device`, `account`, `remote`, `organization`, `signing-in`, `people`, `models`, `keys`, `email`, `privacy`, `updates`, `resources`, `health`, `developer`, `audit` |
+| `settings.open` | Settings, on a page | `section?`: `profile`, `notifications`, `chat`, `device`, `account`, `remote`, `organization`, `signing-in`, `people`, `models`, `keys`, `email`, `privacy`, `updates`, `resources`, `health`, `developer`, `audit`, `director` |
 | `people.invite` | Settings, People with the Invite dialog open | |
 | `people.open` | A person's profile | `personId` |
 | `activity.all` | Activity across spaces | |
@@ -35,10 +38,9 @@ An **action** is one thing a person can do in TurnPanel's window: go to a page (
 | `jobs.new` | A new job, the composer holding `prompt` | `spaceId?`, `prompt?` |
 | `jobs.all` | All of the space's jobs | `spaceId?` |
 | `jobs.open` | A job | `spaceId?`, `jobId` |
-| `jobs.browser` | A job's browser, full in the main area (screens.md §2) | `spaceId?`, `jobId`, `tab?` |
 | `apps.open` | The space's apps, or one app's page | `spaceId?`, `appId?` |
 | `files.open` | Files, at folder or file `path` or `file` | `spaceId?`, `path?`, `file?` |
-| `browser.open` | The space's browser page | `spaceId?` |
+| `desktop.open` | The member’s live desktop | `spaceId?` |
 | `terminal.open` | The space's terminal page | `spaceId?` |
 | `memory.open` | Memory, on a tab | `spaceId?`, `tab?`: `memories`, `archived`, `settings` |
 | `skills.open` | Skills | `spaceId?` |
@@ -46,6 +48,7 @@ An **action** is one thing a person can do in TurnPanel's window: go to a page (
 | `automations.new` | The New automation form | `spaceId?` |
 | `inbox.open` | The space's inbox | `spaceId?` |
 | `activity.open` | The space's activity | `spaceId?` |
+| `director.open` | The person's Director page (director.md §11). Needs `director.get` | |
 | `ports.open` | The space's Ports, with one forward's controls (sharing, a request to answer) in view when `port` is given (ticket #140) | `spaceId?`, `port?` |
 | `spaces.settings` | Space settings, on a page | `spaceId?`, `section?`: the space settings pages (screens.md §5) |
 | `integrations.open` | The space's integrations, or one connection | `spaceId?`, `connectionId?` |

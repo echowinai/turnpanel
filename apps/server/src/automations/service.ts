@@ -515,9 +515,12 @@ export class AutomationService {
       triggerKind: parsed?.triggerKind ?? null,
       actionType: def?.action.type ?? null,
       runAs: def?.run.as ?? "space",
+      ...(parsed && def?.run.as !== "space" ? { consentRevision: parsed.consentHash } : {}),
       consented:
         def && def.run.as !== "space"
-          ? consent !== null && consent.definitionHash === parsed?.consentHash
+          ? consent !== null &&
+            consent.member === this.runsAsPerson(def) &&
+            consent.definitionHash === parsed?.consentHash
           : null,
       nextRunAt: row.next_run_at,
       lastRunAt: row.last_run_at,
@@ -525,6 +528,7 @@ export class AutomationService {
       webhookPath: parsed?.triggerKind === "webhook" ? this.webhookPath(row.id) : null,
       hasWebhookSecret: row.webhook_secret_hash !== null,
       definition: def ?? null,
+      createdVia: row.created_via ?? null,
     };
   }
 
@@ -751,7 +755,7 @@ export class AutomationService {
 
   // Consent (automations.md §4)
 
-  consent(id: string, personId: string, grant: boolean): AutomationView {
+  consent(id: string, personId: string, grant: boolean, revision?: string): AutomationView {
     const row = this.store.get(id);
     const parsed = row ? this.defs.get(row.id)?.parsed : undefined;
     if (!row || !parsed)
@@ -762,6 +766,12 @@ export class AutomationService {
       throw new ApiError(
         "forbidden",
         "Only the member an automation runs as can approve or withdraw its consent.",
+      );
+    }
+    if (revision !== undefined && revision !== parsed.consentHash) {
+      throw new ApiError(
+        "conflict",
+        "This automation changed. Review the new schedule and action before deciding.",
       );
     }
     if (grant) {

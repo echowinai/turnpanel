@@ -39,9 +39,9 @@ const loadAutomationDetail = () => import("./automations/AutomationDetail");
 const loadAutomationsPage = () => import("./automations/AutomationsPage");
 const loadServiceDetail = () => import("./automations/ServiceDetail");
 const loadSetupRestore = () => import("./backups/SetupRestore");
-const loadBrowserPage = () => import("./browser/BrowserPage");
-const loadJobBrowserPage = () => import("./browser/JobBrowserPage");
+const loadDesktopPage = () => import("./DesktopPage");
 const loadFilesPage = () => import("./files/FilesPage");
+const loadDirectorPage = () => import("./director/DirectorPage");
 const loadDomainHelp = () => import("./help/DomainHelp");
 const loadInboxPage = () => import("./inbox/InboxPage");
 const loadJobList = () => import("./jobs/JobList");
@@ -67,7 +67,7 @@ const SECTION_LOADERS: Partial<Record<SectionId, () => Promise<unknown>>> = {
   jobs: loadNewJob,
   apps: loadAppsPage,
   files: loadFilesPage,
-  browser: loadBrowserPage,
+  desktop: loadDesktopPage,
   terminal: loadTerminalPage,
   memory: loadMemoryPage,
   skills: loadSkillsPage,
@@ -108,9 +108,9 @@ const NewAutomation = lazyPage(loadAutomationDetail, "NewAutomation");
 const ServiceDetail = lazyPage(loadServiceDetail, "ServiceDetail");
 const AutomationsPage = lazyPage(loadAutomationsPage, "AutomationsPage");
 const SetupRestorePage = lazyPage(loadSetupRestore, "SetupRestorePage", null);
-const BrowserPage = lazyPage(loadBrowserPage, "BrowserPage");
-const JobBrowserPage = lazyPage(loadJobBrowserPage, "JobBrowserPage");
+const DesktopPage = lazyPage(loadDesktopPage, "DesktopPage");
 const FilesPage = lazyPage(loadFilesPage, "FilesPage");
+const DirectorPage = lazyPage(loadDirectorPage, "DirectorPage");
 const DomainHelp = lazyPage(loadDomainHelp, "DomainHelp", null);
 const InboxPage = lazyPage(loadInboxPage, "InboxPage");
 const SpaceInboxPage = lazyPage(loadInboxPage, "SpaceInboxPage");
@@ -191,11 +191,15 @@ export const routes: RouteObject[] = [
           { path: "jobs/all", element: <JobList /> },
           { path: "jobs/new", element: <NewJob /> },
           { path: "jobs/:jobId", element: <JobPage /> },
-          { path: "jobs/:jobId/browser", element: <JobBrowserPage /> },
+          {
+            path: "jobs/:jobId/browser",
+            element: <Navigate replace to="../../../desktop" relative="path" />,
+          },
           { path: "apps", element: <AppsPage /> },
           { path: "apps/:appId", element: <AppPage /> },
           { path: "files", element: <FilesPage /> },
-          { path: "browser", element: <BrowserPage /> },
+          { path: "browser", element: <Navigate replace to="../desktop" /> },
+          { path: "desktop", element: <DesktopPage /> },
           { path: "terminal", element: <TerminalPage /> },
           { path: "ports", element: <PortsRedirect /> },
           // Integration notices sent before 2026-11-20 linked here; their connections are under Settings.
@@ -213,6 +217,7 @@ export const routes: RouteObject[] = [
         ],
       },
       { path: "inbox", element: <InboxPage /> },
+      { path: "director/*", element: <DirectorPage /> },
       { path: "usage", element: <UsagePage /> },
       { path: "people/:personId", element: <PersonProfilePage /> },
       { path: "settings", element: <SettingsHub /> },

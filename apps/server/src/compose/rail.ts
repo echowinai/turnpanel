@@ -36,7 +36,12 @@ export function composeRail(o: {
   const offlineSince = new Map<string, string>();
 
   return new RailMarkers(o.hub, {
-    spaces: () => o.store.all({ includeArchived: false }).map((s) => s.id),
+    // A Director space has no rail tile of its own: the Director tile reads director.get (director.md §11).
+    spaces: () =>
+      o.store
+        .all({ includeArchived: false })
+        .filter((s) => s.kind !== "director")
+        .map((s) => s.id),
     people: (spaceId) =>
       o.cluster
         .all<{ user_id: string }>(

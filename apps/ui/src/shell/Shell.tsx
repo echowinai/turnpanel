@@ -26,6 +26,7 @@ import { splashStyle, swatchFor } from "../design/splash";
 import { applySavedTheme, toggleTheme } from "../design/theme";
 import { Tip } from "../design/tip";
 import { toast } from "../design/toast";
+import { useDirectorLive } from "../director/useDirector";
 import { useAccountsLive } from "../harnesses/accounts-live";
 import { NotificationsListener } from "../inbox/NotificationsListener";
 import { useJobArchive } from "../jobs/useJobArchive";
@@ -95,11 +96,13 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
   const queryClient = useQueryClient();
   const railLayout = useRailLayout();
   useWorkspaceStream();
+  useDirectorLive(me.id);
   useAccountsLive();
 
   const location = useLocation();
   const navigationType = useNavigationType();
   const spaceMatch = useMatch("/spaces/:spaceId/*");
+  const inDirector = Boolean(useMatch("/director/*"));
   const selectedId = spaceMatch?.params.spaceId;
   const selected = spaces.find((s) => s.id === selectedId);
   const jobMatch = useMatch("/spaces/:spaceId/jobs/:jobId");
@@ -270,7 +273,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
   const titleReady = !methods.isPending;
   const organization = titleOrganization(methods.data);
   const openJobTitle = openJob?.title;
-  const spaceName = selected?.name;
+  const spaceName = selected?.name ?? (inDirector ? "Director" : undefined);
   useEffect(() => {
     if (titleReady) document.title = windowTitle({ organization, space: spaceName, job: openJobTitle });
   }, [titleReady, organization, spaceName, openJobTitle]);
@@ -302,7 +305,11 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
       previousJob: () => stepRecent(-1),
       nextJob: () => stepRecent(1),
       newJob: selected ? () => navigate(`${spacePath(selected.id)}/new`) : undefined,
-      settings: selected ? () => navigate(spacePath(selected.id, "settings")) : undefined,
+      settings: selected
+        ? () => navigate(spacePath(selected.id, "settings"))
+        : inDirector
+          ? () => navigate("/settings/director")
+          : undefined,
       archiveJob:
         selectedId && openJobId
           ? () =>
@@ -314,9 +321,16 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
                 },
               )
           : undefined,
-      focusComposer: () =>
-        document.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Message"]')?.focus(),
-      stopTurn: () => document.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')?.click(),
+      focusComposer: () => {
+        const list = document.querySelectorAll<HTMLTextAreaElement>('textarea[aria-label^="Message"]');
+        const visible = [...list].find((el) => !el.closest("[hidden],[inert]"));
+        (visible ?? list[0])?.focus();
+      },
+      stopTurn: () => {
+        const list = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Stop"]');
+        const visible = [...list].find((el) => !el.closest("[hidden],[inert]"));
+        (visible ?? list[0])?.click();
+      },
       toggleTerminal: openTerminal,
     };
     quickSpaces.forEach((space, i) => {
@@ -325,6 +339,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
     return h;
   }, [
     selected,
+    inDirector,
     toggleLeft,
     toggleRight,
     navigate,
@@ -378,9 +393,6 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
       }}
       onSignOut={here ? undefined : () => void signOut()}
       onNavigate={onNavigate}
-      // v1's toggle at the top of the rail: collapses the panel column, or closes the phone drawer.
-      panelVisible={drawer ? true : frame.leftOpen}
-      onTogglePanel={selected || drawer ? (drawer ? frame.closeNav : toggleLeft) : undefined}
       onNewSpace={canHere("spaces.create") ? openNewSpace : undefined}
     />
   );
@@ -392,6 +404,7 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
     return () => window.removeEventListener(SHORTCUTS_CHANGED, changed);
   }, []);
 
+  const sidebarLabel = frame.leftOpen ? "Hide sidebar" : "Show sidebar";
   const searchHint = shortcutHint("palette");
   const recentJobsHint = shortcutHint("toggleRight");
   const recentsOpenNow = layout.recentsInline ? layout.recentsVisible : layout.recentsSheetOpen;
@@ -420,9 +433,38 @@ export function Shell({ spaces, me }: { spaces: Space[]; me: Me }) {
                     >
                       <Bars3Icon aria-hidden="true" className="size-5" />
                     </IconButton>
+                  ) : selected ? (
+                    <Tip label={sidebarLabel} side="bottom">
+                      <IconButton
+                        label={sidebarLabel}
+                        aria-expanded={frame.leftOpen}
+                        className="size-8 shrink-0 rounded-sm"
+                        onClick={toggleLeft}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          className="size-5"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                        >
+                          <rect x="2.5" y="4" width="19" height="16" rx="3" />
+                          <path d="M9 4v16" />
+                          {frame.leftOpen && (
+                            <path
+                              fill="currentColor"
+                              stroke="none"
+                              opacity=".3"
+                              d="M3 7q0-2.5 2.5-2.5H9v15H5.5Q3 19.5 3 17Z"
+                            />
+                          )}
+                        </svg>
+                      </IconButton>
+                    </Tip>
                   ) : null
                 }
-                spaceName={selected?.name}
+                spaceName={selected?.name ?? (inDirector ? "Director" : undefined)}
                 openJob={openJob}
                 openJobWaiting={openJob ? waitingOf(openJob) : undefined}
                 searchHint={searchHint}
@@ -528,6 +570,7 @@ const ASKER: Record<ActionRunEvent["from"]["caller"], string> = {
   app: "an app",
   key: "a program",
   session: "another window",
+  director: "your Director",
 };
 
 /**
@@ -570,11 +613,18 @@ function useActionLinks(actions: ActionsApi) {
 export function ShellGate() {
   const api = useApi();
   const navigate = useNavigate();
-  const session = useSession();
-  const spaces = useTool("spaces.list", {}, { enabled: Boolean(session.data), refetchInterval: 15_000 });
+  const session = useSession({ reconnect: true });
+  const spaces = useTool(
+    "spaces.list",
+    {},
+    {
+      enabled: Boolean(session.data),
+      refetchInterval: ({ state }) => (state.status === "error" && !state.data ? 3000 : 15_000),
+    },
+  );
   const location = useLocation();
 
-  const signedOut = !session.isPending && (session.isError || !session.data);
+  const signedOut = session.isSuccess && session.data === null;
   // Personal on this computer is simply in: ask for the owner's session before showing the sign-in page.
   const [entering, setEntering] = useState(true);
   useEffect(() => {
@@ -592,7 +642,27 @@ export function ShellGate() {
   }, [signedOut, api, navigate]);
 
   if (session.isPending || (signedOut && entering)) return <FrameSkeleton />;
-  if (session.isError || !session.data) {
+  if (session.isError && !session.data) {
+    return (
+      <div className="fixed inset-0 flex items-center justify-center bg-frame p-4">
+        <div role="status" className="max-w-sm rounded-lg bg-sheet p-6">
+          <h1 className="font-display text-h3 font-semibold">Reconnecting to TurnPanel</h1>
+          <p className="mt-2 text-body text-ink-muted">
+            This page will reopen automatically when the server responds.
+          </p>
+          <button
+            type="button"
+            className="link mt-4 text-ui"
+            onClick={() => void session.refetch()}
+            disabled={session.isFetching}
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (!session.data) {
     return (
       <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} replace />
     );

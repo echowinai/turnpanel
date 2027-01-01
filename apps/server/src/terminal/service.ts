@@ -22,7 +22,18 @@ type OpenOptions = {
   env?: Record<string, string> | undefined;
 };
 
+type ReadOptions = {
+  since?: number | undefined;
+  snapshot?: boolean | undefined;
+  waitFor?: string | undefined;
+  regex?: boolean | undefined;
+  timeoutMs: number;
+};
+
 interface Session {
+  /** A one-shot command never accepts subscribers or input. */
+  transient: boolean;
+  director?: { spaceId: string; jobId: string };
   id: string;
   jobId?: string;
   title: string;
@@ -121,7 +132,8 @@ export interface TerminalDeps {
     reason: string,
     signal: AbortSignal,
   ): Promise<"finished" | "declined" | "cancelled">;
-  approve?(spaceId: string, jobId: string, action: string): Promise<void>;
+  mayRun?(principal: Principal, target: string): boolean;
+  approve?(spaceId: string, jobId: string, action: string, target?: string): Promise<void>;
   /**
    * A job's terminals changed (one started, changed state or ended), so open sidebars list them again. Bursts are
    * coalesced per space; personal shells never call it.
@@ -176,9 +188,17 @@ export class TerminalService implements TerminalTopicHooks {
     const s = this.sessions.get(terminalId);
     if (
       !s ||
+      s.transient ||
       s.spaceId !== spaceId ||
       !this.currentOwner(s) ||
-      (principal.jobId ? s.jobId !== principal.jobId : !s.jobId && s.personId !== principal.personId)
+      (principal.caller === "director"
+        ? !principal.jobId ||
+          s.director?.jobId !== principal.jobId ||
+          s.director.spaceId !== principal.directorSpaceId ||
+          s.personId !== principal.personId
+        : principal.jobId
+          ? s.jobId !== principal.jobId
+          : !s.jobId && s.personId !== principal.personId)
     )
       throw new ApiError("not_found", "That terminal doesn't exist, or it isn't yours. Open a new one.");
     if (write && !principal.jobId && !this.writable(principal, s))
@@ -233,9 +253,53 @@ export class TerminalService implements TerminalTopicHooks {
     spaceId: string,
     opts: OpenOptions,
   ): Promise<{ terminalId: string; topic: string }> {
-    const job = principal.jobId ? this.d.job?.(spaceId, principal.jobId) : undefined;
-    if (principal.jobId && (!job || job.archivedAt))
-      throw new ApiError("conflict", "The job is no longer active.");
+    const session = await this.launch(principal, spaceId, opts, false);
+    return { terminalId: session.id, topic: `terminal:${spaceId}:${session.id}` };
+  }
+
+  async run(principal: Principal, spaceId: string, opts: { command: string; cwd?: string | undefined }) {
+    if (principal.caller !== "director" && principal.caller !== "session")
+      throw new ApiError("forbidden", "Quick commands run as a signed-in person.");
+    if (principal.caller === "director" && spaceId === principal.directorSpaceId)
+      throw new ApiError("invalid_input", "Pass the target project space to terminal.run.");
+    const s = await this.launch(
+      principal,
+      spaceId,
+      {
+        ...opts,
+        cols: terminalTools.DEFAULT_COLS,
+        rows: terminalTools.DEFAULT_ROWS,
+      },
+      true,
+    );
+    const timedOut = !(await this.untilEnded(s, 30_000));
+    if (timedOut) {
+      await this.closeSession(s, "agent");
+      await this.untilEnded(s);
+    }
+    try {
+      const { output, exitCode, truncated } = await this.readSession(s, { timeoutMs: 0 });
+      return { output, exitCode, timedOut, truncated };
+    } finally {
+      void s.ended.then(() => {
+        s.screen.dispose();
+        s.agentScreen.dispose();
+      });
+    }
+  }
+
+  private async launch(
+    principal: Principal,
+    spaceId: string,
+    opts: OpenOptions,
+    transient: boolean,
+  ): Promise<Session> {
+    // A Director job is local to its home space. Only ordinary jobs own a guest process in this space.
+    if (principal.caller === "director" && spaceId === principal.directorSpaceId)
+      throw new ApiError("invalid_input", "Choose a target project space.");
+    const jobId = transient || principal.caller === "director" ? undefined : principal.jobId;
+    const job = jobId ? this.d.job?.(spaceId, jobId) : undefined;
+    if (jobId && (!job || job.archivedAt)) throw new ApiError("conflict", "The job is no longer active.");
     const personId = job?.ownerId ?? principal.personId;
     if (!personId) throw new ApiError("unauthenticated", "Sign in first.");
     if (this.d.onHost(spaceId))
@@ -249,15 +313,33 @@ export class TerminalService implements TerminalTopicHooks {
         "space_offline",
         "The space's VM isn't running, so there is no terminal to open. It starts on its own; try again shortly.",
       );
-    if (principal.caller === "job" && principal.jobId)
-      await this.d.approve?.(spaceId, principal.jobId, `Start terminal: ${opts.command ?? "shell"}`);
+    let director: Session["director"];
+    if (principal.caller === "director") {
+      if (!principal.jobId || !principal.directorSpaceId || !this.d.approve)
+        throw new ApiError("forbidden", "Use terminal.run for short commands in a project space.");
+      if (opts.env && Object.keys(opts.env).length)
+        throw new ApiError(
+          "invalid_input",
+          "Put non-secret environment assignments in the command so they appear in the approval.",
+        );
+      director = { spaceId: principal.directorSpaceId, jobId: principal.jobId };
+      await this.d.approve(
+        director.spaceId,
+        director.jobId,
+        `Run in ${spaceId} (directory: ${opts.cwd ?? "home"})\n${opts.command ?? "Open interactive shell"}`,
+        spaceId,
+      );
+      if (!this.d.mayRun?.(principal, spaceId))
+        throw new ApiError("forbidden", "Director no longer has access to run this command.");
+    }
+    if (principal.caller === "job" && jobId)
+      await this.d.approve?.(spaceId, jobId, `Start terminal: ${opts.command ?? "shell"}`);
     const spaceOpen = [...this.sessions.values()].filter((s) => s.spaceId === spaceId && !s.exit).concat([]);
     const pending = [...this.pending].filter((s) => s.spaceId === spaceId);
     if (
       spaceOpen.length + pending.length >= MAX_PER_SPACE ||
-      (principal.jobId &&
-        spaceOpen.filter((s) => s.jobId === principal.jobId).length +
-          pending.filter((s) => s.jobId === principal.jobId).length >=
+      (jobId &&
+        spaceOpen.filter((s) => s.jobId === jobId).length + pending.filter((s) => s.jobId === jobId).length >=
           MAX_PER_JOB)
     )
       throw new ApiError("quota_exceeded", "Too many terminals. Stop an existing session first.");
@@ -269,7 +351,7 @@ export class TerminalService implements TerminalTopicHooks {
         "quota_exceeded",
         `You have ${MAX_PER_PERSON} terminals open in this space. Close one first.`,
       );
-    const reservation = { spaceId, personId, ...(principal.jobId ? { jobId: principal.jobId } : {}) };
+    const reservation = { spaceId, personId, ...(jobId ? { jobId } : {}) };
     this.pending.add(reservation);
     try {
       await this.recoverSpace(spaceId);
@@ -286,7 +368,7 @@ export class TerminalService implements TerminalTopicHooks {
           personId,
           user,
           terminalId: id,
-          processJobId: principal.jobId ?? id,
+          processJobId: jobId ?? id,
         });
         proc = await this.d.users.as(spaceId, agent, user, () =>
           agent.startProcess({
@@ -295,7 +377,7 @@ export class TerminalService implements TerminalTopicHooks {
             cwd,
             env: { ...opts.env, ...env, TERM: "xterm-256color", LANG: "C.UTF-8" },
             pty: size,
-            jobId: principal.jobId ?? id,
+            jobId: jobId ?? id,
             label: "terminal",
           }),
         );
@@ -309,7 +391,9 @@ export class TerminalService implements TerminalTopicHooks {
       });
       const session: Session = {
         id,
-        ...(principal.jobId ? { jobId: principal.jobId } : {}),
+        transient,
+        ...(director ? { director } : {}),
+        ...(jobId ? { jobId } : {}),
         title: opts.title?.trim() || opts.command?.slice(0, 160) || "bash",
         controller: null,
         activityAt: new Date().toISOString(),
@@ -338,10 +422,10 @@ export class TerminalService implements TerminalTopicHooks {
         idleTimer: undefined,
         viewers: 0,
       };
-      let activeOwner = true;
-      if (principal.jobId) {
+      let activeOwner = director ? Boolean(this.d.mayRun?.(principal, spaceId)) : true;
+      if (jobId) {
         try {
-          const current = this.d.job?.(spaceId, principal.jobId);
+          const current = this.d.job?.(spaceId, jobId);
           activeOwner = Boolean(current && !current.archivedAt && current.ownerId === personId);
         } catch {
           activeOwner = false;
@@ -361,8 +445,8 @@ export class TerminalService implements TerminalTopicHooks {
       this.d.activity?.(spaceId, session.jobId, "terminal.started", id);
       this.notifyChanged(session);
       void this.pump(session);
-      this.armIdle(session);
-      return { terminalId: session.id, topic: `terminal:${spaceId}:${session.id}` };
+      if (!transient) this.armIdle(session);
+      return session;
     } finally {
       this.pending.delete(reservation);
     }
@@ -373,11 +457,14 @@ export class TerminalService implements TerminalTopicHooks {
     return [...this.sessions.values()]
       .filter(
         (s) =>
+          !s.transient &&
           s.spaceId === spaceId &&
           this.currentOwner(s) &&
-          (principal.jobId
-            ? s.jobId === principal.jobId
-            : s.personId === principal.personId || Boolean(s.jobId)),
+          (principal.caller === "director"
+            ? s.personId === principal.personId || Boolean(s.jobId)
+            : principal.jobId
+              ? s.jobId === principal.jobId
+              : s.personId === principal.personId || Boolean(s.jobId)),
       )
       .map((s) => this.summary(s));
   }
@@ -489,6 +576,11 @@ export class TerminalService implements TerminalTopicHooks {
     this.notifyChanged(s, true);
     for (const l of s.listeners) l({ type: "exit", code: s.exit.code, signal: s.exit.signal });
     s.settle();
+    // A quick command has no subscribers. Its caller still holds the session for the final read.
+    if (s.transient) {
+      this.sessions.delete(s.id);
+      return;
+    }
     // Keep the session for a short while so a late subscriber sees the end, then forget it.
     setTimeout(() => {
       this.sessions.delete(s.id);
@@ -574,16 +666,17 @@ export class TerminalService implements TerminalTopicHooks {
   }
 
   /** Waits for a stopped session's process to be gone, at most the stop's grace and wait. */
-  private async untilEnded(s: Session): Promise<void> {
+  private async untilEnded(s: Session, timeout = STOP_GRACE_MS + STOP_WAIT_MS): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       s.ended,
       new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, STOP_GRACE_MS + STOP_WAIT_MS);
+        timer = setTimeout(resolve, timeout);
         timer.unref();
       }),
     ]);
     clearTimeout(timer);
+    return Boolean(s.exit);
   }
 
   async send(
@@ -594,6 +687,17 @@ export class TerminalService implements TerminalTopicHooks {
     keys: Array<keyof typeof terminalTools.TERMINAL_KEYS> = [],
   ): Promise<void> {
     const s = this.mine(principal, spaceId, id, true);
+    if (principal.caller === "director" && s.director) {
+      if (!this.d.approve) throw new ApiError("forbidden", "Terminal approval is unavailable.");
+      await this.d.approve(
+        s.director.spaceId,
+        s.director.jobId,
+        `Send to ${spaceId} in ${s.title}\n${input} ${keys.join(" ")}`,
+        spaceId,
+      );
+      if (!this.d.mayRun?.(principal, spaceId))
+        throw new ApiError("forbidden", "Director no longer has access.");
+    }
     if (principal.caller === "job" && principal.jobId)
       await this.d.approve?.(spaceId, principal.jobId, `Type into terminal: ${s.title}`);
     this.mine(principal, spaceId, id, true);
@@ -705,19 +809,11 @@ export class TerminalService implements TerminalTopicHooks {
     this.release(s);
   }
 
-  async read(
-    principal: Principal,
-    spaceId: string,
-    opts: {
-      sessionId: string;
-      since?: number | undefined;
-      snapshot?: boolean | undefined;
-      waitFor?: string | undefined;
-      regex?: boolean | undefined;
-      timeoutMs: number;
-    },
-  ) {
-    const s = this.mine(principal, spaceId, opts.sessionId);
+  async read(principal: Principal, spaceId: string, opts: ReadOptions & { sessionId: string }) {
+    return this.readSession(this.mine(principal, spaceId, opts.sessionId), opts);
+  }
+
+  private async readSession(s: Session, opts: ReadOptions) {
     const since = opts.since ?? s.readCursor;
 
     const until = Date.now() + opts.timeoutMs;
@@ -814,7 +910,11 @@ export class TerminalService implements TerminalTopicHooks {
 
   async closeJob(spaceId: string, jobId: string): Promise<void> {
     for (const s of this.sessions.values())
-      if (s.spaceId === spaceId && s.jobId === jobId) await this.closeSession(s, "job-archived");
+      if (
+        (s.spaceId === spaceId && s.jobId === jobId) ||
+        (s.director?.spaceId === spaceId && s.director.jobId === jobId)
+      )
+        await this.closeSession(s, "job-archived");
   }
 
   /** The job's running terminals, for the end-of-turn cleanup (terminal.md, "When the job is done"). */
@@ -896,6 +996,9 @@ function handoffNote(outcome: HandoffOutcome | undefined): string {
 }
 
 export function registerTerminalTools(registry: ToolRegistry, deps: { terminals: TerminalService }): void {
+  registry.implement(terminalTools.terminalRun, (input, ctx) =>
+    deps.terminals.run(ctx.principal, ctx.spaceId as string, input),
+  );
   registry.implement(terminalTools.terminalStart, async (input, ctx) => {
     const opened = await deps.terminals.open(ctx.principal, ctx.spaceId as string, input);
     return { ...opened, sessionId: opened.terminalId };

@@ -17,7 +17,8 @@ function targetJob(
   spaceId: string,
   given: string | undefined,
 ): string {
-  if (principal.caller === "job") {
+  // A Director shows surfaces in its own Director job, as a job does in its own (director.md §9).
+  if (principal.caller === "job" || principal.caller === "director") {
     if (given && given !== principal.jobId) {
       throw new ApiError("forbidden", "A job can show surfaces only in its own job. Leave jobId out.");
     }
@@ -37,8 +38,9 @@ const surfaceExamples = [
       root: {
         type: "stack",
         children: [
-          { type: "heading", text: "Import complete" },
-          { type: "text", text: "Imported 24 files. The two duplicates were skipped." },
+          { type: "heading", text: "Import complete", level: 3 },
+          { type: "text", variant: "lead", weight: "semibold", text: "24 files imported" },
+          { type: "text", variant: "hint", text: "Two duplicates were skipped." },
         ],
       },
     },

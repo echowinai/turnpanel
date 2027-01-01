@@ -74,7 +74,8 @@ it("upgrades existing knowledge data without resetting agent, history or pending
 it("releases budget-deferred reviews without disturbing other retries", () => {
   const root = scratch();
   cpSync(REAL_MIGRATIONS, root, { recursive: true });
-  rmSync(join(root, "space", "0034_remove_maintenance_budget.sql"));
+  // Stop before 0034, the migration under test, and everything after it.
+  for (const f of readdirSync(join(root, "space")).filter((f) => f >= "0034")) rmSync(join(root, "space", f));
   const path = join(scratch(), "budget.db");
   const before = Database.open(path, { kind: "space", migrationsRoot: root });
   try {
@@ -367,6 +368,48 @@ describe("migrations", () => {
     // Deleting a space still takes its memberships with it.
     db.run("delete from spaces where id = 'spc_a'");
     expect(db.all("select space_id from space_members")).toEqual([]);
+  });
+
+  it("adds Director spaces, one per person, and keeps every space, its sandbox and its members", () => {
+    // The cluster migrations up to 0033, then the real 0034 on top of a container space with a member.
+    const before = scratch();
+    mkdirSync(join(before, "cluster"));
+    for (const f of readdirSync(join(REAL_MIGRATIONS, "cluster")).filter((f) => f < "0034"))
+      cpSync(join(REAL_MIGRATIONS, "cluster", f), join(before, "cluster", f));
+    const path = join(scratch(), "x.db");
+    const old = Database.open(path, { kind: "cluster", migrationsRoot: before });
+    old.run(
+      "insert into nodes (id, name, public_key, cert_fingerprint, platform, arch, joined_at) values ('node_a', 'a', 'k', 'f', 'linux', 'x64', '2026-01-01T00:00:00Z')",
+    );
+    old.run(
+      `insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('usr_a', 'Ana Lima', 'ana@example.org', 1, '2026-01-01', '2026-01-01')`,
+    );
+    old.run(
+      "insert into spaces (id, name, kind, sandbox, home_node_id, created_at) values ('spc_a', 'Field notes', 'regular', 'container', 'node_a', '2026-01-01T00:00:00Z')",
+    );
+    old.run(
+      "insert into space_members (space_id, user_id, role, added_at) values ('spc_a', 'usr_a', 'admin', '2026-01-01T00:00:00Z')",
+    );
+    old.close();
+
+    const db = Database.open(path, { kind: "cluster" });
+    open.push(db);
+    expect(db.all("select id, sandbox, owner_person_id, created_via from spaces")).toEqual([
+      { id: "spc_a", sandbox: "container", owner_person_id: null, created_via: null },
+    ]);
+    expect(db.all("select space_id from space_members")).toEqual([{ space_id: "spc_a" }]);
+    const director = (id: string) =>
+      db.run(
+        `insert into spaces (id, name, kind, home_node_id, created_at, owner_person_id) values ('${id}', 'Director', 'director', 'node_a', '2026-01-01T00:00:00Z', 'usr_a')`,
+      );
+    director("spc_d");
+    expect(() => director("spc_e")).toThrow(/UNIQUE/);
+    db.run(
+      "insert into director_settings (person_id, space_id, created_at, updated_at) values ('usr_a', 'spc_d', '2026-01-01', '2026-01-01')",
+    );
+    expect(
+      db.get("select harness, heartbeat_minutes, answer_after_minutes, enabled from director_settings"),
+    ).toEqual({ harness: "pi", heartbeat_minutes: 60, answer_after_minutes: 10, enabled: 0 });
   });
 
   it("renames the importer's turnpanel identities to turnpanel-v1 and keeps one real link per person", () => {

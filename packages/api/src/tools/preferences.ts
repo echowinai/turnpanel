@@ -32,6 +32,7 @@ export const preferencesGet = defineTool({
   input: z.object({}),
   output: personPreferences,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -43,6 +44,7 @@ export const preferencesSet = defineTool({
   input: personPreferences.partial(),
   output: personPreferences,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -67,6 +69,7 @@ export const searchHistoryGet = defineTool({
   input: z.object({}),
   output: searchHistory,
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -78,6 +81,7 @@ export const searchHistoryRecord = defineTool({
   input: z.object({ items: z.array(searchItem).min(1).max(4) }),
   output: z.object({}),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
@@ -88,6 +92,7 @@ export const searchHistoryClear = defineTool({
   input: z.object({}),
   output: z.object({}),
   access: "self",
+  director: "allow",
   exposure: exposedTo("session"),
   scope: "workspace",
 });
