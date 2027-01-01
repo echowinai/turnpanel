@@ -53,8 +53,7 @@ const harness = {
   builtIn: false,
   health: { state: "ok" },
   loginFlow: "none",
-  channel: "pinned",
-  offersLatest: false,
+  autoUpdate: false,
   updateAvailable: false,
   version: "1.0.0",
 };
