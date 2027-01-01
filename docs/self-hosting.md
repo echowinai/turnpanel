@@ -130,7 +130,17 @@ Caddy is skipped when something else already listens on port 80 or 443, or with 
 
 ## Settings
 
-Every setting can be an environment variable (`TURNPANEL_<NAME>`), a line in `turnpanel.toml`, or set in the UI unless it is fixed by one of the first two. The ones a host usually needs:
+For settings available in all three places, environment variables take
+precedence over `turnpanel.toml`, which takes precedence over values saved in
+the UI. Deployment-managed values appear read-only in Settings.
+
+Docker automatically reads `/data/turnpanel.toml` when present. The Linux system
+service reads `/etc/turnpanel/turnpanel.toml`. The Linux user service and macOS
+Server installer use `~/.config/turnpanel/turnpanel.toml`. If you set
+`TURNPANEL_CONFIG` explicitly, the file must exist and be readable by the server.
+For Docker, use a path inside the container.
+
+Common settings for hosts:
 
 | Setting | Variable | Notes |
 |---|---|---|
