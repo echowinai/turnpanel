@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { ApiError, type AuditRecordInput, type Principal } from "@turnpanel/api";
 import { endpoint, type ServerConfig } from "@turnpanel/config";
-import type { Hono } from "hono";
 import { ChromiumAppRenderer, createApps, createPnpmInstaller } from "../apps/index.js";
 import type { AppProgramDeps } from "../apps/own-tools.js";
 import type { AppService } from "../apps/service.js";
@@ -9,7 +8,6 @@ import { ProgramState } from "../automations/state.js";
 import type { Broker } from "../broker/broker.js";
 import type { HostChromium } from "../browser/host-chromium.js";
 import type { ProcessLauncher } from "../harnesses/types.js";
-import type { AppEnv } from "../http/app.js";
 import type { TokenIssuer } from "../identity/tokens.js";
 import type { JobEventStore } from "../jobs/event-store.js";
 import type { JobService } from "../jobs/job-service.js";
@@ -24,7 +22,7 @@ import type { Layout } from "./layout.js";
 
 export interface AppsParts {
   service: AppService;
-  mountRoutes(app: Hono<AppEnv>): void;
+  mountRoutes: ReturnType<typeof createApps>["mountRoutes"];
   mayAccessFiles(principal: Principal, spaceId: string, path: string, mode: "read" | "write"): boolean;
 }
 
@@ -37,7 +35,7 @@ export function composeApps(o: {
   config: ServerConfig;
   dataDir: string;
   layout: Layout;
-  /** The Chromium that renders app tests: Computer's (browser.md section 1). */
+  /** Host Chromium for rendering app tests. */
   hostChromium: HostChromium;
   secretKey: Buffer;
   audit: { record(input: AuditRecordInput): unknown };
@@ -64,7 +62,7 @@ export function composeApps(o: {
   });
   registerSurfaceTools(o.registry, { surfaces, jobOfRun: o.jobOfRun });
 
-  // The browser that Computer uses (browser.md section 1) renders app tests too; with none to be had, apps.test says so.
+  // apps.test reports when host Chromium is unavailable.
   const apps = createApps({
     dataDir: o.dataDir,
     dir: o.layout.dir,

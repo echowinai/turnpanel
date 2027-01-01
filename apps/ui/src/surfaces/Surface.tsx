@@ -40,6 +40,7 @@ import {
 } from "./inputs";
 import { MapUnit } from "./MapUnit";
 import { SurfacePane } from "./SurfacePane";
+import { SurfaceText } from "./SurfaceText";
 import {
   BoardUnit,
   CalendarUnit,
@@ -387,7 +388,7 @@ function PaneShell({
 }) {
   return (
     <section data-pane data-span={span} data-span-md={spanMd} className="tp-surface-tile min-w-0">
-      {props.title || props.badge || props.icon ? (
+      {props.title || props.subtitle || props.badge || props.icon ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {props.icon ? (
@@ -395,7 +396,9 @@ function PaneShell({
             ) : null}
             <div className="min-w-0">
               {props.title ? (
-                <h4 className="font-display text-ui font-semibold text-ink">{str(props.title)}</h4>
+                <h4 className="font-display text-body font-semibold leading-snug text-ink">
+                  {str(props.title)}
+                </h4>
               ) : null}
               {props.subtitle ? <p className="text-micro text-ink-subtle">{str(props.subtitle)}</p> : null}
             </div>
@@ -544,22 +547,9 @@ function Dispatch({ unit, props, isRoot }: { unit: Unit; props: Props; isRoot: b
           </div>
         </details>
       );
-    case "heading": {
-      const level = Number(props.level) || 2;
-      const cls = [
-        "font-display text-h3 font-semibold",
-        "font-display text-h3 font-semibold",
-        "font-display text-body font-semibold",
-      ][level - 1];
-      const Tag = `h${level + 1}` as "h2" | "h3" | "h4";
-      return <Tag className={cls}>{str(props.text)}</Tag>;
-    }
+    case "heading":
     case "text":
-      return (
-        <p className={`max-w-[72ch] whitespace-pre-wrap ${props.tone === "muted" ? "text-ink-muted" : ""}`}>
-          {str(props.text)}
-        </p>
-      );
+      return <SurfaceText props={props} level={unit.type === "heading" ? Number(props.level) : undefined} />;
     case "code":
       return <CodeBlock code={str(props.code)} language={str(props.language)} streaming={false} />;
     case "diff":

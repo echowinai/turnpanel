@@ -101,7 +101,7 @@ const DOM_LINT = `(() => {
   if (root && !(root.innerText || "").trim() && !root.querySelector("img,svg,canvas,input,button")) {
     add("empty-page", false, "The app rendered nothing a person can see.");
   }
-  const touch = innerWidth <= 500;
+  const touch = matchMedia("(pointer: coarse)").matches;
   for (const el of document.querySelectorAll("body *")) {
     if (!visible(el)) continue;
     const cs = getComputedStyle(el);
@@ -131,24 +131,6 @@ const DOM_LINT = `(() => {
     if (tag === "IMG" && !el.hasAttribute("alt")) add("image-alt", true, name(el) + " is an image without alt text.");
   }
   return out;
-})()`;
-
-/**
- * Headless Chromium has no way to report a coarse pointer, so on a phone width the rules the stylesheet keeps for
- * one (44px targets) are applied as if it did. Runs before the steps and the screenshot.
- */
-const COARSE_POINTER = `(() => {
-  const walk = (container) => {
-    const inner = [];
-    for (const rule of [...container.cssRules]) {
-      if (rule instanceof CSSMediaRule && /pointer:\\s*coarse/.test(rule.conditionText)) inner.push(...[...rule.cssRules].map((r) => r.cssText));
-      else if (rule.cssRules) walk(rule);
-    }
-    for (const text of inner) {
-      try { container.insertRule(text, container.cssRules.length); } catch {}
-    }
-  };
-  for (const sheet of document.styleSheets) walk(sheet);
 })()`;
 
 interface Step {
@@ -391,10 +373,9 @@ export class ChromiumAppRenderer implements AppRenderer {
             // Not `mobile`: that lets the page widen its viewport to fit overflowing content and hides the overflow.
             mobile: false,
           });
-          await send("Emulation.setEmitTouchEventsForMouse", {
-            enabled: width < 500,
-            configuration: "mobile",
-          });
+          // Set the pointer before the app loads. Copying touch rules to the end of the stylesheet
+          // changes which declarations win and leaves matchMedia reporting a mouse.
+          await send("Emulation.setTouchEmulationEnabled", { enabled: width < 500 });
           await send("Emulation.setEmulatedMedia", {
             features: [{ name: "prefers-color-scheme", value: theme }],
           });
@@ -402,8 +383,6 @@ export class ChromiumAppRenderer implements AppRenderer {
           await send("Page.navigate", { url: APP_URL });
           await loaded.catch(() => note(errors, "The page did not finish loading in 15 seconds."));
           await this.settle(send);
-          if (width < 500)
-            await send("Runtime.evaluate", { expression: COARSE_POINTER }).catch(() => undefined);
 
           const steps = (input.steps as Step[]).slice(0, 30);
           for (const [i, step] of steps.entries()) {

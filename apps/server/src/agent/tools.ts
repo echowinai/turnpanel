@@ -1,9 +1,10 @@
 import { ApiError, agentTools } from "@turnpanel/api";
 import { z } from "zod";
-import type { DynamicTool, ToolRegistry } from "../registry/registry.js";
+import type { CallRequest, DynamicTool, ToolRegistry } from "../registry/registry.js";
 import { agentGuidance } from "./guidance.js";
 
 export interface AgentToolsDeps {
+  route?(req: CallRequest): Promise<unknown>;
   machine?(spaceId: string): Promise<z.infer<typeof agentTools.contextGet.output>["machine"]>;
   spaceName(spaceId: string): string;
   personName(personId: string): string;
@@ -84,6 +85,14 @@ export function registerAgentTools(registry: ToolRegistry, deps: AgentToolsDeps)
     if (TOOL_PROXIES.has(input.name))
       throw new ApiError("invalid_input", "Call the tool you want directly, not another proxy tool.");
     // Through the registry again, so the target tool is brokered and audited as itself.
+    if (ctx.principal.caller === "director" && deps.route)
+      return deps.route({
+        principal: ctx.principal,
+        space: ctx.spaceId as string,
+        requestId: ctx.requestId,
+        tool: input.name,
+        input: input.input ?? {},
+      });
     return ctx.call(input.name, input.input ?? {});
   });
 }

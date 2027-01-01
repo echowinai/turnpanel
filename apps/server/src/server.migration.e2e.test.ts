@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   truncateSync,
   unlinkSync,
   writeFileSync,
@@ -96,7 +97,7 @@ async function migrate(source: string, input: unknown): Promise<View> {
 
 describe.skipIf(!go)("migrating a space into a new one", () => {
   beforeAll(async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "tp-migration-"));
+    const dataDir = realpathSync(mkdtempSync(join(tmpdir(), "tp-migration-")));
     runtimeDir = join(dataDir, "runtime");
     runtime = new ContainerCapableRuntime({
       baseDir: runtimeDir,

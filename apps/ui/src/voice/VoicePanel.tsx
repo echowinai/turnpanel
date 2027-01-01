@@ -45,6 +45,8 @@ export function useVoiceSession(spaceId: string, jobId: string, paused = false) 
   const mode = "agent" as const;
   const gate = settings.data?.effective[mode];
   const blocked = gate && !gate.available ? gate.reason : null;
+  // An admin switched voice off for the organization: there is nothing to start, so no control is offered.
+  const off = settings.data?.modes?.[mode] === false;
   const active = snapshot.phase === "live" || snapshot.phase === "starting";
 
   useEffect(() => {
@@ -65,6 +67,7 @@ export function useVoiceSession(spaceId: string, jobId: string, paused = false) 
     active,
     gate,
     blocked,
+    off,
     label: "Talk to the voice agent",
     start: press,
     error: active ? null : snapshot.error,

@@ -16,6 +16,7 @@ import type { Hub } from "../stream/hub.js";
 
 export interface ActionToolsDeps {
   broker: Broker;
+  hasDesktop(spaceId: string): boolean;
   hub: Hub;
   /** The address people reach TurnPanel at, for a full link; undefined when it isn't known. */
   publicUrl?: () => string | undefined;
@@ -30,10 +31,16 @@ function asPerson(p: Principal): Principal {
 }
 
 /** Whether the person may use what an action leads to, in the space it works in. */
-function allowed(broker: Broker, p: Principal, action: AnyAction, spaceId: string | undefined): boolean {
+function allowed(
+  deps: ActionToolsDeps,
+  p: Principal,
+  action: AnyAction,
+  spaceId: string | undefined,
+): boolean {
+  if (action.id === "desktop.open" && spaceId && !deps.hasDesktop(spaceId)) return false;
   if (!action.needs) return true;
   if (action.needs.scope === "space" && !spaceId) return true;
-  return broker.decide(asPerson(p), action.needs, spaceId, {}).allowed;
+  return deps.broker.decide(asPerson(p), action.needs, spaceId, {}).allowed;
 }
 
 /** `actions.list` and `actions.run` (actions.md section 4): the action registry for jobs, programs, apps and the CLI. */
@@ -43,7 +50,7 @@ export function registerActionTools(registry: ToolRegistry, deps: ActionToolsDep
     const here = registry.impliedSpace(p);
     const words = (input.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
     const items = ACTIONS.filter((a) => a.remote)
-      .filter((a) => allowed(deps.broker, p, a, a.space ? here : undefined))
+      .filter((a) => allowed(deps, p, a, a.space ? here : undefined))
       .filter((a) => {
         const hay = `${a.id} ${a.label} ${a.description} ${a.keywords ?? ""}`.toLowerCase();
         return words.every((w) => hay.includes(w));
@@ -78,7 +85,7 @@ export function registerActionTools(registry: ToolRegistry, deps: ActionToolsDep
     const spaceId = actionSpace(action, params, registry.impliedSpace(p));
     const link = actionLink(action, params, spaceId);
     if (!link) throw new ApiError("invalid_input", `${action.label} works in a space: give params.spaceId.`);
-    if (!allowed(deps.broker, p, action, spaceId))
+    if (!allowed(deps, p, action, spaceId))
       throw new ApiError("forbidden", `The person you act for can't use ${action.label} here.`);
 
     const topic = `actions:${personId}` as const;

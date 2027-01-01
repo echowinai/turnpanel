@@ -9,6 +9,7 @@ import {
   parseTopic,
   portTools,
   type RailMarker,
+  railMarker,
   type ServerFrame,
   settingsTools,
   spaceTools,
@@ -23,32 +24,18 @@ import {
   type VoiceFrame,
 } from "@turnpanel/api/voice-live";
 import type { Broker } from "../broker/broker.js";
-import type { LiveViewer } from "../browser/live.js";
+import type { DesktopPort } from "../services/desktop-view.js";
 import type { Hub } from "./hub.js";
 import { PresenceBook } from "./presence.js";
 
 /** A connected client's socket, as the stream server needs it. */
 export interface StreamSocket {
   send(data: string): void;
-  /** Sends one binary WebSocket message. Only the browser topic uses it (api.md section 4). */
+  /** Sends one binary WebSocket message. Desktop streams use it (api.md section 4). */
   sendBinary?(data: Uint8Array): void;
   /** Bytes accepted by the socket but not yet written to the network, for per-viewer pacing. */
   bufferedAmount?(): number;
   close(code?: number, reason?: string): void;
-}
-
-/**
- * The live browser view, as the stream server needs it (browser.md section 3). The browser module
- * implements it; the stream server only knows how to connect a socket to it.
- */
-export interface BrowserStreamPort {
-  attach(spaceId: string, viewer: LiveViewer, opts: { canControl: boolean }): () => void;
-  /** Returns a refusal to show the viewer, or nothing. */
-  input(
-    spaceId: string,
-    viewer: LiveViewer,
-    input: unknown,
-  ): Promise<{ code: string; message: string } | undefined>;
 }
 
 /** What `terminal:<spaceId>:<terminalId>` needs from the terminal service; only the person who opened a terminal reaches it. */
@@ -80,10 +67,10 @@ export interface StreamDeps {
   locateJob(jobId: string): string | undefined;
   /** Stored events after a seq, for resuming a job topic (job-events.md §4). */
   replayJob(spaceId: string, jobId: string, afterSeq: number): JobEvent[];
-  /** Input for topics that take it (browser:<spaceId>). */
+  /** Input for topics that take it (desktop:<spaceId>). */
   onInput?(principal: Principal, topic: Topic, input: unknown): void;
-  /** The live browser view behind `browser:<spaceId>`. Without it that topic delivers nothing. */
-  browser?: BrowserStreamPort;
+  desktop?: DesktopPort;
+  desktopJob?: (space: string, person: string, send: (jobId: string | null) => void) => () => void;
   /** Without it, voice topics are refused. */
   voice?: VoiceTopicHooks;
   /** Without it, terminal topics are refused. */
@@ -108,6 +95,8 @@ interface ConnectionDeps extends StreamDeps {
  * they are, so nothing about the topic is copied here.
  */
 export interface RemoteTopics {
+  /** Connected peers and subsequent reconnects, once per peer rather than per space. */
+  railPeers?(join: (nodeId: string) => void): () => void;
   /** The node a space lives on when it is not this one; undefined when it is here or unknown. */
   otherHome(spaceId: string): string | undefined;
   open(args: {
@@ -124,8 +113,7 @@ interface Subscription {
   /** Set when the subscription runs on another node: where this client's input frames go. */
   remote?: { send(rawFrame: string): void };
   unsubscribe: () => void;
-  /** Set for `browser:<spaceId>`: where its input goes. */
-  browser?: { spaceId: string; viewer: LiveViewer };
+  desktop?: ReturnType<DesktopPort>;
   /** Set for a terminal topic. */
   terminal?: { spaceId: string; terminalId: string };
   /** Set for `space:<spaceId>:presence`: where its input goes. */
@@ -160,6 +148,9 @@ function topicAccess(topic: Topic, deps: ConnectionDeps): { tool: AnyTool | null
       if (!spaceId) throw new ApiError("not_found", "That terminal doesn't exist.");
       return { tool: terminalTools.terminalOpen, spaceId };
     }
+    case "desktop-job":
+    case "desktop":
+      return { tool: terminalTools.terminalOpen, spaceId: t.id };
     case "space-runtime":
     case "browser":
       return { tool: spaceTools.spacesGet, spaceId: t.id };
@@ -178,6 +169,7 @@ export class StreamConnection {
     private readonly socket: StreamSocket,
     readonly principal: Principal,
     private readonly deps: ConnectionDeps,
+    private readonly forwarded = false,
   ) {}
 
   private send(frame: ServerFrame): void {
@@ -244,17 +236,8 @@ export class StreamConnection {
         sub.remote.send(raw);
         return;
       }
-      if (sub.browser && this.deps.browser) {
-        const { spaceId, viewer } = sub.browser;
-        void this.deps.browser.input(spaceId, viewer, frame.input).then((refused) => {
-          // A refused input is a notice on the subscription, not an error frame: an error would end it.
-          if (refused)
-            this.send({
-              op: "event",
-              sub: frame.sub,
-              event: { type: "notice", code: refused.code, message: refused.message },
-            });
-        });
+      if (sub.desktop) {
+        sub.desktop.input(frame.input);
         return;
       }
       if (sub.terminal) {
@@ -342,27 +325,76 @@ export class StreamConnection {
       }
       return;
     }
-    if (parsed.kind === "browser" && parsed.id && this.deps.browser) {
-      const spaceId = parsed.id;
-      const viewer: LiveViewer = {
-        personId: this.principal.personId as string,
-        sendEvent: (event) => this.send({ op: "event", sub: id, event }),
-        sendFrame: (frame) => {
-          if (!this.closed) this.socket.sendBinary?.(encodeLiveFrame(id, frame));
-        },
-        buffered: () => this.socket.bufferedAmount?.() ?? 0,
-      };
-      // Whoever may act in the space may take control of its browser; watching needs only read.
-      const canControl = this.deps.broker.decide(this.principal, jobTools.jobsSend, spaceId, {}).allowed;
+    if (parsed.kind === "desktop-job") {
+      if (
+        !this.deps.desktopJob ||
+        !parsed.id ||
+        this.principal.caller !== "session" ||
+        !this.principal.personId
+      ) {
+        this.send({
+          op: "error",
+          sub: id,
+          code: "forbidden",
+          message: "Sign in to see the controlling job.",
+        });
+        return;
+      }
+      const unsubscribe = this.deps.desktopJob(parsed.id, this.principal.personId, (jobId) => {
+        this.send({ op: "event", sub: id, event: { jobId } });
+      });
+      this.subs.set(id, { topic, unsubscribe });
+      return;
+    }
+    if (parsed.kind === "desktop") {
       try {
-        // Attaching can fail before anything streams (no Chrome on this computer, for one): that
-        // ends this subscription with an error frame, never the server process.
-        const unsubscribe = this.deps.browser.attach(spaceId, viewer, { canControl });
-        this.subs.set(id, { topic, unsubscribe, browser: { spaceId, viewer } });
+        if (
+          !this.deps.desktop ||
+          !parsed.id ||
+          this.principal.caller !== "session" ||
+          !this.principal.personId
+        )
+          throw new ApiError("forbidden", "Sign in to view your desktop.");
+        let seq = 0;
+        const desktop = this.deps.desktop(parsed.id, this.principal.personId, {
+          authorize: () => this.authorise(topic),
+          buffered: () => this.socket.bufferedAmount?.() ?? 0,
+          frame: (payload, video) => {
+            const bytes = encodeLiveFrame(
+              id,
+              video ?? {
+                seq: ++seq,
+                codec: "jpeg",
+                keyframe: true,
+                width: 1280,
+                height: 800,
+                captureTime: Date.now(),
+                payload,
+              },
+            );
+            if (this.socket.sendBinary) this.socket.sendBinary(bytes);
+            else
+              this.send({
+                op: "event",
+                sub: id,
+                event: { desktopFrame: Buffer.from(bytes).toString("base64") },
+              });
+          },
+          state: (event) => this.send({ op: "event", sub: id, event }),
+          error: (message) => {
+            this.subs.delete(id);
+            this.send({ op: "error", sub: id, code: "unavailable", message });
+          },
+        });
+        this.subs.set(id, { topic, unsubscribe: desktop.close, desktop });
       } catch (err) {
         const e = ApiError.from(err);
         this.send({ op: "error", sub: id, code: e.code, message: e.message });
       }
+      return;
+    }
+    if (parsed.kind === "browser") {
+      this.send({ op: "error", sub: id, code: "unavailable", message: "Open Desktop instead." });
       return;
     }
     // The notifications, accounts and rail topics are shared by everyone, so each person gets only their own events.
@@ -401,7 +433,17 @@ export class StreamConnection {
       });
       return;
     }
-    this.subs.set(id, { topic, unsubscribe });
+    const stopRail =
+      parsed.kind === "rail" && !this.forwarded && this.principal.caller === "session"
+        ? this.followRemoteRail(id)
+        : undefined;
+    this.subs.set(id, {
+      topic,
+      unsubscribe: () => {
+        unsubscribe();
+        stopRail?.();
+      },
+    });
     if (parsed.kind === "appearance" && this.deps.appearanceSnapshot)
       this.send({ op: "event", sub: id, event: this.deps.appearanceSnapshot() });
     // The rail has no tool to read, so a new subscriber is told where every space stands right now.
@@ -421,8 +463,10 @@ export class StreamConnection {
       // Not found here: ask the other nodes, which is how a job id alone is located.
       return this.deps.locateJob(parsed.id) ? undefined : {};
     }
-    // The live browser view is binary frames, which the node link doesn't carry.
+    // Desktop JPEGs cross the JSON node link as base64 and return to binary at the origin.
     if (
+      parsed.kind === "desktop-job" ||
+      parsed.kind === "desktop" ||
       parsed.kind === "space-jobs" ||
       parsed.kind === "space-runtime" ||
       parsed.kind === "space-presence" ||
@@ -434,6 +478,69 @@ export class StreamConnection {
       return nodeId ? { nodeId } : undefined;
     }
     return undefined;
+  }
+
+  private followRemoteRail(id: string) {
+    const remote = this.deps.remote;
+    const personId = this.principal.personId;
+    if (!remote?.railPeers || !personId) return;
+    const peers = new Map<string, { close?: () => void }>();
+    const stop = remote.railPeers((nodeId) => {
+      if (peers.has(nodeId)) return;
+      const entry: { close?: () => void } = {};
+      peers.set(nodeId, entry);
+      const current = () => peers.get(nodeId) === entry;
+      const active = new Set<string>();
+      const visible = (spaceId: string) =>
+        remote.otherHome(spaceId) === nodeId &&
+        this.deps.broker.effectiveSpaceRole(personId, spaceId) !== undefined;
+      const end = () => {
+        if (!current()) return;
+        peers.delete(nodeId);
+        // A new subscription only replays non-idle spaces. Clear stale markers first.
+        for (const spaceId of active)
+          if (visible(spaceId))
+            this.send({
+              op: "event",
+              sub: id,
+              event: { spaceId, attention: 0, running: false, offline: false },
+            });
+      };
+      void remote
+        .open({
+          nodeId,
+          principal: this.principal,
+          frame: JSON.stringify({ op: "sub", id, topic: "workspace:rail" }),
+          onEnd: end,
+          onFrame: (raw) => {
+            if (!current()) return;
+            let frame: ServerFrame;
+            try {
+              frame = JSON.parse(raw);
+            } catch {
+              return;
+            }
+            if (frame?.op !== "event" || frame.sub !== id) return;
+            const parsed = railMarker.safeParse(frame.event);
+            if (!parsed.success || !visible(parsed.data.spaceId)) return;
+            const marker = parsed.data;
+            if (marker.running || marker.attention || marker.offline) active.add(marker.spaceId);
+            else active.delete(marker.spaceId);
+            this.send({ op: "event", sub: id, event: marker });
+          },
+        })
+        .then((stream) => {
+          if (current()) entry.close = () => stream.close();
+          else stream.close();
+        })
+        .catch(end);
+    });
+    return () => {
+      stop();
+      const opened = [...peers.values()];
+      peers.clear();
+      for (const peer of opened) peer.close?.();
+    };
   }
 
   private forward(id: string, topic: Topic, afterSeq: number | undefined, target: { nodeId?: string }): void {
@@ -456,7 +563,21 @@ export class StreamConnection {
         frame,
         ...(target.nodeId ? { nodeId: target.nodeId } : {}),
         onFrame: (data) => {
-          if (!this.closed) this.socket.send(data);
+          if (this.closed || cancelled) return;
+          if (topic.startsWith("desktop:")) {
+            const frame = JSON.parse(data);
+            if (frame.sub !== id) return;
+            if (frame.op === "event" && typeof frame.event?.desktopFrame === "string") {
+              if ((this.socket.bufferedAmount?.() ?? 0) < 512 * 1024)
+                this.socket.sendBinary?.(Buffer.from(frame.event.desktopFrame, "base64"));
+              return;
+            }
+            if (frame.op === "error") {
+              entry.unsubscribe();
+              this.subs.delete(id);
+            }
+          }
+          this.socket.send(data);
         },
         onEnd: () => {
           if (cancelled || this.subs.get(id) !== entry) return;
@@ -529,8 +650,8 @@ export class StreamServer {
     return this.deps.presence;
   }
 
-  connect(socket: StreamSocket, principal: Principal): StreamConnection {
-    const conn = new StreamConnection(socket, principal, this.deps);
+  connect(socket: StreamSocket, principal: Principal, options?: { forwarded: boolean }): StreamConnection {
+    const conn = new StreamConnection(socket, principal, this.deps, options?.forwarded);
     this.connections.add(conn);
     return conn;
   }

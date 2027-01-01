@@ -57,6 +57,20 @@ describe("validateSurface", () => {
     if (!r.ok) expect(r.issues[0]?.message).toContain("stack");
   });
 
+  it("rejects unsupported typography in text, headings and patches", () => {
+    for (const type of ["text", "heading"]) {
+      for (const override of [{ size: "9px" }, { weight: 900 }, { tone: "red" }, { align: "justify" }]) {
+        expect(validateSurface({ version: 1, root: { type, text: "Status", ...override } }).ok).toBe(false);
+      }
+    }
+    expect(
+      applyPatch(
+        { version: 1, root: { type: "text", id: "tip", text: "Help", variant: "hint" } },
+        { units: { tip: { variant: "html" } } },
+      ).ok,
+    ).toBe(false);
+  });
+
   it("rejects unknown props, so there is nowhere to put a colour", () => {
     const r = validateSurface({ version: 1, root: { type: "text", text: "Hi", color: "red" } });
     expect(r.ok).toBe(false);

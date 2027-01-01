@@ -1,4 +1,4 @@
-import type { JobEvent } from "@turnpanel/api";
+import { type JobEvent, providerFailureMessage } from "@turnpanel/api";
 import { SPACE_OWNER } from "../jobs/space-owner.js";
 import type { Hub } from "../stream/hub.js";
 import type { NotificationService } from "./service.js";
@@ -170,7 +170,14 @@ export function attachNotificationHooks(deps: NotificationHookDeps): () => void 
       case "turn.ended": {
         if (["rate_limited", "billing_error", "usage_limit"].includes(event.data.error?.code ?? "")) return;
         if (event.data.outcome === "failed") {
-          failed(spaceId, jobId, job, event.data.error?.message);
+          failed(
+            spaceId,
+            jobId,
+            job,
+            event.data.error?.code === "provider_error"
+              ? providerFailureMessage(event.data.error.message)
+              : event.data.error?.message,
+          );
         }
         return;
       }

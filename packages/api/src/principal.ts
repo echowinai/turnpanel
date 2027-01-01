@@ -38,3 +38,8 @@ export interface Principal {
   userAgent?: string;
   via?: "cli";
 }
+
+/** Role checks for operations the person can also delegate to their current Director. */
+export function isPersonalCaller(p: Principal): boolean {
+  return Boolean(p.personId && !p.service && (p.caller === "session" || p.caller === "director"));
+}

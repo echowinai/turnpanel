@@ -11,7 +11,12 @@ import { adapterForInstalled } from "../harnesses/installed-adapters.js";
 import type { LatestReleases } from "../harnesses/latest-releases.js";
 import { HarnessModelReports } from "../harnesses/models.js";
 import { PiAdapter } from "../harnesses/pi/pi-adapter.js";
-import { type HarnessUpdates, installedHarnesses, registerHarnessTools } from "../harnesses/tools.js";
+import {
+  type HarnessToolsDeps,
+  type HarnessUpdates,
+  installedHarnesses,
+  registerHarnessTools,
+} from "../harnesses/tools.js";
 import type { HarnessAdapter, ProcessLauncher } from "../harnesses/types.js";
 import { HarnessUsageReports } from "../harnesses/usage.js";
 import { UsageBurn } from "../harnesses/usage-burn.js";
@@ -53,6 +58,8 @@ export interface HarnessParts {
 /** pi, the installed harnesses and their tools (harnesses.md). */
 export function composeHarnesses(o: {
   registry: ToolRegistry;
+  route: NonNullable<HarnessToolsDeps["route"]>;
+  installPolicy: NonNullable<HarnessToolsDeps["installPolicy"]>;
   layout: Layout;
   models: Models;
   /** No VM (Computer, a local space): harnesses run and install on the host. */
@@ -70,7 +77,7 @@ export function composeHarnesses(o: {
   broker: CredentialBroker;
   /** Reads Claude Code limits from Claude's usage endpoint for the Usage widget (harnesses.md §9). */
   claudeUsage?: ClaudeUsageApi;
-  /** The newest npm releases, for harnesses a space installs from the latest channel (harnesses.md §6). */
+  /** The newest npm releases, for harness upgrades (harnesses.md §6). */
   latestReleases?: LatestReleases;
   /** Reads Antigravity limits from Google's quota service with a person's kept sign-in file (harnesses.md §9). */
   antigravityUsage?(file: string | undefined): Promise<AntigravityUsageReading>;
@@ -182,6 +189,8 @@ export function composeHarnesses(o: {
   };
 
   const updates = registerHarnessTools(o.registry, {
+    route: o.route,
+    installPolicy: o.installPolicy,
     db: (spaceId) => o.space(spaceId).db,
     accounts: o.accounts,
     broker: o.broker,
@@ -204,7 +213,6 @@ export function composeHarnesses(o: {
     usageBurn,
     usageChanged: (spaceId, personId, harness, key, windows) =>
       o.space(spaceId).jobs.warnUsage(personId, harness, key, windows),
-    signedIn: (spaceId, personId, harness) => o.space(spaceId).jobs.harnessSignedIn(personId, harness),
     runningSubagents: (spaceId, jobId) => o.space(spaceId).jobs.runningSubagents(jobId),
     runningProcesses: (spaceId, harness) => o.space(spaceId).jobs.runningProcesses(harness),
     alwaysAllowed: (spaceId) => o.space(spaceId).jobs.alwaysAllowed(),

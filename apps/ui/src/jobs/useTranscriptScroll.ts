@@ -18,12 +18,16 @@ const reducedMotion = (): boolean =>
  * - `startAway` (read once, when the page opens) starts it let go, for a page coming back to where the person had
  *   scrolled up to; the space's place keeper (spaces/resume.tsx) scrolls the sheet there.
  */
-export function useTranscriptScroll(dependency: unknown, enabled: boolean, startAway = false) {
+export function useTranscriptScroll(
+  dependency: unknown,
+  enabled: boolean,
+  startAway = false,
+  streaming = false,
+) {
   const end = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const following = useRef(!startAway);
   const away = useRef(startAway);
-  const lastTop = useRef(0);
   const [showJump, setShowJump] = useState(false);
 
   const syncMetrics = useCallback((scrollHeight: number, scrollTop: number, clientHeight: number) => {
@@ -45,12 +49,10 @@ export function useTranscriptScroll(dependency: unknown, enabled: boolean, start
     const el = end.current?.closest("[data-transcript-scroller], main") as HTMLElement | null;
     scroller.current = el;
     if (!el) return;
-    lastTop.current = el.scrollTop;
     const onScroll = () => {
       const scrollHeight = el.scrollHeight;
       const clientHeight = el.clientHeight;
       let scrollTop = el.scrollTop;
-      lastTop.current = scrollTop;
       const distance = Math.max(0, scrollHeight - scrollTop - clientHeight);
       following.current = shouldFollowAfterScroll(distance, away.current);
       // Growth or browser anchoring can push the view off the bottom with no gesture: take it back.
@@ -58,7 +60,6 @@ export function useTranscriptScroll(dependency: unknown, enabled: boolean, start
         el.scrollTop = scrollHeight;
         following.current = true;
         scrollTop = Math.max(0, scrollHeight - clientHeight);
-        lastTop.current = scrollTop;
       }
       if (following.current) away.current = false;
       syncMetrics(scrollHeight, scrollTop, clientHeight);
@@ -129,15 +130,14 @@ export function useTranscriptScroll(dependency: unknown, enabled: boolean, start
       sync();
       return;
     }
-    const smooth = !first.current && !reducedMotion();
+    const smooth = !streaming && !first.current && !reducedMotion();
     first.current = false;
     const frame = requestAnimationFrame(() => {
       el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
-      lastTop.current = el.scrollTop;
       setShowJump(false);
     });
     return () => cancelAnimationFrame(frame);
-  }, [dependency, enabled, sync]);
+  }, [dependency, enabled, streaming, sync]);
 
   const jump = useCallback(() => {
     const el = scroller.current;
@@ -153,5 +153,5 @@ export function useTranscriptScroll(dependency: unknown, enabled: boolean, start
     following.current = false;
   }, []);
 
-  return { end, scroller, showJump, jump, stopFollowing };
+  return { end, scroller, following, showJump, jump, stopFollowing };
 }

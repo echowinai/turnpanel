@@ -1,6 +1,6 @@
 import { ArrowUpRightIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
 import { directorToolSummary, readableToolNames, toolGroupSummary, toolPresentation } from "@turnpanel/api";
-import { createContext, useContext, useId, useState } from "react";
+import { createContext, memo, useContext, useId, useState } from "react";
 import { Link, useParams } from "react-router";
 import { copyText } from "../design/clipboard";
 import { formatBytes } from "../design/format";
@@ -214,7 +214,7 @@ export function progressWords(progress: ToolCall["progress"]): string | undefine
  * (summary, how long it took) and a caret that shows on hover. It opens with no box to its input, the output it
  * streamed, the preview of large output and file diffs.
  */
-export function ToolRow({
+export const ToolRow = memo(function ToolRow({
   call,
   nested = false,
   director = false,
@@ -240,12 +240,6 @@ export function ToolRow({
   const presentation = toolPresentation(call);
   const { spaceId } = useParams();
   const fields = call.input && typeof call.input === "object" ? (call.input as Record<string, unknown>) : {};
-  const terminalResult = jsonOutput(call.output) as Record<string, unknown> | undefined;
-  const terminalId = fields.sessionId ?? terminalResult?.sessionId;
-  const terminalLink =
-    presentation.id?.startsWith("terminal.") && typeof terminalId === "string" && spaceId
-      ? `/spaces/${spaceId}/terminal?session=${encodeURIComponent(terminalId)}`
-      : null;
   const paths = [
     ...new Set([...call.locations.map((location) => location.path), fields.path, fields.file_path]),
   ].filter((path): path is string => typeof path === "string" && /^(?:\/[^/]|[A-Za-z]:[\\/])/.test(path));
@@ -264,10 +258,18 @@ export function ToolRow({
   const took = between(call.startedAt, call.endedAt);
   const running = call.status === "running";
   // A TurnPanel or MCP tool's JSON answer reads better as fields than as JSON (the raw form is a click away).
-  const structured =
-    !call.result && !running && (call.category === "turnpanel" || call.name.startsWith("mcp__"))
-      ? jsonOutput(call.output)
-      : undefined;
+  const showStructured =
+    open && !call.result && !running && (call.category === "turnpanel" || call.name.startsWith("mcp__"));
+  const terminal = spaceId && presentation.id.startsWith("terminal.");
+  // Closed rows only need output for a terminal link whose session isn't already in the input.
+  const parsed =
+    showStructured || (terminal && fields.sessionId == null) ? jsonOutput(call.output) : undefined;
+  const structured = showStructured ? parsed : undefined;
+  const terminalId = fields.sessionId ?? (parsed as { sessionId?: unknown } | undefined)?.sessionId;
+  const terminalLink =
+    terminal && typeof terminalId === "string"
+      ? `/spaces/${spaceId}/terminal?session=${encodeURIComponent(terminalId)}`
+      : null;
   const progress = running ? progressWords(call.progress) : undefined;
   const approval = call.approval ? approvalWords(call.approval, viewer) : undefined;
   const waiting = call.approval !== undefined && !call.approval.resolved;
@@ -464,7 +466,7 @@ export function ToolRow({
       ) : null}
     </div>
   );
-}
+});
 
 /**
  * Loads a call's shortened events whole (job-events.md section 4, "Reading a thread"); the transcript provides it

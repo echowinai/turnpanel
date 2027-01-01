@@ -8,9 +8,8 @@ import { toolKey, useTool, useToolMutation } from "../api/hooks";
 import { useSession } from "../auth/session";
 import { Button } from "../design/button";
 import { copyText } from "../design/clipboard";
-import { Select } from "../design/controls";
 import { relativeTime } from "../design/format";
-import { Callout, ConfirmDialog, Group, Loaded, SettingsSkeleton, type Tone } from "../design/kit";
+import { Callout, ConfirmDialog, Group, Loaded, SettingsSkeleton, Switch, type Tone } from "../design/kit";
 import { StatusDot } from "../design/status-dot";
 import { Tip } from "../design/tip";
 import { HarnessSignInButton } from "../harnesses/HarnessLogin";
@@ -22,7 +21,7 @@ type Step = "install" | "update" | "reinstall";
 
 const WORKING_WORDS: Record<Step, string> = {
   install: "Installing",
-  update: "Updating",
+  update: "Upgrading",
   reinstall: "Reinstalling",
 };
 
@@ -31,7 +30,7 @@ function sourceWords(id: string): string {
   const entry = HARNESS_CATALOGUE.find((h) => h.id === id);
   if (!entry) return "the catalogue's pinned version";
   if (entry.install.kind === "npm")
-    return `the npm package ${entry.install.package}@${entry.install.version}`;
+    return `the latest available version of the npm package ${entry.install.package}`;
   if (entry.install.kind === "vendor_script") {
     let host = entry.install.url;
     try {
@@ -39,6 +38,8 @@ function sourceWords(id: string): string {
     } catch {
       // Keep the whole address when it isn't a URL.
     }
+    if (entry.install.versionArg)
+      return `the vendor's installer script from ${host} for version ${entry.install.version}`;
     return `the vendor's installer script from ${host}, which installs its latest version (tested with ${entry.install.version})`;
   }
   return "the base image";
@@ -47,6 +48,7 @@ function sourceWords(id: string): string {
 /** What installing gives: the pinned version, or a vendor script's latest. */
 function installsWords(id: string, pinned: string): string {
   const entry = HARNESS_CATALOGUE.find((h) => h.id === id);
+  if (entry?.install.kind === "npm") return "Installs the latest available version";
   return entry && !installsPinnedVersion(entry)
     ? `Installs the latest (tested with ${pinned})`
     : `Installs ${pinned}`;
@@ -111,7 +113,7 @@ export function ToolCard({
     onSettled: refreshInstall,
   });
   const check = useToolMutation("harnesses.check", { space: spaceId, onSuccess: () => void refresh() });
-  const setChannel = useToolMutation("harnesses.setChannel", {
+  const setAutoUpdate = useToolMutation("harnesses.setAutoUpdate", {
     space: spaceId,
     onSuccess: () => void refresh(),
   });
@@ -146,7 +148,7 @@ export function ToolCard({
   };
 
   // A quiet line under the name: what is installed, or what an install would bring. Nothing says "unknown".
-  const availableVersion = h.channel === "latest" ? h.latestVersion : h.pinnedVersion;
+  const availableVersion = h.latestVersion ?? h.pinnedVersion;
   const facts = [
     h.builtIn ? "Built in" : null,
     h.installed && h.version ? `Version ${h.version}` : null,
@@ -168,21 +170,6 @@ export function ToolCard({
         mode ? { term: "New jobs", value: `Start in ${mode.label}` } : null,
       ].filter((d): d is { term: string; value: string } => d !== null)
     : [];
-  // Which release stream an npm-installed harness follows. Only recording the choice; the Update button installs.
-  const showChannel = h.installed && h.offersLatest;
-  const mayChoose = showChannel && can("harnesses.setChannel");
-  const chooseChannel = (channel: "pinned" | "latest") => {
-    if (channel === h.channel) return;
-    setChannel.mutate(
-      { harness: h.id, channel },
-      {
-        // Back to the tested version also installs it, so it is one step.
-        onSuccess: (info) => {
-          if (channel === "pinned" && info.updateAvailable) step("update");
-        },
-      },
-    );
-  };
   const mayInstall = !h.installed && can("harnesses.install");
   const mayUpdate = h.installed && h.updateAvailable && can("harnesses.update");
   const mayRemove = h.installed && !h.builtIn && can("harnesses.remove");
@@ -200,7 +187,7 @@ export function ToolCard({
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h3 className="truncate text-ui font-semibold text-ink">{h.label}</h3>
             {facts.length > 0 ? (
-              <p className="truncate text-micro text-ink-subtle" title={facts.join(" · ")}>
+              <p className="wrap-anywhere text-micro text-ink-subtle" title={facts.join(" · ")}>
                 {facts.join(" · ")}
               </p>
             ) : null}
@@ -223,38 +210,33 @@ export function ToolCard({
             ))}
           </dl>
         ) : null}
-        {showChannel ? (
+        {h.installed && !h.builtIn ? (
           <div className="flex flex-col gap-1 border-t border-line pt-3 text-micro">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-ink-subtle">Release</span>
-              {mayChoose ? (
-                <Select
-                  size="sm"
-                  width="w-44"
-                  label={`Release channel for ${h.label}`}
-                  value={h.channel}
-                  options={[
-                    { value: "pinned", label: "Tested version" },
-                    { value: "latest", label: "Latest release" },
-                  ]}
-                  disabled={setChannel.isPending || working !== null}
-                  onValueChange={chooseChannel}
+              <span className="text-ink-subtle">Auto-update</span>
+              {can("harnesses.setAutoUpdate") ? (
+                <Switch
+                  label={`Auto-update ${h.label}`}
+                  checked={h.autoUpdate}
+                  disabled={setAutoUpdate.isPending || working !== null}
+                  onCheckedChange={(enabled) => setAutoUpdate.mutate({ harness: h.id, enabled })}
                 />
               ) : (
-                <span className="text-ink-muted">
-                  {h.channel === "latest" ? "Latest release" : "Tested version"}
-                </span>
+                <span className="text-ink-muted">{h.autoUpdate ? "On" : "Off"}</span>
               )}
             </div>
-            {h.channel === "latest" ? (
+            {h.autoUpdate ? (
               <p className="m-0 text-ink-subtle">
-                Latest release, not tested with TurnPanel.{" "}
-                {h.latestVersion ? `Newest: ${h.latestVersion}` : "Couldn't look up the newest release."}
+                Checks when the space or a job starts. Upgrades wait until {h.label} is idle.
               </p>
             ) : null}
-            {setChannel.error ? (
+            {HARNESS_CATALOGUE.find((entry) => entry.id === h.id)?.install.kind === "npm" &&
+            !h.latestVersion ? (
+              <p className="m-0 text-ink-subtle">Couldn't look up the newest release.</p>
+            ) : null}
+            {setAutoUpdate.error ? (
               <Callout tone="danger" role="alert">
-                {setChannel.error.message}
+                {setAutoUpdate.error.message}
               </Callout>
             ) : null}
           </div>
@@ -323,7 +305,7 @@ export function ToolCard({
         ) : null}
       </div>
       {signIn || mayInstall || mayUpdate || h.installed ? (
-        <div className="flex items-center gap-1 border-t border-line px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1 border-t border-line px-3 py-2">
           {signIn ? (
             <HarnessSignInButton
               size="sm"
@@ -349,7 +331,7 @@ export function ToolCard({
           ) : null}
           {mayUpdate ? (
             <Button size="sm" variant="tonal" disabled={working !== null} onClick={() => setAsking("update")}>
-              {working === "update" ? "Updating" : "Update"}
+              {working === "update" ? "Upgrading" : "Upgrade"}
             </Button>
           ) : null}
           <span className="ml-auto flex items-center gap-1">
@@ -395,8 +377,8 @@ export function ToolCard({
       <ConfirmDialog
         open={asking === "install" || asking === "update" || asking === "reinstall"}
         onOpenChange={(o) => !o && setAsking(null)}
-        title={`${asking === "update" ? "Update" : asking === "reinstall" ? "Reinstall" : "Install"} ${h.label}?`}
-        confirmLabel={asking === "update" ? "Update" : asking === "reinstall" ? "Reinstall" : "Install"}
+        title={`${asking === "update" ? "Upgrade" : asking === "reinstall" ? "Reinstall" : "Install"} ${h.label}?`}
+        confirmLabel={asking === "update" ? "Upgrade" : asking === "reinstall" ? "Reinstall" : "Install"}
         onConfirm={() => asking && asking !== "remove" && step(asking)}
       >
         {asking === "reinstall" ? (
@@ -410,7 +392,9 @@ export function ToolCard({
             across image updates. It needs the space's network to reach the source.
           </p>
         )}
-        {asking === "update" || asking === "reinstall" ? (
+        {asking === "update" ? (
+          <p>Finish any jobs using {h.label} before upgrading.</p>
+        ) : asking === "reinstall" ? (
           <p>Running jobs keep the old version until they restart.</p>
         ) : null}
       </ConfirmDialog>
@@ -437,7 +421,7 @@ export function ToolCard({
 export function ToolsSettings() {
   const space = useSpace();
   const client = useQueryClient();
-  const harnesses = useTool("harnesses.list", {}, { space: space.id });
+  const harnesses = useTool("harnesses.list", { checkUpdates: true }, { space: space.id });
   const check = useToolMutation("harnesses.check", { space: space.id });
   const [checkingAll, setCheckingAll] = useState(false);
   const checkAll = async () => {

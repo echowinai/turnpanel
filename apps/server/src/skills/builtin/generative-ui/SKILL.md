@@ -17,6 +17,26 @@ TurnPanel gives every job an interactive Generative UI renderer (`ui_show` / `ui
 4. **Wire `action` when the person should pick or confirm.** Units with `action` (`map`, `compare`, `board`, `calendar`, `simulator`, `poll`, `chart`, `table`, `choice`, `button`, `fields`) send structured outcomes back to you as the next user turn.
 5. **Use emojis as crisp visual symbols and icons.** Set `icon` on the root surface, `pane` headers, `metric` tiles, `map` places (they render right inside each map pin and list row!), `compare` options, `weather` days, `poll` choices, `list` items, or `icon` units. Pick one clear, domain-relevant emoji per element (for example `📊`, `🗺️`, `☕`, `🚆`, `🌳`, `🏢`, `⚡`, `☀️`, `🌧️`, `📅`, `✅`, `🚀`) so the person can scan the surface instantly. Avoid stacking multiple emojis in a row.
 
+## Readable text in a narrow card
+
+Give each pane one subject. Use its title for the subject, a badge for status and a short sentence for the result. Move times and provenance to a caption. Keep the next step visible as a hint. Split separate facts across units instead of joining them with dots.
+
+```json
+{
+  "type": "pane",
+  "title": "Release checks",
+  "badge": "Passed",
+  "badgeTone": "success",
+  "children": [
+    { "type": "text", "variant": "lead", "size": "body", "text": "All three repositories passed." },
+    { "type": "text", "variant": "hint", "text": "Open the report for individual checks." },
+    { "type": "text", "variant": "caption", "text": "Updated at 9 AM UTC" }
+  ]
+}
+```
+
+Set `variant` on `text` to `body` for prose, `label` for a field name or `value` for one key figure. Use a `heading` with `level` 1 to 3 for structure. Text and headings accept `size` (micro, ui, body, h3, h2), `weight` (regular, medium, semibold), `tone` (default, muted, subtle, accent, success, warning, danger) and `align` (start, center, end). Keep important decisions at body size with clear wording. Reserve micro for metadata. Use end alignment for comparable numbers. Use plain strings, without Markdown or CSS.
+
 ## 2. Decision matrix: what unit to pick
 
 | Person's need | Unit(s) | Layout |

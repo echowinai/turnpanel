@@ -1,5 +1,7 @@
 # Browser warm-view measurements (#146)
 
+Historical benchmark for the retired Browser tab. Use commit `c2e510ff` to reproduce it.
+
 Measured 2026-11-08 on Linux arm64, Node 24.22.1, Chromium 156, loopback. The benchmark uses a real HostChromiumBackend with an animated fictional page, CDP JPEG capture, the production browser service, the real StreamClient over WebSocket, the production React hook and real canvas decoding. It creates temporary profiles and removes them on exit. No accounts or outside endpoints are involved.
 
 ```

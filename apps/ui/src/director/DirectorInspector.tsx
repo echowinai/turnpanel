@@ -503,6 +503,7 @@ const INACTIVE_VOICE: ReturnType<typeof useVoiceSession> = {
   active: false,
   gate: undefined,
   blocked: null,
+  off: true,
   label: "Voice",
   start: () => {},
   error: null,
