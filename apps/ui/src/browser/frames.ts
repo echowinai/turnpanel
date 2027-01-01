@@ -236,3 +236,21 @@ export function canvasSizeFor(
     ? { width: frame.width, height: frame.height }
     : { width: image.width, height: image.height };
 }
+
+/** The two WebCodecs pieces the view needs. Tests pass their own. */
+export interface Codecs {
+  createDecoder(output: (picture: DecodedPicture) => void, error: (e: unknown) => void): DecoderLike;
+  chunk(init: { type: "key" | "delta"; timestamp: number; data: Uint8Array }): unknown;
+}
+
+export function webCodecs(): Codecs | null {
+  if (typeof VideoDecoder === "undefined" || typeof EncodedVideoChunk === "undefined") return null;
+  return {
+    createDecoder: (output, error) =>
+      new VideoDecoder({
+        output: (f) => output(f as unknown as DecodedPicture),
+        error,
+      }) as unknown as DecoderLike,
+    chunk: (init) => new EncodedVideoChunk(init),
+  };
+}

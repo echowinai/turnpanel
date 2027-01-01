@@ -8,6 +8,16 @@ export interface Segment {
   seal: string;
 }
 
+const HOUR = 3_600_000;
+/** Far below what a healthy disk manages beside live work, so only a stuck scan reaches the deadline. */
+const MIN_SCAN_BYTES_PER_MS = 4096;
+
+/** How long a scan of these segments may take: an hour, or longer for a history too large to read in one. */
+export function scanTimeout(files: readonly Pick<Segment, "size">[]): number {
+  const bytes = files.reduce((n, file) => n + file.size, 0);
+  return Math.max(HOUR, Math.ceil(bytes / MIN_SCAN_BYTES_PER_MS));
+}
+
 export function stamp(path: string) {
   const s = lstatSync(path, { bigint: true, throwIfNoEntry: false });
   if (!s) return { size: 0, id: "" };

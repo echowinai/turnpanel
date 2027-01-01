@@ -23,8 +23,30 @@ import type { Item } from "./transcript";
 
 type Elicitation = Extract<Item, { type: "elicitation" }>;
 
+function desktopScopes(item: Elicitation, fields: ElicitationField[]) {
+  return (
+    item.mode === "form" &&
+    item.server === "desktop" &&
+    !item.terminalSessionId &&
+    fields.length === 2 &&
+    fields.every((f) => f.type === "boolean") &&
+    fields.some((f) => f.name === "allow") &&
+    fields.some((f) => f.name === "rememberForJob")
+  );
+}
+
+function singleChoice(item: Elicitation, fields = elicitationFields(item.requestedSchema)) {
+  if (desktopScopes(item, fields)) return fields.find((f) => f.name === "allow");
+  const field = fields[0];
+  if (item.mode !== "form" || item.terminalSessionId || fields.length !== 1 || field?.type !== "boolean")
+    return undefined;
+  return field;
+}
+
 /** What the request panel's eyebrow calls an elicitation. */
 export function elicitationLabel(item: Elicitation): string {
+  const choice = singleChoice(item);
+  if (choice) return choice.name === "allow" ? "Permission request" : "Question";
   return item.mode === "url" ? "Page to open" : "Details requested";
 }
 
@@ -84,6 +106,7 @@ function Resolved({ item, responder }: { item: Elicitation; responder: Responder
 /** What the form holds and how an answer goes out, shared by the card in the chat and the panel in the composer's place. */
 export function useElicitationAnswer(item: Elicitation, responder: Responder, onDone?: () => void) {
   const fields = useMemo(() => elicitationFields(item.requestedSchema), [item.requestedSchema]);
+  const choice = singleChoice(item, fields);
   const [values, setValues] = useState<Record<string, unknown>>(() => elicitationDefaults(fields));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<ElicitationAction | null>(null);
@@ -121,6 +144,8 @@ export function useElicitationAnswer(item: Elicitation, responder: Responder, on
   };
   return {
     fields,
+    choice,
+    desktopScopes: desktopScopes(item, fields),
     values,
     setValue: (name: string, v: unknown) => setValues((prev) => ({ ...prev, [name]: v })),
     errors,
@@ -132,6 +157,7 @@ export function useElicitationAnswer(item: Elicitation, responder: Responder, on
     may: responder.mayAnswer(),
     heading:
       item.title ??
+      choice?.label ??
       (item.mode === "url" ? `${item.server} asks you to open a page` : `${item.server} needs some details`),
     url: item.mode === "url" && item.url ? openableElicitationUrl(item.url) : undefined,
   };
@@ -170,6 +196,15 @@ export function ElicitationBody({
             <p className="text-ui text-ink-muted">
               TurnPanel won't open this address: it isn't a plain web page.
             </p>
+          )}
+        </>
+      ) : state.desktopScopes ? null : state.choice ? (
+        <>
+          {state.choice.label !== state.heading && state.choice.label !== item.message && (
+            <p className="text-ui font-medium [overflow-wrap:anywhere]">{state.choice.label}</p>
+          )}
+          {state.choice.description && (
+            <p className="text-ui text-ink-muted [overflow-wrap:anywhere]">{state.choice.description}</p>
           )}
         </>
       ) : (
@@ -212,7 +247,7 @@ export function ElicitationActions({
   className: string;
   primaryClassName?: string;
 }) {
-  const { busy, url } = state;
+  const { busy, url, choice } = state;
   if (item.terminalSessionId)
     return (
       <TerminalHandoffActions
@@ -230,7 +265,36 @@ export function ElicitationActions({
       <Button variant="neutral" disabled={busy} onClick={() => void state.answer("decline")}>
         Decline
       </Button>
-      {item.mode === "url" ? (
+      {choice ? (
+        <>
+          {state.desktopScopes && (
+            <Button
+              variant="neutral"
+              disabled={busy}
+              onClick={() => void state.answer("accept", { allow: true, rememberForJob: true })}
+            >
+              Allow for this job
+            </Button>
+          )}
+          {choice.name !== "allow" && (
+            <Button
+              variant="neutral"
+              disabled={busy}
+              onClick={() => void state.answer("accept", { [choice.name]: false })}
+            >
+              No
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            className={primaryClassName}
+            disabled={busy}
+            onClick={() => void state.answer("accept", { [choice.name]: true })}
+          >
+            {choice.name === "allow" ? (item.server === "desktop" ? "Allow for this turn" : "Allow") : "Yes"}
+          </Button>
+        </>
+      ) : item.mode === "url" ? (
         url ? (
           <Button
             variant="primary"

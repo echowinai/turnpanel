@@ -8,6 +8,7 @@ import { Button } from "../design/button";
 import { Callout, ConfirmDialog } from "../design/kit";
 import { StatusDot } from "../design/status-dot";
 import { migrationOf } from "../rail/markers";
+import { MigrationProgress } from "./MigrationProgress";
 import { spacePath } from "./sections";
 
 /** How often a migration under way is read again. */
@@ -75,6 +76,7 @@ export function MigrationBanner({ space }: { space: Space }) {
   });
 
   if (!migration || !state || state === "done" || state === "cancelled") return null;
+  const phase = ["planning", "creating", "pausing", "copying", "installing", "starting"].indexOf(state);
   const source = view.data?.sourceName ?? "the old space";
   const step = view.data ? view.data.step : migration.step;
 
@@ -153,6 +155,7 @@ export function MigrationBanner({ space }: { space: Space }) {
           </Button>
         )}
       </div>
+      {phase >= 0 ? <MigrationProgress step={phase + 1} steps={6} label="Migration step" /> : null}
       {confirm}
     </div>
   );

@@ -3,7 +3,6 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, statfsSync, wri
 import { dirname, join } from "node:path";
 import { ApiError } from "@turnpanel/api";
 import type { FrameCodec } from "@turnpanel/api/browser-live";
-import type { GuestAgentClient, GuestDataStream, Unsubscribe } from "../runtime/types.js";
 import { type CdpTransport, frameCdp, NulFramer } from "./cdp.js";
 
 /** One encoded picture of the display or the page, before it gets a seq. */
@@ -15,193 +14,6 @@ export interface RawFrame {
   height: number;
   payload: Uint8Array;
 }
-
-/** What the live view asks of the encoder (guest-agent.md section 3). */
-export interface VideoRequest {
-  on: boolean;
-  bitrate?: number;
-  fps?: number;
-  keyframe?: boolean;
-  width?: number;
-  height?: number;
-}
-
-/**
- * Where the space's browser runs: inside the space's VM (driven through the guest agent) or on the
- * host (the Super Space). The service above it is the same for both.
- */
-export interface BrowserBackend {
-  readonly kind: "vm" | "host";
-  /** Starts the browser, or attaches to the one that is running, and opens the DevTools connection. */
-  start(): Promise<{ transport: CdpTransport; width: number; height: number }>;
-  stop(): Promise<void>;
-  /** Releases a VM connection while its browser keeps running. */
-  detach?(): void;
-  /** Called when the browser process ends by itself. */
-  onExit(handler: () => void): Unsubscribe;
-  /** Progress of getting the browser before it starts (a download on the host), in words for the live view. */
-  onProgress?(handler: (note: string) => void): Unsubscribe;
-  /** What the browser printed last, for the reason of a crash (the host's Chromium). */
-  readonly output?: string;
-  /**
-   * The display's encoder, for backends that have one (the VM). Without it the service uses CDP
-   * screencast, which is what the Super Space does.
-   */
-  video?: {
-    request(req: VideoRequest): Promise<void>;
-    onFrame(handler: (frame: RawFrame) => void): Unsubscribe;
-  };
-  /** Where this job's downloads go, as the browser's own filesystem sees it (browser.md section 4). */
-  downloadDir(jobKey: string): string;
-}
-
-// ---------------------------------------------------------------------------
-// The VM
-// ---------------------------------------------------------------------------
-
-function streamTransport(stream: GuestDataStream): CdpTransport {
-  const framer = new NulFramer();
-  let onMessage: (m: string) => void = () => undefined;
-  let onClose: () => void = () => undefined;
-  stream.onData((bytes) => {
-    for (const m of framer.push(bytes)) onMessage(m);
-  });
-  stream.onClose(() => onClose());
-  return {
-    send: (message) => stream.write(frameCdp(message)),
-    onMessage: (h) => {
-      onMessage = h;
-    },
-    onClose: (h) => {
-      onClose = h;
-    },
-    close: () => stream.release(),
-  };
-}
-
-export interface GuestBackendOptions {
-  /** The egress proxy's host:port, once there is one (vm-networking.md section 3). */
-  proxy?: () => string | undefined;
-}
-
-export class GuestBrowserBackend implements BrowserBackend {
-  readonly kind = "vm" as const;
-  private frameHandlers = new Set<(f: RawFrame) => void>();
-  private exitHandlers = new Set<() => void>();
-  private videoStream: GuestDataStream | null = null;
-  private videoOff: Unsubscribe | null = null;
-  private size = { width: 1280, height: 800 };
-  private videoSize = { width: 1280, height: 800 };
-  private offEvents: Unsubscribe | null = null;
-  private cdpStream: GuestDataStream | null = null;
-
-  constructor(
-    private readonly agent: () => GuestAgentClient,
-    private readonly options: GuestBackendOptions = {},
-  ) {}
-
-  async start() {
-    const agent = this.agent();
-    this.offEvents?.();
-    const exited = new Set<number>();
-    this.offEvents = agent.onEvent((e) => {
-      if (e.event === "browser.exited") {
-        const id = (e.data as { cdpStream: number }).cdpStream;
-        exited.add(id);
-        if (id === this.cdpStream?.id) {
-          this.cdpStream.release();
-          for (const h of [...this.exitHandlers]) h();
-        }
-      }
-      if (e.event === "browser.video") {
-        const d = e.data as { width: number; height: number };
-        this.videoSize = { width: d.width, height: d.height };
-      }
-    });
-    const proxy = this.options.proxy?.();
-    const started = await agent.browser.start(proxy ? { proxy } : {});
-    this.cdpStream = started.cdp;
-    if (exited.has(started.cdp.id)) started.cdp.release();
-    this.size = { width: started.width, height: started.height };
-    return { transport: streamTransport(started.cdp), ...this.size };
-  }
-
-  detach() {
-    this.releaseVideo();
-    this.offEvents?.();
-    this.offEvents = null;
-    this.cdpStream?.release();
-    this.cdpStream = null;
-  }
-
-  async stop() {
-    this.detach();
-    try {
-      await this.agent().browser.stop();
-    } catch {
-      // The space may be gone already; the browser went with it.
-    }
-  }
-
-  onExit(handler: () => void) {
-    this.exitHandlers.add(handler);
-    return () => this.exitHandlers.delete(handler);
-  }
-
-  readonly video = {
-    request: async (req: VideoRequest) => {
-      const stream = await this.agent().browser.video({
-        on: req.on,
-        ...(req.bitrate ? { bitrate: req.bitrate } : {}),
-        ...(req.fps ? { fps: req.fps } : {}),
-        ...(req.keyframe ? { keyframe: true } : {}),
-        ...(req.width ? { width: req.width } : {}),
-        ...(req.height ? { height: req.height } : {}),
-      });
-      if (!req.on || !stream) {
-        this.releaseVideo();
-        return;
-      }
-      if (this.videoStream !== stream) {
-        this.releaseVideo();
-        this.videoStream = stream;
-        this.videoOff = stream.onData((bytes) => this.handleChunk(bytes));
-      }
-    },
-    onFrame: (handler: (f: RawFrame) => void) => {
-      this.frameHandlers.add(handler);
-      return () => this.frameHandlers.delete(handler);
-    },
-  };
-
-  /** One chunk is one frame: a flag byte, the capture time as a uint64, then the Annex B access unit. */
-  private handleChunk(bytes: Uint8Array): void {
-    if (bytes.length <= 9) return;
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const frame: RawFrame = {
-      codec: "h264",
-      keyframe: ((bytes[0] as number) & 1) === 1,
-      captureTime: Number(view.getBigUint64(1)),
-      ...this.videoSize,
-      payload: bytes.subarray(9),
-    };
-    for (const h of [...this.frameHandlers]) h(frame);
-  }
-
-  private releaseVideo(): void {
-    this.videoOff?.();
-    this.videoOff = null;
-    this.videoStream = null;
-  }
-
-  downloadDir(jobKey: string): string {
-    return `/work/downloads/${jobKey}`;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Spaces on the host (Computer and local spaces): Chromium on the host
-// ---------------------------------------------------------------------------
 
 export interface HostChromiumOptions {
   /**
@@ -390,7 +202,7 @@ export function explainChromiumFailure(o: {
   return `Chromium ${how} before it was ready${said ? `: ${said}` : ""}. Try again, or restart the browser.`;
 }
 
-export class HostChromiumBackend implements BrowserBackend {
+export class HostChromiumBackend {
   readonly kind = "host" as const;
   private child: ChildProcess | null = null;
   private exitHandlers = new Set<() => void>();

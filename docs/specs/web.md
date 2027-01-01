@@ -29,7 +29,7 @@ Decided 2026-10-25: **web search works like TurnPanel-hosted models.** The defau
 ## 3. Fetching pages
 
 - `web.fetch` runs on the server for now, not in the VM, so it does not go through a space's egress proxy. It resolves the name first and refuses private, loopback, link-local, carrier-grade NAT and cloud metadata addresses (and rechecks every redirect and connects to the address it checked) unless the space's network policy allows that host. Running it in the VM through the guest agent, so it follows the space's network policy exactly, is still the goal.
-- HTML is reduced with Readability and converted to Markdown with turndown (as in v1). PDFs and other documents go through the one document parser (15.3 in the proposal). Pages that need JavaScript are out of scope for `web.fetch`: the tool says so and suggests `browser.open` (browser.md).
+- HTML is reduced with Readability and converted to Markdown with turndown (as in v1). PDFs and other documents go through the one document parser (15.3 in the proposal). Pages that need JavaScript are out of scope for `web.fetch`: the tool says so and suggests Chromium on Desktop (browser.md).
 - Defaults: 10 seconds, 5 redirects, 2 MB downloaded, 50,000 characters returned, with `truncated` set when cut.
 
 ## 4. Harnesses that already search

@@ -21,10 +21,12 @@ describe("the first space's starting point", () => {
 });
 
 describe("invitations typed together", () => {
-  it("splits on commas, spaces and lines, once each, and says which aren't addresses", () => {
-    expect(parseEmails("Priya@example.org, lee@example.org\nlee@example.org; nobody")).toEqual({
+  it("accepts display names and splits only on commas and lines, once each, and says which aren't addresses", () => {
+    expect(
+      parseEmails("Priya Sample <Priya@example.org>, lee@example.org\nlee@example.org, priya at example"),
+    ).toEqual({
       valid: ["priya@example.org", "lee@example.org"],
-      invalid: ["nobody"],
+      invalid: ["priya at example"],
     });
   });
 });

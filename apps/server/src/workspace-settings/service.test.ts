@@ -19,6 +19,7 @@ function setup(env: Record<string, string> = {}) {
   });
   const secrets = new WorkspaceSecrets(h.db, loadOrCreateWorkspaceDataKey(h.db, "node_a", randomBytes(32)));
   const events: string[] = [];
+  let telemetryChanges = 0;
   let tls = 0;
   let failTls = false;
   const service = new WorkspaceSettingsService({
@@ -33,10 +34,20 @@ function setup(env: Record<string, string> = {}) {
       },
       tlsStatus: () => ({}),
       airGapChanged: (on) => void events.push(`airgap:${on}`),
+      telemetryChanged: () => void telemetryChanges++,
     },
   });
   service.init();
-  return { h, config, service, secrets, events, tlsRestarts: () => tls, failTls: () => (failTls = true) };
+  return {
+    h,
+    config,
+    service,
+    secrets,
+    events,
+    telemetryChanges: () => telemetryChanges,
+    tlsRestarts: () => tls,
+    failTls: () => (failTls = true),
+  };
 }
 const admin = session("usr_sam");
 
@@ -243,5 +254,49 @@ describe("the emailed code after a password", () => {
   it("can be set by the server's configuration", () => {
     const s = setup({ TURNPANEL_EMAIL_SECOND_FACTOR: "false" });
     expect(s.service.get().emailSecondFactor).toBe(false);
+  });
+});
+
+describe("telemetry consent", () => {
+  it("changes its marker with telemetry and air-gapped mode, and with nothing else", async () => {
+    const s = setup();
+    expect(s.service.telemetryConsent()).toEqual({ allowed: false, marker: "" });
+    await s.service.set({ telemetry: { enabled: true } }, admin);
+    const on = s.service.telemetryConsent();
+    expect(on.allowed).toBe(true);
+    await s.service.set({ updates: { checks: false } }, admin);
+    // Saying the same thing again is not a change.
+    await s.service.set({ telemetry: { enabled: true } }, admin);
+    expect(s.service.telemetryConsent()).toEqual(on);
+    expect(s.telemetryChanges()).toBe(1);
+
+    await s.service.set({ telemetry: { enabled: false } }, admin);
+    await s.service.set({ telemetry: { enabled: true } }, admin);
+    const again = s.service.telemetryConsent();
+    expect(again.allowed).toBe(true);
+    expect(again.marker).not.toBe(on.marker);
+
+    await s.service.setAirGap(true, false, admin);
+    expect(s.service.telemetryConsent().allowed).toBe(false);
+    await s.service.setAirGap(false, true, admin);
+    expect(s.service.telemetryConsent().marker).not.toBe(again.marker);
+    expect(s.telemetryChanges()).toBe(5);
+  });
+
+  it("reads what the directory holds, which another node may have changed", async () => {
+    const s = setup();
+    await s.service.set({ telemetry: { enabled: true } }, admin);
+    // As replication leaves it after an admin turns telemetry off through another node.
+    s.h.db.run("update workspace set settings = ?", [
+      JSON.stringify({ config: { telemetry: false }, telemetryMarker: "from-another-node" }),
+    ]);
+    expect(s.config.values.telemetry).toBe(true);
+    expect(s.service.telemetryConsent()).toEqual({ allowed: false, marker: "from-another-node" });
+  });
+
+  it("keeps the deployment's own setting over the stored one", () => {
+    const s = setup({ TURNPANEL_TELEMETRY: "on" });
+    s.h.db.run("update workspace set settings = ?", [JSON.stringify({ config: { telemetry: false } })]);
+    expect(s.service.telemetryConsent().allowed).toBe(true);
   });
 });

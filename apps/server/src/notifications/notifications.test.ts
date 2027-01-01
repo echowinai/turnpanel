@@ -777,6 +777,29 @@ describe("job event hooks", () => {
     expect(inbox("usr_sam")).toHaveLength(0);
   });
 
+  it.each([
+    [401, "rejected access"],
+    [403, "rejected access"],
+    [429, "rate limiting"],
+    [500, "temporarily unavailable"],
+    [400, "provider address"],
+  ] as const)("stores only safe provider guidance for %i", (status, guidance) => {
+    hub.publish(
+      "job:job_1",
+      event("turn.ended", {
+        outcome: "failed",
+        error: {
+          code: "provider_error",
+          message: `${status}: {"detail":"private-example"}`,
+          retryable: true,
+        },
+      }),
+    );
+    const [note] = inbox("usr_priya");
+    expect(note?.body).toContain(guidance);
+    expect(JSON.stringify(note)).not.toContain("private-example");
+  });
+
   it("notifies the owner of a failure once", () => {
     hub.publish(
       "job:job_1",

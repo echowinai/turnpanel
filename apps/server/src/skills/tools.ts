@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { ApiError, type Principal, skillTools } from "@turnpanel/api";
+import { ApiError, isPersonalCaller, type Principal, skillTools } from "@turnpanel/api";
 import { GITHUB_GUIDANCE } from "../agent/guidance.js";
 import type { Decision } from "../broker/broker.js";
 import { withName } from "../knowledge/harness-sync.js";
@@ -119,7 +119,7 @@ export function registerSkillTools(registry: ToolRegistry, deps: SkillToolsDeps)
   registry.implement(skillTools.skillsEdit, async (input, ctx) => {
     const spaceId = ctx.spaceId as string;
     if (input.nativeId) {
-      if (ctx.principal.caller !== "session")
+      if (!isPersonalCaller(ctx.principal))
         throw new ApiError(
           "forbidden",
           "Edit native skills from the Skills page. Agents save shared skills in /space/skills.",
@@ -148,7 +148,7 @@ export function registerSkillTools(registry: ToolRegistry, deps: SkillToolsDeps)
         "Use Files to manage folders, moves and binary files in this space.",
       );
     const store = deps.skills(spaceId);
-    const person = ctx.principal.caller === "session";
+    const person = isPersonalCaller(ctx.principal);
     const author = authorOf(ctx.principal);
     if (input.deleteFolder && !person)
       throw new ApiError("forbidden", "Only a person can delete a skill folder from the file browser.");

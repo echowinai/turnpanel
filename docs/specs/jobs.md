@@ -1,5 +1,8 @@
 # Jobs
 
+**Desktop transition.** Job cleanup concerns terminals. Desktop windows belong to the member and remain open after a job releases control.
+
+
 A job is one conversation with one harness, in one space, started by a person, an automation or an API key. This spec covers its lifecycle, how approvals and questions reach people, and what happens when the machinery under it goes away. The events a job produces are defined in [job-events.md](job-events.md).
 
 ## 1. What a job is made of
@@ -27,7 +30,7 @@ type JobStatus =
   | "completed"   // a built-in sub-agent finished normally
   | "stopped"     // a built-in sub-agent was stopped
   | "superseded"  // an older run, linked to its replacement
-  | "failed";      // the harness can't be started or resumed (§6)
+  | "failed";      // a turn failed or the harness could not start or resume (§6)
 ```
 
 Archiving is separate from status: an archived job keeps its last status and is hidden from the default job list.
@@ -37,6 +40,7 @@ queued → starting → idle ⇄ running ⇄ waiting
                       ↑        │
                       └── interrupted ← (VM restart, node loss)
           starting → failed (after retries)
+          running → failed → running (new message)
 ```
 
 ## 3. Starting and running
@@ -44,6 +48,7 @@ queued → starting → idle ⇄ running ⇄ waiting
 - **Who can start a job:** a member of the space (Act or above), an automation (as its owner), or an API key with Act scope (api.md §3). The job's **owner** is that person, or the automation's owner.
 - **Choosing the harness and model:** the new job page lists only harnesses installed in the space (screens.md §4); the default comes from the space's settings. pi takes any model from the model picker (local or online); subscription harnesses use their own models, listed by `harnesses.models` with their options such as effort (harnesses.md section 3, Models). Changing the harness resets the model to that harness's default.
 - **Where it runs:** the harness runs in the space's VM as the owner's Linux user (guest-agent.md §4), with the job's token, the owner's personal secrets and the space's secrets delivered as each secret's mode says (vm-networking.md §4). In the Super Space and local spaces it runs on the host as the service account, in the space's own folders (space-runtime.md §8).
+- **Failed turns** keep the job failed until the next message, including missing models and rejected credentials. A usage pause or account switch still follows its own rules. A failed turn alone does not count as a crash.
 - **The harness process lives across turns** and is stopped after it has been idle for a while (10 minutes by default, per space). The next message resumes it from its own session data. Resuming is part of `starting`.
 - **Steering:** a message sent while a turn runs is delivered immediately where the harness supports it (pi, Claude Code, Codex and Antigravity do), as `steer.user`; otherwise it is queued and sent as the next turn, and the job view says so. Stopping the turn doesn't drop it: once the stopped turn has ended, the person's queued messages go as the next turn, as they would have when it finished (decided 2026-12-06: Stop is how a person gets a waiting message to a harness that can't steer, and the message used to vanish). Notes TurnPanel queued by itself (system notes) are dropped, so a stopped turn isn't carried on by itself.
 - **One process per job:** a message that arrives while the job's harness is still `starting` waits for that start and is sent as the next turn. It never starts a second process: the first one's approvals would then go unanswered, since answers reach only the newest process.
@@ -268,3 +273,13 @@ the target's settings and GitHub connections apply. `job.moved` activity is reco
 
 The sidebar row, Recent row and header menus all open the same confirmation. The `jobs.move` action opens it
 from a link or command palette.
+
+### Provisioning on delegation
+
+When Director explicitly names a catalogue harness in jobs.start, apply the same space preparation before creating the job. Use the resolved model and stop on any blocker. Ordinary job tokens cannot install agents. Discovery stays read-only and suggests the next action for missing harnesses.
+
+### Worker prerequisites
+
+A directly delegated worker may ask for a package or harness with requests.help. Its own token determines the space, job, person and original Director. Never accept authority, another target space or a command in the request. The owner or the originating Director can inspect and decide through requests.decideHelp. Check the job again before resuming. Use brokered package and harness operations and their observed state. An unverified change leaves the request open for an explicit retry. On a verified decision send the worker one outcome. Do not retry a denial automatically.
+
+A desktop sharing prompt is a form elicitation from `desktop` scoped to one active turn. The owner or their Director with Delegate job decisions enabled may approve one turn under the usual answering rules (director.md §5). A job cannot grant itself control. Stop, archive and turn completion end that turn's access. Only the signed-in owner can grant persistent sharing for the job (services.md).

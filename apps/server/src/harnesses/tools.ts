@@ -12,10 +12,12 @@ import {
   offersLatest,
   pinnedVersion,
 } from "@turnpanel/api/harnesses";
-import type { ToolRegistry } from "../registry/registry.js";
+import { modelIdFor, resolveSubAgent } from "../jobs/subagent-policy.js";
+import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import type { HarnessInstallRecipe } from "../runtime/types.js";
 import type { SavedAccounts } from "../saved-accounts/store.js";
 import type { PersonSecrets } from "../secrets/person-secrets.js";
+import { readDefaultHarnessModel, readSubAgentHarnesses } from "../spaces/settings-tools.js";
 import type { Database } from "../storage/database.js";
 import type { CaptureResult, CredentialBroker } from "./accounts/broker.js";
 import { emailOf } from "./accounts/identity.js";
@@ -41,6 +43,8 @@ type HarnessChannel = harnessTools.HarnessChannel;
 type LoginState = harnessTools.HarnessLoginState;
 
 export interface HarnessToolsDeps {
+  route?(req: CallRequest): Promise<unknown>;
+  installPolicy?(space: string): "host" | "unsupported" | "offline" | "open";
   /** The space's database (`harness_installs`, `space_settings`). */
   db(spaceId: string): Database;
   /**
@@ -674,9 +678,9 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
         `${entry.label} is already being installed or removed in this space. Wait for it to finish.`,
       );
     }
-    const target = chosen ?? (await targetOf(spaceId, entry)) ?? pinTarget(entry);
     busy.add(key);
     try {
+      const target = chosen ?? (await targetOf(spaceId, entry)) ?? pinTarget(entry);
       const before = installRow(deps.db(spaceId), entry.id)?.version;
       const dir = dirOf(spaceId, entry.id);
       const user = deps.installUser ?? "root";
@@ -897,6 +901,158 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     }
     return new RegExp(entry.versionCheck.pattern).exec(result.output)?.[1] ?? pin;
   }
+
+  type Result = harnessTools.PreparedHarness;
+  function preparationError(space: string, error: unknown): Result {
+    const code = error instanceof ApiError ? error.code : undefined;
+    const denied = code === "forbidden" || code === "not_found" || code === "unauthenticated";
+    const offline = code === "unavailable_in_air_gap";
+    return {
+      space,
+      installed: null,
+      changed: false,
+      model: null,
+      status: denied ? "denied" : offline ? "offline" : "failed",
+      next: denied
+        ? "Check the space ID and ask its admin for access."
+        : offline
+          ? "Outside downloads are disabled."
+          : "Check space availability and the Tools page before retrying.",
+    };
+  }
+
+  registry.implement(harnessTools.harnessesEnsure, async ({ spaces, ...input }, ctx) => {
+    const ids = [...new Set(spaces)];
+    const items: Result[] = [];
+    let cursor = 0;
+    async function worker() {
+      while (cursor < ids.length) {
+        const index = cursor++;
+        const space = ids[index] as string;
+        try {
+          items[index] = (await (deps.route
+            ? deps.route({
+                principal: ctx.principal,
+                requestId: ctx.requestId,
+                tool: "harnesses.prepare",
+                space,
+                input,
+              })
+            : ctx.call("harnesses.prepare", input, space))) as Result;
+        } catch (error) {
+          items[index] = preparationError(space, error);
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, ids.length) }, worker));
+    return { items };
+  });
+
+  registry.implement(harnessTools.harnessesPrepare, async (input, ctx): Promise<Result> => {
+    const space = spaceOf(ctx.spaceId);
+    const person = personOf(ctx.principal.personId);
+    const entry = catalogue.find((h) => h.id === input.harness);
+    let installed: boolean | null = null;
+    let changed = false;
+    let model = input.model ?? null;
+    const result = (status: Result["status"], next: string): Result => ({
+      space,
+      status,
+      installed,
+      changed,
+      model,
+      next,
+    });
+    if (!entry) return result("unsupported", "Choose a supported agent from harnesses.list.");
+    try {
+      const db = deps.db(space);
+      const pick = input.forWorker
+        ? resolveSubAgent(
+            {
+              allow: readSubAgentHarnesses(db),
+              installed: [entry.id],
+              fallback: readDefaultHarnessModel(db) ?? { harness: "pi", model: null },
+            },
+            input,
+          )
+        : input;
+      model = pick.model ?? null;
+      const key = `${space}/${entry.id}`;
+      installed = entry.install.kind === "builtin" || !!installRow(db, entry.id);
+      if (busy.has(key)) return result("failed", "Wait for the current installation to finish and retry.");
+      const runtime = deps.installPolicy?.(space);
+      if (runtime === "unsupported") return result("unsupported", "Choose a space with a supported runtime.");
+      if (!installed) {
+        if (runtime === "host")
+          return result(
+            "host_install_required",
+            "Ask the person to install the agent on the host from Tools.",
+          );
+        if (runtime === "offline") return result("offline", "This space cannot download the agent.");
+        await ctx.call("harnesses.install", { harness: entry.id });
+        changed = true;
+        installed = true;
+      } else if (entry.install.kind !== "builtin") {
+        await ctx.call("harnesses.check", { harness: entry.id });
+      }
+      if (health.get(space, entry.id).state === "broken")
+        return result("repair_required", "Review the failed check in Tools before repairing the agent.");
+      const row = installRow(db, entry.id);
+      if (entry.install.kind !== "builtin" && !row)
+        return result("failed", "The installation changed. Retry preparation.");
+      if (
+        outdated(entry, row, channelOf(space, entry) === "latest" ? peekLatest(entry) : pinTarget(entry)) ||
+        (entry.acp?.wrapper && !row?.acp_version)
+      )
+        return result("update_required", "Review the agent update in Tools before starting a job.");
+      if (stateOf(space, entry, person).state !== "signed_in")
+        return result(
+          "sign_in_required",
+          accountScopeOf(entry) === "space"
+            ? "Sign in from Tools in this space."
+            : "Sign in from Settings under Profile.",
+        );
+      if (model && model !== HARNESS_DEFAULT_MODEL) {
+        const list = entry.capabilities.anyModel
+          ? ((await ctx.call("models.list", { spaceId: space })) as {
+              items: { id: string; name: string }[];
+              source?: never;
+            })
+          : ((await ctx.call("harnesses.models", { harness: entry.id })) as ModelsOutput);
+        if (!list.items.length || list.source === "catalogue")
+          return result("model_unverified", "Verify the requested model in the model picker.");
+        model =
+          modelIdFor(
+            model,
+            list.items.map((m) => ({ id: m.id, name: "label" in m ? m.label : m.name })),
+          ) ?? model;
+        if (!list.items.some((m) => m.id === model))
+          return result("model_unavailable", "Choose an available model from jobs.subAgentOptions.");
+      }
+      // Policies can change during a download or a model probe.
+      const final = input.forWorker
+        ? resolveSubAgent(
+            {
+              allow: readSubAgentHarnesses(db),
+              installed: [entry.id],
+              fallback: { harness: entry.id, model: null },
+            },
+            { harness: entry.id, model: model ?? undefined },
+          )
+        : { model };
+      if ((final.model ?? null) !== model)
+        return result("denied", "Agent policy changed. Retry preparation.");
+      return result("ready", "Start the job with this agent.");
+    } catch (error) {
+      const failure = preparationError(space, error);
+      return result(
+        failure.status,
+        failure.status === "denied"
+          ? "Ask the space admin to check agent policy and install rights."
+          : failure.next,
+      );
+    }
+  });
 
   registry.implement(harnessTools.harnessesInstall, async (input, ctx) => {
     const spaceId = spaceOf(ctx.spaceId);

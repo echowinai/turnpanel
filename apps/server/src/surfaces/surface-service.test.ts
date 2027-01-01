@@ -122,6 +122,20 @@ describe("ui.describe", () => {
 
   it("describes a component's props and rejects an unknown type", async () => {
     const job = jobToken("usr_sam", SPACE, JOB);
+    await expect(call(job, "ui.describe", { type: "text" })).resolves.toMatchObject({
+      units: [
+        {
+          type: "text",
+          props: {
+            properties: {
+              variant: { enum: expect.arrayContaining(["hint", "value", "caption"]) },
+              weight: { enum: expect.arrayContaining(["medium", "semibold"]) },
+              size: { enum: expect.arrayContaining(["micro", "ui", "body"]) },
+            },
+          },
+        },
+      ],
+    });
     await expect(call(job, "ui.describe", { type: "table" })).resolves.toMatchObject({
       units: [{ type: "table", props: { required: expect.arrayContaining(["columns", "rows"]) } }],
     });

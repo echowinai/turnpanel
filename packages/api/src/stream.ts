@@ -20,12 +20,15 @@ export const topic = z.union([
   z.literal("workspace:import"),
   z.literal("workspace:image"),
   z.templateLiteral(["terminal:", z.string(), ":", z.string()]),
+  z.templateLiteral(["desktop-job:", z.string().min(1)]),
+  z.templateLiteral(["desktop:", z.string().min(1)]),
   z.templateLiteral(["browser:", z.string()]),
   z.templateLiteral(["voice:", z.string()]),
   z.templateLiteral(["actions:", z.string()]),
   z.templateLiteral(["director:", z.string()]),
   z.literal("models"),
 ]);
+export const desktopJobEvent = z.object({ jobId: z.string().min(1).nullable() });
 export type Topic = z.infer<typeof topic>;
 
 export const clientFrame = z.discriminatedUnion("op", [
@@ -60,6 +63,8 @@ export type TopicKind =
   | "import"
   | "image"
   | "terminal"
+  | "desktop-job"
+  | "desktop"
   | "browser"
   | "voice"
   | "actions"
@@ -77,6 +82,8 @@ export function parseTopic(t: Topic): { kind: TopicKind; id?: string } {
   if (t.startsWith("terminal:")) return { kind: "terminal", id: t.slice(9) };
   if (t === "models") return { kind: "models" };
   if (t.startsWith("job:")) return { kind: "job", id: t.slice(4) };
+  if (t.startsWith("desktop-job:")) return { kind: "desktop-job", id: t.slice(12) };
+  if (t.startsWith("desktop:")) return { kind: "desktop", id: t.slice(8) };
   if (t.startsWith("browser:")) return { kind: "browser", id: t.slice(8) };
   if (t.startsWith("voice:")) return { kind: "voice", id: t.slice(6) };
   if (t.startsWith("actions:")) return { kind: "actions", id: t.slice(8) };
@@ -173,6 +180,8 @@ export const spaceRuntimeEvent = z.object({
       cpuPercent: z.number(),
       memoryUsedMiB: z.number(),
       memoryTotalMiB: z.number(),
+      /** The space folder alone. For containers the disk fields below describe the shared filesystem. */
+      containerDiskBytes: z.number().nonnegative().optional(),
       diskUsedGiB: z.number(),
       diskTotalGiB: z.number(),
       /**
@@ -294,3 +303,59 @@ export type DirectorChangedEvent = z.infer<typeof directorChangedEvent>;
 /** Public appearance only, delivered initially and after a settled directory change. */
 export const workspaceAppearance = z.object({ titleBarColour });
 export type WorkspaceAppearance = z.infer<typeof workspaceAppearance>;
+
+export const desktopClipboardLimit = 128 * 1024;
+const clipboardText = z
+  .string()
+  .min(1)
+  .max(desktopClipboardLimit)
+  .refine((text) => !text.includes("\0") && new TextEncoder().encode(text).length <= desktopClipboardLimit);
+export const desktopClipboardReply = z
+  .object({
+    id: z.int().positive(),
+    status: z.enum(["copied", "empty", "tooLarge", "failed", "interrupt", "pasted"]),
+    text: clipboardText.optional(),
+  })
+  .strict();
+export type DesktopClipboardReply = z.infer<typeof desktopClipboardReply>;
+
+/** Inputs to a member's desktop. Only fixed actions reach the compositor. */
+export const desktopInput = z.union([
+  z.object({ action: z.enum(["copy", "cut"]), id: z.int().positive(), terminalCopy: z.boolean() }).strict(),
+  z
+    .object({ action: z.literal("paste"), id: z.int().positive(), text: clipboardText, plain: z.boolean() })
+    .strict(),
+  z.object({ action: z.literal("video"), codec: z.enum(["h264", "jpeg"]) }).strict(),
+  z.object({ action: z.literal("ack"), seq: z.number().int().positive() }).strict(),
+  z.object({ action: z.enum(["take", "release", "browser"]) }).strict(),
+  z
+    .object({
+      action: z.literal("scroll"),
+      x: z.int().min(0).max(1279),
+      y: z.int().min(0).max(799),
+      button: z.union([z.literal(4), z.literal(5)]),
+      distance: z.number().positive().max(1600).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.enum(["move", "down", "up"]),
+      x: z.int().min(0).max(1279),
+      y: z.int().min(0).max(799),
+      button: z.int().min(1).max(5),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("key"),
+      key: z
+        .string()
+        .regex(
+          /^(?:[a-zA-Z0-9]|F(?:[1-9]|1[0-2])|Return|space|BackSpace|Tab|Escape|Delete|Left|Right|Up|Down|Home|End|Page_Up|Page_Down)$/,
+        ),
+      mods: z.array(z.enum(["ctrl", "shift", "alt", "logo"])).max(4),
+    })
+    .strict(),
+  z.object({ action: z.literal("text"), text: z.string().min(1).max(4096) }).strict(),
+]);
+export type DesktopInput = z.infer<typeof desktopInput>;

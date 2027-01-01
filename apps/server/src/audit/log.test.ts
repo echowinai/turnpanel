@@ -17,6 +17,7 @@ import { AuditIndex } from "./index-db.js";
 import { AuditLog, type AuditLogOptions } from "./log.js";
 import { signSeal } from "./seal.js";
 import { readSegmentLines, tailBoundary } from "./segments.js";
+import { scanTimeout } from "./snapshot.js";
 
 const NODE = "node_01jtestnodeaaaaaaaaaaaaaa";
 const JOIN_HASH = createHash("sha256").update("join record").digest("hex");
@@ -571,6 +572,28 @@ describe("bounded recovery", () => {
       ...prefix.reverse().map((s) => JSON.parse(s).id),
     ]);
     expect(again.query({ category: "authentication" }).events).toEqual([appended]);
+  });
+  it("finishes a repair when the database is locked while events are recorded", async () => {
+    const log = open();
+    for (let i = 0; i < 50; i++) log.record(toolCall());
+    const finish = log.rebuildIndex();
+    const other = new DatabaseSync(join(dir, "index.sqlite"), { timeout: 5000 });
+    other.exec("BEGIN IMMEDIATE");
+    const started = performance.now();
+    for (let i = 0; i < 20; i++) log.record(toolCall());
+    // Each event used to wait 100 ms for the lock on the server's own thread, then fail the repair.
+    expect(performance.now() - started).toBeLessThan(1000);
+    other.exec("COMMIT");
+    other.close();
+    await finish;
+    expect(log.query({}, { limit: 500 }).events).toHaveLength(70);
+    log.close();
+    const reopened = open();
+    expect(reopened.query({}, { limit: 500 }).events).toHaveLength(70);
+  });
+  it("gives a large history longer than an hour", () => {
+    expect(scanTimeout([{ size: 1024 }])).toBe(3_600_000);
+    expect(scanTimeout([{ size: 80 * 1024 ** 3 }])).toBeGreaterThan(5 * 3_600_000);
   });
   it("protects the owner across recursive replacement triggers", () => {
     const db = new DatabaseSync(":memory:");

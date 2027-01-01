@@ -53,6 +53,8 @@ it.each(["container", "vm"] as const)(
       resources: { ...marketing.resources, vcpus: 2, memoryMiB: 2048, diskGiB: 20 },
       imageVersion: "base-fixture",
     };
+    if (sandbox === "container" && state.metrics)
+      state.metrics = { ...state.metrics, containerDiskBytes: 12e9 };
     const name = `${space.name} ${sandbox === "container" ? "container" : "VM"}`;
     const view = render(
       <MemoryRouter>
@@ -63,6 +65,7 @@ it.each(["container", "vm"] as const)(
     const vm = screen.getByRole("group", { name });
     expect(screen.getByRole("group", { name: "Computer" })).toHaveTextContent("Fixture CPU");
     expect(vm).not.toHaveTextContent("Fixture CPU");
+    if (sandbox === "container") expect(vm).toHaveTextContent("16.1 GB free");
     expect(screen.getAllByText(/Fixture CPU/)).toHaveLength(1);
     expect(screen.getByRole("group", { name }).querySelector('[role="meter"]')).toHaveAccessibleName(
       /^CPU: 2 vCPU, 25%/,

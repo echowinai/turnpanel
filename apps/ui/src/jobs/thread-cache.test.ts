@@ -105,6 +105,53 @@ const userTexts = (thread: Thread) =>
     .map((i) => (i as { text: string }).text);
 
 describe("a thread loaded a page at a time", () => {
+  it("releases old turns while following live work and can page them back without losing new arrivals", async () => {
+    const s = server(1);
+    const thread = new Thread("spc_1", "job_1");
+    await thread.open(s.api);
+    for (let n = 2; n <= 400; n++) thread.append(s.add(n));
+    const before = thread.to;
+    const trimming = thread.trimHistory(s.api, () => true);
+    thread.append(s.add(401));
+    await trimming;
+    expect(thread.older).toBe(true);
+    expect(thread.size).toBe(604);
+    expect(thread.to).toBe(before + 4);
+    expect(thread.events[0]?.kind).toBe("turn.started");
+    expect(thread.store.getSnapshot().earlier?.turns).toBe(250);
+    expect(userTexts(thread).at(-1)).toBe("Question 401");
+    await thread.loadAll(s.api);
+    expect(userTexts(thread)).toEqual(Array.from({ length: 401 }, (_, i) => `Question ${i + 1}`));
+  });
+
+  it("keeps the last conversation through a long stretch of quiet Director wakes", async () => {
+    const s = server(1);
+    const thread = new Thread("spc_1", "job_1");
+    await thread.open(s.api);
+    for (let n = 2; n <= 500; n++) {
+      const events = s.add(n);
+      for (const e of events) if (e.kind === "message.assistant" && n > 100) e.data.text = "[quiet]";
+      thread.append(events.filter((e) => n <= 100 || e.kind !== "message.user"));
+    }
+    await thread.trimHistory(s.api, () => true);
+    expect(thread.from).toBe(397);
+    expect(userTexts(thread)).toEqual(["Question 100"]);
+    expect(thread.store.getText("a:m100")).toBe("Answer 100");
+  });
+
+  it("keeps the history if the person scrolls away while the boundary is being read", async () => {
+    const s = server(1);
+    const thread = new Thread("spc_1", "job_1");
+    await thread.open(s.api);
+    for (let n = 2; n <= 400; n++) thread.append(s.add(n));
+    let following = true;
+    const trimming = thread.trimHistory(s.api, () => following);
+    following = false;
+    await trimming;
+    expect(thread.size).toBe(1600);
+    expect(thread.older).toBe(false);
+  });
+
   it("opens on its latest page, then pages back with the cursor each page gives", async () => {
     const s = server(100);
     const thread = new Thread("spc_1", "job_1");
