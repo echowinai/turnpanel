@@ -43,6 +43,7 @@ import * as terminal from "./tools/terminal.js";
 import * as ui from "./tools/ui.js";
 import * as usage from "./tools/usage.js";
 import * as voice from "./tools/voice.js";
+import * as wakes from "./tools/wakes.js";
 import * as web from "./tools/web.js";
 import * as workspace from "./tools/workspace.js";
 
@@ -105,6 +106,7 @@ export const TOOLS: readonly AnyTool[] = collect(
   terminal,
   ui,
   voice,
+  wakes,
   web,
 );
 

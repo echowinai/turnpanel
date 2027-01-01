@@ -176,6 +176,7 @@ export function setup(
     zone?: string;
     start?: string;
     consentDecided?: AutomationServiceDeps["consentDecided"];
+    observeEvent?: AutomationServiceDeps["observeEvent"];
     /** What a program run gets of the secrets (RunnerDeps.prepare). */
     prepare?: RunnerDeps["prepare"];
     /** The jobs' accounts and continuing by itself after a usage limit (harnesses.md section 6). */
@@ -283,6 +284,7 @@ export function setup(
     defaultTimeZone: () => opts.zone ?? "UTC",
     notify: (n) => notices.push(n),
     ...(opts.consentDecided ? { consentDecided: opts.consentDecided } : {}),
+    ...(opts.observeEvent ? { observeEvent: opts.observeEvent } : {}),
     isPaused: () => paused.value,
     ...(opts.startup ? { startup: opts.startup } : {}),
     ...(opts.startupGraceSeconds ? { startupGraceSeconds: opts.startupGraceSeconds } : {}),

@@ -78,6 +78,7 @@ export const DIRECTOR_CORE_TOOLS: ReadonlySet<string> = new Set([
   "director.routing.set",
   "director.overview",
   "director.work",
+  "wakes.create",
   "canvas.get",
   "canvas.set",
   "canvas.patch",
