@@ -10,6 +10,8 @@ import { readApkPackages, readEnvFile } from "../secrets/space-env-file.js";
 import type { Layout } from "./layout.js";
 
 interface SelectOptions {
+  /** Pairing changes new placement without stranding existing local VM spaces. */
+  hasLegacyVMs: boolean;
   config: ServerConfig;
   dataDir: string;
   /** The egress proxy's port for a space; the proxy is built after the runtime, so this looks it up late. */
@@ -48,7 +50,9 @@ export function selectRuntime(o: SelectOptions): SandboxRuntimes {
     ...(userNamespace ? { vmmUserNamespace: { sandboxBinary: sandbox } } : {}),
   });
   let vm: LibkrunRuntime | undefined;
-  if (!existsSync(common.vmmBinary)) {
+  if ((cfg.containerNode && !o.hasLegacyVMs) || baseImage?.endsWith(".tar.gz")) {
+    o.log("Container profile configured. VM execution is disabled.");
+  } else if (!existsSync(common.vmmBinary)) {
     o.log(
       `No VMs on this node: the turnpanel-vmm helper isn't at ${common.vmmBinary}. Set vmm_binary, or build apps/vmm.`,
     );
@@ -131,6 +135,10 @@ export function hostVmCapabilities(config: ServerConfig): RuntimeCapabilities {
             : { containers: false, containerReason: "helper_missing" as const }),
         }
       : vmFacts;
+  if (config.values.containerNode || config.values.baseImage?.endsWith(".tar.gz")) {
+    facts.vms = false;
+    facts.gpu = false;
+  }
   hostFacts.set(config, facts);
   return facts;
 }
@@ -139,7 +147,7 @@ export function hostVmCapabilities(config: ServerConfig): RuntimeCapabilities {
 /** The version of a base image file named in the config, or null when none is. */
 export function imageVersion(config: ServerConfig): string | null {
   const image = config.values.baseImage;
-  return image ? basename(image).replace(/\.img$/, "") : null;
+  return image ? basename(image).replace(/\.(img|tar\.gz)$/, "") : null;
 }
 
 /** Installs the packages in a space's environment file into its running VM (`space.env.toml`, base-image.md §4). */

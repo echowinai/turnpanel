@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
-import { findTool, reachableByDirector } from "@turnpanel/api";
+import { findTool, reachableByDirector, serviceTools } from "@turnpanel/api";
 import { afterEach, describe, expect, it } from "vitest";
 import { ZipFile } from "yazl";
 import { Database } from "../storage/database.js";
@@ -399,6 +399,19 @@ describe("what the skills screen shows", () => {
 });
 
 describe("built-in skills", () => {
+  it("finds desktop automation by browser intent and validates the skill examples", () => {
+    const { store } = setup();
+    expect(store.find("browser automation")[0]?.name).toBe("desktop-automation");
+    const { instructions } = store.use("desktop-automation");
+    const actions = [...instructions.matchAll(/`(\{"action":.*?\})`/g)].map(
+      ([, example = ""]) =>
+        serviceTools.desktopStep.input.parse(
+          JSON.parse(example.replace("<latest>", "12345678-1234-4234-8234-123456789012")),
+        ).action,
+    );
+    expect(actions).toEqual(["observe", "focus", "click", "release", "launch", "key", "type", "key"]);
+  });
+
   it("ships a discoverable Director guide whose tool references match the registry", () => {
     const { store, folder } = setup();
     expect(store.find("director").map((s) => s.name)).toContain("turnpanel-director");

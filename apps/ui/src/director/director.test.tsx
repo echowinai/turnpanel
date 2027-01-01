@@ -188,6 +188,16 @@ describe("the Director page", () => {
     expect(screen.queryByRole("button", { name: "Turn on Director" })).toBeNull();
   });
 
+  it("opens Canvas directly on a narrow screen and keeps chat mounted", async () => {
+    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: tools({ value: status({}) }) });
+    const chat = await screen.findByText("Director chat job_director");
+    await userEvent.click(screen.getByRole("button", { name: "Open Canvas" }));
+    expect(screen.getByRole("button", { name: "Canvas" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Close work panel" }));
+    expect(screen.getByText("Director chat job_director")).toBe(chat);
+    expect(screen.getByRole("button", { name: "Open Canvas" })).toBeVisible();
+  });
+
   it("opens chat-first with a toggleable Work panel and links to memory and settings", async () => {
     renderPage(<div />, {
       routes: directorRoutes,
@@ -826,6 +836,12 @@ describe("Settings, Director", () => {
     const calls: [string, unknown][] = [];
     open({ value: status() }, calls);
     expect(await screen.findByText(/Spent this month: \$12\.50/)).toBeInTheDocument();
+    const delegation = screen.getByRole("switch", { name: "Delegate job decisions" });
+    expect(delegation).not.toBeChecked();
+    await userEvent.click(delegation);
+    await waitFor(() =>
+      expect(calls).toContainEqual(["director.settings.set", { delegateJobDecisions: true }]),
+    );
     await userEvent.type(screen.getByLabelText("Monthly budget in dollars"), "200");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls).toContainEqual(["director.settings.set", { budgetUsdMonth: 200 }]));

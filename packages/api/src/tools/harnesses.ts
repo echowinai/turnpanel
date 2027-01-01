@@ -6,6 +6,7 @@ import {
   harnessPermissionMode,
   isAlwaysAllow,
 } from "../harnesses.js";
+import { idOf } from "../ids.js";
 import { defineTool, exposedTo } from "../tool.js";
 
 /**
@@ -414,4 +415,56 @@ export const harnessesUsage = defineTool({
   exposure: exposedTo("session", "job", "app"),
   scope: "space",
   needsOutside: true,
+});
+
+const preparation = z.object({
+  harness: harnessId.regex(/^[a-z0-9-]+$/),
+  model: z.string().min(1).max(256).optional(),
+});
+const prepared = z.object({
+  space: z.string(),
+  status: z.enum([
+    "ready",
+    "denied",
+    "unsupported",
+    "offline",
+    "host_install_required",
+    "sign_in_required",
+    "repair_required",
+    "update_required",
+    "model_unavailable",
+    "model_unverified",
+    "failed",
+  ]),
+  installed: z.boolean().nullable(),
+  changed: z.boolean(),
+  model: z.string().nullable(),
+  next: z.string(),
+});
+export type PreparedHarness = z.infer<typeof prepared>;
+
+export const harnessesPrepare = defineTool({
+  name: "harnesses.prepare",
+  description:
+    "Prepare a requested agent in this space. Install only if missing in an isolated space with admin rights. Check executable, account and optional model id.",
+  input: preparation.extend({ forWorker: z.boolean().optional() }),
+  output: prepared,
+  access: "act",
+  director: "allow",
+  exposure: exposedTo("session"),
+  scope: "space",
+  auditInput: ["harness", "model"],
+});
+
+export const harnessesEnsure = defineTool({
+  name: "harnesses.ensure",
+  description:
+    "Install and verify an agent across explicit space IDs. Keep healthy installs. Report each blocker separately. Retry only affected IDs.",
+  input: preparation.extend({ spaces: z.array(idOf("space")).min(1).max(32) }),
+  output: z.object({ items: z.array(prepared) }),
+  access: "self",
+  director: (input) => (new Set(input.spaces).size > 1 ? "confirm" : "allow"),
+  exposure: exposedTo("session"),
+  scope: "workspace",
+  auditInput: ["harness", "spaces", "model"],
 });

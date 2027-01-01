@@ -5,10 +5,10 @@ import type { ClusterService } from "./cluster.js";
 
 /** Implements nodes.list, nodes.join, nodes.approve, nodes.remove and spaces.move over the cluster service. */
 export function registerNodeTools(registry: ToolRegistry, cluster: ClusterService): void {
-  registry.implement(nodesList, async () => ({
+  registry.implement(nodesList, async (input) => ({
     items: cluster.nodes(),
     pending: await cluster.pendingJoins(),
-    moves: cluster.moves.list(),
+    moves: cluster.moves.list(input.moveSpaceId ? { spaceId: input.moveSpaceId } : {}),
     discovered: cluster.discoveredNodes(),
   }));
 
@@ -26,7 +26,11 @@ export function registerNodeTools(registry: ToolRegistry, cluster: ClusterServic
     cluster.moveSpace(
       input.space,
       input.to,
-      { acknowledgeFolders: input.acknowledgeFolders, force: input.force },
+      {
+        convertToContainer: input.convertToContainer,
+        acknowledgeFolders: input.acknowledgeFolders,
+        force: input.force,
+      },
       ctx.principal,
     ),
   );

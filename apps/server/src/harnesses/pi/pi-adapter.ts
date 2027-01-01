@@ -12,6 +12,7 @@ import type {
   PermissionSwitch,
   RequestAnswer,
 } from "../types.js";
+import { piAttachmentSnapshots } from "./attachment-snapshots.js";
 import { piCommands } from "./commands.js";
 import { CONFIRM_CHOICES, PiEventMapper } from "./map-events.js";
 import { AsyncQueue, RpcChannel, RpcCommandError } from "./rpc.js";
@@ -130,6 +131,21 @@ export class PiAdapter implements HarnessAdapter {
     // when its process exits could race the next process of a resumed job).
     const agentDir = `${job.home}/.pi-turnpanel/${job.jobId}`;
     const encoder = new TextEncoder();
+    // Pi normally reserves 16K tokens for compaction. Small windows would compact on every turn.
+    const modelOverrides: Record<string, { reserveTokens: number; keepRecentTokens: number }> = {};
+    for (const p of providers) {
+      for (const m of p.models) {
+        if (!m.contextWindow || m.contextWindow >= 32768) continue;
+        const tokens = Math.floor(m.contextWindow / 4);
+        modelOverrides[`${p.id}/${m.id}`] = { reserveTokens: tokens, keepRecentTokens: tokens };
+      }
+    }
+    const settings = {
+      enableInstallTelemetry: false,
+      checkForUpdates: false,
+      cacheWarming: "streaming",
+      ...(Object.keys(modelOverrides).length ? { compaction: { modelOverrides } } : {}),
+    };
     const modelsJson = {
       providers: Object.fromEntries(
         providers.map((p) => [
@@ -152,9 +168,7 @@ export class PiAdapter implements HarnessAdapter {
     await job.launcher.writeFile({
       user: job.user,
       path: `${agentDir}/settings.json`,
-      bytes: encoder.encode(
-        `${JSON.stringify({ enableInstallTelemetry: false, checkForUpdates: false, cacheWarming: "streaming" }, null, 2)}\n`,
-      ),
+      bytes: encoder.encode(`${JSON.stringify(settings, null, 2)}\n`),
       mode: 0o600,
     });
 
@@ -379,8 +393,10 @@ class PiSession implements HarnessSession {
     const named: string[] = [];
     for (const a of message.attachments) {
       named.push(`- ${a.path} (${a.name}, ${a.mime})`);
-      if (a.mime.startsWith("image/") && a.bytes <= fileTools.FILE_READ_MAX_BYTES && this.options.readFile) {
-        const bytes = await this.options.readFile(a.path);
+      if (a.mime.startsWith("image/") && a.bytes <= fileTools.FILE_READ_MAX_BYTES) {
+        const bytes = piAttachmentSnapshots.get(a) ?? (await this.options.readFile?.(a.path));
+        if (!bytes) continue;
+        piAttachmentSnapshots.delete(a);
         images.push({ type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: a.mime });
       }
     }

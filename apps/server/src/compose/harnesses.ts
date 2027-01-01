@@ -11,7 +11,12 @@ import { adapterForInstalled } from "../harnesses/installed-adapters.js";
 import type { LatestReleases } from "../harnesses/latest-releases.js";
 import { HarnessModelReports } from "../harnesses/models.js";
 import { PiAdapter } from "../harnesses/pi/pi-adapter.js";
-import { type HarnessUpdates, installedHarnesses, registerHarnessTools } from "../harnesses/tools.js";
+import {
+  type HarnessToolsDeps,
+  type HarnessUpdates,
+  installedHarnesses,
+  registerHarnessTools,
+} from "../harnesses/tools.js";
 import type { HarnessAdapter, ProcessLauncher } from "../harnesses/types.js";
 import { HarnessUsageReports } from "../harnesses/usage.js";
 import { UsageBurn } from "../harnesses/usage-burn.js";
@@ -53,6 +58,8 @@ export interface HarnessParts {
 /** pi, the installed harnesses and their tools (harnesses.md). */
 export function composeHarnesses(o: {
   registry: ToolRegistry;
+  route: NonNullable<HarnessToolsDeps["route"]>;
+  installPolicy: NonNullable<HarnessToolsDeps["installPolicy"]>;
   layout: Layout;
   models: Models;
   /** No VM (Computer, a local space): harnesses run and install on the host. */
@@ -182,6 +189,8 @@ export function composeHarnesses(o: {
   };
 
   const updates = registerHarnessTools(o.registry, {
+    route: o.route,
+    installPolicy: o.installPolicy,
     db: (spaceId) => o.space(spaceId).db,
     accounts: o.accounts,
     broker: o.broker,

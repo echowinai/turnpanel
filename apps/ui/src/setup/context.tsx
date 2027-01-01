@@ -19,6 +19,7 @@ export interface SetupState {
   ownerExists: boolean;
   /** The first regular space, once there is one. */
   firstSpace: Space | null;
+  computer: Space | null;
   /** The coding agents chosen on the agents page (pi is always there and is not listed). */
   picked: readonly string[];
   setPicked: (ids: string[]) => void;

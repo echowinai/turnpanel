@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError, type WorkspaceRole } from "@turnpanel/api";
 import { useApi, useStream } from "../api/hooks";
 import type { StreamClient } from "../api/stream";
-import { forgetBrowserViews } from "../browser/warm-view";
 import { forgetThreads } from "../jobs/thread-cache";
 import { clearPaletteSnapshots } from "../palette/snapshot";
 
@@ -13,7 +12,6 @@ export function clearSessionViews(stream: StreamClient | null): void {
   clearPaletteSnapshots();
   forgetThreads();
   if (!stream) return;
-  forgetBrowserViews(stream);
   streamIdentities.set(stream, null);
   stream.close();
 }
@@ -22,7 +20,6 @@ function observeIdentity(stream: StreamClient | null, person: string | null): vo
   if (!stream) return;
   if (streamIdentities.has(stream) && streamIdentities.get(stream) !== person) {
     clearPaletteSnapshots();
-    forgetBrowserViews(stream);
     forgetThreads();
     // A still-mounted shell must resubscribe under the new cookie, never the old socket's principal.
     if (person === null) stream.close();

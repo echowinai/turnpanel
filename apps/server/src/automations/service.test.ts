@@ -201,6 +201,18 @@ describe("who a run acts as", () => {
     await h.svc.idle();
   });
 
+  it("rejects an approval for an earlier schedule while consent is pending", () => {
+    h = setup();
+    h.write("m.toml", member());
+    h.svc.sync();
+    const before = only();
+    expect(before.consentRevision).toBeTruthy();
+    h.write("m.toml", member().replace('every = "15m"', 'every = "5m"'));
+    h.svc.sync();
+    expect(() => h.svc.consent(before.id, MEMBERS.sam, true, before.consentRevision)).toThrow(/changed/);
+    expect(only().consented).toBe(false);
+  });
+
   it("ends consent when the action, the schedule or the person changes, not for other edits", () => {
     h = setup();
     h.write("m.toml", member());

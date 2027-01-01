@@ -169,6 +169,7 @@ export type Item =
       harness?: string | undefined;
       /** A short update written between tool calls, not the reply: drawn quietly in the run (v1's interim text). */
       interim?: boolean;
+      phase?: "commentary" | "final" | undefined;
     }
   | {
       type: "thinking";
@@ -450,7 +451,9 @@ export class TranscriptStore {
       this.textListeners.set(id, set);
     }
     set.add(listener);
-    return () => set?.delete(listener);
+    return () => {
+      if (set.delete(listener) && !set.size) this.textListeners.delete(id);
+    };
   };
   getText = (id: string): string => this.texts.get(id) ?? "";
 
@@ -814,17 +817,25 @@ export class TranscriptStore {
           if (snap.suggestions) set({ suggestions: null });
           const id = `a:${event.data.messageId}`;
           this.raw.set(id, event.data.text);
-          if (!replace(id, (it) => ({ ...(it as Extract<Item, { type: "assistant" }>), complete: true })))
+          if (
+            !replace(id, (it) => ({
+              ...(it as Extract<Item, { type: "assistant" }>),
+              complete: true,
+              phase: event.data.phase,
+            }))
+          )
             push(id, {
               type: "assistant",
               key: id,
               messageId: event.data.messageId,
+              phase: event.data.phase,
               complete: true,
               at: event.at,
               turnId: event.turnId,
               harness: snap.harness ?? undefined,
             });
           syncAssistant(event.data.messageId, event.at, true);
+          this.raw.delete(id);
           break;
         }
         case "thinking.delta": {
@@ -905,6 +916,7 @@ export class TranscriptStore {
             });
           break;
         case "turn.ended": {
+          if (event.turnId) starters.delete(event.turnId);
           set({ turnActive: false });
           if (event.turnId && turns[event.turnId]) {
             turns[event.turnId] = {
@@ -939,7 +951,14 @@ export class TranscriptStore {
             activity &&
             replace(key, (it) =>
               it.type === "tool"
-                ? { ...it, ...event.data, status: "running", summary: undefined, endedAt: undefined }
+                ? {
+                    ...it,
+                    ...event.data,
+                    ...trimmedWith(it, event),
+                    status: "running",
+                    summary: undefined,
+                    endedAt: undefined,
+                  }
                 : it,
             )
           )
@@ -1466,6 +1485,7 @@ export function foldSteps(
   parts: readonly RunPart[],
   o: {
     ended: boolean;
+    director?: boolean | undefined;
     textOf: (messageId: string) => string;
     standsAlone?: ((part: RunPart) => boolean) | undefined;
   },
@@ -1501,7 +1521,7 @@ export function foldSteps(
         return;
       }
       const hasCalls = phase.some((p) => callsOf(p).length > 0);
-      if (i < lastCall && !isStructuredProse(text)) {
+      if (o.director && part.phase ? part.phase === "commentary" : i < lastCall && !isStructuredProse(text)) {
         // An update before more work joins the step, as in v1: a run of calls narrated one by one ("Now the
         // config", a call, "Next the tests", a call) folds into one line, with the updates inside it.
         phase.push({ ...part, interim: true });

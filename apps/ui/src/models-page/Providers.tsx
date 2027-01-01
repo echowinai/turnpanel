@@ -8,7 +8,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useCan } from "../api/capabilities";
 import { toolKey, useTool, useToolMutation } from "../api/hooks";
 import { Button } from "../design/button";
@@ -17,6 +17,7 @@ import { Callout, Check, Chip, ConfirmDialog, Group, Loaded, Outcome } from "../
 import { Time } from "../design/time";
 import { hostedReason } from "../models/availability";
 import { useShellSpaces } from "../shell/context";
+import { PiQuickStart } from "./PiQuickStart";
 import { ProviderEditor } from "./ProviderEditor";
 import { KINDS, type ProviderInfo, type ProviderKind } from "./provider-kinds";
 
@@ -30,10 +31,12 @@ interface ProviderUsage {
 }
 
 function ProviderCard({
+  focus,
   p,
   canChange,
   usage,
 }: {
+  focus: boolean;
   p: ProviderInfo;
   canChange: boolean;
   usage: ProviderUsage | undefined;
@@ -90,6 +93,7 @@ function ProviderCard({
             <Button
               size="sm"
               variant="neutral"
+              autoFocus={focus}
               aria-label={`Change ${p.name}`}
               onClick={() => setEditing(true)}
             >
@@ -265,8 +269,17 @@ export function Providers({
 }) {
   const can = useCan();
   const providers = useTool("providers.list", {}, { enabled: can("providers.list") });
+  const [params] = useSearchParams();
   const [adding, setAdding] = useState<ProviderKind | null>(null);
+  const { spaces } = useShellSpaces();
   const canSet = can("providers.set");
+  const requested = params.get("provider");
+  const spaceId = params.get("space");
+  const items = providers.data?.items ?? [];
+  const target = requested
+    ? (items.find((p) => p.name === requested && p.spaceId === spaceId) ??
+      items.find((p) => p.name === requested && !p.spaceId))
+    : undefined;
   const connected = new Set((providers.data?.items ?? []).map((p) => p.kind));
   const usageRows = useTool("providers.usage", { days: 30 }, { enabled: can("providers.list") });
   const usageOf = (p: ProviderInfo): ProviderUsage | undefined => {
@@ -294,14 +307,17 @@ export function Providers({
             query={providers}
             label="Loading providers"
             rows={2}
-            empty={<p className="text-ui text-ink-muted">No online provider yet. Local models need none.</p>}
+            empty={
+              <p className="text-ui text-ink-muted">Choose your own endpoint or connect a provider below.</p>
+            }
             isEmpty={(d) => d.items.length === 0}
           >
             {(d) => (
               <ul aria-label="Connected providers" className="flex flex-col gap-3">
-                {d.items.map((p) => (
+                {(target ? [target, ...d.items.filter((p) => p !== target)] : d.items).map((p) => (
                   <ProviderCard
                     key={`${p.name}@${p.spaceId ?? ""}`}
+                    focus={p === target}
                     p={p}
                     canChange={canSet}
                     usage={usageOf(p)}
@@ -387,7 +403,17 @@ export function Providers({
           </ul>
         </Group>
       ) : null}
-      {adding ? <ProviderEditor open onOpenChange={(o) => !o && setAdding(null)} startKind={adding} /> : null}
+      {canSet && providers.data?.presets?.length ? (
+        <PiQuickStart spaces={spaces} initialSpaceId={spaceId} />
+      ) : null}
+      {adding ? (
+        <ProviderEditor
+          open
+          onOpenChange={(o) => !o && setAdding(null)}
+          startKind={adding}
+          initialSpaceId={spaceId}
+        />
+      ) : null}
     </>
   );
 }

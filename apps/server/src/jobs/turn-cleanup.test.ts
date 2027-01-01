@@ -1,6 +1,5 @@
 import type { JobCleanupItem } from "@turnpanel/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JobTab } from "../browser/service.js";
 import type { JobTerminal } from "../terminal/service.js";
 import { TurnCleanup, type TurnCleanupDeps } from "./turn-cleanup.js";
 
@@ -19,28 +18,14 @@ function terminal(id: string, over: Partial<JobTerminal> = {}): JobTerminal {
   };
 }
 
-function tab(id: string, over: Partial<JobTab> = {}): JobTab {
-  return {
-    tabId: id,
-    title: `Page ${id}`,
-    url: "https://example.org",
-    watched: false,
-    personHas: false,
-    ...over,
-  };
-}
-
-/** A job with terminals and tabs the test changes by hand, and a record of what the cleanup did. */
-function setup(state: { terminals?: JobTerminal[]; tabs?: JobTab[]; listens?: boolean } = {}) {
+/** A job with terminals the test changes by hand, and a record of what the cleanup did. */
+function setup(state: { terminals?: JobTerminal[]; listens?: boolean } = {}) {
   const world = {
     terminals: state.terminals ?? [],
-    tabs: state.tabs ?? [],
     listens: state.listens ?? false,
     settled: true,
   };
   const stopped: { id: string; reason: string }[] = [];
-  const closedTabs: string[] = [];
-  const archivedTabs: string[] = [];
   const prompts: JobCleanupItem[][] = [];
   let open: { requestId: string; items: JobCleanupItem[] } | undefined;
   const withdrawn: number[] = [];
@@ -54,16 +39,6 @@ function setup(state: { terminals?: JobTerminal[]; tabs?: JobTab[]; listens?: bo
       world.terminals = world.terminals.filter((x) => x !== t);
       stopped.push({ id, reason });
       return true;
-    },
-    tabs: () => world.tabs,
-    closeTabs: async (_s, _j, ids) => {
-      const closing = world.tabs.filter((t) => ids.includes(t.tabId) && !t.personHas).map((t) => t.tabId);
-      world.tabs = world.tabs.filter((t) => !closing.includes(t.tabId));
-      closedTabs.push(...closing);
-      return closing;
-    },
-    closeAllTabs: async (_s, jobId) => {
-      archivedTabs.push(jobId);
     },
     listens: async () => world.listens,
     ask: (_s, _j, items) => {
@@ -86,8 +61,6 @@ function setup(state: { terminals?: JobTerminal[]; tabs?: JobTab[]; listens?: bo
     cleanup,
     world,
     stopped,
-    closedTabs,
-    archivedTabs,
     prompts,
     withdrawn,
     answers,
@@ -130,10 +103,9 @@ describe("at the end of a turn", () => {
     ]);
   });
 
-  it("asks about a terminal waiting for input or watched by someone, and about every open tab", async () => {
+  it("asks about a terminal waiting for input or watched by someone", async () => {
     const t = setup({
       terminals: [terminal("term_ask", { waiting: true }), terminal("term_seen", { watched: true })],
-      tabs: [tab("t1"), tab("t2", { watched: true })],
     });
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(5_000);
@@ -141,15 +113,12 @@ describe("at the end of a turn", () => {
     expect(t.prompts[0]?.map((i) => [i.id, i.why])).toEqual([
       ["terminal:term_ask", "waiting"],
       ["terminal:term_seen", "watched"],
-      ["tab:t1", "open"],
-      ["tab:t2", "watched"],
     ]);
   });
 
-  it("never closes or asks about a terminal or tab a person controls or a handoff waits on", async () => {
+  it("never closes or asks about a terminal a person controls or a handoff waits on", async () => {
     const t = setup({
       terminals: [terminal("term_2fa", { personHas: true })],
-      tabs: [tab("t_signin", { personHas: true })],
     });
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(70_000);
@@ -178,7 +147,7 @@ describe("at the end of a turn", () => {
   });
 
   it("does nothing when a new turn starts in the quiet period, and withdraws an open prompt when one starts", async () => {
-    const t = setup({ terminals: [terminal("term_idle")], tabs: [tab("t1")] });
+    const t = setup({ terminals: [terminal("term_idle"), terminal("term_wait", { waiting: true })] });
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(2_000);
     t.cleanup.turnStarted(SPACE, JOB);
@@ -203,15 +172,18 @@ describe("at the end of a turn", () => {
   });
 
   it("replaces the prompt at the next turn end rather than stacking, and withdraws it once nothing is left", async () => {
-    const t = setup({ tabs: [tab("t1"), tab("t2")] });
+    const t = setup({ terminals: [terminal("t1", { waiting: true }), terminal("t2", { waiting: true })] });
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(5_000);
-    t.world.tabs = [tab("t2")];
+    t.world.terminals = [terminal("t2", { waiting: true })];
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(5_000);
-    expect(t.prompts.map((p) => p.map((i) => i.id))).toEqual([["tab:t1", "tab:t2"], ["tab:t2"]]);
-    expect(t.open?.items.map((i) => i.id)).toEqual(["tab:t2"]);
-    t.world.tabs = [];
+    expect(t.prompts.map((p) => p.map((i) => i.id))).toEqual([
+      ["terminal:t1", "terminal:t2"],
+      ["terminal:t2"],
+    ]);
+    expect(t.open?.items.map((i) => i.id)).toEqual(["terminal:t2"]);
+    t.world.terminals = [];
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(5_000);
     expect(t.open).toBeUndefined();
@@ -219,49 +191,48 @@ describe("at the end of a turn", () => {
 });
 
 describe("the person's answer", () => {
-  it("Close all stops the terminals and closes the tabs", async () => {
-    const t = setup({ terminals: [terminal("term_dev")], tabs: [tab("t1")], listens: true });
+  it("Close all stops the terminals", async () => {
+    const t = setup({ terminals: [terminal("term_dev")], listens: true });
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(5_000);
     const requestId = t.open?.requestId as string;
-    const done = await t.cleanup.decide(SPACE, JOB, requestId, ["terminal:term_dev", "tab:t1"], "per_sam");
-    expect(done).toEqual({ closed: ["terminal:term_dev", "tab:t1"], kept: [] });
+    const done = await t.cleanup.decide(SPACE, JOB, requestId, ["terminal:term_dev"], "per_sam");
+    expect(done).toEqual({ closed: ["terminal:term_dev"], kept: [] });
     expect(t.stopped).toEqual([{ id: "term_dev", reason: "person" }]);
-    expect(t.closedTabs).toEqual(["t1"]);
     expect(t.answers).toEqual([{ closedAny: true, personId: "per_sam" }]);
   });
 
   it("Keep open keeps those items out of later prompts and later auto-closing in this job", async () => {
-    const t = setup({ terminals: [terminal("term_dev")], tabs: [tab("t1")], listens: true });
+    const t = setup({ terminals: [terminal("term_dev")], listens: true });
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(5_000);
     const done = await t.cleanup.decide(SPACE, JOB, t.open?.requestId as string, [], "per_sam");
-    expect(done.kept).toEqual(["terminal:term_dev", "tab:t1"]);
+    expect(done.kept).toEqual(["terminal:term_dev"]);
     expect(t.answers).toEqual([{ closedAny: false, personId: "per_sam" }]);
 
     // The server stops listening and the terminal goes idle: kept still means kept.
     t.world.listens = false;
-    t.world.tabs.push(tab("t3"));
+    t.world.terminals.push(terminal("t3", { waiting: true }));
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(5_000);
     expect(t.stopped).toEqual([]);
-    expect(t.prompts.at(-1)?.map((i) => i.id)).toEqual(["tab:t3"]);
+    expect(t.prompts.at(-1)?.map((i) => i.id)).toEqual(["terminal:t3"]);
   });
 
   it("closes the checked items and keeps the rest", async () => {
-    const t = setup({ tabs: [tab("t1"), tab("t2")] });
+    const t = setup({ terminals: [terminal("t1", { waiting: true }), terminal("t2", { waiting: true })] });
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(5_000);
-    const done = await t.cleanup.decide(SPACE, JOB, t.open?.requestId as string, ["tab:t2"], "per_sam");
-    expect(done).toEqual({ closed: ["tab:t2"], kept: ["tab:t1"] });
+    const done = await t.cleanup.decide(SPACE, JOB, t.open?.requestId as string, ["terminal:t2"], "per_sam");
+    expect(done).toEqual({ closed: ["terminal:t2"], kept: ["terminal:t1"] });
   });
 
   it("refuses an answer to a prompt that is no longer open, or for items it didn't list", async () => {
-    const t = setup({ tabs: [tab("t1")] });
+    const t = setup({ terminals: [terminal("t1", { waiting: true })] });
     t.cleanup.turnEnded(SPACE, JOB);
     await pass(5_000);
     const requestId = t.open?.requestId as string;
-    await expect(t.cleanup.decide(SPACE, JOB, requestId, ["tab:t9"], "per_sam")).rejects.toMatchObject({
+    await expect(t.cleanup.decide(SPACE, JOB, requestId, ["terminal:t9"], "per_sam")).rejects.toMatchObject({
       code: "invalid_input",
     });
     t.cleanup.turnStarted(SPACE, JOB);
@@ -272,7 +243,7 @@ describe("the person's answer", () => {
 });
 
 describe("following the hub", () => {
-  it("checks at a turn end, cancels at a turn start, and closes the tabs of an archived or deleted job", async () => {
+  it("checks at a turn end, cancels at a turn start, of an archived or deleted job", async () => {
     const t = setup({ terminals: [terminal("term_idle")] });
     const turn = (kind: string) => ({ kind, spaceId: SPACE, jobId: JOB });
     t.cleanup.tap(`job:${JOB}`, turn("turn.ended"));
@@ -284,6 +255,8 @@ describe("following the hub", () => {
     await pass(5_000);
     expect(t.stopped).toHaveLength(1);
 
+    t.world.terminals.push(terminal("remaining"));
+    for (const id of [JOB, "job_two", "job_three"]) t.cleanup.turnEnded(SPACE, id);
     t.cleanup.tap(`job:${JOB}`, { kind: "job.archived", spaceId: SPACE, jobId: JOB });
     t.cleanup.tap(`space:${SPACE}:jobs`, {
       type: "job.updated",
@@ -291,7 +264,7 @@ describe("following the hub", () => {
     });
     t.cleanup.tap(`space:${SPACE}:jobs`, { type: "job.deleted", jobId: "job_three" });
     t.cleanup.tap(`space:${SPACE}:jobs`, { type: "job.updated", job: { id: "job_four", archivedAt: null } });
-    await pass(0);
-    expect(t.archivedTabs).toEqual([JOB, "job_two", "job_three"]);
+    await pass(5000);
+    expect(t.stopped).toHaveLength(1);
   });
 });

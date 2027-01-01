@@ -143,8 +143,7 @@ export class WebFetcher {
       title = extracted.title;
       content = extracted.content;
       if (extracted.needsScript && content.length < 200) {
-        note =
-          "This page seems to need JavaScript to show its content. Try browser.open to see it as a browser would.";
+        note = "This page seems to need JavaScript to show its content. Open it in Chromium on Desktop.";
       }
     }
     const cut = content.length > maxChars;

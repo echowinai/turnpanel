@@ -90,14 +90,16 @@ export function OnboardingShell({
           </div>
           <div className="min-h-24">{steps}</div>
         </aside>
-        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+        <div
+          key={pageKey}
+          className="flex min-w-0 flex-1 flex-col overflow-y-auto scroll-pb-48 sm:scroll-pb-32"
+        >
           <header className={`flex flex-col gap-4 px-4 sm:px-8 lg:hidden ${edge ? "pt-11" : "pt-5 sm:pt-6"}`}>
             <BrandMark />
             {/* Reserved: pages without progress keep their heading where it is on every other page. */}
             <div className="min-h-9">{progress}</div>
           </header>
           <m.main
-            key={pageKey}
             initial="hidden"
             animate="show"
             variants={staggerGroup}
@@ -341,7 +343,7 @@ export function StepFooter({
   secondary?: ReactNode;
 }) {
   return (
-    <Rise className="flex flex-col gap-3">
+    <div className="sticky bottom-0 isolate z-10 flex flex-col gap-3 border-t border-line bg-sheet py-3">
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2 max-sm:justify-between">
           {onBack ? (
@@ -359,6 +361,6 @@ export function StepFooter({
         <div className="flex shrink-0 flex-col sm:flex-row [&>*]:max-sm:w-full">{primary}</div>
       </div>
       {onSkip && skipNote ? <p className="text-micro text-ink-subtle">{skipNote}</p> : null}
-    </Rise>
+    </div>
   );
 }

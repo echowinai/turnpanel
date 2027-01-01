@@ -53,6 +53,23 @@ describe("categories", () => {
   });
 });
 
+it("identifies progress sent with a tool call", () => {
+  const m = mapper();
+  m.beginTurn("trn_progress");
+  const { drafts } = m.map({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Checking the plan." },
+        { type: "toolCall", id: "call_read", name: "read" },
+      ],
+      stopReason: "toolUse",
+    },
+  });
+  expect(only(drafts, "message.assistant")[0]?.data.phase).toBe("commentary");
+});
+
 describe("a text reply", () => {
   const { drafts } = run("text-reply");
 
@@ -67,6 +84,7 @@ describe("a text reply", () => {
     const ids = new Set(drafts.flatMap((d) => ("messageId" in d.data ? [d.data.messageId] : [])));
     expect(ids.size).toBe(1);
     expect(only(drafts, "message.assistant")[0]?.data.text).toBe("Hello from the demo model.");
+    expect(only(drafts, "message.assistant")[0]?.data.phase).toBe("final");
   });
 
   it("reports usage without an estimated cost", () => {
@@ -241,12 +259,32 @@ describe("large tool output", () => {
 });
 
 describe("failures, retries and stops", () => {
+  it("keeps provider login instructions and internal paths out of job events", () => {
+    const m = mapper();
+    m.beginTurn("trn_1");
+    const message = "No API key found. Use /login. See /work/node_modules/example";
+    const retry = m.map({ type: "auto_retry_start", errorMessage: message });
+    m.map({
+      type: "message_end",
+      message: { role: "assistant", content: [], stopReason: "error", errorMessage: message },
+    });
+    const end = m.map({ type: "agent_settled" });
+    expect(JSON.stringify([retry, end])).not.toMatch(/node_modules|login/);
+    expect(only(end.drafts, "turn.ended")[0]?.data).toMatchObject({
+      outcome: "failed",
+      error: { code: "provider_error", message: expect.stringContaining("Settings") },
+    });
+  });
   it("notices each retry and fails the turn with the last error", () => {
     const { drafts } = run("provider-error");
     expect(only(drafts, "notice").map((d) => d.data.code)).toEqual(["retrying"]);
     expect(only(drafts, "turn.ended")[0]?.data).toEqual({
       outcome: "failed",
-      error: { code: "provider_error", message: "500: upstream exploded", retryable: true },
+      error: {
+        code: "provider_error",
+        message: expect.stringContaining("temporarily unavailable"),
+        retryable: true,
+      },
     });
   });
 

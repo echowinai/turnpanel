@@ -17,7 +17,7 @@ vi.mock("typebox", () => {
   };
 });
 
-import turnpanelExtension, { BROWSER_TOOLS, contextSection } from "./index.js";
+import turnpanelExtension, { contextSection } from "./index.js";
 import type {
   CommandDefinition,
   ExtensionAPI,
@@ -91,44 +91,27 @@ describe("TurnPanel's pi extension", () => {
     vi.unstubAllGlobals();
   });
 
-  it("offers the browser as first-class tools next to the registry proxy tools", () => {
-    const names = [...load().keys()];
-    expect(names).toEqual(
-      expect.arrayContaining([
-        "tools_search",
-        "tools_describe",
-        "tools_call",
-        "browser_open",
-        "browser_snapshot",
-        "browser_click",
-        "browser_type",
-        "browser_back",
-      ]),
+  it("retains the registry tools without the retired browser", () => {
+    expect(load().has("tools_call")).toBe(true);
+    expect(load().has("browser_open")).toBe(false);
+  });
+
+  it("keeps a desktop frame in this Pi tool result without duplicating it into text", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ status: "observed", frame: "example", jpeg: "YWJj" })),
     );
+    const result = await load()
+      .get("tools_call")
+      ?.execute("c1", { name: "desktop.step", input: { action: "observe" } }, undefined, undefined, {
+        cwd: "/work",
+        hasUI: false,
+        ui: { select: async () => undefined, notify: () => {} },
+      });
+    expect(result?.content[0]?.text).toContain("example");
+    expect(result?.content[0]?.text).not.toContain("YWJj");
+    expect(result?.content[1]).toEqual({ type: "image", mimeType: "image/jpeg", data: "YWJj" });
   });
-
-  it("calls the registry tool of the same name with the job token", async () => {
-    const open = load().get("browser_open");
-    const result = await open?.execute("c1", { url: "https://shop.example.org/" }, undefined, undefined, {
-      cwd: "/space",
-      hasUI: false,
-      ui: { select: async () => undefined, notify: () => undefined },
-    });
-    expect(calls).toEqual([
-      {
-        url: "http://turnpanel.internal/api/v1/tools/browser.open",
-        auth: "Bearer tok_fictional",
-        body: { url: "https://shop.example.org/" },
-      },
-    ]);
-    expect(result?.isError).toBeUndefined();
-    expect(result?.content[0]?.text).toContain("shop.example.org");
-  });
-
-  it("names every browser tool after its registry tool", () => {
-    for (const t of BROWSER_TOOLS) expect(t.name).toBe(t.tool.replace(".", "_"));
-  });
-
   it("registers nothing that calls TurnPanel without a token", () => {
     vi.stubEnv("TURNPANEL_TOKEN", "");
     expect(load().size).toBe(0);
@@ -137,11 +120,11 @@ describe("TurnPanel's pi extension", () => {
   it("puts the server's guidance in the system prompt", () => {
     const text = contextSection({
       space: { name: "Sales Desk" },
-      guidance: ["To open or show a web page, use TurnPanel's browser."],
+      guidance: ["Use desktop.step for the desktop."],
     });
     expect(text).toContain('You are working in the TurnPanel space "Sales Desk".');
-    expect(text).toContain("To open or show a web page, use TurnPanel's browser.");
-    expect(text).toContain("browser_ tools");
+    expect(text).toContain("Use desktop.step for the desktop.");
+    expect(text).toContain("tools_search");
   });
 
   it("holds bash in approve mode and lets the adapter's command change the mode while it runs", async () => {

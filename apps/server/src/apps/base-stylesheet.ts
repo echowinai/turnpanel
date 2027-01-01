@@ -148,7 +148,7 @@ const BASE = `
   ::selection { background: color-mix(in oklab, var(--tp-color-primary) 28%, transparent); }
 
   @media (pointer: coarse) {
-    button, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, .tp-segmented > button { min-height: 44px; }
+    button, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select { min-height: 44px; }
     summary { min-height: 44px; display: flex; align-items: center; }
   }
 
@@ -224,7 +224,7 @@ const BASE = `
   .tp-stat { display: flex; flex-direction: column; gap: var(--tp-space-1); }
   .tp-stat > strong { font-family: var(--tp-font-mono); font-size: var(--tp-text-h2); line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
   .tp-stat > span { font-size: var(--tp-text-micro); color: var(--tp-color-ink-subtle); }
-  .tp-chip { display: inline-flex; align-items: center; gap: var(--tp-space-1); min-height: 24px; padding: 0 var(--tp-space-3); border-radius: 999px; background: var(--tp-color-well); color: var(--tp-color-ink-muted); font-size: var(--tp-text-micro); }
+  .tp-chip { display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; gap: var(--tp-space-1); min-height: 24px; padding: 0 var(--tp-space-3); border-radius: 999px; background: var(--tp-color-well); color: var(--tp-color-ink-muted); font-size: var(--tp-text-micro); }
   .tp-chip[data-tone="success"] { background: color-mix(in oklab, var(--tp-color-accent) 14%, var(--tp-color-sheet)); color: var(--tp-color-accent-deep); }
   .tp-chip[data-tone="warning"] { background: color-mix(in oklab, var(--tp-color-warning) 14%, var(--tp-color-sheet)); color: var(--tp-color-warning-ink); }
   .tp-chip[data-tone="error"] { background: color-mix(in oklab, var(--tp-color-error) 11%, var(--tp-color-sheet)); color: var(--tp-color-error-ink); }
@@ -266,7 +266,7 @@ const BASE = `
   .tp-notice[data-tone="error"] { border-color: color-mix(in oklab, var(--tp-color-error) 28%, var(--tp-color-line)); background: color-mix(in oklab, var(--tp-color-error) 11%, var(--tp-color-sheet)); color: var(--tp-color-error-ink); }
   .tp-empty { text-align: center; color: var(--tp-color-ink-muted); padding: var(--tp-space-12) var(--tp-space-4); }
   .tp-skeleton { background: var(--tp-color-wash); border-radius: var(--tp-radius-xs); min-height: 1em; animation: tp-skeleton 1.4s ease-in-out infinite alternate; }
-  .tp-segmented { display: inline-flex; background: var(--tp-color-well); border: 1px solid var(--tp-color-line); border-radius: var(--tp-radius-sm); padding: var(--tp-space-1); gap: var(--tp-space-1); margin: 0; }
+  .tp-segmented { display: inline-flex; flex-wrap: wrap; min-width: 0; max-width: 100%; background: var(--tp-color-well); border: 1px solid var(--tp-color-line); border-radius: var(--tp-radius-sm); padding: var(--tp-space-1); gap: var(--tp-space-1); margin: 0; }
   .tp-segmented > button { border: 0; background: transparent; min-height: 32px; padding: 4px var(--tp-space-3); }
   .tp-segmented > button[aria-pressed="true"], .tp-segmented > button[aria-selected="true"] { background: var(--tp-color-sheet); box-shadow: inset 0 0 0 1px var(--tp-color-line); }
   .tp-mono { font-family: var(--tp-font-mono); }
@@ -396,7 +396,7 @@ const BASE = `
   .tp-map-zoom > button { min-height: 32px; width: 32px; padding: 0; border: 0; background: transparent; }
   .tp-map-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; }
   @media (pointer: coarse) {
-    button, .tp-btn-sm, .tp-chart-pill, .tp-datatable-sort, .tp-calendar-day, .tp-map-zoom > button { min-height: 44px; min-width: 44px; }
+    button, .tp-segmented > button, button.tp-chip, a.tp-chip, .tp-btn-sm, .tp-chart-pill, .tp-datatable-sort, .tp-calendar-day, .tp-map-zoom > button { min-height: 44px; min-width: 44px; }
   }
   @keyframes tp-skeleton { from { opacity: 0.6; } to { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .tp-skeleton { animation: none; } button { transition: none; } .tp-wbar-fill, .tp-wring-arc, .tp-widget-toggle svg { transition: none; } }

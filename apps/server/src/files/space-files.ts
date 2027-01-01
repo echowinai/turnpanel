@@ -267,7 +267,12 @@ export class SpaceFiles {
     principal: Principal,
     spaceId: string,
     path: string,
-    range: { offset: number; length?: number | undefined; agentHints?: boolean },
+    range: {
+      offset: number;
+      length?: number | undefined;
+      attachmentSnapshot?: boolean;
+      agentHints?: boolean;
+    },
   ): Promise<{
     path: string;
     encoding: "utf8" | "base64";
@@ -280,7 +285,43 @@ export class SpaceFiles {
     const want = Math.min(range.length ?? FILE_READ_MAX_BYTES, FILE_READ_MAX_BYTES);
     let bytes: Uint8Array;
     let size: number;
-    if (t.kind === "guest") {
+    if (range.attachmentSnapshot) {
+      if (
+        t.kind !== "host" ||
+        !t.space ||
+        t.virtual !== path ||
+        range.offset !== 0 ||
+        !/^\/space\/\.jobs\/(?:uploads\/[^/]+|[^/]+\/attachments)\/[^/]+$/.test(path)
+      )
+        throw new ApiError("forbidden", "Expected a staged space attachment.");
+      const root = realpathSync.native(t.root);
+      const absolute = join(root, t.rel);
+      const flags = constants.O_RDONLY | constants.O_NONBLOCK;
+      const dir = anchored ? holdDir(root, dirname(absolute)) : undefined;
+      try {
+        // Darwin's O_NOFOLLOW_ANY rejects symlinks in every component in one open.
+        if (!dir && process.platform !== "darwin")
+          throw new ApiError("unavailable", "Safe attachment reads are unavailable.");
+        const fd = dir
+          ? openSync(dir.path(basename(absolute)), flags | NOFOLLOW)
+          : openSync(absolute, flags | 0x20000000);
+        try {
+          this.assertOpened(principal, spaceId, t, fd);
+          const st = fstatSync(fd);
+          size = st.size;
+          if (!st.isFile() || size < 1 || size > want || st.nlink !== 1)
+            throw new ApiError("invalid_input", "Expected a bounded regular attachment.");
+          const data = Buffer.alloc(size);
+          if (readSync(fd, data, 0, size, 0) !== size || fstatSync(fd).size !== size)
+            throw new ApiError("conflict", "Attachment changed during read.");
+          bytes = data;
+        } finally {
+          closeSync(fd);
+        }
+      } finally {
+        dir?.close();
+      }
+    } else if (t.kind === "guest") {
       const read = await this.asUser(principal, spaceId, async (fs, user) => {
         const st = await fs.stat(user, t.abs, true);
         if (st.isDir)
@@ -337,7 +378,7 @@ export class SpaceFiles {
       }
     }
     const more = range.offset + bytes.length < size;
-    const text = decodeText(bytes, more);
+    const text = range.attachmentSnapshot ? undefined : decodeText(bytes, more);
     const etag = range.offset === 0 && !more ? createHash("sha256").update(bytes).digest("hex") : undefined;
     return text === undefined
       ? {
