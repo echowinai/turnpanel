@@ -42,6 +42,9 @@ export const ENDPOINTS = {
   /** Default base URLs of the model providers a workspace can add keys for (models.md §1); an admin may override them per provider. */
   providerOpenAI: { url: "https://api.openai.com/v1", needsAccount: false },
   providerAnthropic: { url: "https://api.anthropic.com/v1", needsAccount: false },
+  providerPollinations: { url: "https://text.pollinations.ai/v1", needsAccount: false },
+  providerNvidia: { url: "https://integrate.api.nvidia.com/v1", needsAccount: false },
+  providerGroq: { url: "https://api.groq.com/openai/v1", needsAccount: false },
   providerOpenRouter: { url: "https://openrouter.ai/api/v1", needsAccount: false },
   providerGoogle: { url: "https://generativelanguage.googleapis.com/v1beta/openai", needsAccount: false },
   /**

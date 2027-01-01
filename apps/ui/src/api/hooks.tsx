@@ -19,7 +19,6 @@ import {
   type Topic,
 } from "@turnpanel/api";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { forgetBrowserViews } from "../browser/warm-view";
 import { isLowSpecDevice } from "../design/device";
 import { refreshSettledThread } from "../jobs/thread-cache";
 import { checkForNewBuild } from "../shell/stale-build";
@@ -151,7 +150,6 @@ const RECONNECT_AFTER_HIDDEN_MS = 30_000;
 export function StreamProvider({ client, children }: { client: StreamClient; children: ReactNode }) {
   useEffect(
     () => () => {
-      forgetBrowserViews(client);
       client.close();
     },
     [client],
@@ -230,6 +228,15 @@ export function useWorkspaceStream() {
     void client.invalidateQueries({ queryKey: ["sign-in", "methods"] });
     void client.invalidateQueries({ queryKey: ["tool", "settings.get"] });
   });
+  const stream = useStream();
+  // The server replays only non-idle markers when the socket reconnects.
+  useEffect(
+    () =>
+      stream?.onStatusChange((status) => {
+        if (status === "open") client.setQueryData<RailMarkers>(RAIL_KEY, {});
+      }),
+    [client, stream],
+  );
   useStreamTopic("workspace:rail", undefined, (event) => {
     const parsed = railMarker.safeParse(event);
     if (!parsed.success) return;
@@ -313,10 +320,33 @@ export function useSpaceStream(spaceId: string | undefined) {
   });
 }
 
-/** Refresh the cross-space job catalogue and any active conversation search after a job changes. */
+/** The least time between refreshes of a view that asks every space (`jobs.recent`, `director.overview`). */
+export const CROSS_SPACE_REFRESH_MS = 5000;
+
+const jobSearchRefresh = new WeakMap<QueryClient, { again: boolean }>();
+
+/**
+ * Refresh the cross-space job catalogue and any active conversation search after a job changes. Each refresh asks
+ * every space, and running jobs change many times a second, so the first change refreshes at once and the rest
+ * share one refresh per window.
+ */
 export function invalidateJobSearch(client: QueryClient): void {
-  void client.invalidateQueries({ queryKey: ["tool", "jobs.recent"] });
-  void client.invalidateQueries({ queryKey: ["tool", "jobs.search"] });
+  const waiting = jobSearchRefresh.get(client);
+  if (waiting) {
+    waiting.again = true;
+    return;
+  }
+  const state = { again: false };
+  jobSearchRefresh.set(client, state);
+  void Promise.allSettled([
+    client.invalidateQueries({ queryKey: ["tool", "jobs.recent"] }),
+    client.invalidateQueries({ queryKey: ["tool", "jobs.search"] }),
+  ]).then(() =>
+    setTimeout(() => {
+      jobSearchRefresh.delete(client);
+      if (state.again) invalidateJobSearch(client);
+    }, CROSS_SPACE_REFRESH_MS),
+  );
 }
 
 /** Applies the fields a stream event carries to that job in every cached list; a job not yet listed triggers a refetch. */

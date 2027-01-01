@@ -116,7 +116,7 @@ describe("a temporary job", () => {
       data: { outcome: "failed", error: { code: "boom", message: "It broke", retryable: false } },
     });
     await settle();
-    expect(service.get(job.id).status).toBe("idle");
+    expect(service.get(job.id).status).toBe("failed");
     expect(service.get(job.id).archivedAt).not.toBeNull();
   });
 

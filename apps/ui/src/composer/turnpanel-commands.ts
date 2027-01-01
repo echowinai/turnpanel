@@ -139,12 +139,7 @@ export function turnPanelCommands(o: {
         runAction("files.open", job?.workdir ? { path: job.workdir } : {}),
       ),
     );
-  if (job && can("jobs.browser", { jobId: job.jobId }))
-    out.push(
-      command("browser", "Open this job's browser", () => runAction("jobs.browser", { jobId: job.jobId })),
-    );
-  else if (can("browser.open"))
-    out.push(command("browser", "Open the space's browser", () => runAction("browser.open")));
+  if (can("desktop.open")) out.push(command("desktop", "Open your desktop", () => runAction("desktop.open")));
   if (can("apps.open"))
     out.push(
       command(
@@ -184,14 +179,7 @@ export function turnPanelCommands(o: {
 
   // The rest of the registry, as it grows.
   const taken = new Set(out.map((c) => c.name));
-  const handled = new Set([
-    "jobs.new",
-    "files.open",
-    "jobs.browser",
-    "browser.open",
-    "apps.open",
-    "settings.open",
-  ]);
+  const handled = new Set(["jobs.new", "files.open", "desktop.open", "apps.open", "settings.open"]);
   for (const a of ACTIONS as readonly AnyAction[]) {
     if (handled.has(a.id) || NOT_COMMANDS.has(a.id) || !can(a.id)) continue;
     const name = actionCommandName(a.id);

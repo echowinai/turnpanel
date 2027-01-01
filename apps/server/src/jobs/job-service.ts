@@ -687,6 +687,20 @@ export class JobService {
 
   // Reading
 
+  hasDesktopGrant(jobId: string, owner: string, serviceId: string): boolean {
+    return !!this.deps.db.get(
+      "select id from jobs where id = ? and owner_id = ? and desktop_service_id = ? and archived_at is null",
+      [jobId, owner, serviceId],
+    );
+  }
+
+  grantDesktop(jobId: string, owner: string, serviceId: string): void {
+    this.deps.db.run(
+      "update jobs set desktop_service_id = ? where id = ? and owner_id = ? and archived_at is null",
+      [serviceId, jobId, owner],
+    );
+  }
+
   /** A job's record; a job made before it had a permission mode (an imported one) is in the space's default. */
   private toJob(row: JobRow): Job {
     const job = toJob(row, this.deps.spaceId);
@@ -711,6 +725,11 @@ export class JobService {
     const chosen = this.deps.settings.permissionMode(harness);
     if (!chosen || (isAlwaysAllow(harness, chosen) && !this.alwaysAllowed())) return fallback;
     return chosen;
+  }
+
+  activeTurnId(jobId: string): string | undefined {
+    const live = this.live.get(jobId);
+    return live?.turn && !live.closing && !this.stoppingTurns.has(live.turn) ? live.turn.turnId : undefined;
   }
 
   get(jobId: string): Job {
@@ -1262,10 +1281,7 @@ export class JobService {
     ]);
     this.reportHelperDeath(job, `Could not start or resume: ${errorOf(err).message}`);
     if (errorOf(err).code === "auth_required") this.deps.signedOut?.(job.ownerId, job.harness);
-    if (err instanceof ModelMissing) {
-      this.setStatus(this.get(job.id), "idle");
-      this.admitWaiting();
-    } else if (isSandboxFailure(err)) {
+    if (err instanceof ModelMissing || isSandboxFailure(err)) {
       this.setStatus(this.get(job.id), "failed");
       this.admitWaiting();
     } else this.noteCrash(job, err);
@@ -2776,13 +2792,16 @@ export class JobService {
     if (switching) this.switching.add(job.id);
     const limited = outcome === "failed" && isUsageLimit(error);
     if (limited) this.pauseUsage(this.get(job.id), error?.resetsAt);
-    else this.setStatus(this.get(job.id), outcome === "interrupted" ? "interrupted" : "idle");
+    else
+      this.setStatus(this.get(job.id), outcome === "interrupted" || outcome === "failed" ? outcome : "idle");
     // A helper tells its parent how its turn went; a usage limit is told as a pause, by pauseUsage.
     if (turnId && !limited) this.reportTurnToParent(job, turnId, outcome, error);
     if (switching) {
       void this.switchAccount(job, live, turnId, error?.resetsAt);
       return;
     }
+    // closeProcess can finish a turn after removing its live session. Never launch queued work into a closing database.
+    if (this.closingAll) return;
     if (limited) {
       const by = (turnId ? this.turnBy(job.id, turnId) : undefined) ?? job.createdBy;
       this.waitForUsage(this.get(job.id), by, error?.resetsAt, 0);
@@ -4930,6 +4949,7 @@ export class JobService {
    * can steer, otherwise sent as its own turn, which wakes an idle job. Used by the Director (director.md section 6).
    */
   deliverNote(jobId: string, note: SystemNote, onError?: (err: unknown) => void): void {
+    if (this.closingAll) return;
     const job = this.get(jobId);
     if (job.archivedAt) return;
     const live = this.live.get(jobId);
@@ -5055,6 +5075,7 @@ export class JobService {
     this.clearIdle(live);
     this.live.delete(jobId);
     await live.session.close().catch(() => {});
+    if (this.closingAll) return;
     const [next, ...rest] = queued;
     if (!next) {
       this.admitWaiting();

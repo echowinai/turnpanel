@@ -226,6 +226,12 @@ describe("settings sections", () => {
         },
         "settings.telemetryPreview": () => ({
           events: [{ name: "workspace.started", properties: { version: "0.0.0" } }],
+          onAction: [{ name: "space.created", when: "A space is created", properties: {} }],
+          envelope: {
+            build: { version: "0.0.0", edition: "community", os: "linux", arch: "x64" },
+            destination: "turnpanel",
+            accountLinked: false,
+          },
           neverSent: ["Prompts, messages and transcripts"],
         }),
       },

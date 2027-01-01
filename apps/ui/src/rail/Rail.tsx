@@ -1,11 +1,9 @@
 import {
-  Bars3Icon,
   CheckIcon,
-  ChevronRightIcon,
   ClipboardDocumentIcon,
   Cog6ToothIcon,
-  InboxIcon,
   MagnifyingGlassIcon,
+  PencilIcon,
   PlusIcon,
   WindowIcon,
 } from "@heroicons/react/24/outline";
@@ -20,7 +18,8 @@ import type { ContextMenuNodes } from "../context-menu/ContextMenu";
 import { Tip } from "../design/tip";
 import { toast } from "../design/toast";
 import { directorStateWords, useDirector } from "../director/useDirector";
-import { InboxBadge, inboxLabel, useInboxCounts } from "../inbox/counts";
+import { inboxLabel, useInboxCounts } from "../inbox/counts";
+import { InboxGlyph } from "../inbox/InboxGlyph";
 import { inDesktopShell } from "../shell/desktop";
 import { bindingAvailable, isMac, shortcut } from "../shell/shortcuts";
 import { openInNewWindow } from "../shell/window-chrome";
@@ -29,7 +28,6 @@ import { writeClipboard } from "../design/clipboard";
 import { TravellingIndicator } from "../sidebar/TravellingIndicator";
 import { spacePath } from "../spaces/sections";
 import { mcpAddress } from "../workspace/mcp-address";
-import { DragIndicatorIcon } from "./DragIndicatorIcon";
 import { arrange, moveSpace, type RailLayout, toLayout } from "./layout";
 import { Marker, markerFor } from "./markers";
 import { NAV_TILE, SpaceTile } from "./SpaceTile";
@@ -54,12 +52,6 @@ export interface RailProps {
   /** Called after any navigation, so a drawer can close. */
   onNavigate?: () => void;
   /**
-   * v1's toggle at the top of the rail (menu glyph while the panel shows, a chevron while it is tucked away).
-   * Without `onTogglePanel` the row is left out.
-   */
-  panelVisible?: boolean;
-  onTogglePanel?: () => void;
-  /**
    * Opens the New space dialog: a "+" tile after the last space, always shown (ticket #161). Left out for someone
    * who can't create spaces, so the tile isn't there.
    */
@@ -78,8 +70,6 @@ export function Rail({
   onSearch,
   onSignOut,
   onNavigate,
-  panelVisible = true,
-  onTogglePanel,
   onNewSpace,
 }: RailProps) {
   const navigate = useNavigate();
@@ -176,7 +166,7 @@ export function Rail({
         kind: "action",
         id: "arrange",
         label: "Arrange spaces",
-        icon: DragIndicatorIcon,
+        icon: PencilIcon,
         onSelect: () => setEditing(true),
       },
       inDesktopShell() && {
@@ -257,29 +247,7 @@ export function Rail({
           : `space-rail relative flex h-full w-14 shrink-0 flex-col bg-transparent sm:mb-2 sm:h-[calc(100%-0.5rem)] sm:w-18 ${editing ? "is-arranging" : ""}`
       }
     >
-      {!expanded && onTogglePanel ? (
-        <div className="rail-tool-row flex h-10 shrink-0 items-center justify-center" {...muted}>
-          <Tip label={panelVisible ? "Hide sidebar" : "Show sidebar"}>
-            <button
-              type="button"
-              onClick={onTogglePanel}
-              aria-label={panelVisible ? "Hide sidebar" : "Show sidebar"}
-              aria-expanded={panelVisible}
-              className={`${NAV_TILE} h-8 !flex-row !gap-0 !py-0`}
-            >
-              {panelVisible ? (
-                <Bars3Icon className="size-4" aria-hidden="true" />
-              ) : (
-                <ChevronRightIcon className="size-4" aria-hidden="true" />
-              )}
-            </button>
-          </Tip>
-        </div>
-      ) : null}
-      <div
-        className={`flex shrink-0 flex-col ${expanded ? "gap-1" : "items-center"} ${!expanded && !onTogglePanel ? "pt-2" : ""}`}
-        {...muted}
-      >
+      <div className={`flex shrink-0 flex-col gap-1 ${expanded ? "" : "items-center"}`} {...muted}>
         <InboxTile expanded={expanded} onNavigate={onNavigate} />
         <DirectorTile expanded={expanded} onNavigate={onNavigate} markers={markers} />
       </div>
@@ -289,7 +257,7 @@ export function Rail({
         </p>
       ) : null}
       <div
-        className={`rail-scroll-frame relative min-h-0 flex-1 ${expanded ? "my-1" : ""}`}
+        className={`rail-scroll-frame relative min-h-0 ${expanded ? "my-1 flex-1" : ""}`}
         data-scroll-above={scroll.above || undefined}
         data-scroll-below={scroll.below || undefined}
       >
@@ -331,9 +299,8 @@ export function Rail({
         >
           <ul
             ref={scroll.list}
-            // The collapsed rail pads its ends so the selected halo and a marker's glow, which reach past a
-            // tile's box, aren't clipped by the scroller on the first and last space.
-            className={`relative flex flex-col ${expanded ? "gap-2" : "items-center gap-1 py-2"}`}
+            // Match the gap between tiles at both ends of the scrolling list.
+            className={`relative flex flex-col ${expanded ? "gap-2" : "items-center gap-1 py-1"}`}
           >
             {!expanded ? <TravellingIndicator selector="[data-rail-selected]" /> : null}
             {/* Computer next: the machine itself, above every space it hosts, at the same spacing as they are. */}
@@ -352,7 +319,7 @@ export function Rail({
       </div>
 
       <div
-        className={`rail-tools flex w-full shrink-0 flex-col pb-2 ${expanded ? "gap-2 pt-2" : "items-center gap-1"}`}
+        className={`rail-tools flex w-full shrink-0 flex-col pb-2 ${expanded ? "gap-2 pt-2" : "grow items-center gap-1"}`}
       >
         {onNewSpace ? (
           <div className="contents" {...mutedKids}>
@@ -365,6 +332,7 @@ export function Rail({
             />
           </div>
         ) : null}
+        {!expanded ? <div className="grow" /> : null}
         {canEdit && editing ? (
           <div
             ref={arrangeToggle}
@@ -409,7 +377,7 @@ export function Rail({
                 onClick={() => toggleArranging(true)}
                 className={`${NAV_TILE} h-8 !gap-0 !py-0`}
               >
-                <DragIndicatorIcon aria-hidden="true" className="size-4" />
+                <PencilIcon aria-hidden="true" className="size-4" />
               </button>
             </Tip>
           </div>
@@ -424,13 +392,9 @@ export function Rail({
   );
 }
 
-/**
- * New space at the end of the spaces: a dashed circle with a plus, the size of a space's icon, so it reads as the
- * next space rather than a tool. Never hidden behind hover, and a full tile to tap in the phone drawer.
- */
+/** A plain plus below the list, kept outside the scroller so it stays reachable. */
 function NewSpaceTile({ expanded, onClick }: { expanded: boolean; onClick: () => void }) {
-  const ring =
-    "flex shrink-0 items-center justify-center rounded-full border border-dashed border-ink-subtle/50 text-ink-subtle transition-colors duration-100 group-hover:border-ink-muted group-hover:text-ink";
+  const icon = "flex shrink-0 items-center justify-center";
   if (expanded)
     return (
       <button
@@ -439,10 +403,10 @@ function NewSpaceTile({ expanded, onClick }: { expanded: boolean; onClick: () =>
         title="New space"
         data-rail-new-space=""
         onClick={onClick}
-        className="group flex h-12 w-full items-center gap-3 rounded-sm px-3 text-ink-muted hover:bg-wash hover:text-ink"
+        className="flex h-12 w-full items-center gap-3 rounded-sm px-3 text-ink-muted hover:bg-wash hover:text-ink"
       >
-        <span className={`${ring} size-10`}>
-          <PlusIcon aria-hidden="true" className="size-5" />
+        <span className={`${icon} size-10`}>
+          <PlusIcon aria-hidden="true" className="size-8" />
         </span>
         <span className="text-ui">New space</span>
       </button>
@@ -458,19 +422,20 @@ function NewSpaceTile({ expanded, onClick }: { expanded: boolean; onClick: () =>
         onClick={onClick}
         className={`${NAV_TILE} group relative outline-none`}
       >
-        <span className={`${ring} size-11 sm:size-12`}>
-          <PlusIcon aria-hidden="true" className="size-5" />
+        <span className={`${icon} size-11 sm:size-12`}>
+          <PlusIcon aria-hidden="true" className="size-8" />
         </span>
       </button>
     </Tip>
   );
 }
 
-/** The person's inbox across spaces, with its unread count; the badge turns the attention colour for anything urgent. */
+/** The person's inbox across spaces, with unread counts in the accessible name. */
 function InboxTile({ expanded, onNavigate }: { expanded: boolean; onNavigate?: (() => void) | undefined }) {
   const counts = useInboxCounts().data;
   const selected = useLocation().pathname === "/inbox";
   const label = inboxLabel("Inbox", counts);
+  const icon = <InboxGlyph unread={Boolean(counts?.unread)} />;
   if (expanded)
     return (
       <Link
@@ -478,16 +443,14 @@ function InboxTile({ expanded, onNavigate }: { expanded: boolean; onNavigate?: (
         aria-label={label}
         aria-current={selected ? "page" : undefined}
         data-rail-inbox=""
+        title={label}
         onClick={() => onNavigate?.()}
         className={`flex h-12 w-full items-center gap-3 rounded-sm px-3 text-ink-muted hover:bg-wash hover:text-ink ${
           selected ? "bg-[color-mix(in_oklab,var(--color-splash)_14%,var(--color-sheet))] text-ink" : ""
         }`}
       >
-        <span className="flex size-10 shrink-0 items-center justify-center">
-          <InboxIcon aria-hidden="true" className="size-6" />
-        </span>
+        <span className="flex size-10 shrink-0 items-center justify-center">{icon}</span>
         <span className="min-w-0 flex-1 truncate text-ui">Inbox</span>
-        <InboxBadge counts={counts} />
       </Link>
     );
   return (
@@ -502,13 +465,7 @@ function InboxTile({ expanded, onNavigate }: { expanded: boolean; onNavigate?: (
         onClick={() => onNavigate?.()}
         className={`${NAV_TILE} group relative h-13 outline-none sm:h-14 ${selected ? "is-active" : ""}`}
       >
-        <span className="sidebar-nav-icon flex size-5 shrink-0 items-center justify-center">
-          <InboxIcon aria-hidden="true" className="size-5" />
-        </span>
-        <span className="sidebar-nav-label hidden w-full text-center text-micro leading-none sm:block">
-          Inbox
-        </span>
-        <InboxBadge counts={counts} className="absolute right-0.5 top-0.5 sm:right-1" />
+        <span className="sidebar-nav-icon flex size-8 shrink-0 items-center justify-center">{icon}</span>
       </Link>
     </Tip>
   );
@@ -519,46 +476,76 @@ function DirectorIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 64 64" className="size-8 shrink-0">
       <defs>
-        <radialGradient id={`${id}-face`} cx=".4" cy=".32" r=".69">
-          <stop stopColor="#fff59c" />
-          <stop offset=".6" stopColor="#ffcf40" />
-          <stop offset=".9" stopColor="#ff9f23" />
-          <stop offset="1" stopColor="#ec701c" />
+        <radialGradient id={`${id}-face`} cx=".42" cy=".32" r=".7">
+          <stop stopColor="#fff6a2" />
+          <stop offset=".68" stopColor="#ffce48" />
+          <stop offset="1" stopColor="#ff922d" />
         </radialGradient>
-        <linearGradient id={`${id}-hat`} x2=".35" y2="1">
-          <stop stopColor="#c2b6ff" />
-          <stop offset=".45" stopColor="#8065ee" />
-          <stop offset="1" stopColor="#47309e" />
+        <linearGradient id={`${id}-cap`} x1=".16" y1=".1" x2=".8" y2=".95">
+          <stop stopColor="#c0acff" />
+          <stop offset=".46" stopColor="#8b6aff" />
+          <stop offset="1" stopColor="#5735c8" />
+        </linearGradient>
+        <linearGradient id={`${id}-brim`} x2="1" y2=".25">
+          <stop stopColor="#7149e3" />
+          <stop offset=".58" stopColor="#b69aff" />
+          <stop offset="1" stopColor="#8163f8" />
+        </linearGradient>
+        <linearGradient id={`${id}-lens`} x1=".28" y1="0" x2=".68" y2=".94">
+          <stop stopColor="#515183" />
+          <stop offset=".5" stopColor="#26264e" />
+          <stop offset="1" stopColor="#14152c" />
         </linearGradient>
       </defs>
-      <circle cx="32" cy="35" r="27" fill={`url(#${id}-face)`} />
-      <path d="M10 23Q29 12 55 21" fill="none" stroke="#b15a25" strokeWidth="5" opacity=".4" />
-      <path d="M9 23Q6 17 23 13Q44 9 55 16L55 22Q35 16 9 26Z" fill="#30215c" />
+      <circle cx="31" cy="36" r="26.5" fill={`url(#${id}-face)`} />
+      <path d="M5 31C8 18 32 11 51 19L55 26Q30 22 5 34Z" fill="#c36528" opacity=".32" />
+      <path d="M4 29C3 15 13 4 26 2.5C38 1 47 6 52 17Q25 16 5 32Z" fill={`url(#${id}-cap)`} />
+      <path d="M5 31C4 19 13 5 27 2.4C19 6 17 16 19 25Z" fill="#452692" opacity=".32" />
       <path
-        d="M9 22C-2 21 3 9 22 5L27 4L26 2Q30-1 33 4C52 2 65 12 56 19Q36 11 9 22Z"
-        fill={`url(#${id}-hat)`}
-      />
-      <path
-        d="M13 13Q19 8 30 7"
-        stroke="#eee8ff"
-        strokeWidth="2.5"
-        strokeLinecap="round"
+        d="M11 16Q15 8 24 5"
         fill="none"
+        stroke="#e2d9ff"
+        strokeWidth="1.5"
+        strokeLinecap="round"
         opacity=".65"
       />
-      <g fill="#211936">
-        <path d="M6 29Q17 25 30 29V35Q29 43 19 43Q10 43 9 33L6 32ZM58 29Q47 25 34 29V35Q35 43 45 43Q54 43 55 33L58 32Z" />
-        <path d="M28 30Q32 28 36 30V34Q32 32 28 34Z" />
-      </g>
       <path
-        d="M13 36L18 31M38 36L43 31"
+        d="M34 5.5C35 9.3 36.5 10.4 40 10.8C36.4 12 35.5 13.4 35 17C33.9 13.5 32.4 12.5 29 12C32.6 10.8 33.5 9.4 34 5.5Z"
+        fill="white"
+      />
+      <path d="M4 28Q29 14 58 19C68 21 59 26 51 25C33 22 19 25 5 32Z" fill="#322067" />
+      <path d="M4 28C20 18 45 12 59 18Q62 19 62 21C44 18 23 21 4 28Z" fill={`url(#${id}-brim)`} />
+      <path
+        d="M22 23C36 19 51 18 61 21"
         fill="none"
-        stroke="#9994cd"
-        strokeWidth="3.5"
+        stroke="#83f4ff"
+        strokeWidth="2.2"
         strokeLinecap="round"
       />
-      <path d="M24 49Q33 55 42 47" fill="none" stroke="#77331b" strokeWidth="3.8" strokeLinecap="round" />
-      <path d="M51 21Q52 28 59 29Q52 30 51 37Q50 30 43 29Q50 28 51 21Z" fill="white" />
+      <g transform="rotate(-3 31 37)">
+        <path
+          d="M6 30Q16 28 28 30Q31 31 34 30Q46 28 56 30V34Q54 34 53.5 37C52.5 43 49 45 43 45Q34 45 33 36Q31 34 29 36Q28 45 19 45C13 45 9.5 43 8.5 37Q8 34 6 34Z"
+          fill="#141329"
+        />
+        <path
+          d="M11 32Q18 30.5 27 32Q28 43 19 43Q11 43 11 32ZM35 32Q44 30.5 51 32Q51 43 43 43Q34 43 35 32Z"
+          fill={`url(#${id}-lens)`}
+        />
+        <path
+          d="M13.5 37L18 32.5M37.5 37L42 32.5"
+          fill="none"
+          stroke="#c2dcff"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+      </g>
+      <path
+        d="M24 50.5C29 54.5 37 54 42 48.5"
+        fill="none"
+        stroke="#6c301d"
+        strokeWidth="3.4"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -635,10 +622,7 @@ function DirectorTile({
         className={`${NAV_TILE} group relative h-13 outline-none sm:h-14 ${selected ? "is-active" : ""}`}
       >
         <DirectorIcon />
-        <span className="sidebar-nav-label hidden w-full text-center text-micro leading-none sm:block">
-          Director
-        </span>
-        <Marker marker={marker} className="absolute right-0.5 top-0.5 sm:right-1" />
+        <Marker marker={marker} compact />
       </Link>
     </Tip>
   );
@@ -660,7 +644,7 @@ function SearchButton({ expanded, onSearch }: { expanded: boolean; onSearch: () 
       className="flex h-12 w-full items-center gap-3 rounded-sm px-3 text-ink-muted hover:bg-wash hover:text-ink"
     >
       <span className="flex size-10 shrink-0 items-center justify-center">
-        <MagnifyingGlassIcon aria-hidden="true" className="size-6" />
+        <MagnifyingGlassIcon aria-hidden="true" className="size-8" />
       </span>
       <span className="text-ui">Search</span>
     </button>
@@ -673,13 +657,13 @@ function SearchButton({ expanded, onSearch }: { expanded: boolean; onSearch: () 
       data-rail-tile=""
       className={`${NAV_TILE} rail-search group relative outline-none`}
     >
-      <span className="sidebar-nav-icon flex size-5 shrink-0 items-center justify-center">
-        <MagnifyingGlassIcon aria-hidden="true" className="size-5" />
+      <span className="sidebar-nav-icon flex size-8 shrink-0 items-center justify-center">
+        <MagnifyingGlassIcon aria-hidden="true" className="size-8" />
       </span>
       <span className="sidebar-nav-label hidden w-full text-center text-micro leading-none sm:block">
         Search
       </span>
     </button>
   );
-  return expanded ? button : <Tip label="Search pages and spaces (Ctrl or Cmd + P)">{button}</Tip>;
+  return expanded ? button : <Tip label="Search spaces (Alt+S)">{button}</Tip>;
 }

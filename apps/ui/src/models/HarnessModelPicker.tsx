@@ -10,7 +10,7 @@ import { floatLayer } from "../design/button";
 import { ErrorBlock, RadioGroup, RowsSkeleton, Select, Switch } from "../design/kit";
 import type { HarnessInfo } from "../harnesses/harness";
 
-import { ModelPickerSurface, useModelPickerSheet } from "./ModelPickerSurface";
+import { ModelPickerSurface, modelRowTrigger, useModelPickerSheet } from "./ModelPickerSurface";
 
 export type HarnessModel = ToolOutput<"harnesses.models">["items"][number];
 type HarnessModelOption = HarnessModel["options"][number];
@@ -68,6 +68,7 @@ export function HarnessModelPicker({
   value,
   options,
   onChange,
+  compactRow = false,
   presentation = "chip",
   showHarnessLabel = true,
   label = "Model",
@@ -78,6 +79,7 @@ export function HarnessModelPicker({
   value: string | null;
   options?: ModelOptions;
   onChange: (model: string, options: ModelOptions) => void;
+  compactRow?: boolean;
   presentation?: "chip" | "row" | "tiles";
   showHarnessLabel?: boolean;
   label?: string;
@@ -254,18 +256,12 @@ export function HarnessModelPicker({
             />
           </button>
         ) : (
-          <button
-            type="button"
-            aria-label={`${label}: ${shown}`}
-            className="flex h-10 w-full min-w-0 items-center gap-2 rounded-sm bg-well px-3 text-ui text-ink transition-[background-color,transform] duration-[140ms] hover:bg-wash active:scale-[.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-splash/50 pointer-coarse:h-11"
-          >
-            <CpuChipIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-muted" />
-            <span className="min-w-0 flex-1 truncate text-left">
-              {showHarnessLabel ? `${harness.label} · ` : null}
-              {shown}
-            </span>
-            <ChevronUpIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
-          </button>
+          modelRowTrigger(
+            `${label}: ${shown}`,
+            CpuChipIcon,
+            showHarnessLabel ? `${harness.label} · ${shown}` : shown,
+            compactRow,
+          )
         )
       }
     >

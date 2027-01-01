@@ -16,15 +16,25 @@ export function OfflineBanner({ space }: { space: Space }) {
   switch (space.status) {
     case "unavailable":
       return (
-        <div className="px-4 pt-4 sm:px-6">
-          <Callout
-            tone="warning"
-            role="status"
-            title={`Offline${since ? ` since ${formatWhen(since)}` : ""}`}
-          >
-            {node} can't be reached. What was already loaded stays readable, and the space picks up when{" "}
-            {node} is back.
-          </Callout>
+        <div
+          role="status"
+          className="flex min-w-0 items-center gap-2 border-b border-line px-4 py-1.5 text-xs text-ink-muted"
+        >
+          <StatusDot look="off" small />
+          <span className="shrink-0 font-medium text-ink">Offline</span>
+          <span className="truncate" title={node}>
+            {space.sandbox === "container" && node.startsWith("lima-") ? "Container host" : node}
+          </span>
+          {since && (
+            <time dateTime={since} className="shrink-0 tabular-nums">
+              since {formatWhen(since)}
+            </time>
+          )}
+          <span aria-hidden="true" className="hidden text-ink-subtle sm:inline">
+            ·
+          </span>
+          <span className="sr-only sm:not-sr-only sm:shrink-0">Reconnecting…</span>
+          <span className="sr-only">Previously loaded content stays readable.</span>
         </div>
       );
     case "crashed":
