@@ -64,7 +64,7 @@ The TurnPanel add-on, which official builds bundle for TurnPanel's own services 
 
 ## Update TurnPanel and a space together
 
-In **Settings > Updates**, choose the Supabase space (or another regular space on this server) under **Update TurnPanel and a space**, then press **Update TurnPanel and space**. Running jobs in that space are interrupted for its restart. The server updates first, its release's signed base image downloads next, and the space restarts on that image. The status card follows this as one run across the server restart. If the product version is already installed, the flow still downloads/applies its pinned image.
+Sign in as an organization admin and open **Settings > Updates**. Under **Update TurnPanel and a space**, choose a regular, unarchived space on the server you are updating, then press **Update TurnPanel and space**. Running jobs in that space are interrupted for its restart. The server updates first, its release's signed base image downloads next, and the space restarts on that image. The status card follows this as one run across the server restart. If the product version is already installed, the flow still downloads/applies its pinned image.
 
 The same operation is the admin-session tool `server.updateSpace` with `{ "spaceId": "<space id>" }`; `server.updateStatus` returns its `combined` status. Both are exposed through the normal authenticated HTTP tool endpoint. Product and image version numbers differ: the product manifest's `baseImage` must equal the running build's embedded pin and the downloaded image version. An independently published image waits for a product release that selects it.
 
