@@ -37,7 +37,10 @@ describe("the shortcut registry", () => {
 
   it("notices a clash when there is one", () => {
     const twin: ShortcutDef = { ...shortcut("palette"), id: "help" };
-    expect(findClashes([shortcut("palette"), twin])).toEqual(["palette and help share Mod+K"]);
+    expect(findClashes([shortcut("palette"), twin])).toEqual([
+      "palette and help share Mod+K",
+      "palette and help share Mod+P",
+    ]);
   });
 
   it("gives every entry a label and at least one binding", () => {
@@ -83,7 +86,9 @@ describe("matching", () => {
   });
 
   it("finds the entry an event triggers", () => {
-    expect(shortcutFor(key({ key: "p", ctrlKey: true }), false, false)).toBe("quickNav");
+    expect(shortcutFor(key({ key: "p", ctrlKey: true }), false, false)).toBe("palette");
+    for (const letter of ["p", "k"])
+      expect(shortcutFor(key({ key: letter, metaKey: true }), true, true)).toBe("palette");
     expect(shortcutFor(key({ key: "3", ctrlKey: true, code: "Digit3" }), false, false)).toBeNull();
     expect(shortcutFor(key({ key: "b", ctrlKey: true }), false, false)).toBe("toggleLeft");
   });

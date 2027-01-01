@@ -12,11 +12,14 @@ import {
   offersLatest,
   pinnedVersion,
 } from "@turnpanel/api/harnesses";
-import type { ToolRegistry } from "../registry/registry.js";
+import { modelIdFor, resolveSubAgent } from "../jobs/subagent-policy.js";
+import type { CallRequest, ToolRegistry } from "../registry/registry.js";
 import type { HarnessInstallRecipe } from "../runtime/types.js";
 import type { SavedAccounts } from "../saved-accounts/store.js";
 import type { PersonSecrets } from "../secrets/person-secrets.js";
+import { readDefaultHarnessModel, readSubAgentHarnesses } from "../spaces/settings-tools.js";
 import type { Database } from "../storage/database.js";
+import { compareVersions } from "../updates/apply.js";
 import type { CaptureResult, CredentialBroker } from "./accounts/broker.js";
 import { emailOf } from "./accounts/identity.js";
 import { EVERY_SPACE, type HarnessAccounts } from "./accounts/store.js";
@@ -37,10 +40,12 @@ import { UsageBurn } from "./usage-burn.js";
 import type { SnapshotKey, UsageSnapshots } from "./usage-snapshots.js";
 
 type HarnessInfo = harnessTools.HarnessInfo;
-type HarnessChannel = harnessTools.HarnessChannel;
+
 type LoginState = harnessTools.HarnessLoginState;
 
 export interface HarnessToolsDeps {
+  route?(req: CallRequest): Promise<unknown>;
+  installPolicy?(space: string): "host" | "unsupported" | "offline" | "open";
   /** The space's database (`harness_installs`, `space_settings`). */
   db(spaceId: string): Database;
   /**
@@ -52,8 +57,6 @@ export interface HarnessToolsDeps {
   accounts: HarnessAccounts;
   /** Hands a person's processes their kept sign-in, and keeps what a login wrote. */
   broker: CredentialBroker;
-  /** A person signed in to a harness: their running processes of it still hold the previous credential. */
-  signedIn?(spaceId: string, personId: string, harness: string): void;
   /** People's secrets for every space, where provider API keys for harnesses are saved. */
   personSecrets?: PersonSecrets;
   /** A person's several accounts with a harness: a sign-in that adds one moves the one in use aside first. */
@@ -135,11 +138,7 @@ export interface HarnessToolsDeps {
   usageFetched?(personId: string, harness: string): void;
   /** Where failures nobody else sees are written: a usage read that failed. */
   log?(line: string): void;
-  /**
-   * The newest releases of npm packages, for harnesses a space installs from the latest channel (harnesses.md §6,
-   * "Release channel"). Absent: the newest release is never known, so those spaces keep what they have and a new
-   * install takes the pin.
-   */
+  /** Newest npm releases. When offline, existing installs stay in place. */
   latestReleases?: LatestReleases;
   /** Whether each installed harness runs; job starts feed it too (harnesses.md §6, "Repair"). */
   health?: HarnessHealthStore;
@@ -154,9 +153,9 @@ export interface HarnessToolsDeps {
   antigravityUsage?(file: string | undefined): Promise<AntigravityUsageReading>;
 }
 
-/** The versions an install or update puts in place, and the channel that named them. */
+/** The versions an install or update puts in place, including whether the registry supplied them. */
 interface Target {
-  channel: HarnessChannel;
+  fromRegistry: boolean;
   version: string;
   /** The ACP package's version, where the harness has one. */
   acpVersion: string | undefined;
@@ -429,7 +428,7 @@ function safeDecode(text: string): string {
 /** What the harness tools give the rest of the server besides the tools themselves. */
 export interface HarnessUpdates {
   /**
-   * Brings a space's installed harnesses (or the one named) to the versions this TurnPanel pins, ACP packages included
+   * Upgrades opted-in harnesses (or the one named) to their latest available versions, ACP packages included
    * (harnesses.md section 6, "Updates"). Resolves when they are current or an update failed; it never throws.
    */
   bringCurrent(spaceId: string, harness?: string): Promise<void>;
@@ -487,25 +486,32 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
       [id],
     );
 
-  const channels = (db: Database): Record<string, string> => {
-    const row = db.get<{ value: string }>("select value from space_settings where key = 'harness_channels'");
-    return row ? (JSON.parse(row.value) as Record<string, string>) : {};
+  const autoUpdates = (db: Database): Record<string, boolean> => {
+    const row = db.get<{ value: string }>(
+      "select value from space_settings where key = 'harness_auto_updates'",
+    );
+    if (row) return JSON.parse(row.value);
+    // Carry forward explicit opt-ins until the first edit saves the whole space's preferences.
+    const legacy = db.get<{ value: string }>(
+      "select value from space_settings where key = 'harness_channels'",
+    );
+    return legacy
+      ? Object.fromEntries(
+          Object.entries(JSON.parse(legacy.value)).map(([id, choice]) => [id, choice === "latest"]),
+        )
+      : {};
   };
-
-  /** The release channel a space installs the harness from: latest only where it is chosen and offered. */
-  const channelOf = (spaceId: string, entry: HarnessCatalogueEntry): HarnessChannel =>
-    offersLatest(entry) && channels(deps.db(spaceId))[entry.id] === "latest" ? "latest" : "pinned";
 
   /** The pinned versions: the harness's and its ACP package's, where it has one. */
   const pinTarget = (entry: HarnessCatalogueEntry): Target => ({
-    channel: "pinned",
+    fromRegistry: false,
     version: pinnedVersion(entry) ?? "",
     acpVersion: entry.acp?.wrapper?.version,
   });
 
   /**
    * The newest releases of the harness and its ACP package, from what was last looked up (`peek`) or by asking now.
-   * Undefined when either isn't known: a harness on the latest channel is never paired with an ACP package that
+   * Undefined when either isn't known: a harness is never paired with an ACP package that
    * wasn't looked up with it.
    */
   const latestTarget = (
@@ -517,7 +523,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     const wrapper = entry.acp?.wrapper;
     const acpVersion = wrapper ? look(wrapper.package) : undefined;
     if (!version || (wrapper && !acpVersion)) return undefined;
-    return { channel: "latest", version, acpVersion };
+    return { fromRegistry: true, version, acpVersion };
   };
   const lookLatest = async (entry: HarnessCatalogueEntry): Promise<Target | undefined> => {
     const releases = deps.latestReleases;
@@ -532,27 +538,37 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
   const peekLatest = (entry: HarnessCatalogueEntry): Target | undefined =>
     deps.latestReleases ? latestTarget(entry, (pkg) => deps.latestReleases?.peek(pkg)) : undefined;
 
-  /**
-   * What the space's channel names now: the pins, or on the latest channel the newest releases. Undefined on the
-   * latest channel when they can't be looked up, so nothing is installed over what the space has.
-   */
-  const targetOf = async (spaceId: string, entry: HarnessCatalogueEntry): Promise<Target | undefined> =>
-    channelOf(spaceId, entry) === "latest" ? lookLatest(entry) : pinTarget(entry);
+  const targetOf = async (entry: HarnessCatalogueEntry): Promise<Target | undefined> =>
+    offersLatest(entry) ? lookLatest(entry) : pinTarget(entry);
 
-  /**
-   * An install whose version, or its ACP package's, isn't what its channel names. On the pinned channel a vendor's
-   * script that installs its latest is behind only when it is older than the pin (`behindPin`). On the latest channel
-   * an install is behind only when the newest releases are known.
-   */
+  // Never roll back either package when a registry tag moves backwards.
   const outdated = (
     entry: HarnessCatalogueEntry,
     row: InstallRow | undefined,
     target: Target | undefined,
   ): boolean => {
     if (entry.install.kind === "builtin" || row === undefined || target === undefined) return false;
-    const acpBehind = entry.acp?.wrapper !== undefined && row.acp_version !== target.acpVersion;
-    if (target.channel === "pinned") return behindPin(entry, row.version) || acpBehind;
-    return row.version !== target.version || acpBehind;
+    if (!target.fromRegistry)
+      return behindPin(entry, row.version) && compareVersions(row.version, target.version) <= 0;
+    const harness = compareVersions(target.version, row.version);
+    const acp = target.acpVersion
+      ? row.acp_version
+        ? compareVersions(target.acpVersion, row.acp_version)
+        : 1
+      : 0;
+    return harness >= 0 && acp >= 0 && (harness > 0 || acp > 0);
+  };
+
+  /** An install whose version, or its ACP package's, is older than the pins. */
+  const olderThanPin = (entry: HarnessCatalogueEntry, row: InstallRow | undefined): boolean => {
+    if (entry.install.kind === "builtin" || !row) return false;
+    const pin = pinTarget(entry);
+    return (
+      outdated(entry, row, pin) ||
+      (pin.acpVersion !== undefined &&
+        row.acp_version !== null &&
+        compareVersions(row.acp_version, pin.acpVersion) < 0)
+    );
   };
 
   const info = (spaceId: string, entry: HarnessCatalogueEntry, viewer: string | undefined): HarnessInfo => {
@@ -560,8 +576,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     const row = installRow(db, entry.id);
     const builtIn = entry.install.kind === "builtin";
     const pinned = pinnedVersion(entry) ?? null;
-    const channel = channelOf(spaceId, entry);
-    const latest = channel === "latest" ? peekLatest(entry) : undefined;
+    const latest = peekLatest(entry);
     const admin = viewer ? deps.isSpaceAdmin(viewer, spaceId) : false;
     // The viewer always sees their own: a workspace admin reaches a space without being one of its members
     // (Computer has none), and their sign-in must still show.
@@ -576,11 +591,10 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
       installed: builtIn || Boolean(row),
       version: builtIn ? (deps.builtinVersion?.(entry.id) ?? null) : (row?.version ?? null),
       pinnedVersion: pinned,
-      channel,
-      offersLatest: offersLatest(entry),
+      autoUpdate: !builtIn && autoUpdates(db)[entry.id] === true,
       latestVersion: latest?.version ?? null,
       latestAcpVersion: latest?.acpVersion ?? null,
-      updateAvailable: outdated(entry, row, channel === "latest" ? latest : pinTarget(entry)),
+      updateAvailable: outdated(entry, row, offersLatest(entry) ? latest : pinTarget(entry)),
       health:
         builtIn || row
           ? health.get(spaceId, entry.id)
@@ -608,10 +622,13 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     };
   };
 
-  registry.implement(harnessTools.harnessesList, async (_input, ctx) => {
+  registry.implement(harnessTools.harnessesList, async (input, ctx) => {
     const spaceId = spaceOf(ctx.spaceId);
-    // The newest releases of harnesses on the latest channel, at most one lookup per package per ten minutes.
-    await Promise.all(catalogue.filter((e) => channelOf(spaceId, e) === "latest").map((e) => lookLatest(e)));
+    // Only query the registry for installed packages. Lookups share a ten-minute cache.
+    if (input.checkUpdates) {
+      const installed = installedHarnesses(deps.db(spaceId));
+      await Promise.all(catalogue.filter((e) => installed.has(e.id)).map(lookLatest));
+    }
     return { items: catalogue.map((entry) => info(spaceId, entry, ctx.principal.personId)) };
   });
 
@@ -626,11 +643,18 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     const running = updating.get(key);
     if (running) return running;
     // An install or removal someone started is left to finish; the next start checks again.
-    if (busy.has(key) || !installRow(deps.db(spaceId), entry.id)) return Promise.resolve();
+    if (!autoUpdates(deps.db(spaceId))[entry.id] || busy.has(key) || !installRow(deps.db(spaceId), entry.id))
+      return Promise.resolve();
     const done = (async () => {
-      const target = await targetOf(spaceId, entry);
+      const target = await targetOf(entry);
       const row = installRow(deps.db(spaceId), entry.id);
-      if (!target || !outdated(entry, row, target) || busy.has(key)) return;
+      if (
+        !autoUpdates(deps.db(spaceId))[entry.id] ||
+        !target ||
+        !outdated(entry, row, target) ||
+        busy.has(key)
+      )
+        return;
       // Jobs still running the installed version keep it; the next start with none of them running updates.
       const runningJobs = deps.runningProcesses?.(spaceId, entry.id) ?? 0;
       if (runningJobs > 0) {
@@ -651,7 +675,7 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
   };
 
   /**
-   * Installs the harness and its ACP package at `target`: by default what the space's channel names, or the pins
+   * Installs the harness and its ACP package at `target`: by default the latest release, or the pins
    * when the newest releases can't be looked up (a new install or a reinstall has nothing to keep).
    */
   async function install(
@@ -674,9 +698,9 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
         `${entry.label} is already being installed or removed in this space. Wait for it to finish.`,
       );
     }
-    const target = chosen ?? (await targetOf(spaceId, entry)) ?? pinTarget(entry);
     busy.add(key);
     try {
+      const target = chosen ?? (await targetOf(entry)) ?? pinTarget(entry);
       const before = installRow(deps.db(spaceId), entry.id)?.version;
       const dir = dirOf(spaceId, entry.id);
       const user = deps.installUser ?? "root";
@@ -786,20 +810,15 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
       const version = await installedVersion(spaceId, entry, deps.versionUser ?? user, env);
       // An installer that exits 0 without installing (Antigravity's, when its program is already there) must not
       // read as an update: the version would stay behind and "Installed just now" would say otherwise.
-      if (
-        before !== undefined &&
-        version === before &&
-        behindPin(entry, version) &&
-        target.channel === "pinned"
-      ) {
+      if (before !== undefined && version === before && behindPin(entry, version) && !target.fromRegistry) {
         throw installDiagnostic(
           `${entry.label}'s installer finished but left version ${version} in place, older than ${pinnedVersion(entry)}. Reinstall replaces it with the latest.`,
           result.output,
         );
       }
-      if (target.channel === "latest" && version !== target.version) {
+      if (target.fromRegistry && version !== target.version) {
         throw installDiagnostic(
-          `${entry.label}'s installer finished but ${entry.label} reports version ${version}, not the newest release, ${target.version}. Try updating again, or switch it back to the tested version.`,
+          `${entry.label}'s installer finished but ${entry.label} reports version ${version}, not the newest release, ${target.version}. Try upgrading again.`,
           result.output,
         );
       }
@@ -898,6 +917,156 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     return new RegExp(entry.versionCheck.pattern).exec(result.output)?.[1] ?? pin;
   }
 
+  type Result = harnessTools.PreparedHarness;
+  function preparationError(space: string, error: unknown): Result {
+    const code = error instanceof ApiError ? error.code : undefined;
+    const denied = code === "forbidden" || code === "not_found" || code === "unauthenticated";
+    const offline = code === "unavailable_in_air_gap";
+    return {
+      space,
+      installed: null,
+      changed: false,
+      model: null,
+      status: denied ? "denied" : offline ? "offline" : "failed",
+      next: denied
+        ? "Check the space ID and ask its admin for access."
+        : offline
+          ? "Outside downloads are disabled."
+          : "Check space availability and the Tools page before retrying.",
+    };
+  }
+
+  registry.implement(harnessTools.harnessesEnsure, async ({ spaces, ...input }, ctx) => {
+    const ids = [...new Set(spaces)];
+    const items: Result[] = [];
+    let cursor = 0;
+    async function worker() {
+      while (cursor < ids.length) {
+        const index = cursor++;
+        const space = ids[index] as string;
+        try {
+          items[index] = (await (deps.route
+            ? deps.route({
+                principal: ctx.principal,
+                requestId: ctx.requestId,
+                tool: "harnesses.prepare",
+                space,
+                input,
+              })
+            : ctx.call("harnesses.prepare", input, space))) as Result;
+        } catch (error) {
+          items[index] = preparationError(space, error);
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, ids.length) }, worker));
+    return { items };
+  });
+
+  registry.implement(harnessTools.harnessesPrepare, async (input, ctx): Promise<Result> => {
+    const space = spaceOf(ctx.spaceId);
+    const person = personOf(ctx.principal.personId);
+    const entry = catalogue.find((h) => h.id === input.harness);
+    let installed: boolean | null = null;
+    let changed = false;
+    let model = input.model ?? null;
+    const result = (status: Result["status"], next: string): Result => ({
+      space,
+      status,
+      installed,
+      changed,
+      model,
+      next,
+    });
+    if (!entry) return result("unsupported", "Choose a supported agent from harnesses.list.");
+    try {
+      const db = deps.db(space);
+      const pick = input.forWorker
+        ? resolveSubAgent(
+            {
+              allow: readSubAgentHarnesses(db),
+              installed: [entry.id],
+              fallback: readDefaultHarnessModel(db) ?? { harness: "pi", model: null },
+            },
+            input,
+          )
+        : input;
+      model = pick.model ?? null;
+      const key = `${space}/${entry.id}`;
+      installed = entry.install.kind === "builtin" || !!installRow(db, entry.id);
+      if (busy.has(key)) return result("failed", "Wait for the current installation to finish and retry.");
+      const runtime = deps.installPolicy?.(space);
+      if (runtime === "unsupported") return result("unsupported", "Choose a space with a supported runtime.");
+      if (!installed) {
+        if (runtime === "host")
+          return result(
+            "host_install_required",
+            "Ask the person to install the agent on the host from Tools.",
+          );
+        if (runtime === "offline") return result("offline", "This space cannot download the agent.");
+        await ctx.call("harnesses.install", { harness: entry.id });
+        changed = true;
+        installed = true;
+      } else if (entry.install.kind !== "builtin") {
+        await ctx.call("harnesses.check", { harness: entry.id });
+      }
+      if (health.get(space, entry.id).state === "broken")
+        return result("repair_required", "Review the failed check in Tools before repairing the agent.");
+      const row = installRow(db, entry.id);
+      if (entry.install.kind !== "builtin" && !row)
+        return result("failed", "The installation changed. Retry preparation.");
+      // An optional newer release never blocks a job; only an install older than what TurnPanel tests with does.
+      if (olderThanPin(entry, row) || (entry.acp?.wrapper && !row?.acp_version))
+        return result("update_required", "Review the agent update in Tools before starting a job.");
+      if (stateOf(space, entry, person).state !== "signed_in")
+        return result(
+          "sign_in_required",
+          accountScopeOf(entry) === "space"
+            ? "Sign in from Tools in this space."
+            : "Sign in from Settings under Profile.",
+        );
+      if (model && model !== HARNESS_DEFAULT_MODEL) {
+        const list = entry.capabilities.anyModel
+          ? ((await ctx.call("models.list", { spaceId: space })) as {
+              items: { id: string; name: string }[];
+              source?: never;
+            })
+          : ((await ctx.call("harnesses.models", { harness: entry.id })) as ModelsOutput);
+        if (!list.items.length || list.source === "catalogue")
+          return result("model_unverified", "Verify the requested model in the model picker.");
+        model =
+          modelIdFor(
+            model,
+            list.items.map((m) => ({ id: m.id, name: "label" in m ? m.label : m.name })),
+          ) ?? model;
+        if (!list.items.some((m) => m.id === model))
+          return result("model_unavailable", "Choose an available model from jobs.subAgentOptions.");
+      }
+      // Policies can change during a download or a model probe.
+      const final = input.forWorker
+        ? resolveSubAgent(
+            {
+              allow: readSubAgentHarnesses(db),
+              installed: [entry.id],
+              fallback: { harness: entry.id, model: null },
+            },
+            { harness: entry.id, model: model ?? undefined },
+          )
+        : { model };
+      if ((final.model ?? null) !== model)
+        return result("denied", "Agent policy changed. Retry preparation.");
+      return result("ready", "Start the job with this agent.");
+    } catch (error) {
+      const failure = preparationError(space, error);
+      return result(
+        failure.status,
+        failure.status === "denied"
+          ? "Ask the space admin to check agent policy and install rights."
+          : failure.next,
+      );
+    }
+  });
+
   registry.implement(harnessTools.harnessesInstall, async (input, ctx) => {
     const spaceId = spaceOf(ctx.spaceId);
     const entry = find(input.harness);
@@ -911,38 +1080,36 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
     if (!installRow(deps.db(spaceId), entry.id)) {
       throw new ApiError("conflict", `${entry.label} isn't installed in this space. Install it first.`);
     }
-    const target = await targetOf(spaceId, entry);
-    // On the latest channel an update that can't learn the newest release keeps what the space has.
+    const target = await targetOf(entry);
     if (!target) {
       throw new ApiError(
         "unavailable",
-        `TurnPanel couldn't look up ${entry.label}'s newest release, so it was left as it is. Outside calls may be off, or the npm registry didn't answer. Try again later, or switch ${entry.label} to the tested version.`,
+        `TurnPanel couldn't look up ${entry.label}'s newest release, so it was left as it is. Outside calls may be off, or the npm registry didn't answer. Try again later.`,
       );
+    }
+    const row = installRow(deps.db(spaceId), entry.id);
+    if (!row) throw new ApiError("conflict", "The harness was removed during the upgrade check.");
+    if (!outdated(entry, row, target)) return info(spaceId, entry, ctx.principal.personId);
+    if (deps.runningProcesses?.(spaceId, entry.id)) {
+      throw new ApiError("conflict", `${entry.label} is in use. Try upgrading when its jobs have stopped.`);
     }
     await install(spaceId, entry, ctx.principal.personId, target);
     return info(spaceId, entry, ctx.principal.personId);
   });
 
-  registry.implement(harnessTools.harnessesSetChannel, async (input, ctx) => {
+  registry.implement(harnessTools.harnessesSetAutoUpdate, async (input, ctx) => {
     const spaceId = spaceOf(ctx.spaceId);
     const entry = find(input.harness);
-    if (input.channel === "latest" && !offersLatest(entry)) {
-      throw new ApiError(
-        "invalid_input",
-        entry.install.kind === "builtin"
-          ? `${entry.label} comes with TurnPanel, so it is always the version TurnPanel ships.`
-          : `${entry.label} installs with its vendor's script, which TurnPanel can't ask for its newest version, so it only offers the version TurnPanel tested with.`,
-      );
+    if (entry.install.kind === "builtin") {
+      throw new ApiError("invalid_input", `${entry.label} comes with TurnPanel and updates with it.`);
     }
     const db = deps.db(spaceId);
-    const chosen = channels(db);
-    if (input.channel === "latest") chosen[entry.id] = "latest";
-    else delete chosen[entry.id];
+    const chosen = autoUpdates(db);
+    chosen[entry.id] = input.enabled;
     db.run(
-      "insert into space_settings (key, value) values ('harness_channels', ?) on conflict (key) do update set value = excluded.value",
+      "insert into space_settings (key, value) values ('harness_auto_updates', ?) on conflict (key) do update set value = excluded.value",
       [JSON.stringify(chosen)],
     );
-    if (input.channel === "latest") await lookLatest(entry);
     return info(spaceId, entry, ctx.principal.personId);
   });
 
@@ -1880,7 +2047,6 @@ export function registerHarnessTools(registry: ToolRegistry, deps: HarnessToolsD
             throw err;
           }
           auditSignIn(ctx.audit, entry, spaceId, "sign_in");
-          deps.signedIn?.(spaceId, personId, entry.id);
           // Who the new token belongs to is learned in the background; the sign-in doesn't wait for it.
           void claudeEmail(entry, personId);
           checked = { state: "signed_in", account: null };

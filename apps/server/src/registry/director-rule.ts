@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type AnyTool, type Principal, toolPresentation } from "@turnpanel/api";
+import { type AnyTool, harnessTools, type Principal, toolPresentation } from "@turnpanel/api";
 
 /**
  * What the registry needs from elsewhere to apply a tool's Director rule (director.md §4): opening a confirmation
@@ -37,6 +37,11 @@ export function inputHash(tool: string, spaceId: string | undefined, input: unkn
 /** One plain line for the person's confirmation card. */
 export function confirmSummary(tool: AnyTool, input: unknown): string {
   try {
+    if (tool.name === harnessTools.harnessesEnsure.name) {
+      const { harness, spaces } = harnessTools.harnessesEnsure.input.parse(input);
+      const targets = [...new Set(spaces)];
+      return `Prepare ${harness} in ${targets.length} spaces and install it where missing (${targets.join(", ")})`;
+    }
     const p = toolPresentation({ name: tool.name, status: "pending", input });
     const line = p.meta ? `${p.title}: ${p.meta}` : p.title;
     if (line) return line;

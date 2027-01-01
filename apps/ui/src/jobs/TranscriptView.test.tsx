@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JobEvent } from "@turnpanel/api";
 import { describe, expect, it, vi } from "vitest";
@@ -57,6 +57,9 @@ function setup(
     /** The job runs as the page reads it (its status), whatever its turn events say. */
     jobActive?: boolean;
     sender?: TranscriptContext["sender"];
+    modelSettings?: string | null;
+    navigate?: (route: string) => void;
+    signIn?: () => void;
     mergeRuns?: boolean;
   } = {},
 ) {
@@ -83,11 +86,14 @@ function setup(
   };
   const ctx: TranscriptContext = {
     store,
-    harnessLabel: "pi",
+    signIn: options.signIn,
+    harnessLabel: options.signIn ? "Claude Code" : "pi",
     labelOf: (id) => ({ "claude-code": "Claude Code", codex: "Codex" })[id] ?? id,
     archived: false,
     actions,
-    host: { onOutcome: async () => {}, navigate: () => {} } as never,
+    modelSettings:
+      options.modelSettings === undefined ? "/settings/models?tab=providers" : options.modelSettings,
+    host: { onOutcome: async () => {}, navigate: options.navigate ?? (() => {}) } as never,
     surfaceHost: () => ({ onOutcome: async () => {}, navigate: () => {} }) as never,
     responder: {
       respond: async () => ({}),
@@ -115,11 +121,12 @@ function setup(
   };
   const client = { callTool: vi.fn(), getJson: vi.fn(), postJson: vi.fn() } as unknown as ApiClient;
   const queries = createQueryClient(() => {});
+  const workTarget = options.mergeRuns ? render(<div />).container.querySelector("div") : null;
   const draw = (c: TranscriptContext) => (
     <QueryClientProvider client={queries}>
       <ApiProvider client={client}>
         <MotionProvider>
-          <TranscriptView snapshot={store.getSnapshot()} ctx={c} />
+          <TranscriptView snapshot={store.getSnapshot()} ctx={c} workTarget={workTarget} />
         </MotionProvider>
       </ApiProvider>
     </QueryClientProvider>
@@ -136,6 +143,77 @@ function setup(
 let later: (events?: JobEvent[], expandEdits?: boolean) => void = () => {};
 
 describe("the transcript view", () => {
+  it("keeps the agent sign-in action when a login command is mentioned", async () => {
+    const signIn = vi.fn();
+    setup(
+      {},
+      {
+        turnActive: true,
+        signIn,
+        events: () => [
+          ev(
+            "turn.ended",
+            { outcome: "failed", error: { code: "auth_required", message: "Run /login", retryable: false } },
+            "t1",
+          ),
+        ],
+      },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Sign in to Claude Code" }));
+    expect(signIn).toHaveBeenCalledOnce();
+  });
+  it.each([
+    [401, "rejected access"],
+    [429, "rate limiting"],
+    [503, "temporarily unavailable"],
+  ] as const)("protects provider details for restricted viewers (%i)", (status, guidance) => {
+    setup(
+      {},
+      {
+        turnActive: true,
+        modelSettings: null,
+        events: () => [
+          ev(
+            "error",
+            { code: "provider_error", message: `${String(status)}: private-example`, retryable: true },
+            "t1",
+          ),
+        ],
+      },
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(guidance);
+    expect(screen.getByRole("alert")).toHaveTextContent("administrator");
+    expect(screen.queryByText(/private-example|Check models/)).toBeNull();
+  });
+  it("offers model recovery without rendering raw provider errors", async () => {
+    const navigate = vi.fn();
+    const modelSettings = "/settings/models?tab=providers&space=spc_1&provider=office";
+    setup(
+      {},
+      {
+        turnActive: true,
+        navigate,
+        modelSettings,
+        events: () => [
+          ev(
+            "turn.ended",
+            {
+              outcome: "failed",
+              error: {
+                code: "provider_error",
+                message: "No API key. Use /login. See /work/vendor/docs",
+                retryable: true,
+              },
+            },
+            "t1",
+          ),
+        ],
+      },
+    );
+    expect(screen.queryByText(/vendor|login/)).toBeNull();
+    await userEvent.click(screen.getByRole("link", { name: "Check models" }));
+    expect(navigate).toHaveBeenCalledWith(modelSettings);
+  });
   it("draws markdown tables, headings, blockquotes and code with a language label and copy", async () => {
     setup();
     expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
@@ -1344,6 +1422,7 @@ describe("quiet turns (director.md section 6)", () => {
         ],
       },
     );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
     const activity = screen.getByRole("button", {
       name: /Release notes requested approval in Website · Answered the request/,
     });
@@ -1356,7 +1435,85 @@ describe("quiet turns (director.md section 6)", () => {
     expect(screen.getByText(/Checked active work/)).toBeVisible();
   });
 
-  it("names a single Director action without repeating the app name", () => {
+  it("keeps background narration out of chat even when a tool ran before the quiet marker", () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () =>
+          woken("t1", "n1", "[quiet]", () => [
+            ev(
+              "message.assistant",
+              { messageId: "update", phase: "commentary", text: "Checking schedules." },
+              "t1",
+            ),
+            ...check("lookup", "t1"),
+          ]),
+      },
+    );
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.getByRole("button", { name: "Recent activity" })).toBeVisible();
+    expect(screen.queryByText("Checking schedules.")).toBeNull();
+    expect(document.querySelector("[data-row-key]:empty")).toBeNull();
+  });
+
+  it("separates progress, final answers and maintenance even on historical playback", async () => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        events: () => [
+          ev("message.delta", { messageId: "a", text: "Checking schedules." }, "t1"),
+          ev("message.assistant", { messageId: "a", text: "Checking schedules.", phase: "commentary" }, "t1"),
+          ev("notice", { level: "info", code: "compacted", text: "The conversation was compacted." }, "t1"),
+          ev("message.assistant", { messageId: "b", text: "Your schedule is ready.", phase: "final" }, "t1"),
+          { ...ev("turn.ended", { outcome: "done" }, "t1"), at: "2026-10-20T09:00:32.000Z" },
+        ],
+        turnActive: true,
+        jobActive: false,
+      },
+    );
+    const chat = within(screen.getByRole("log"));
+    expect(chat.getByText("Your schedule is ready.")).toBeVisible();
+    expect(screen.queryByText("Checking schedules.")).toBeNull();
+    fireEvent.click(chat.getByRole("button", { name: /Worked for 32s/ }));
+    expect(chat.getByText("Checking schedules.")).toBeVisible();
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    await userEvent.click(chat.getByRole("button", { name: "Copy response markdown" }));
+    expect(writeText).toHaveBeenCalledWith("Your schedule is ready.");
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    expect(screen.getByText("The conversation was compacted.")).toBeVisible();
+    expect(chat.queryByText("The conversation was compacted.")).toBeNull();
+  });
+
+  it.each([true, false])("keeps Director replies without tool rows while live=%s", (live) => {
+    setup(
+      {},
+      {
+        mergeRuns: true,
+        turnActive: live,
+        events: () => [
+          ev("message.assistant", { messageId: "a", text: "Checking now." }, "t1"),
+          ...["a", "b", "c"].flatMap((id) => [
+            ev(
+              "tool.started",
+              { callId: id, name: "director_work", category: "turnpanel", title: "Work", input: {} },
+              "t1",
+            ),
+            ...(live && id === "c" ? [] : [ev("tool.ended", { callId: id, status: "ok" }, "t1")]),
+          ]),
+          ev("message.assistant", { messageId: "b", text: "The report is ready." }, "t1"),
+          ...(live ? [] : [ev("turn.ended", { outcome: "done" }, "t1")]),
+        ],
+      },
+    );
+    expect(screen.getByText("The report is ready.")).toBeVisible();
+    expect(screen.queryByText("Checking now.")).toBeNull();
+    expect(screen.queryByText(/Workspace activity|Check(ed|ing) active work|director_work/)).toBeNull();
+  });
+
+  it("leaves completed standalone tool calls out of Director chat", () => {
     setup(
       {},
       {
@@ -1378,8 +1535,8 @@ describe("quiet turns (director.md section 6)", () => {
         ],
       },
     );
-    const row = screen.getByRole("button", { name: /Read notes.md/ });
-    expect(row).not.toHaveTextContent("using TurnPanel");
+    expect(screen.queryByText(/Read notes.md/)).toBeNull();
+    expect(screen.queryByRole("article")).toBeNull();
   });
 
   const update = (id: string, summary: string, turn?: string) =>
@@ -1413,6 +1570,7 @@ describe("quiet turns (director.md section 6)", () => {
     );
     expect(screen.getByText("Stopped. Send a message to continue.")).toBeVisible();
     expect(screen.getByText("The benchmark resumed.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
     const first = screen.getByRole("button", {
       name: /Benchmark requested approval in Computer · Audit log chain/,
     });
@@ -1451,6 +1609,7 @@ describe("quiet turns (director.md section 6)", () => {
         ],
       },
     );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
     const summary = screen.getByRole("button", {
       name: /Deploy failed · Review requested approval · \+2 more/,
     });
@@ -1480,6 +1639,7 @@ describe("quiet turns (director.md section 6)", () => {
           }),
       },
     );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
     expect(
       screen.getByRole("button", { name: /Release checks failed in Website · Draft completed in Docs/ }),
     ).toBeVisible();
@@ -1507,6 +1667,7 @@ describe("quiet turns (director.md section 6)", () => {
           ]),
       },
     );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
     expect(screen.getByRole("button", { name: /Command failed/ })).toBeVisible();
     expect(screen.queryByText(/private command|update for Director/)).not.toBeInTheDocument();
   });
@@ -1539,6 +1700,7 @@ describe("quiet turns (director.md section 6)", () => {
         ],
       },
     );
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
     expect(screen.getByRole("button", { name: /Launch checklist completed in Website/ })).toBeVisible();
     expect(screen.getByText("The launch is ready.")).toBeVisible();
     expect(screen.queryByText(/Checked active work|private context/)).not.toBeInTheDocument();

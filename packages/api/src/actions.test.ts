@@ -68,7 +68,7 @@ describe("the action registry", () => {
 /** The smallest params each action takes. */
 function requiredParams(id: string): Record<string, string> {
   if (id === "people.open") return { personId: "usr_01hzyabcdefghjkmnpqrstvwxy" };
-  if (id === "jobs.open" || id === "jobs.browser") return { jobId: JOB };
+  if (id === "jobs.open") return { jobId: JOB };
   return {};
 }
 

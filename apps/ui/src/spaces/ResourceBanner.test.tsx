@@ -72,6 +72,24 @@ describe("ResourceBanner", () => {
     window.localStorage.clear();
   });
 
+  it("ignores a legacy container size and warns only for a full shared disk", () => {
+    const banner = () => (
+      <MemoryRouter>
+        <ResourceBanner space={{ ...space, sandbox: "container" }} />
+      </MemoryRouter>
+    );
+    state.metrics = reading(50, 130);
+    const view = render(banner());
+    expect(view.container).toBeEmptyDOMElement();
+    state.metrics = { ...reading(50, 70), containerDiskBytes: 229e9 };
+    view.rerender(banner());
+    expect(view.container).toBeEmptyDOMElement();
+    state.metrics = { ...reading(50, 98), containerDiskBytes: 1 };
+    view.rerender(banner());
+    expect(screen.getByRole("alert")).toHaveTextContent("Shared disk is nearly full");
+    expect(screen.queryByRole("link", { name: "Change resources" })).not.toBeInTheDocument();
+  });
+
   it("says nothing while there is room", () => {
     const view = show();
     expect(view.container).toBeEmptyDOMElement();

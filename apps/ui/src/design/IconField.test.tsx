@@ -30,6 +30,21 @@ describe("the space icon picker", () => {
     expect(callTool).toHaveBeenCalledWith("spaces.update", { icon: "\u{1F680}" }, expect.anything());
   });
 
+  it("finds screens by keyword and only shows tone choices for applicable searches", async () => {
+    const { callTool } = show();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "More emoji" }));
+    const search = screen.getByRole("searchbox");
+    await user.type(search, "developer");
+    expect(screen.getByRole("button", { name: "Medium skin tone" })).toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, "screen");
+    expect(screen.getByRole("button", { name: "desktop computer" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /skin tone/ })).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(callTool).toHaveBeenCalledWith("spaces.update", { icon: "🖥️" }, expect.anything());
+  });
+
   it("says when nothing matches, and picks the first hit on Enter", async () => {
     const { callTool } = show();
     const user = userEvent.setup();
@@ -37,6 +52,7 @@ describe("the space icon picker", () => {
     const search = screen.getByRole("searchbox", { name: "Search emoji" });
     await user.type(search, "zzzz");
     expect(screen.getByText(/No emoji match/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /skin tone/ })).not.toBeInTheDocument();
     await user.clear(search);
     await user.type(search, "rocket{Enter}");
     expect(callTool).toHaveBeenCalledWith("spaces.update", { icon: "\u{1F680}" }, expect.anything());

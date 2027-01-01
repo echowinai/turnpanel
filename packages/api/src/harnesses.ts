@@ -1298,8 +1298,7 @@ export function installsPinnedVersion(entry: HarnessCatalogueEntry): boolean {
 }
 
 /**
- * Whether a space may install the harness from the latest channel (harnesses.md §6, "Release channel"): only an npm
- * install, whose newest release the registry names exactly. A vendor's script can't be asked for its latest version.
+ * Only npm exposes an exact newest release through the configured registry.
  */
 export function offersLatest(entry: HarnessCatalogueEntry): boolean {
   return entry.install.kind === "npm";

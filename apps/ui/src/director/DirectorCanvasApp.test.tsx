@@ -235,6 +235,16 @@ describe("DirectorCanvasApp", () => {
       spaceName: "Atlas",
     });
 
+    const options = screen.getByRole("button", { name: "Canvas options" });
+    await userEvent.click(options);
+    expect(screen.getByText(/Revision 3/)).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Refresh live Canvas data" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Clear Canvas" })).toBeVisible();
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Single column layout" }));
+    await userEvent.click(options);
+    expect(screen.getByRole("menuitemradio", { name: "Single column layout" })).toBeChecked();
+    await userEvent.keyboard("{Escape}");
+
     // Opening Adapt sends a quick tweak prompt to Director.
     await userEvent.click(screen.getByRole("button", { name: "Adapt" }));
     await userEvent.type(screen.getByLabelText("Ask Director to adapt Canvas"), "add a spend chart{enter}");

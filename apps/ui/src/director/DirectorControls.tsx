@@ -48,8 +48,11 @@ const toStored = (o: Record<string, string | boolean>): Record<string, string> =
   Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)]));
 
 /** The harnesses installed in the Director space, which is where Director runs (director.md section 2). */
-export function useDirectorHarnesses(spaceId: string | undefined) {
-  const list = useTool("harnesses.list", {}, { space: spaceId ?? "", enabled: Boolean(spaceId) });
+export function useDirectorHarnesses(spaceId: string | undefined, checkUpdates = false) {
+  const list = useTool("harnesses.list", checkUpdates ? { checkUpdates } : {}, {
+    space: spaceId ?? "",
+    enabled: Boolean(spaceId),
+  });
   return { ...list, installed: (list.data?.items ?? []).filter((h) => h.installed) };
 }
 
@@ -93,12 +96,12 @@ export function DirectorModelPicker({
   status,
   save,
   presentation = "row",
-  showHarnessLabel = true,
+  compact = false,
 }: {
   status: DirectorStatus;
   save: Settings;
   presentation?: "row" | "chip";
-  showHarnessLabel?: boolean;
+  compact?: boolean;
 }) {
   const { installed } = useDirectorHarnesses(status.spaceId);
   const harness = installed.find((h) => h.id === status.harness);
@@ -106,6 +109,7 @@ export function DirectorModelPicker({
   if (harness.capabilities.anyModel)
     return (
       <ModelPicker
+        compactRow={compact}
         className="!bg-sheet"
         label="Director model"
         spaceId={status.spaceId}
@@ -117,7 +121,8 @@ export function DirectorModelPicker({
     );
   return (
     <HarnessModelPicker
-      showHarnessLabel={showHarnessLabel}
+      showHarnessLabel={!compact}
+      compactRow={compact}
       presentation="row"
       label="Director model"
       spaceId={status.spaceId}

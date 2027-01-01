@@ -258,6 +258,7 @@ describe("Director Canvas", () => {
                     change: "$live.work.statusSummary",
                     tone: "$live.work.healthTone",
                   },
+                  { type: "text", id: "work_note", variant: "hint", text: "$live.work.statusSummary" },
                 ],
               },
               {
@@ -331,11 +332,29 @@ describe("Director Canvas", () => {
         focus: false,
         patch: {
           data: { phase: "Wave 2: Verification" },
-          units: { phase_pane: { badge: "Live", badgeTone: "success" } },
+          units: {
+            phase_pane: { badge: "Live", badgeTone: "success" },
+            work_note: { weight: "medium", size: "ui" },
+          },
         },
       },
     })) as { revision: number };
     expect(patchRes.revision).toBe(2);
+    expect(store.get()?.surface.root).toMatchObject({
+      children: expect.arrayContaining([
+        expect.objectContaining({
+          children: expect.arrayContaining([
+            expect.objectContaining({
+              id: "work_note",
+              text: "$live.work.statusSummary",
+              variant: "hint",
+              weight: "medium",
+              size: "ui",
+            }),
+          ]),
+        }),
+      ]),
+    });
     expect(store.get()?.surface.data).toEqual({ phase: "Wave 2: Verification", filter: "all" });
     expect(store.get()?.focus).toBe(false);
 

@@ -241,14 +241,14 @@ function RecentsCard({ spaces, onNavigate, onToggle }: PageContext) {
   const nothing = allRows.length === 0 && !shadow;
 
   return (
-    <div className="flex h-full min-h-0 flex-col p-2">
-      {/* A card on the frame; `data-surface` tells its rows' selection pill to use the well. */}
+    <div className="flex h-full min-h-0 flex-col max-md:p-2">
+      {/* `data-surface` tells its rows' selection pill to use the well. */}
       <section
         data-recent-jobs=""
         data-recent-face={state.face}
         data-surface="sheet"
         aria-label={filterSummary ? `${label} · ${filterSummary}` : label}
-        className="relative flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-frame/92 p-2 pb-10 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] coarse:pb-13"
+        className="relative flex min-h-0 flex-1 flex-col p-2 pb-11 coarse:pb-14 max-md:rounded-lg max-md:border max-md:border-line max-md:bg-frame/92"
       >
         <div className="flex h-7 shrink-0 items-stretch coarse:h-11">
           <h2 className={`flex h-full min-w-0 grow items-center ${SLOT_GUTTER} pr-1`}>

@@ -132,7 +132,7 @@ export interface GuestHello {
   agentVersion: string;
   protocol: number;
   imageVersion: string;
-  mode: "vm" | "host";
+  mode: "vm" | "container" | "host";
   capabilities: string[];
 }
 
@@ -250,34 +250,6 @@ export type GuestEvent =
   | { event: string; data: unknown };
 
 /**
- * A raw data stream with the agent (the browser's DevTools pipe and its video), outside the process
- * model: no replay and no acks, because a lost connection ends the session it belongs to.
- */
-export interface GuestDataStream {
-  readonly id: number;
-  /** Bytes the agent sent, in order. */
-  onData(handler: (bytes: Uint8Array) => void): Unsubscribe;
-  /** The connection ended, or the stream was released. */
-  onClose(handler: () => void): Unsubscribe;
-  /** Sends bytes to the agent on this stream. Ignored once the stream is closed. */
-  write(bytes: Uint8Array): void;
-  /** Stops listening. The agent side ends separately (browser.stop). */
-  release(): void;
-}
-
-/** What `browser.video` can change (guest-agent.md section 3). */
-export interface BrowserVideoParams {
-  on: boolean;
-  /** kbit/s */
-  bitrate?: number;
-  fps?: number;
-  keyframe?: boolean;
-  /** Crop to the top left corner of the display. */
-  width?: number;
-  height?: number;
-}
-
-/**
  * One of TurnPanel's own harness install recipes, run as root by the guest agent (guest-agent.md section 3). The
  * agent checks each field against a strict shape and builds the command itself; callers can't name one.
  */
@@ -297,7 +269,20 @@ export interface GuestPackOptions {
   leaveOutRebuildable: boolean;
 }
 
+export interface PackageRequest {
+  action: "inspect" | "sync" | "search";
+  packages?: string[];
+  query?: string;
+  offline: boolean;
+}
+export interface PackageState {
+  installed: Record<string, string>;
+  applied: string[];
+  matches?: string[];
+}
 export interface GuestAgentClient {
+  importProfile?(user: string): Promise<"missing" | "existing" | "claimed" | "imported">;
+  packages?(request: PackageRequest): Promise<PackageState>;
   readonly connected: boolean;
   /** Fires on every connect and disconnect. Reattach processes after `true`. */
   onConnection(handler: (connected: boolean) => void): Unsubscribe;
@@ -387,17 +372,6 @@ export interface GuestAgentClient {
     move(from: string, to: string): Promise<void>;
     /** Removes `path` and all it holds; a link is removed, not followed, and nothing there is fine. */
     remove(path: string): Promise<void>;
-  };
-
-  browser: {
-    /** Starts the space's browser (or attaches to the running one). `proxy` is the egress proxy, host:port. */
-    start(opts?: { proxy?: string }): Promise<{ cdp: GuestDataStream; width: number; height: number }>;
-    stop(): Promise<void>;
-    /**
-     * Turns the video on or off and adjusts it. The stream carries one chunk per frame: a flag byte
-     * (bit 0 set on a keyframe), the capture time in ms as a uint64, then an H.264 access unit.
-     */
-    video(params: BrowserVideoParams): Promise<GuestDataStream | null>;
   };
 
   /**

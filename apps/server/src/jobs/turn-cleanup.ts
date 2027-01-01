@@ -1,5 +1,4 @@
 import { ApiError, type JobCleanupItem } from "@turnpanel/api";
-import type { JobTab } from "../browser/service.js";
 import type { JobTerminal } from "../terminal/service.js";
 
 /** How long a terminal has to be quiet before the end of a turn may stop it, and how long a turn end settles. */
@@ -16,10 +15,6 @@ export interface TurnCleanupDeps {
     terminalId: string,
     reason: "idle-after-turn" | "person",
   ): Promise<boolean>;
-  tabs(spaceId: string, jobId: string): JobTab[];
-  closeTabs(spaceId: string, jobId: string, tabIds: readonly string[]): Promise<string[]>;
-  /** The job was archived or deleted: close every tab it opened (its terminals are stopped by the terminal service). */
-  closeAllTabs(spaceId: string, jobId: string): Promise<unknown>;
   /** Whether a process of the job listens on a port (the guest attributes ports to a job, not to one terminal). */
   listens(spaceId: string, jobId: string): Promise<boolean>;
   /** Shows the prompt on the job, replacing an open one; answers its request id. */
@@ -34,10 +29,10 @@ export interface TurnCleanupDeps {
 }
 
 /**
- * What a job left open when a turn ended (terminal.md and browser.md, "When the job is done"). Each turn end waits a
+ * What a job left open when a turn ended (terminal.md, "When the job is done"). Each turn end waits a
  * short quiet period, so a quick follow-up doesn't flash a prompt, then stops the job's terminals that are clearly
  * idle and asks the person once about everything else it left open: the prompt is replaced at the next turn end, not
- * stacked, and withdrawn when a turn starts. Terminals and tabs a person controls, or a handoff waits on, are never
+ * stacked, and withdrawn when a turn starts. Terminals a person controls, or a handoff waits on, are never
  * closed or asked about; "Keep open" makes an item stick for the job. The agent closing its own work, as its
  * guidance asks, stays the main path; this is the safety net.
  */
@@ -89,14 +84,13 @@ export class TurnCleanup {
     this.d.withdraw(spaceId, jobId);
   }
 
-  /** The job was archived or deleted: its tabs close and it is forgotten, kept items included. */
+  /** The job was archived or deleted: its timers and state are forgotten, kept items included. */
   jobGone(spaceId: string, jobId: string): void {
     this.bump(spaceId, jobId);
     const key = this.key(spaceId, jobId);
     this.generation.delete(key);
     this.kept.delete(key);
     this.d.withdraw(spaceId, jobId);
-    void this.d.closeAllTabs(spaceId, jobId).catch(() => {});
   }
 
   /**
@@ -139,7 +133,6 @@ export class TurnCleanup {
     const terminals = this.d
       .terminals(spaceId, jobId)
       .filter((t) => !t.personHas && !kept.has(`terminal:${t.terminalId}`));
-    const tabs = this.d.tabs(spaceId, jobId).filter((t) => !t.personHas && !kept.has(`tab:${t.tabId}`));
     const listens = terminals.length > 0 && (await this.d.listens(spaceId, jobId).catch(() => true));
     if (!this.current(spaceId, jobId, gen)) return;
 
@@ -161,13 +154,6 @@ export class TurnCleanup {
       return;
     }
     for (const t of idle) await this.d.stopTerminal(spaceId, jobId, t.terminalId, "idle-after-turn");
-    for (const t of tabs)
-      ask.push({
-        id: `tab:${t.tabId}`,
-        kind: "tab",
-        title: t.title || t.url,
-        why: t.watched ? "watched" : "open",
-      });
     if (!this.current(spaceId, jobId, gen)) return;
     if (ask.length) this.d.ask(spaceId, jobId, ask.slice(0, 64));
     else this.d.withdraw(spaceId, jobId);
@@ -197,7 +183,6 @@ export class TurnCleanup {
     this.kept.set(key, kept);
     const closed: string[] = [];
     const keptNow: string[] = [];
-    const tabIds: string[] = [];
     for (const item of items) {
       if (!close.includes(item.id)) {
         kept.add(item.id);
@@ -205,11 +190,9 @@ export class TurnCleanup {
         continue;
       }
       const id = item.id.slice(item.id.indexOf(":") + 1);
-      if (item.kind === "tab") tabIds.push(id);
-      else if (await this.d.stopTerminal(spaceId, jobId, id, "person")) closed.push(item.id);
+      if (item.kind === "terminal" && (await this.d.stopTerminal(spaceId, jobId, id, "person")))
+        closed.push(item.id);
     }
-    if (tabIds.length)
-      for (const id of await this.d.closeTabs(spaceId, jobId, tabIds)) closed.push(`tab:${id}`);
     await this.d.answered(spaceId, jobId, close.length > 0, personId);
     return { closed, kept: keptNow };
   }

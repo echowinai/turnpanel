@@ -7,8 +7,8 @@ const EXACT_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$/;
 export type LatestLookup = (pkg: string) => Promise<string | undefined>;
 
 /**
- * The newest releases of the npm packages harnesses install from, for spaces on the latest channel (harnesses.md §6,
- * "Release channel"). Each package is asked at most once per `ttlMs`; concurrent asks share one lookup, and a lookup
+ * The newest releases of the npm packages harnesses install from (harnesses.md §6).
+ * Each package is asked at most once per `ttlMs`; concurrent asks share one lookup, and a lookup
  * that fails is remembered as unknown for the same time, so job starts don't wait on a registry that doesn't answer.
  */
 export class LatestReleases {

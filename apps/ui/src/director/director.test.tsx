@@ -53,8 +53,7 @@ const harness = {
   builtIn: false,
   health: { state: "ok" },
   loginFlow: "none",
-  channel: "pinned",
-  offersLatest: false,
+  autoUpdate: false,
   updateAvailable: false,
   version: "1.0.0",
 };
@@ -187,6 +186,16 @@ describe("the Director page", () => {
     renderPage(<div />, { routes: directorRoutes, path: "/director", tools: t });
     expect(await screen.findByText("Director is for organization admins.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Turn on Director" })).toBeNull();
+  });
+
+  it("opens Canvas directly on a narrow screen and keeps chat mounted", async () => {
+    renderPage(<div />, { routes: directorRoutes, path: "/director", tools: tools({ value: status({}) }) });
+    const chat = await screen.findByText("Director chat job_director");
+    await userEvent.click(screen.getByRole("button", { name: "Open Canvas" }));
+    expect(screen.getByRole("button", { name: "Canvas" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Close work panel" }));
+    expect(screen.getByText("Director chat job_director")).toBe(chat);
+    expect(screen.getByRole("button", { name: "Open Canvas" })).toBeVisible();
   });
 
   it("opens chat-first with a toggleable Work panel and links to memory and settings", async () => {
