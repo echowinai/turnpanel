@@ -48,11 +48,13 @@ export function AppTile({
           onMouseEnter={prefetch}
           onFocus={prefetch}
           onClick={onNavigate}
-          className={`@container/tile relative flex aspect-square min-w-0 flex-col items-center justify-center gap-1 rounded-md border transition-colors focus-visible:-outline-offset-2 ${open ? "border-splash/35 bg-well text-ink" : "border-transparent text-ink-muted hover:bg-wash hover:text-ink"}`}
+          className={`@container/tile relative flex aspect-square min-w-0 flex-col items-center justify-center rounded-md border transition-colors focus-visible:-outline-offset-2 ${open ? "border-splash/35 bg-well text-ink" : "border-transparent text-ink-muted hover:bg-wash hover:text-ink"}`}
         >
           {icon}
-          <span className="h-3 w-full px-0.5 text-center text-micro font-medium leading-3">
-            <span className="line-clamp-1 break-words @min-[4.125rem]/tile:line-clamp-2">{label}</span>
+          {/* A wide tile reserves both lines, so the second stays inside it and a row's icons stay level. */}
+          <span className="mt-1 h-3 w-full px-0.5 text-center text-micro font-medium leading-3 @min-[4.125rem]/tile:mt-0.5 @min-[4.125rem]/tile:h-6">
+            {/* The extra pixel keeps descenders from being clipped by the 12px line box. */}
+            <span className="line-clamp-1 break-words pb-px @min-[4.125rem]/tile:line-clamp-2">{label}</span>
           </span>
           {home && (
             <span
