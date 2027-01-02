@@ -113,6 +113,15 @@ The user service listens on `127.0.0.1:7337`. Open `http://localhost:7337` on
 that machine, or use SSH port forwarding as described above. Check its logs
 with `journalctl --user -u turnpanel`.
 
+If browser setup is enabled and the organization still has no owner, you can
+print a fresh setup link. Run this as the user who installed the service while
+it is running.
+
+```sh
+TURNPANEL_DATA_DIR="$HOME/.local/share/turnpanel-data" \
+  "$HOME/.local/share/turnpanel/bin/turnpanel" setup-link
+```
+
 The installer enables lingering so spaces can keep running after you log out.
 If it reports that enabling lingering failed, run
 `sudo loginctl enable-linger "$USER"` from the installing account. You need to
